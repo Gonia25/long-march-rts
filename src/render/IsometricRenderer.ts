@@ -5,6 +5,7 @@
  */
 
 import * as THREE from "three";
+import { SCALE } from "../sim/math/fixed";
 import { EntityFlag } from "../sim/worldState";
 import { IsometricCameraController } from "./IsometricCameraController";
 import { lodTierForZoom, usesBillboardImpostors } from "./lod";
@@ -27,6 +28,14 @@ import { registerEra2Archetypes, type Era2ArchetypeSink } from "./era2/index";
 import { registerEra34Archetypes, type Era34ArchetypeSink } from "./era3_4/index";
 import { createArchetypeRegistry, registerEra56Archetypes } from "./era5_6/index";
 import { VfxLayer, type OrderMarker, type VfxSelection } from "./vfx/index";
+import {
+  age1ConstructionKey,
+  age1DamagedKey,
+  buildAge1BuildingKit,
+  createAge1BuildingMaterial,
+  loadAge1BuildingAtlas,
+  usesAge1BuildingVisual,
+} from "./age1/index";
 import type { DataRegistry } from "../sim/data/registry";
 import type {
   ArchitectureSetId,
@@ -51,6 +60,7 @@ interface Batch {
   stealth: THREE.InstancedMesh;
   opaqueTeam: THREE.InstancedBufferAttribute;
   stealthTeam: THREE.InstancedBufferAttribute;
+  material: THREE.Material;
   trianglesClose: number;
   trianglesCombat: number;
   trianglesStrategic: number;
@@ -93,6 +103,8 @@ export class IsometricRenderer {
   private readonly resourceBatches = new Map<string, Batch>();
   private readonly opaqueMaterial: THREE.ShaderMaterial;
   private readonly stealthMaterial: THREE.ShaderMaterial;
+  private readonly age1Material: THREE.ShaderMaterial;
+  private age1Atlas: THREE.Texture | null = null;
   private readonly dummy = new THREE.Object3D();
   private snapshot: RenderSnapshot | null = null;
   private quality: GraphicsQualityPreset;
@@ -137,6 +149,11 @@ export class IsometricRenderer {
 
     this.opaqueMaterial = createGraphicRimOutlineMaterial();
     this.stealthMaterial = createStealthTranslucentMaterial();
+    this.age1Material = createAge1BuildingMaterial();
+    const baseUrl = typeof import.meta !== "undefined" && import.meta.env?.BASE_URL ? import.meta.env.BASE_URL : "/";
+    loadAge1BuildingAtlas(this.age1Material, baseUrl, (texture) => {
+      this.age1Atlas = texture;
+    });
 
     this.renderer = this.createRenderer();
     this.lighting = new LightingRig(this.scene, this.renderer, {
@@ -250,6 +267,8 @@ export class IsometricRenderer {
     this.renderer?.dispose();
     this.opaqueMaterial.dispose();
     this.stealthMaterial.dispose();
+    this.age1Material.dispose();
+    this.age1Atlas?.dispose();
     for (const batch of [...this.unitBatches.values(), ...this.buildingBatches.values(), ...this.resourceBatches.values()]) {
       batch.opaque.geometry.dispose();
       batch.stealth.geometry.dispose();
@@ -297,14 +316,46 @@ export class IsometricRenderer {
     for (const building of this.catalog.buildings) {
       if (building.age > 3) continue;
       for (const architecture of architectures) {
-        const key = `${building.id}::${architecture}`;
-        this.buildingBatches.set(
-          key,
-          this.createBatch(
-            `bldg:${key}`,
-            buildBuildingMesh(building.id, building.footprintW, building.footprintH, architecture),
-          ),
-        );
+        const age1 = usesAge1BuildingVisual(building.id, architecture);
+        const key = age1 ? `${building.id}::age1` : `${building.id}::${architecture}`;
+        if (!this.buildingBatches.has(key)) {
+          this.buildingBatches.set(
+            key,
+            this.createBatch(
+              `bldg:${key}`,
+              age1
+                ? buildAge1BuildingKit(building.id, building.footprintW, building.footprintH, "complete")
+                : buildBuildingMesh(building.id, building.footprintW, building.footprintH, architecture),
+              age1 ? this.age1Material : this.opaqueMaterial,
+            ),
+          );
+        }
+        if (age1) {
+          const damagedKey = age1DamagedKey(building.id);
+          if (!this.buildingBatches.has(damagedKey)) {
+            this.buildingBatches.set(
+              damagedKey,
+              this.createBatch(
+                `bldg:${damagedKey}`,
+                buildAge1BuildingKit(building.id, building.footprintW, building.footprintH, "damaged"),
+                this.age1Material,
+              ),
+            );
+          }
+        }
+        for (const state of ["foundation", "scaffold"] as const) {
+          const stageKey = age1ConstructionKey(state, building.footprintW, building.footprintH);
+          if (!this.buildingBatches.has(stageKey)) {
+            this.buildingBatches.set(
+              stageKey,
+              this.createBatch(
+                `bldg:${stageKey}`,
+                buildAge1BuildingKit(building.id, building.footprintW, building.footprintH, state),
+                this.age1Material,
+              ),
+            );
+          }
+        }
       }
     }
     for (const resource of this.catalog.resources) {
@@ -374,11 +425,11 @@ export class IsometricRenderer {
     }
   }
 
-  private createBatch(key: string, kit: MeshKit): Batch {
+  private createBatch(key: string, kit: MeshKit, material: THREE.Material = this.opaqueMaterial): Batch {
     const opaqueTeam = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 3), 3);
     const stealthTeam = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 3), 3);
     const geometry = geometryForTier(kit, this.lodTier);
-    const opaque = makeInstanced(geometry, this.opaqueMaterial, opaqueTeam);
+    const opaque = makeInstanced(geometry, material, opaqueTeam);
     const stealth = makeInstanced(geometry, this.stealthMaterial, stealthTeam);
     opaque.visible = false;
     stealth.visible = false;
@@ -391,6 +442,7 @@ export class IsometricRenderer {
       stealth,
       opaqueTeam,
       stealthTeam,
+      material,
       trianglesClose: geometryTriangleCount(kit.close),
       trianglesCombat: geometryTriangleCount(kit.combat),
       trianglesStrategic: geometryTriangleCount(kit.strategic),
@@ -511,10 +563,20 @@ export class IsometricRenderer {
         this.catalog.buildingIdByTypeIndex[building.typeIndex] ?? this.catalog.buildings[building.typeIndex]?.id;
       if (buildingId === undefined) continue;
       const architecture = this.architectureForPlayer(building.owner);
-      const key = `${buildingId}::${architecture}`;
-      const batch = this.buildingBatches.get(key);
-      if (batch === undefined) continue;
       const def = this.catalog.buildings.find((b) => b.id === buildingId);
+      const progress = building.buildProgress / SCALE;
+      const hpRatio = building.hpMax > 0 ? building.hp / building.hpMax : 1;
+      const age1 = usesAge1BuildingVisual(buildingId, architecture);
+      let key = age1 ? `${buildingId}::age1` : `${buildingId}::${architecture}`;
+      if (progress < 1) {
+        key = age1ConstructionKey(progress < 0.34 ? "foundation" : "scaffold", def?.footprintW ?? 1, def?.footprintH ?? 1);
+      } else if (age1 && hpRatio < 0.4) {
+        key = age1DamagedKey(buildingId);
+      }
+      const fallbackKey = age1 ? `${buildingId}::age1` : `${buildingId}::${architecture}`;
+      const resolvedKey = this.buildingBatches.has(key) ? key : fallbackKey;
+      const batch = this.buildingBatches.get(resolvedKey);
+      if (batch === undefined) continue;
       const cx = building.tileX + (def?.footprintW ?? 1) * 0.5;
       const cz = building.tileY + (def?.footprintH ?? 1) * 0.5;
       this.dummy.position.set(cx, 0, cz);
@@ -522,9 +584,9 @@ export class IsometricRenderer {
       this.dummy.scale.set(1, 1, 1);
       this.dummy.updateMatrix();
       batch.opaque.setMatrixAt(batch.opaque.count, this.dummy.matrix);
-      const owners = buildingOwners.get(key) ?? [];
+      const owners = buildingOwners.get(resolvedKey) ?? [];
       owners.push(building.owner);
-      buildingOwners.set(key, owners);
+      buildingOwners.set(resolvedKey, owners);
       batch.opaque.count += 1;
     }
     for (const [key, owners] of buildingOwners) {
@@ -620,6 +682,7 @@ export class IsometricRenderer {
   private estimateTextureVramMb(): number {
     const shadow = this.budget.shadowMapSize;
     const shadowBytes = shadow > 0 ? shadow * shadow * 4 : 0;
-    return (shadowBytes + this.age1Units.textureBytes) / (1024 * 1024);
+    const atlasBytes = this.age1Atlas !== null ? 1024 * 1024 * 4 : 0;
+    return (shadowBytes + atlasBytes + this.age1Units.textureBytes) / (1024 * 1024);
   }
 }

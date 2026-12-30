@@ -8,6 +8,7 @@ import { fxFromInt } from "../math/fixed";
 import { secondsFxToTicks } from "../pathing/fxUtil";
 import { SIM_TICK_HZ } from "../world/clock";
 import type { EconomySession } from "../world/session";
+import { wondersAllowed } from "../serialization/matchRules";
 import {
   bindModernSim,
   buildingDefAtSlot,
@@ -44,10 +45,11 @@ export function wonderCountdownSeconds(session: EconomySession, wonderId: string
 
 export function wondersEnabled(session: EconomySession): boolean {
   const toggles = session.registry.modes.lobby_settings.toggles;
-  if (typeof toggles === "object" && toggles !== null && "wonders" in toggles) {
-    return (toggles as { wonders?: unknown }).wonders !== false;
-  }
-  return true;
+  const dataDefault =
+    typeof toggles === "object" && toggles !== null && "wonders" in toggles
+      ? (toggles as { wonders?: unknown }).wonders !== false
+      : true;
+  return dataDefault && wondersAllowed(session.world);
 }
 
 function applyWonderHpBonus(session: EconomySession, owner: number): void {
