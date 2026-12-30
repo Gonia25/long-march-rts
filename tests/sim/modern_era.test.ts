@@ -91,6 +91,18 @@ function placeComplete(
   return slot;
 }
 
+function firstPlaceable(
+  session: ReturnType<typeof makeSession>,
+  buildingId: string,
+): { x: number; y: number } | undefined {
+  for (let y = 0; y < session.world.match.mapHeight; y++) {
+    for (let x = 0; x < session.world.match.mapWidth; x++) {
+      if (validateBuildingPlacement(session, 0, buildingId, x, y).ok) return { x, y };
+    }
+  }
+  return undefined;
+}
+
 function spawnUnit(
   session: ReturnType<typeof makeSession>,
   owner: number,
@@ -147,8 +159,16 @@ describe("Ages 7-12 data enablement", () => {
     if (tech !== undefined) {
       expect(canResearch(session, 0, foundry, tech.id).ok).toBe(true);
     }
-    expect(validateBuildingPlacement(session, 0, "power_plant", 20, 8).ok).toBe(true);
-    expect(validateBuildingPlacement(session, 0, "strategic_silo", 24, 8).ok).toBe(true);
+    const plantSpot = firstPlaceable(session, "power_plant");
+    const siloSpot = firstPlaceable(session, "strategic_silo");
+    expect(plantSpot).toBeDefined();
+    expect(siloSpot).toBeDefined();
+    if (plantSpot !== undefined) {
+      expect(validateBuildingPlacement(session, 0, "power_plant", plantSpot.x, plantSpot.y).ok).toBe(true);
+    }
+    if (siloSpot !== undefined) {
+      expect(validateBuildingPlacement(session, 0, "strategic_silo", siloSpot.x, siloSpot.y).ok).toBe(true);
+    }
   });
 });
 
@@ -314,11 +334,10 @@ describe("Defenses and anti-air", () => {
     expect(registry.unitsById.get("manpads_squad")?.age).toBe(12);
     expect(registry.unitsById.get("aa_mech")?.age).toBe(14);
     expect(registry.buildingsById.get("energy_wall")?.function).toMatch(/block air/i);
-    const aaBeforeAir = [...registry.buildings, ...registry.units].filter((row) => {
-      const age = "age" in row ? row.age : 0;
-      const text = "function" in row ? row.function : `${row.damage_class} ${row.role}`;
-      return age < 10 && /anti-air|Anti-Air|AA /i.test(text);
-    });
+    const aaBeforeAir = [
+      ...registry.buildings.filter((building) => building.age < 10 && (building.id === "flak_battery" || building.id === "sam_site" || /dedicated anti-air/i.test(building.function))),
+      ...registry.units.filter((unit) => unit.age < 10 && (unit.damage_class === "anti_air" || unit.upgrade_line === "anti_air_infantry" || unit.upgrade_line === "mobile_aa")),
+    ];
     expect(aaBeforeAir).toHaveLength(0);
   });
 

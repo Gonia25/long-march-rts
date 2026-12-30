@@ -170,8 +170,9 @@ function tryAirAttack(session: EconomySession, slot: number): boolean {
   if (target < 0) return false;
   const rangeSq = BigInt(unit.rangeTilesFx) * BigInt(unit.rangeTilesFx);
   if (session.world.buildings.alive[target] === 1 && (e.orderType[slot] ?? 0) === ORDER_ATTACK) {
-    const center = buildingCenterFx(session, target);
-    const dSq = fxDistSq(e.posX[slot] ?? 0, e.posY[slot] ?? 0, center.x, center.y);
+    const bx = fxFromInt(session.world.buildings.tileX[target] ?? 0);
+    const by = fxFromInt(session.world.buildings.tileY[target] ?? 0);
+    const dSq = fxDistSq(e.posX[slot] ?? 0, e.posY[slot] ?? 0, bx, by);
     if (dSq <= rangeSq) {
       applyAirDamage(session, slot, target, true);
       return true;
