@@ -32,6 +32,10 @@ import { stepAirUnits, stepNavalUnits } from "./systems/airNaval";
 import { stepWonders } from "./systems/wonders";
 import { processTributeCommands, stepLobbyMatchRules } from "./serialization/matchRules";
 import { syncSessionQueuesToMatch, type EconomySession } from "./world/session";
+import { attachAntiquity, markEconomyAttached, stepMorale, syncResearchedFromSets } from "./systems/morale";
+import { stepHeroes } from "./systems/heroes";
+import { stepMercenaries } from "./systems/mercenaries";
+import { tryGetCombatPathing } from "./pathing/session";
 
 export const SIM_STEP_ORDER = [
   "ai",
@@ -72,14 +76,23 @@ export function issueAiCommands(
 }
 
 export function stepMatch(session: EconomySession, options: StepMatchOptions): void {
+  if (tryGetCombatPathing(session.world) !== undefined) {
+    attachAntiquity(session.world, session.registry);
+    markEconomyAttached(session.world);
+  }
   issueAiCommands(session.world, options.aiMode, options.difficulty ?? "normal");
   processTributeCommands(session);
   stepGather(session);
   stepProduction(session);
+  if (tryGetCombatPathing(session.world) !== undefined) stepMercenaries(session.world);
   stepTech(session);
   stepAgeUp(session);
   bindModernSim(session);
   stepPowerGrid(session);
+  if (tryGetCombatPathing(session.world) !== undefined) {
+    syncResearchedFromSets(session.world, session.researched);
+    stepMorale(session.world);
+  }
   stepAttackMove(session.world);
   stepPathing(session.world);
   stepAirUnits(session);
@@ -88,6 +101,10 @@ export function stepMatch(session: EconomySession, options: StepMatchOptions): v
   stepStealthAndFog(session.world);
   applyPowerGridDetection(session);
   stepWonders(session);
+  if (tryGetCombatPathing(session.world) !== undefined) {
+    stepHeroes(session.world);
+    stepMercenaries(session.world);
+  }
   stepVictory(session);
   stepLobbyMatchRules(session);
   syncSessionQueuesToMatch(session);

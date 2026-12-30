@@ -30,6 +30,14 @@ import {
 } from "../pathing/session";
 import type { ContentCombatStats } from "../pathing/rules";
 import { breakStealth } from "./stealth";
+import { applyMoraleToDamage } from "./morale";
+import {
+  antiquityAttackFactorFx,
+  antiquityIncomingFactorFx,
+  applyHeroShield,
+  noteHeroStrike,
+} from "./heroes";
+import { handleMercenaryStrike } from "./mercenaries";
 
 function wrapAngle(delta: Fixed): Fixed {
   let d = delta | 0;
@@ -128,8 +136,16 @@ export function computeDamage(
     dmg = fxMul(dmg, fxAdd(fxFromInt(1), session.rules.ramCharge.firstHitBonusFx));
   }
 
+  dmg = fxMul(dmg, antiquityAttackFactorFx(session.world, attacker, target, targetIsBuilding));
+  if (!targetIsBuilding) {
+    dmg = fxMul(dmg, antiquityIncomingFactorFx(session.world, target, attacker));
+  }
+
   const rounded = fxRoundToInt(dmg);
-  return rounded < 0 ? 0 : rounded;
+  const raw = rounded < 0 ? 0 : rounded;
+  if (targetIsBuilding) return raw;
+  const shielded = applyHeroShield(session.world, target, raw);
+  return applyMoraleToDamage(session.world, target, shielded);
 }
 
 function applyKnockback(session: CombatPathingSession, attacker: number, target: number): void {
@@ -210,6 +226,11 @@ function fireAtUnit(session: CombatPathingSession, attacker: number, target: num
   const e = session.world.entities;
   const stats = session.statsForSlot(attacker);
   if (stats === undefined) return;
+  if (handleMercenaryStrike(session.world, attacker, target, false)) {
+    markCombat(session, attacker);
+    markCombat(session, target);
+    return;
+  }
   const dmg = computeDamage(session, attacker, target, false);
   e.hp[target] = (e.hp[target] ?? 0) - dmg;
   e.facing[attacker] = fxAtan2(fxSub(e.posY[target] ?? 0, e.posY[attacker] ?? 0), fxSub(e.posX[target] ?? 0, e.posX[attacker] ?? 0));
@@ -226,11 +247,16 @@ function fireAtUnit(session: CombatPathingSession, attacker: number, target: num
     killUnit(session, target);
     if (stats.damageClass === "assassin_blade") applyTwinStrike(session, attacker, target);
   }
+  noteHeroStrike(session.world, attacker, target, killed);
 }
 
 function fireAtBuilding(session: CombatPathingSession, attacker: number, target: number): void {
   const stats = session.statsForSlot(attacker);
   if (stats === undefined) return;
+  if (handleMercenaryStrike(session.world, attacker, target, true)) {
+    markCombat(session, attacker);
+    return;
+  }
   const dmg = computeDamage(session, attacker, target, true);
   const b = session.world.buildings;
   b.hp[target] = (b.hp[target] ?? 0) - dmg;
@@ -241,6 +267,7 @@ function fireAtBuilding(session: CombatPathingSession, attacker: number, target:
   if ((b.hp[target] ?? 0) <= 0) {
     b.alive[target] = 0;
   }
+  noteHeroStrike(session.world, attacker, target, (b.hp[target] ?? 0) <= 0);
 }
 
 /** Resolve attacks, cooldowns, deaths, ram charges, and stealth breaks. */

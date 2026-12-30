@@ -12,6 +12,7 @@ import {
   type CombatPathingSession,
 } from "../pathing/session";
 import { radarDetectRadiusFx } from "./powerGrid";
+import { keenWatchActive } from "./mercenaries";
 
 function stampCircle(
   session: CombatPathingSession,
@@ -88,7 +89,7 @@ export function stepFog(world: SimWorld): void {
     }
     stampCircle(session, fog, e.posX[slot] ?? 0, e.posY[slot] ?? 0, vision, FOG_VISIBLE, "fog");
     let detect = stats.detectionFx;
-    if (session.keenWatch && detect > 0) {
+    if ((session.keenWatch || keenWatchActive(world, owner)) && detect > 0) {
       detect = detect + session.rules.keenWatchBonusFx;
     }
     if (detect > 0) {
@@ -111,7 +112,7 @@ export function stepFog(world: SimWorld): void {
     let detect = stats.detectionFx;
     const radarRadius = radarDetectRadiusFx(world, owner, stats.id);
     if (radarRadius !== undefined) detect = radarRadius;
-    if (session.keenWatch && detect > 0) {
+    if ((session.keenWatch || keenWatchActive(world, owner)) && detect > 0) {
       detect = detect + session.rules.keenWatchBonusFx;
     }
     if (detect > 0) stampCircle(session, det, center.x, center.y, detect, 1, "detect");
