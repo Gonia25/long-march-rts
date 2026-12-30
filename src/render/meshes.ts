@@ -5,6 +5,7 @@
  */
 
 import * as THREE from "three";
+import { buildAge1BuildingKit, usesAge1BuildingVisual } from "./age1/index";
 import { TEAM_COLOR_COVERAGE_TARGET } from "./teamColors";
 import type { ArchitectureSetId, LodTier, RenderCatalog } from "./types";
 
@@ -327,6 +328,9 @@ export function buildBuildingMesh(
   footprintH: number,
   architecture: ArchitectureSetId,
 ): MeshKit {
+  if (usesAge1BuildingVisual(buildingId, architecture)) {
+    return buildAge1BuildingKit(buildingId, footprintW, footprintH, "complete");
+  }
   const palette = architecturePalette(architecture);
   const w = footprintW * 0.92;
   const d = footprintH * 0.92;
