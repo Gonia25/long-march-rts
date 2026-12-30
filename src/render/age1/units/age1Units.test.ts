@@ -65,9 +65,64 @@ describe("Age 1 units and VAT animation", () => {
         carryAmount: 0,
         animBits: 0,
         hp: 40,
+        movingHint: true,
+      }),
+    ).toBe(Age1Clip.Walk);
+    expect(
+      selectAge1Clip({
+        unitId: "civilian",
+        orderType: 10,
+        carryResource: 2,
+        carryAmount: 0,
+        animBits: 0,
+        hp: 40,
         movingHint: false,
       }),
     ).toBe(Age1Clip.Chop);
+    expect(
+      selectAge1Clip({
+        unitId: "civilian",
+        orderType: 10,
+        carryResource: 3,
+        carryAmount: 0,
+        animBits: 0,
+        hp: 40,
+        movingHint: false,
+      }),
+    ).toBe(Age1Clip.Mine);
+    expect(
+      selectAge1Clip({
+        unitId: "civilian",
+        orderType: 10,
+        carryResource: 0,
+        carryAmount: 0,
+        animBits: 0,
+        hp: 40,
+        movingHint: false,
+      }),
+    ).toBe(Age1Clip.Gather);
+    expect(
+      selectAge1Clip({
+        unitId: "civilian",
+        orderType: 11,
+        carryResource: -1,
+        carryAmount: 0,
+        animBits: 0,
+        hp: 40,
+        movingHint: true,
+      }),
+    ).toBe(Age1Clip.Walk);
+    expect(
+      selectAge1Clip({
+        unitId: "civilian",
+        orderType: 11,
+        carryResource: -1,
+        carryAmount: 0,
+        animBits: 0,
+        hp: 40,
+        movingHint: false,
+      }),
+    ).toBe(Age1Clip.Build);
     expect(
       selectAge1Clip({
         unitId: "civilian",
@@ -129,7 +184,8 @@ describe("Age 1 units and VAT animation", () => {
       hp: civilian.hp,
     });
     world.entities.orderType[slot] = 10;
-    world.match.carryResource[slot] = 2;
+    world.match.carryResource[slot] = -1;
+    world.match.lastResource[slot] = 2;
     world.match.carryAmount[slot] = 7;
     world.match.movedThisTick[slot] = 1;
     const packed = packEntityAnimWord(world, slot);

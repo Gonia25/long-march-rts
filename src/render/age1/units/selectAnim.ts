@@ -1,6 +1,7 @@
 /**
  * Picks an Age 1 animation clip from snapshot presentation fields.
- * Reads sim-derived state only: orders, carry, motion, combat cooldown, HP.
+ * Civilians walk to a site, then chop / mine / gather / build. Clips follow
+ * sim orders and motion; they never pick a random action.
  */
 
 import { ANIM_BIT_ATTACKING, ANIM_BIT_HIT, ANIM_BIT_MOVING } from "./animState";
@@ -17,6 +18,8 @@ export const ORDER_DROPOFF = 12;
 export const ORDER_POPULATE = 13;
 export const ORDER_SEEK_LAST = 14;
 
+const FOOD = 0;
+const WATER = 1;
 const WOOD = 2;
 const STONE = 3;
 const GOLD = 4;
@@ -40,6 +43,17 @@ export function isAge1Wildlife(unitId: string): boolean {
   return unitId === "deer" || unitId === "boar" || unitId === "wolf";
 }
 
+function isWorker(unitId: string): boolean {
+  return unitId === "civilian" || unitId === "hearth_shaman";
+}
+
+function workClipForResource(resource: number): Age1Clip {
+  if (resource === WOOD) return Age1Clip.Chop;
+  if (resource === STONE || resource === GOLD || resource === COPPER) return Age1Clip.Mine;
+  if (resource === FOOD || resource === WATER) return Age1Clip.Gather;
+  return Age1Clip.Gather;
+}
+
 export function selectAge1Clip(input: AnimSelectInput): Age1Clip {
   if (input.hp <= 0) return Age1Clip.Death;
   if ((input.animBits & ANIM_BIT_HIT) !== 0) return Age1Clip.Hit;
@@ -54,21 +68,19 @@ export function selectAge1Clip(input: AnimSelectInput): Age1Clip {
     return isAge1Thrower(input.unitId) ? Age1Clip.AttackThrow : Age1Clip.AttackMelee;
   }
 
-  if (input.unitId === "civilian" || input.unitId === "hearth_shaman") {
-    if (input.orderType === ORDER_BUILD && !moving) return Age1Clip.Build;
-    if (input.orderType === ORDER_GATHER && !moving) {
-      const res = input.carryResource >= 0 ? input.carryResource : WOOD;
-      if (res === WOOD) return Age1Clip.Chop;
-      if (res === STONE || res === GOLD || res === COPPER) return Age1Clip.Mine;
-      return Age1Clip.Gather;
+  if (isWorker(input.unitId)) {
+    if (input.orderType === ORDER_BUILD) return moving ? Age1Clip.Walk : Age1Clip.Build;
+    if (input.orderType === ORDER_GATHER || input.orderType === ORDER_SEEK_LAST) {
+      if (moving) return input.carryAmount > 0 ? Age1Clip.Carry : Age1Clip.Walk;
+      return workClipForResource(input.carryResource);
     }
+    if (input.orderType === ORDER_DROPOFF) return moving ? Age1Clip.Carry : Age1Clip.Idle;
+    if (input.orderType === ORDER_POPULATE) return moving ? Age1Clip.Walk : Age1Clip.Idle;
   }
 
   if (moving) {
     if (input.carryAmount > 0) return Age1Clip.Carry;
-    if (input.unitId === "trail_scout" || input.unitId === "hero_a1" || isAge1Wildlife(input.unitId)) {
-      return Age1Clip.Run;
-    }
+    if (input.unitId === "trail_scout" || input.unitId === "hero_a1") return Age1Clip.Run;
     return Age1Clip.Walk;
   }
 

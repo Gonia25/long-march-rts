@@ -19,7 +19,9 @@ export interface PackedEntityAnim {
 export function packEntityAnimWord(world: SimWorld, slot: number): number {
   const orderType = world.entities.orderType[slot] ?? 0;
   const carryResRaw = world.match.carryResource[slot] ?? -1;
-  const carryResource = carryResRaw < 0 ? 255 : Math.min(254, carryResRaw);
+  const lastResRaw = world.match.lastResource[slot] ?? -1;
+  const workResRaw = carryResRaw >= 0 ? carryResRaw : lastResRaw;
+  const carryResource = workResRaw < 0 ? 255 : Math.min(254, workResRaw);
   const carryAmount = Math.max(0, Math.min(255, world.match.carryAmount[slot] ?? 0));
   let animBits = 0;
   if ((world.match.movedThisTick[slot] ?? 0) !== 0) animBits |= ANIM_BIT_MOVING;
