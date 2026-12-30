@@ -121,6 +121,33 @@ function extractGeometry(root: THREE.Object3D, pine: boolean): THREE.BufferGeome
   return merge(parts);
 }
 
+function shadeCanopy(geometry: THREE.BufferGeometry, pine: boolean): THREE.BufferGeometry {
+  const pos = geometry.getAttribute("position");
+  const col = geometry.getAttribute("color");
+  if (pos === undefined || col === undefined) return geometry;
+  geometry.computeBoundingBox();
+  const minY = geometry.boundingBox?.min.y ?? 0;
+  const maxY = geometry.boundingBox?.max.y ?? 1;
+  const span = Math.max(0.001, maxY - minY);
+  const dark = pine ? PINE_DARK : LEAF_DARK;
+  const lit = pine ? new THREE.Color(0x6bb85a) : new THREE.Color(0x9ad45e);
+  for (let i = 0; i < pos.count; i++) {
+    const yn = (pos.getY(i) - minY) / span;
+    if (yn < 0.28) continue;
+    const t = Math.min(1, (yn - 0.28) / 0.72);
+    const src = t > 0.62 ? lit : dark;
+    const mix = 0.35 + t * 0.4;
+    col.setXYZ(
+      i,
+      col.getX(i) * (1 - mix) + src.r * mix,
+      col.getY(i) * (1 - mix) + src.g * mix,
+      col.getZ(i) * (1 - mix) + src.b * mix,
+    );
+  }
+  col.needsUpdate = true;
+  return geometry;
+}
+
 function normalizeTree(geometry: THREE.BufferGeometry, targetHeight: number): THREE.BufferGeometry {
   geometry.computeBoundingBox();
   const box = geometry.boundingBox;
@@ -170,7 +197,7 @@ async function simplifyCombat(geometry: THREE.BufferGeometry, keepRatio: number)
 
 async function loadGeometry(loader: GLTFLoader, fileName: string, pine: boolean, height: number): Promise<THREE.BufferGeometry> {
   const gltf = await loader.loadAsync(assetUrl(fileName));
-  return normalizeTree(extractGeometry(gltf.scene, pine), height);
+  return shadeCanopy(normalizeTree(extractGeometry(gltf.scene, pine), height), pine);
 }
 
 export async function loadLeafyTreeKit(): Promise<FoliageKit> {

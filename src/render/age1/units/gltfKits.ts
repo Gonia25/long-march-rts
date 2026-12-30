@@ -29,8 +29,8 @@ interface KitSpec {
 const BASE = `${import.meta.env.BASE_URL}assets/age1/units/`;
 
 const SPECS: readonly KitSpec[] = [
-  { visualId: "civilian", url: "civilian_m.glb", height: 1.32, tool: "axe", fur: 0x7a5434, hide: 0xc4a06a },
-  { visualId: "civilian_f", url: "civilian_f.glb", height: 1.26, tool: "basket", fur: 0x8a623c, hide: 0xc8a872 },
+  { visualId: "civilian", url: "civilian_m.glb", height: 1.32, tool: "axe", fur: 0x6a4630, hide: 0xb08958 },
+  { visualId: "civilian_f", url: "civilian_f.glb", height: 1.26, tool: "basket", fur: 0x7a5438, hide: 0xb89260 },
   { visualId: "clubman", url: "warrior_m.glb", height: 1.28, tool: "club", fur: 0x5a3a28, hide: 0x6a4030, scaleBoost: 1.04 },
   { visualId: "rock_slinger", url: "civilian_m.glb", height: 1.2, tool: "basket", fur: 0x6d7c68, hide: 0x8a7050 },
   { visualId: "trail_scout", url: "warrior_m.glb", height: 1.24, tool: "spear", fur: 0x3f5a3a, hide: 0x5a4a32 },
@@ -106,10 +106,10 @@ function restyleMesh(mesh: THREE.Mesh, spec: KitSpec): void {
     if (spec.animal !== true && (name.includes("texture") || name.length === 0)) {
       if (yn > 0.86) c = hair;
       else if (yn > 0.74) c = skin;
-      else if (yn < 0.38) c = hide;
+      else if (yn < 0.42) c = hide;
       else {
         c = fur;
-        mask = yn > 0.5 && yn < 0.6 ? 1 : 0;
+        mask = yn > 0.48 && yn < 0.58 ? 1 : 0;
       }
     }
     if (spec.animal !== true && name.includes("shirt") && yn > 0.5 && yn < 0.62) mask = 1;
