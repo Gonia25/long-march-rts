@@ -47,18 +47,20 @@ export function createPortrait(doc: Document, typeId: string, title: string): SV
   const fur = military ? "#6a4a32" : "#8a6a42";
   const band = military ? "#8a3b22" : "#2f6bff";
   return wrap(doc, title, 72, [
-    svgEl(doc, "rect", { x: "2", y: "2", width: "60", height: "60", rx: "6", fill: "#2a1c12", stroke: "#c4a46a", "stroke-width": "2" }),
-    svgEl(doc, "ellipse", { cx: "32", cy: "58", rx: "22", ry: "8", fill: "#1a120c" }),
-    svgEl(doc, "path", { d: "M14 58c2-18 10-24 18-24s16 6 18 24", fill: fur }),
-    svgEl(doc, "path", { d: "M18 42c6 4 22 4 28 0", fill: "none", stroke: band, "stroke-width": "3.2" }),
-    svgEl(doc, "circle", { cx: "32", cy: "26", r: "12", fill: "#e8c4a0" }),
-    svgEl(doc, "path", { d: "M20 24c2-12 8-16 12-16s10 4 12 16c-4-4-8-5-12-5s-8 1-12 5z", fill: "#3a2414" }),
-    svgEl(doc, "circle", { cx: "27", cy: "26", r: "1.5", fill: "#2a1c12" }),
-    svgEl(doc, "circle", { cx: "37", cy: "26", r: "1.5", fill: "#2a1c12" }),
-    svgEl(doc, "path", { d: "M28 32c2 2 6 2 8 0", fill: "none", stroke: "#8a5a34", "stroke-width": "1.4" }),
+    svgEl(doc, "rect", { x: "1", y: "1", width: "62", height: "62", rx: "5", fill: "#3a2414", stroke: "#e8d2a0", "stroke-width": "2.4" }),
+    svgEl(doc, "rect", { x: "5", y: "5", width: "54", height: "54", rx: "3", fill: "#2a1c12", stroke: "#6a4a2c", "stroke-width": "1.4" }),
+    svgEl(doc, "ellipse", { cx: "32", cy: "56", rx: "20", ry: "7", fill: "#1a120c" }),
+    svgEl(doc, "path", { d: "M13 56c2-18 10-24 19-24s17 6 19 24", fill: fur }),
+    svgEl(doc, "path", { d: "M16 40c7 5 25 5 32 0", fill: "none", stroke: band, "stroke-width": "3.4" }),
+    svgEl(doc, "circle", { cx: "32", cy: "25", r: "12.5", fill: "#e8c4a0" }),
+    svgEl(doc, "path", { d: "M20 23c1-11 7-16 12-16s11 5 12 16c-3-3-7-5-12-5s-9 2-12 5z", fill: "#3a2414" }),
+    svgEl(doc, "path", { d: "M24 34c3 6 13 6 16 0", fill: "#c4a070" }),
+    svgEl(doc, "circle", { cx: "27", cy: "25", r: "1.6", fill: "#2a1c12" }),
+    svgEl(doc, "circle", { cx: "37", cy: "25", r: "1.6", fill: "#2a1c12" }),
+    svgEl(doc, "path", { d: "M28 31c2 1.6 6 1.6 8 0", fill: "none", stroke: "#8a5a34", "stroke-width": "1.4" }),
     military
-      ? svgEl(doc, "path", { d: "M46 18 L52 40 L44 36 Z", fill: "#c8ced6" })
-      : svgEl(doc, "rect", { x: "44", y: "34", width: "10", height: "4", rx: "1", fill: "#7a5230" }),
+      ? svgEl(doc, "path", { d: "M46 16 L53 40 L44 36 Z", fill: "#c8ced6" })
+      : svgEl(doc, "path", { d: "M44 30 L54 28 L52 40 L43 38 Z", fill: "#7a5230" }),
   ]);
 }
 

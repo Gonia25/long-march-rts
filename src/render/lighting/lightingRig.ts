@@ -15,35 +15,35 @@ export class LightingRig {
   readonly sun: THREE.DirectionalLight;
   readonly hemi: THREE.HemisphereLight;
   readonly fill: THREE.DirectionalLight;
-  readonly sunDirection = new THREE.Vector3(0.46, 0.78, 0.32).normalize();
+  readonly sunDirection = new THREE.Vector3(0.74, 0.46, 0.38).normalize();
 
   constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer | null, options: LightingRigOptions) {
-    scene.background = new THREE.Color(0xc4b89a);
+    scene.background = new THREE.Color(0xd8c09a);
     if (options.quality !== "low") {
-      scene.fog = new THREE.FogExp2(0xcbbfa6, 0.0062);
+      scene.fog = new THREE.FogExp2(0xd4b48a, 0.0074);
     }
 
-    this.hemi = new THREE.HemisphereLight(0xffe2b8, 0x3f4e2c, 0.58);
+    this.hemi = new THREE.HemisphereLight(0xffd2a0, 0x2a3318, 0.46);
     scene.add(this.hemi);
 
-    this.sun = new THREE.DirectionalLight(0xffd29a, 1.85);
+    this.sun = new THREE.DirectionalLight(0xffc078, 2.12);
     this.sun.castShadow = options.shadowMapSize > 0;
     this.sun.shadow.mapSize.set(Math.max(1, options.shadowMapSize), Math.max(1, options.shadowMapSize));
-    this.sun.shadow.bias = -0.00035;
-    this.sun.shadow.normalBias = 0.035;
-    this.sun.shadow.radius = options.quality === "high" ? 2.4 : 1.4;
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.04;
+    this.sun.shadow.radius = options.quality === "high" ? 2.8 : 1.6;
     this.sun.shadow.camera.near = 1;
     this.sun.shadow.camera.far = 220;
     scene.add(this.sun);
     scene.add(this.sun.target);
 
-    this.fill = new THREE.DirectionalLight(0xc5d4e8, 0.28);
+    this.fill = new THREE.DirectionalLight(0xd8c8b0, 0.18);
     this.fill.position.set(-30, 24, -18);
     scene.add(this.fill);
 
     if (renderer !== null) {
       renderer.toneMapping = options.quality === "low" ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.18;
+      renderer.toneMappingExposure = 1.08;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.shadowMap.enabled = options.shadowMapSize > 0;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
