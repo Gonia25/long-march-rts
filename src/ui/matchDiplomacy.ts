@@ -19,7 +19,22 @@ export function mountMatchDiplomacy(
   const bar = document.createElement("div");
   bar.dataset.testid = "match-diplomacy";
   bar.style.cssText =
-    "position:absolute;left:0.5rem;bottom:0.5rem;z-index:7;display:flex;flex-wrap:wrap;gap:0.35rem;pointer-events:auto;max-width:70%;";
+    "position:absolute;right:0.5rem;top:3.4rem;left:auto;bottom:auto;z-index:7;display:flex;flex-direction:column;align-items:flex-end;gap:0.35rem;pointer-events:none;max-width:min(22rem,46vw);";
+
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.dataset.testid = "match-diplomacy-toggle";
+  toggle.textContent = "Diplomacy";
+  toggle.style.pointerEvents = "auto";
+
+  const panel = document.createElement("div");
+  panel.dataset.testid = "match-diplomacy-panel";
+  panel.style.cssText =
+    "display:none;flex-wrap:wrap;gap:0.35rem;justify-content:flex-end;pointer-events:auto;background:rgba(0,0,0,0.55);padding:0.35rem;";
+  toggle.addEventListener("click", () => {
+    panel.style.display = panel.style.display === "none" ? "flex" : "none";
+  });
+  bar.append(toggle);
 
   const target = document.createElement("select");
   target.dataset.testid = "tribute-target";
@@ -50,11 +65,11 @@ export function mountMatchDiplomacy(
         stance: { playerId: Number(target.value || "1"), stance: stance.value },
       });
     });
-    bar.append(stance, apply);
+    panel.append(stance, apply);
   }
 
   if (lobby.tribute) {
-    bar.append(target);
+    panel.append(target);
     for (let r = 0; r < registry.resources.types.length; r++) {
       const res = registry.resources.types[r];
       if (res === undefined) continue;
@@ -73,10 +88,11 @@ export function mountMatchDiplomacy(
           },
         });
       });
-      bar.append(btn);
+      panel.append(btn);
     }
   }
 
+  bar.append(panel);
   root.append(bar);
   return bar;
 }
