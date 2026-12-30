@@ -1,0 +1,739 @@
+/**
+ * Era III–IV combined-arms AI: Power Plant budgeting, Anti-Tank / Anti-Air
+ * counter ratios, Radar / SAM placement, and naval / air strike coordination.
+ *
+ * Gameplay numbers are parsed from `/data/*.json` text and numeric fields.
+ * Commands use Fog-of-War perception only. Integer / Fixed 16.16 math only.
+ */
+
+import type { BuildingDef, TechnologyDef, UnitDef } from "../data/schema";
+import { FX_ONE, fxFromJsonNumber, type Fixed } from "../math/fixed";
+import type { PlayerCommand } from "../types";
+import {
+  buildingByTypeIndex,
+  buildingTypeIndex,
+  canAfford,
+  latestLineUnit,
+  unitByTypeIndex,
+} from "./content";
+import { cmdTick, pushCommand, tileCenter } from "./commands";
+import { parseFootprint } from "./parseData";
+import { difficultyFromUnknown } from "./parseData";
+import { perceiveWorld } from "./perception";
+import { getAIRuntime } from "./runtime";
+import type { AIDifficulty, DirectorContext, ScoutedEnemy } from "./types";
+
+/** Percent notation denominator used when data writes `+N%`. */
+const PERCENT_DENOM = 100;
+
+const POWER_SUPPLY_RE = /Generates\s+\+(\d+)\s+Grid Power/i;
+const POWER_FUSION_RE = /Fusion\s+\(\+(\d+)\)/i;
+const POWER_ANTIMATTER_RE = /Antimatter\s+\(\+(\d+)\)/i;
+const POWER_DEMAND_RE = /Requires\s+(\d+)\s+(?:Grid\s+)?Power/i;
+const RADAR_DETECT_RE = /(\d+)\s*-?\s*tile Stealth Detection/i;
+const FLAK_RANGE_RE = /(\d+(?:\.\d+)?)t range/i;
+const PLANT_OUTPUT_PCT_RE = /\+(\d+)%\s+(?:Power Plant output|Power output|output)/i;
+const CIV_GRID_PCT_RE = /Power Plants generate\s+\+(\d+)% extra Grid Power/i;
+const HANGAR_SLOTS_RE = /(\d+)\s+hangar slots/i;
+
+export interface PowerBudget {
+  readonly supply: number;
+  readonly demand: number;
+  readonly surplus: number;
+  readonly lowPower: boolean;
+  readonly plantCount: number;
+  readonly plantOutput: number;
+}
+
+export interface CounterRatio {
+  readonly threatCount: number;
+  readonly counterCount: number;
+  readonly deficit: number;
+}
+
+function parseIntField(text: string, re: RegExp): number | undefined {
+  const match = re.exec(text);
+  if (match === null || match[1] === undefined) return undefined;
+  return Number.parseInt(match[1], 10);
+}
+
+export function parsePowerSupplyFromFunction(functionText: string): number {
+  return parseIntField(functionText, POWER_SUPPLY_RE) ?? 0;
+}
+
+export function parseFusionOutputFromFunction(functionText: string): number {
+  return parseIntField(functionText, POWER_FUSION_RE) ?? 0;
+}
+
+export function parseAntimatterOutputFromFunction(functionText: string): number {
+  return parseIntField(functionText, POWER_ANTIMATTER_RE) ?? 0;
+}
+
+export function parsePowerDemandFromFunction(functionText: string): number {
+  return parseIntField(functionText, POWER_DEMAND_RE) ?? 0;
+}
+
+export function parseRadarDetectionTiles(functionText: string): number {
+  return parseIntField(functionText, RADAR_DETECT_RE) ?? 0;
+}
+
+export function parseFlakRangeTilesFx(functionText: string): Fixed {
+  const match = FLAK_RANGE_RE.exec(functionText);
+  if (match === null || match[1] === undefined) return 0;
+  return fxFromJsonNumber(Number.parseFloat(match[1]));
+}
+
+export function parseHangarSlots(functionText: string): number {
+  return parseIntField(functionText, HANGAR_SLOTS_RE) ?? 0;
+}
+
+export function parsePlantOutputBonusPct(effect: string): number {
+  return parseIntField(effect, PLANT_OUTPUT_PCT_RE) ?? 0;
+}
+
+export function parseCivGridBonusPct(signaturePerk: string): number {
+  return parseIntField(signaturePerk, CIV_GRID_PCT_RE) ?? 0;
+}
+
+function applyPercentBonus(base: number, pct: number): number {
+  if (pct === 0) return base;
+  return Math.trunc((base * (PERCENT_DENOM + pct)) / PERCENT_DENOM);
+}
+
+function buildingComplete(ctx: DirectorContext, slot: number): boolean {
+  if ((ctx.runtime.completedBuildings[slot] ?? 0) === 1) return true;
+  return (ctx.world.buildings.buildProgress[slot] ?? 0) >= FX_ONE;
+}
+
+function ownBuildingSlots(ctx: DirectorContext, buildingId: string, completedOnly: boolean): number[] {
+  const typeIndex = buildingTypeIndex(ctx.runtime.registry, buildingId);
+  const out: number[] = [];
+  for (const slot of ctx.perception.ownBuildings) {
+    if ((ctx.world.buildings.typeIndex[slot] ?? 0) !== typeIndex) continue;
+    if (completedOnly && !buildingComplete(ctx, slot)) continue;
+    out.push(slot);
+  }
+  return out;
+}
+
+function countOwnBuildings(ctx: DirectorContext, buildingId: string, completedOnly: boolean): number {
+  return ownBuildingSlots(ctx, buildingId, completedOnly).length;
+}
+
+function homeBaseSlot(ctx: DirectorContext): number | undefined {
+  return ownBuildingSlots(ctx, "home_base", false)[0];
+}
+
+function homeTile(ctx: DirectorContext): { x: number; y: number } {
+  const home = homeBaseSlot(ctx);
+  if (home === undefined) return { x: 0, y: 0 };
+  return {
+    x: ctx.world.buildings.tileX[home] ?? 0,
+    y: ctx.world.buildings.tileY[home] ?? 0,
+  };
+}
+
+function currentEraIndex(ctx: DirectorContext): number {
+  return ctx.runtime.registry.agesById.get(ctx.perception.age)?.era_index ?? 0;
+}
+
+function modernEraMinIndex(ctx: DirectorContext): number {
+  const powderAge = ctx.runtime.registry.agesById.get(7);
+  if (powderAge !== undefined) return powderAge.era_index;
+  const powder = ctx.runtime.registry.ages.find((age) => /Powder/.test(age.era));
+  if (powder !== undefined) return powder.era_index;
+  throw new Error("ages.json is missing Era III: Powder & Sail");
+}
+
+function plantBuilding(ctx: DirectorContext): BuildingDef | undefined {
+  return ctx.runtime.registry.buildingsById.get("power_plant");
+}
+
+function researched(ctx: DirectorContext): Set<string> {
+  return ctx.runtime.researchedTechs[ctx.playerId] ?? new Set<string>();
+}
+
+function plantOutputForAge(ctx: DirectorContext, plant: BuildingDef): number {
+  const output = parsePowerSupplyFromFunction(plant.function);
+  const techs = researched(ctx);
+  let pct = 0;
+  for (const tech of ctx.runtime.registry.technologies) {
+    if (!techs.has(tech.id)) continue;
+    if (tech.building_id !== plant.id) continue;
+    pct += parsePlantOutputBonusPct(tech.effect);
+  }
+  const civ = ctx.runtime.registry.civilizations[ctx.world.players.civIndex[ctx.playerId] ?? 0];
+  if (civ !== undefined) pct += parseCivGridBonusPct(civ.signature_perk);
+  return applyPercentBonus(output, pct);
+}
+
+export function computePowerBudget(ctx: DirectorContext): PowerBudget {
+  const plant = plantBuilding(ctx);
+  const plantOutput = plant === undefined ? 0 : plantOutputForAge(ctx, plant);
+  const plantSlots = plant === undefined ? [] : ownBuildingSlots(ctx, plant.id, true);
+  const supply = plantSlots.length * plantOutput;
+  let demand = 0;
+  for (const slot of ctx.perception.ownBuildings) {
+    if (!buildingComplete(ctx, slot)) continue;
+    const def = buildingByTypeIndex(ctx.runtime.registry, ctx.world.buildings.typeIndex[slot] ?? 0);
+    if (def === undefined) continue;
+    demand += parsePowerDemandFromFunction(def.function);
+  }
+  const surplus = supply - demand;
+  return {
+    supply,
+    demand,
+    surplus,
+    lowPower: demand > supply,
+    plantCount: plantSlots.length,
+    plantOutput,
+  };
+}
+
+export function isLowPower(ctx: DirectorContext): boolean {
+  return computePowerBudget(ctx).lowPower;
+}
+
+function occupiedTiles(ctx: DirectorContext): Set<string> {
+  const occupied = new Set<string>();
+  const registry = ctx.runtime.registry;
+  for (let slot = 0; slot < ctx.world.buildings.count; slot++) {
+    if (ctx.world.buildings.alive[slot] !== 1) continue;
+    const def = buildingByTypeIndex(registry, ctx.world.buildings.typeIndex[slot] ?? 0);
+    const footprint = def === undefined ? { w: 1, h: 1 } : parseFootprint(def.footprint);
+    const x0 = ctx.world.buildings.tileX[slot] ?? 0;
+    const y0 = ctx.world.buildings.tileY[slot] ?? 0;
+    for (let y = 0; y < footprint.h; y++) {
+      for (let x = 0; x < footprint.w; x++) {
+        occupied.add(`${x0 + x},${y0 + y}`);
+      }
+    }
+  }
+  return occupied;
+}
+
+function findBuildTile(
+  ctx: DirectorContext,
+  buildingId: string,
+  originX: number,
+  originY: number,
+): { x: number; y: number } | undefined {
+  const def = ctx.runtime.registry.buildingsById.get(buildingId);
+  if (def === undefined) return undefined;
+  const footprint = parseFootprint(def.footprint);
+  const occupied = occupiedTiles(ctx);
+  const maxRadius = ctx.runtime.mapWidth;
+  for (let radius = 2; radius < maxRadius; radius++) {
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        if (dx !== -radius && dx !== radius && dy !== -radius && dy !== radius) continue;
+        const x = originX + dx;
+        const y = originY + dy;
+        if (x < 0 || y < 0 || x + footprint.w >= ctx.runtime.mapWidth || y + footprint.h >= ctx.runtime.mapHeight) {
+          continue;
+        }
+        let free = true;
+        for (let fy = 0; fy < footprint.h && free; fy++) {
+          for (let fx = 0; fx < footprint.w; fx++) {
+            if (occupied.has(`${x + fx},${y + fy}`)) {
+              free = false;
+              break;
+            }
+          }
+        }
+        if (free) return { x, y };
+      }
+    }
+  }
+  return undefined;
+}
+
+function alreadyIssued(ctx: DirectorContext, type: PlayerCommand["type"]): boolean {
+  return ctx.commands.some((command) => command.type === type);
+}
+
+function issueBuild(ctx: DirectorContext, buildingId: string, originX?: number, originY?: number): boolean {
+  if (alreadyIssued(ctx, "build")) return false;
+  const registry = ctx.runtime.registry;
+  const def = registry.buildingsById.get(buildingId);
+  if (def === undefined) return false;
+  if (def.age > ctx.perception.age) return false;
+  if (!canAfford(ctx.world, registry, ctx.playerId, def.cost)) return false;
+  const builders = ctx.perception.idleCivilians.length > 0 ? ctx.perception.idleCivilians : ctx.perception.civilians;
+  if (builders.length === 0) return false;
+  const home = homeTile(ctx);
+  const tile = findBuildTile(ctx, buildingId, originX ?? home.x, originY ?? home.y);
+  if (tile === undefined) return false;
+  const builder = builders[0];
+  if (builder === undefined) return false;
+  pushCommand(ctx, {
+    type: "build",
+    tick: cmdTick(ctx),
+    playerId: ctx.playerId,
+    entityIds: [builder],
+    buildingId,
+    x: tileCenter(tile.x),
+    y: tileCenter(tile.y),
+  });
+  return true;
+}
+
+function productionSlot(ctx: DirectorContext, buildingId: string): number | undefined {
+  for (const slot of ownBuildingSlots(ctx, buildingId, true)) {
+    if ((ctx.world.buildings.queueCount[slot] ?? 0) > 0) continue;
+    return slot;
+  }
+  return undefined;
+}
+
+function issueTrain(ctx: DirectorContext, unit: UnitDef): boolean {
+  const slot = productionSlot(ctx, unit.building_id);
+  if (slot === undefined) return false;
+  if (ctx.commands.some((command) => command.type === "train" && command.buildingSlot === slot)) return false;
+  if (!canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, unit.cost)) return false;
+  const pop = ctx.world.players.pop[ctx.playerId] ?? 0;
+  const popCap = ctx.world.players.popCap[ctx.playerId] ?? 0;
+  if (pop + unit.pop > popCap) return false;
+  pushCommand(ctx, {
+    type: "train",
+    tick: cmdTick(ctx),
+    playerId: ctx.playerId,
+    buildingSlot: slot,
+    unitId: unit.id,
+  });
+  return true;
+}
+
+function issueResearch(ctx: DirectorContext, tech: TechnologyDef): boolean {
+  if (tech.age > ctx.perception.age) return false;
+  if (researched(ctx).has(tech.id)) return false;
+  const slot = productionSlot(ctx, tech.building_id);
+  if (slot === undefined) return false;
+  if (!canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, tech.cost)) return false;
+  pushCommand(ctx, {
+    type: "research",
+    tick: cmdTick(ctx),
+    playerId: ctx.playerId,
+    buildingSlot: slot,
+    techId: tech.id,
+  });
+  return true;
+}
+
+function unitFromSlot(ctx: DirectorContext, slot: number): UnitDef | undefined {
+  return unitByTypeIndex(ctx.runtime.registry, ctx.world.entities.typeIndex[slot] ?? 0);
+}
+
+function scoutedByArmor(ctx: DirectorContext, armorClass: string): ScoutedEnemy[] {
+  return ctx.perception.scoutedEnemies.filter((enemy) => enemy.armorClass === armorClass);
+}
+
+function isAntiAirUnit(unit: UnitDef): boolean {
+  return unit.damage_class === "anti_air" || unit.upgrade_line === "air_fighter";
+}
+
+function isAntiArmorUnit(unit: UnitDef): boolean {
+  return unit.damage_class === "anti_armor";
+}
+
+function countOwnMatching(ctx: DirectorContext, pred: (unit: UnitDef) => boolean): number {
+  let count = 0;
+  for (const slot of ctx.perception.military) {
+    const unit = unitFromSlot(ctx, slot);
+    if (unit !== undefined && pred(unit)) count += 1;
+  }
+  return count;
+}
+
+export function antiAirCounterRatio(ctx: DirectorContext): CounterRatio {
+  const threatCount = scoutedByArmor(ctx, "air_unit").length;
+  const counterCount = countOwnMatching(ctx, isAntiAirUnit);
+  const deficit = threatCount > counterCount ? threatCount - counterCount : 0;
+  return { threatCount, counterCount, deficit };
+}
+
+export function antiArmorCounterRatio(ctx: DirectorContext): CounterRatio {
+  const threatCount =
+    scoutedByArmor(ctx, "heavy_armor").length + scoutedByArmor(ctx, "light_machine").length;
+  const counterCount = countOwnMatching(ctx, isAntiArmorUnit);
+  const deficit = threatCount > counterCount ? threatCount - counterCount : 0;
+  return { threatCount, counterCount, deficit };
+}
+
+function latestTrainable(
+  ctx: DirectorContext,
+  pred: (unit: UnitDef) => boolean,
+  requireReadyBuilding: boolean,
+): UnitDef | undefined {
+  const registry = ctx.runtime.registry;
+  const lines = new Set<string>();
+  for (const unit of registry.units) {
+    if (unit.age > ctx.perception.age) continue;
+    if (!pred(unit)) continue;
+    lines.add(unit.upgrade_line);
+  }
+  let best: UnitDef | undefined;
+  let bestScore = -1;
+  for (const line of lines) {
+    const unit = latestLineUnit(registry, ctx.perception.age, line);
+    if (unit === undefined || !pred(unit)) continue;
+    if (requireReadyBuilding && productionSlot(ctx, unit.building_id) === undefined) continue;
+    const vsAir = registry.damageMultiplierFx(unit.damage_class, "air_unit");
+    const vsArmor = registry.damageMultiplierFx(unit.damage_class, "heavy_armor");
+    const score = (isAntiAirUnit(unit) ? vsAir : vsArmor) + unit.attack;
+    if (score > bestScore || (score === bestScore && (best === undefined || unit.id < best.id))) {
+      best = unit;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+function chooseAntiAirUnit(ctx: DirectorContext): UnitDef | undefined {
+  return latestTrainable(ctx, isAntiAirUnit, true) ?? latestTrainable(ctx, isAntiAirUnit, false);
+}
+
+function chooseAntiArmorUnit(ctx: DirectorContext): UnitDef | undefined {
+  return latestTrainable(ctx, isAntiArmorUnit, true) ?? latestTrainable(ctx, isAntiArmorUnit, false);
+}
+
+function chooseNavalCounter(ctx: DirectorContext): UnitDef | undefined {
+  const scoutedNaval = scoutedByArmor(ctx, "naval_hull");
+  if (scoutedNaval.length === 0) return undefined;
+  const wantsSonar = scoutedNaval.some((enemy) => {
+    const def = ctx.runtime.registry.unitsById.get(enemy.typeId);
+    return def?.upgrade_line === "naval_submarine";
+  });
+  const line = wantsSonar ? "naval_light_warship" : "naval_capital";
+  const unit = latestLineUnit(ctx.runtime.registry, ctx.perception.age, line);
+  if (unit !== undefined && unit.building_id === "dockyard") return unit;
+  return latestLineUnit(ctx.runtime.registry, ctx.perception.age, "naval_light_warship");
+}
+
+function queuedOrOwned(ctx: DirectorContext, buildingId: string): boolean {
+  return countOwnBuildings(ctx, buildingId, false) > 0;
+}
+
+function plantsNeeded(ctx: DirectorContext, budget: PowerBudget): number {
+  const plant = plantBuilding(ctx);
+  if (plant === undefined || ctx.perception.age < plant.age) return 0;
+  if (budget.plantOutput <= 0) return 0;
+  let futureDemand = budget.demand;
+  const radar = ctx.runtime.registry.buildingsById.get("radar_array");
+  if (radar !== undefined && ctx.perception.age >= radar.age && !queuedOrOwned(ctx, radar.id)) {
+    futureDemand += parsePowerDemandFromFunction(radar.function);
+  }
+  const silo = ctx.runtime.registry.buildingsById.get("strategic_silo");
+  if (silo !== undefined && ctx.perception.age >= silo.age && !queuedOrOwned(ctx, silo.id)) {
+    futureDemand += parsePowerDemandFromFunction(silo.function);
+  }
+  const minPlants = futureDemand <= 0 ? 1 : Math.trunc((futureDemand + budget.plantOutput - 1) / budget.plantOutput);
+  const ownedOrQueued = countOwnBuildings(ctx, plant.id, false);
+  return minPlants > ownedOrQueued ? minPlants - ownedOrQueued : 0;
+}
+
+function repairDamagedPlants(ctx: DirectorContext): boolean {
+  const civilians = ctx.perception.idleCivilians.length > 0 ? ctx.perception.idleCivilians : ctx.perception.civilians;
+  if (civilians.length === 0) return false;
+  for (const slot of ownBuildingSlots(ctx, "power_plant", true)) {
+    const hp = ctx.world.buildings.hp[slot] ?? 0;
+    const hpMax = ctx.world.buildings.hpMax[slot] ?? 0;
+    if (hpMax <= 0 || hp >= hpMax) continue;
+    const civ = civilians[0];
+    if (civ === undefined) return false;
+    pushCommand(ctx, {
+      type: "repair",
+      tick: cmdTick(ctx),
+      playerId: ctx.playerId,
+      entityIds: [civ],
+      buildingSlot: slot,
+    });
+    return true;
+  }
+  return false;
+}
+
+function defendPowerPlants(ctx: DirectorContext): boolean {
+  const plants = ownBuildingSlots(ctx, "power_plant", true);
+  if (plants.length === 0 || ctx.perception.military.length === 0) return false;
+  const aggro = attackMoveAggroTiles(ctx);
+  for (const slot of plants) {
+    const px = ctx.world.buildings.tileX[slot] ?? 0;
+    const py = ctx.world.buildings.tileY[slot] ?? 0;
+    for (const enemy of ctx.perception.scoutedEnemies) {
+      const ex = enemy.x >> 16;
+      const ey = enemy.y >> 16;
+      const dx = ex - px;
+      const dy = ey - py;
+      if (dx * dx + dy * dy > aggro * aggro) continue;
+      pushCommand(ctx, {
+        type: "attack",
+        tick: cmdTick(ctx),
+        playerId: ctx.playerId,
+        entityIds: ctx.perception.military.slice(),
+        targetId: enemy.slot,
+        targetKind: "unit",
+      });
+      return true;
+    }
+  }
+  return false;
+}
+
+function attackMoveAggroTiles(ctx: DirectorContext): number {
+  const raw = ctx.runtime.registry.controls.attack_move;
+  if (raw === null || typeof raw !== "object") {
+    throw new Error("controls.json missing attack_move");
+  }
+  const rec = raw as Record<string, unknown>;
+  const aggro = rec.aggro_radius_tiles;
+  if (typeof aggro !== "number") {
+    throw new Error("controls.json attack_move is missing aggro_radius_tiles");
+  }
+  return aggro;
+}
+
+function radarOrigin(ctx: DirectorContext): { x: number; y: number } {
+  const home = homeTile(ctx);
+  const radar = ctx.runtime.registry.buildingsById.get("radar_array");
+  const detect = radar === undefined ? 0 : parseRadarDetectionTiles(radar.function);
+  if (detect <= 0) return home;
+  // Keep the array inside its own detection umbrella of the Home Base.
+  const inset = Math.trunc(detect / 2);
+  return { x: home.x + inset, y: home.y };
+}
+
+function samOrigin(ctx: DirectorContext): { x: number; y: number } {
+  const home = homeTile(ctx);
+  const flak = ctx.runtime.registry.buildingsById.get("flak_battery");
+  if (flak === undefined) return home;
+  const rangeFx = parseFlakRangeTilesFx(flak.function);
+  const rangeTiles = rangeFx >> 16;
+  if (rangeTiles <= 0) return home;
+  return { x: home.x, y: home.y + rangeTiles };
+}
+
+function budgetPowerPlants(ctx: DirectorContext): boolean {
+  const plant = plantBuilding(ctx);
+  if (plant === undefined || ctx.perception.age < plant.age) return false;
+  const budget = computePowerBudget(ctx);
+  if (budget.lowPower || plantsNeeded(ctx, budget) > 0 || budget.plantCount === 0) {
+    return issueBuild(ctx, plant.id);
+  }
+  return false;
+}
+
+function placeRadarAndSam(ctx: DirectorContext): boolean {
+  const radar = ctx.runtime.registry.buildingsById.get("radar_array");
+  const flak = ctx.runtime.registry.buildingsById.get("flak_battery");
+  const budget = computePowerBudget(ctx);
+  if (flak !== undefined && ctx.perception.age >= flak.age && !queuedOrOwned(ctx, flak.id)) {
+    const origin = samOrigin(ctx);
+    if (issueBuild(ctx, flak.id, origin.x, origin.y)) return true;
+  }
+  if (radar !== undefined && ctx.perception.age >= radar.age && !queuedOrOwned(ctx, radar.id)) {
+    const demand = parsePowerDemandFromFunction(radar.function);
+    if (budget.supply >= budget.demand + demand || budget.plantCount > 0) {
+      const origin = radarOrigin(ctx);
+      if (issueBuild(ctx, radar.id, origin.x, origin.y)) return true;
+    }
+  }
+  return false;
+}
+
+function researchModernUtilities(ctx: DirectorContext): boolean {
+  const ids = ["tech_a10_util", "tech_a11_util", "tech_a12_util"] as const;
+  for (const id of ids) {
+    const tech = ctx.runtime.registry.technologiesById.get(id);
+    if (tech === undefined) continue;
+    if (issueResearch(ctx, tech)) return true;
+  }
+  return false;
+}
+
+function ensureModernProduction(ctx: DirectorContext): boolean {
+  const age = ctx.perception.age;
+  const registry = ctx.runtime.registry;
+  const needed = ["armor_foundry", "airfield", "dockyard"] as const;
+  for (const id of needed) {
+    const def = registry.buildingsById.get(id);
+    if (def === undefined || def.age > age) continue;
+    if (queuedOrOwned(ctx, id)) continue;
+    if (issueBuild(ctx, id)) return true;
+  }
+  return false;
+}
+
+function trainAntiAirCounters(ctx: DirectorContext): boolean {
+  const ratio = antiAirCounterRatio(ctx);
+  if (ratio.threatCount === 0 || ratio.deficit === 0) return false;
+  const unit = chooseAntiAirUnit(ctx);
+  if (unit !== undefined && issueTrain(ctx, unit)) return true;
+  const flak = ctx.runtime.registry.buildingsById.get("flak_battery");
+  if (flak !== undefined && ctx.perception.age >= flak.age && !queuedOrOwned(ctx, flak.id)) {
+    const origin = samOrigin(ctx);
+    if (issueBuild(ctx, flak.id, origin.x, origin.y)) return true;
+  }
+  if (unit !== undefined && !queuedOrOwned(ctx, unit.building_id)) {
+    return issueBuild(ctx, unit.building_id);
+  }
+  return false;
+}
+
+function trainAntiArmorCounters(ctx: DirectorContext): boolean {
+  const ratio = antiArmorCounterRatio(ctx);
+  if (ratio.threatCount === 0 || ratio.deficit === 0) return false;
+  const unit = chooseAntiArmorUnit(ctx);
+  if (unit !== undefined && issueTrain(ctx, unit)) return true;
+  if (unit !== undefined && !queuedOrOwned(ctx, unit.building_id)) {
+    return issueBuild(ctx, unit.building_id);
+  }
+  return false;
+}
+
+function trainNavalCounters(ctx: DirectorContext): boolean {
+  const unit = chooseNavalCounter(ctx);
+  if (unit === undefined) return false;
+  if (issueTrain(ctx, unit)) return true;
+  if (!queuedOrOwned(ctx, "dockyard")) return issueBuild(ctx, "dockyard");
+  return false;
+}
+
+function slotsMatching(ctx: DirectorContext, pred: (unit: UnitDef) => boolean): number[] {
+  const out: number[] = [];
+  for (const slot of ctx.perception.military) {
+    const unit = unitFromSlot(ctx, slot);
+    if (unit !== undefined && pred(unit)) out.push(slot);
+  }
+  return out;
+}
+
+function coordinateAirStrike(ctx: DirectorContext): boolean {
+  const bombers = slotsMatching(ctx, (unit) => unit.upgrade_line === "air_bomber" || unit.upgrade_line === "air_gunship");
+  const fighters = slotsMatching(ctx, (unit) => unit.upgrade_line === "air_fighter");
+  const airThreat = scoutedByArmor(ctx, "air_unit")[0];
+  if (fighters.length > 0 && airThreat !== undefined) {
+    pushCommand(ctx, {
+      type: "attack",
+      tick: cmdTick(ctx),
+      playerId: ctx.playerId,
+      entityIds: fighters,
+      targetId: airThreat.slot,
+      targetKind: "unit",
+    });
+    return true;
+  }
+  const strikeTarget =
+    ctx.perception.visibleEnemyBuildings[0] ??
+    scoutedByArmor(ctx, "heavy_armor")[0] ??
+    scoutedByArmor(ctx, "naval_hull")[0];
+  if (bombers.length > 0 && strikeTarget !== undefined) {
+    pushCommand(ctx, {
+      type: "attackMove",
+      tick: cmdTick(ctx),
+      playerId: ctx.playerId,
+      entityIds: fighters.length > 0 ? [...fighters, ...bombers] : bombers,
+      x: strikeTarget.x,
+      y: strikeTarget.y,
+    });
+    return true;
+  }
+  return false;
+}
+
+function coordinateNavalStrike(ctx: DirectorContext): boolean {
+  const navy = slotsMatching(
+    ctx,
+    (unit) =>
+      unit.upgrade_line === "naval_light_warship" ||
+      unit.upgrade_line === "naval_capital" ||
+      unit.upgrade_line === "naval_submarine" ||
+      unit.upgrade_line === "naval_carrier",
+  );
+  if (navy.length === 0) return false;
+  const target = scoutedByArmor(ctx, "naval_hull")[0] ?? ctx.perception.visibleEnemyBuildings[0];
+  if (target === undefined) return false;
+  pushCommand(ctx, {
+    type: "attackMove",
+    tick: cmdTick(ctx),
+    playerId: ctx.playerId,
+    entityIds: navy,
+    x: target.x,
+    y: target.y,
+  });
+  return true;
+}
+
+function eraThreePowderSail(ctx: DirectorContext): void {
+  if (scoutedByArmor(ctx, "naval_hull").length > 0) {
+    trainNavalCounters(ctx);
+    coordinateNavalStrike(ctx);
+  }
+  const armorThreat = antiArmorCounterRatio(ctx);
+  if (armorThreat.threatCount > 0) trainAntiArmorCounters(ctx);
+}
+
+/**
+ * Combined-arms director for Era III (Powder & Sail) and Era IV (Mechanized).
+ * Safe to call from tests without wiring into `stepAIOpponent`.
+ */
+export function runModernTacticsDirector(ctx: DirectorContext): void {
+  if (currentEraIndex(ctx) < modernEraMinIndex(ctx)) return;
+
+  const budget = computePowerBudget(ctx);
+  if (budget.lowPower) {
+    budgetPowerPlants(ctx);
+  }
+
+  repairDamagedPlants(ctx);
+  defendPowerPlants(ctx);
+  if (!budget.lowPower) budgetPowerPlants(ctx);
+  trainAntiAirCounters(ctx);
+  trainAntiArmorCounters(ctx);
+  placeRadarAndSam(ctx);
+  researchModernUtilities(ctx);
+  ensureModernProduction(ctx);
+  trainNavalCounters(ctx);
+  coordinateAirStrike(ctx);
+  coordinateNavalStrike(ctx);
+  eraThreePowderSail(ctx);
+}
+
+export function stepModernTactics(
+  world: DirectorContext["world"],
+  playerId: number,
+  difficulty: AIDifficulty | string | number,
+): PlayerCommand[] {
+  const runtime = getAIRuntime(world);
+  if (playerId < 0 || playerId >= world.players.count) return [];
+  if ((world.players.defeated[playerId] ?? 0) !== 0) return [];
+  const resolved = difficultyFromUnknown(difficulty);
+  const perception = perceiveWorld(world, playerId);
+  const commands: PlayerCommand[] = [];
+  const ctx: DirectorContext = {
+    world,
+    runtime,
+    playerId,
+    difficulty: resolved,
+    perception,
+    commands,
+  };
+  runModernTacticsDirector(ctx);
+  if (resolved === "easy" && commands.length > 1) {
+    return commands.slice(0, 1);
+  }
+  return commands;
+}
+
+/** Re-export so tests can assert parsed plant / radar numbers against `/data`. */
+export function powerPlantSupplyFromRegistry(ctx: DirectorContext): number {
+  const plant = plantBuilding(ctx);
+  if (plant === undefined) return 0;
+  return parsePowerSupplyFromFunction(plant.function);
+}
+
+export function radarDemandFromRegistry(ctx: DirectorContext): number {
+  const radar = ctx.runtime.registry.buildingsById.get("radar_array");
+  if (radar === undefined) return 0;
+  return parsePowerDemandFromFunction(radar.function);
+}
