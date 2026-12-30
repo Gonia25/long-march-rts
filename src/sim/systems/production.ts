@@ -31,6 +31,7 @@ import {
   type QueueItem,
 } from "../world/session";
 import { tryGetCombatPathing } from "../pathing/session";
+import { attachAntiquity } from "./morale";
 
 function ticksPerSecondFx(): Fixed {
   return fxFromInt(SIM_TICK_HZ);
@@ -171,6 +172,25 @@ export function enqueueTrain(
   if (session.buildingComplete[buildingSlot] !== 1) return { ok: false, reason: "incomplete" };
   const building = session.registry.buildings[b.typeIndex[buildingSlot] ?? 0];
   const unit = session.registry.unitsById.get(unitId);
+  if (building === undefined && unit === undefined) return { ok: false, reason: "unknown content" };
+  if (unit === undefined && session.registry.mercenariesById.has(unitId)) {
+    const merc = session.registry.mercenariesById.get(unitId);
+    if (merc === undefined) return { ok: false, reason: "unknown content" };
+    if (building === undefined || building.id !== "mercenary_guild") return { ok: false, reason: "wrong building" };
+    const age = session.world.players.age[playerId] ?? 0;
+    if (merc.unlock_age > age || merc.obsolete_age <= age) return { ok: false, reason: "age too low" };
+    const pop = session.world.players.pop[playerId] ?? 0;
+    const cap = session.world.players.popCap[playerId] ?? 0;
+    if (pop + merc.pop > cap) return { ok: false, reason: "pop cap" };
+    if (!canAfford(session, playerId, merc.cost)) return { ok: false, reason: "cannot afford" };
+    deductCost(session, playerId, merc.cost);
+    const item: QueueItem = { kind: "unit", id: unitId, remainingFx: merc.trainTimeFx };
+    const queue = session.queues[buildingSlot];
+    if (queue === undefined) return { ok: false, reason: "missing queue" };
+    queue.push(item);
+    b.queueCount[buildingSlot] = queue.length;
+    return { ok: true };
+  }
   if (building === undefined || unit === undefined) return { ok: false, reason: "unknown content" };
   if (unit.building_id !== building.id) return { ok: false, reason: "wrong building" };
   if (unit.age > (session.world.players.age[playerId] ?? 0)) return { ok: false, reason: "age too low" };
@@ -188,6 +208,32 @@ export function enqueueTrain(
 }
 
 function spawnTrainedUnit(session: EconomySession, buildingSlot: number, unitId: string): void {
+  const merc = session.registry.mercenariesById.get(unitId);
+  if (merc !== undefined) {
+    if (tryGetCombatPathing(session.world) === undefined) return;
+    attachAntiquity(session.world, session.registry);
+    const owner = session.world.buildings.owner[buildingSlot] ?? 0;
+    const mercIndex = session.registry.mercenaries.findIndex((entry) => entry.id === unitId);
+    const slot = spawnEntity(session.world, {
+      owner,
+      typeIndex: session.registry.units.length + mercIndex,
+      kind: 1,
+      x: fxFromInt(session.world.buildings.tileX[buildingSlot] ?? 0),
+      y: fxFromInt((session.world.buildings.tileY[buildingSlot] ?? 0) + 3),
+      facing: 0,
+      hp: merc.hp,
+    });
+    if (slot >= 0) {
+      session.world.players.pop[owner] = (session.world.players.pop[owner] ?? 0) + merc.pop;
+      const combat = tryGetCombatPathing(session.world);
+      if (combat !== undefined) combat.entityContentId[slot] = unitId;
+      if (merc.armor_class === "stealth_bio") {
+        session.world.entities.stateFlags[slot] =
+          (session.world.entities.stateFlags[slot] ?? 0) | EntityFlag.Stealthed;
+      }
+    }
+    return;
+  }
   const unit = session.registry.unitsById.get(unitId);
   if (unit === undefined) return;
   const owner = session.world.buildings.owner[buildingSlot] ?? 0;

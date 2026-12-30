@@ -34,6 +34,8 @@ import {
   isStealthed,
   type CombatPathingSession,
 } from "./session";
+import { heroSpeedFactorFx } from "../systems/heroes";
+import { mercenarySpeedFactorFx } from "../systems/mercenaries";
 
 export { attachCombatPathing, getCombatPathing, spawnCatalogBuilding, spawnCatalogUnit } from "./session";
 export type { AttachCombatPathingOptions, CombatPathingDocs, CombatPathingSession } from "./session";
@@ -135,6 +137,8 @@ function currentSpeed(session: CombatPathingSession, slot: number): Fixed {
   if (escapeLeft > 0 && stats.escapeBoostPct > 0) {
     speed = fxAdd(speed, fxDiv(fxMul(speed, fxFromInt(stats.escapeBoostPct)), fxFromInt(100)));
   }
+  speed = fxMul(speed, mercenarySpeedFactorFx(session.world, slot));
+  speed = fxMul(speed, heroSpeedFactorFx(session.world, slot));
   return speed;
 }
 
