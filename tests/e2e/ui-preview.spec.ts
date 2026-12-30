@@ -41,6 +41,9 @@ test.describe("UI preview kit", () => {
       if (screen === "victory") await expect(page.getByTestId("theme-victory")).toBeVisible();
       if (screen === "defeat") await expect(page.getByTestId("theme-defeat")).toBeVisible();
       if (screen === "era") await expect(page.getByTestId("theme-era-banner")).toBeVisible();
+      if (screen === "menu") {
+        await expect(page.getByTestId("menu-backdrop")).toHaveAttribute("data-painted", "true");
+      }
 
       const project = testInfo.project.name;
       const file = path.join(SHOT_DIR, `${project}-${screen}.png`);

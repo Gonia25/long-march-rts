@@ -15,6 +15,7 @@ import {
   createIdleCounter,
   createLoadingScreen,
   createMinimapFrame,
+  createPanel,
   createResourceBar,
   createToastHost,
   pushToast,
@@ -206,7 +207,10 @@ class OverlayPreview implements ScreenMount {
     }
     if (this.screen === "era") {
       const age = this.data.ages.find((item) => themeEraFromAge(item.id, this.data.ages) === this.era) ?? this.data.ages[0];
-      host.append(createEraBanner(doc, this.era, age?.name ?? "New Age", age?.summary ?? "The civilization advances."));
+      const stage = doc.createElement("div");
+      stage.className = "lm-era-stage";
+      stage.append(createEraBanner(doc, this.era, age?.name ?? "New Age", age?.summary ?? "The civilization advances."));
+      host.append(stage);
       return;
     }
     const credits = doc.createElement("section");
@@ -277,6 +281,15 @@ function buildHudGallery(doc: Document, data: UiData, era: ThemeEraId): HTMLElem
     banner.style.top = "22%";
     gallery.append(banner);
   }
+
+  const command = createPanel(doc, era, "lm-hud-command");
+  const commandTitle = doc.createElement("h2");
+  commandTitle.className = "lm-display";
+  commandTitle.textContent = "Command";
+  const commandBody = doc.createElement("p");
+  commandBody.textContent = "Select a host, then tap A and a destination to attack-move.";
+  command.append(commandTitle, commandBody);
+  gallery.append(command);
 
   const toasts = createToastHost(doc);
   gallery.append(toasts);

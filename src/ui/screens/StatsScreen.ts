@@ -107,8 +107,29 @@ function drawSpark(canvas: HTMLCanvasElement, series: readonly number[]): void {
   if (ctx === null || series.length === 0) return;
   const max = Math.max(...series, 1);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.strokeStyle = "#d4af37";
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = "rgba(212, 175, 55, 0.18)";
+  ctx.lineWidth = 1;
+  for (let i = 1; i < 4; i++) {
+    const y = (canvas.height / 4) * i;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(canvas.width, y);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  series.forEach((value, i) => {
+    const x = (i / Math.max(1, series.length - 1)) * (canvas.width - 8) + 4;
+    const y = canvas.height - 6 - (value / max) * (canvas.height - 12);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.lineTo(canvas.width - 4, canvas.height - 4);
+  ctx.lineTo(4, canvas.height - 4);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(212, 175, 55, 0.18)";
+  ctx.fill();
+  ctx.strokeStyle = "#f0d78c";
+  ctx.lineWidth = 2.4;
   ctx.beginPath();
   series.forEach((value, i) => {
     const x = (i / Math.max(1, series.length - 1)) * (canvas.width - 8) + 4;

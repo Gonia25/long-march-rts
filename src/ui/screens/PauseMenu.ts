@@ -21,6 +21,8 @@ export class PauseMenuScreen implements ScreenMount {
     const screen = this.doc.createElement("section");
     screen.className = "lm-screen lm-pause";
     screen.dataset.testid = "screen-pause";
+    screen.style.background =
+      "radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--lm-trim) 10%, transparent), transparent 42%), color-mix(in srgb, var(--lm-bg-deep) 88%, black)";
     const card = createPanel(this.doc, this.era, "lm-pause-card");
     const title = this.doc.createElement("h1");
     title.className = "lm-display";

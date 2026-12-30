@@ -64,12 +64,14 @@ async function fetchJson(baseUrl: string, fileName: string): Promise<unknown> {
   return response.json() as Promise<unknown>;
 }
 
-async function fetchOptionalJson(baseUrl: string, fileName: string): Promise<unknown | null> {
-  const url = `${baseUrl}data/${fileName}`;
-  const response = await fetch(url);
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`Failed to load ${url}: ${response.status}`);
-  return response.json() as Promise<unknown>;
+/**
+ * Historical campaigns live in `/data/campaign_historical.json` when that file
+ * is shipped. It is not on `main` yet, so this stays null and Campaign Select
+ * hides the Historical tab. Once the file exists, fetch it here.
+ */
+async function loadHistoricalCampaign(baseUrl: string): Promise<unknown | null> {
+  void baseUrl;
+  return null;
 }
 
 function parseCost(raw: unknown, path: string): ResourceCostView {
@@ -187,7 +189,7 @@ function parseHistorical(raw: unknown): HistoricalCampaign | null {
 
 export async function loadUiData(baseUrl?: string): Promise<UiData> {
   const base = resolveBaseUrl(baseUrl);
-  const [agesRaw, resourcesRaw, civsRaw, mapsRaw, modesRaw, campaignRaw, controlsRaw, historicalRaw] = await Promise.all([
+  const [agesRaw, resourcesRaw, civsRaw, mapsRaw, modesRaw, campaignRaw, controlsRaw] = await Promise.all([
     fetchJson(base, "ages.json"),
     fetchJson(base, "resources.json"),
     fetchJson(base, "civilizations.json"),
@@ -195,8 +197,8 @@ export async function loadUiData(baseUrl?: string): Promise<UiData> {
     fetchJson(base, "modes.json"),
     fetchJson(base, "campaign.json"),
     fetchJson(base, "controls.json"),
-    fetchOptionalJson(base, "campaign_historical.json"),
   ]);
+  const historicalRaw = await loadHistoricalCampaign(base);
 
   if (!Array.isArray(agesRaw)) throw new Error("ages.json must be an array");
   const ages: AgeOption[] = agesRaw.map((item, i) => {

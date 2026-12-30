@@ -41,6 +41,8 @@ const lobby = new SkirmishLobbyScreen(data, {
 
 Other screens: `CampaignSelectScreen`, `OptionsScreen`, `PauseMenuScreen`, `StatsScreen`.
 
+`loadUiData()` reads `/data/campaign.json`. If `data/campaign_historical.json` is added later, extend `loadHistoricalCampaign` in `src/ui/screens/loadUiData.ts` to fetch it; Campaign Select already renders a Historical tab when that payload is present.
+
 ## Adopt HUD chrome without rewriting Wave 1 logic
 
 Keep `GameHUD` behaviour. Swap visuals by mounting kit widgets beside or instead of the current nodes:

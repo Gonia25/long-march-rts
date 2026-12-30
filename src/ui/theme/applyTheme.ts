@@ -17,6 +17,7 @@ export function applyTheme(options: ApplyThemeOptions = {}): HTMLElement {
   ensureFonts(doc, resolveBaseUrl(options.baseUrl));
   ensureStyles(doc);
   root.classList.add("lm-theme");
+  root.style.colorScheme = "dark";
   setThemeEra(root, era);
   return root;
 }

@@ -130,7 +130,8 @@ export class SkirmishLobbyScreen implements ScreenMount {
     this.data.teamColors.forEach((_hex, i) => {
       const el = this.doc.createElement("option");
       el.value = String(i);
-      el.textContent = `Color ${i + 1}`;
+      el.textContent = String(i + 1);
+      el.title = `Color ${i + 1}`;
       if (slot.colorIndex === i) el.selected = true;
       color.append(el);
     });
@@ -212,10 +213,16 @@ export class SkirmishLobbyScreen implements ScreenMount {
     stockWrap.className = "lm-field";
     stockWrap.append(stockLabel, stock);
 
+    const winLabel = this.doc.createElement("label");
+    winLabel.textContent = "Win conditions";
     const modeBlurb = this.doc.createElement("p");
     modeBlurb.dataset.testid = "lobby-mode-blurb";
     const currentMode = this.data.gameModes.find((m) => m.id === this.settings.gameModeId);
     modeBlurb.textContent = currentMode?.description ?? "";
+    const winWrap = this.doc.createElement("div");
+    winWrap.className = "lm-field";
+    winWrap.dataset.testid = "lobby-win-conditions";
+    winWrap.append(winLabel, modeBlurb);
 
     const toggles = this.doc.createElement("div");
     toggles.className = "lm-toggles";
@@ -240,7 +247,7 @@ export class SkirmishLobbyScreen implements ScreenMount {
       }),
     );
 
-    fields.append(stockWrap, modeBlurb, toggles);
+    fields.append(stockWrap, winWrap, toggles);
     panel.append(fields);
     return panel;
   }

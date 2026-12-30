@@ -18,6 +18,7 @@ function historicalCorners(era: ThemeEraId): string {
 <svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
   <path d="M6 34 V10 H34" fill="none" stroke="${gold}" stroke-width="3"/>
   <path d="M10 30 V14 H30" fill="none" stroke="${gold}" stroke-width="1.2" opacity="0.7"/>
+  <path d="M18 22 Q22 10 34 14" fill="none" stroke="${gold}" stroke-width="1" opacity="0.55"/>
   <circle cx="16" cy="16" r="3.2" fill="${rivet}"/>
   <path d="M20 8 l4 6 -8 0 z" fill="${gold}"/>
   <path d="M90 34 V10 H62" fill="none" stroke="${gold}" stroke-width="3"/>

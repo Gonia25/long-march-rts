@@ -10,6 +10,7 @@ export const THEME_CSS = `
   --lm-safe-b: env(safe-area-inset-bottom, 0px);
   --lm-safe-l: env(safe-area-inset-left, 0px);
   color: var(--lm-ink);
+  color-scheme: dark;
   font-family: "LM Source Sans", "LM Cormorant", Palatino, serif;
   font-size: 16px;
   line-height: 1.35;
@@ -168,19 +169,23 @@ export const THEME_CSS = `
   display: flex;
   align-items: stretch;
   gap: 0.35rem;
-  padding: calc(0.3rem + var(--lm-safe-t)) calc(0.55rem + var(--lm-safe-r)) 0.3rem calc(0.55rem + var(--lm-safe-l));
-  background: linear-gradient(180deg, color-mix(in srgb, var(--lm-bg) 88%, black), color-mix(in srgb, var(--lm-bg) 40%, transparent));
-  border-bottom: 1px solid color-mix(in srgb, var(--lm-trim) 55%, transparent);
+  padding: calc(0.38rem + var(--lm-safe-t)) calc(0.55rem + var(--lm-safe-r)) 0.38rem calc(0.55rem + var(--lm-safe-l));
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--lm-trim) 16%, var(--lm-bg-deep)), color-mix(in srgb, var(--lm-bg) 70%, transparent));
+  border-bottom: 2px solid color-mix(in srgb, var(--lm-trim) 70%, transparent);
+  box-shadow: 0 8px 18px var(--lm-shadow);
   pointer-events: auto;
 }
 .lm-res {
   display: flex;
   align-items: center;
-  gap: 0.28rem;
-  min-height: 2.2rem;
-  padding: 0.15rem 0.4rem;
-  background: color-mix(in srgb, var(--lm-panel) 70%, transparent);
-  border: 1px solid color-mix(in srgb, var(--lm-trim) 35%, transparent);
+  gap: 0.32rem;
+  min-height: 2.5rem;
+  padding: 0.18rem 0.5rem;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--lm-panel) 88%, white 6%), var(--lm-panel-alt));
+  border: 1px solid color-mix(in srgb, var(--lm-trim) 55%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--lm-trim-bright) 28%, transparent);
 }
 .lm-res b {
   font-variant-numeric: tabular-nums;
@@ -223,11 +228,14 @@ export const THEME_CSS = `
 .lm-minimap-frame {
   position: relative;
   display: inline-block;
-  padding: 10px;
+  padding: 12px;
   background:
-    linear-gradient(180deg, var(--lm-panel), var(--lm-panel-alt));
+    linear-gradient(180deg, color-mix(in srgb, var(--lm-trim) 18%, var(--lm-panel)), var(--lm-panel-alt));
   border: 2px solid var(--lm-trim);
-  box-shadow: 0 8px 20px var(--lm-shadow), inset 0 0 0 1px var(--lm-panel-edge);
+  box-shadow:
+    0 10px 24px var(--lm-shadow),
+    inset 0 0 0 1px var(--lm-panel-edge),
+    inset 0 0 0 4px color-mix(in srgb, var(--lm-bg-deep) 55%, transparent);
 }
 .lm-minimap-frame canvas, .lm-minimap-frame .lm-minimap-slot {
   display: block;
@@ -288,13 +296,28 @@ export const THEME_CSS = `
   padding: 1.1rem 1.6rem 1.2rem;
   text-align: center;
   z-index: 30;
-  animation: lm-banner-in 520ms ease;
+  animation: lm-banner-in 280ms ease;
 }
-.lm-banner h2 { margin: 0 0 0.25rem; }
-.lm-banner p { margin: 0; color: var(--lm-ink-muted); }
+.lm-banner h2 { margin: 0 0 0.25rem; color: var(--lm-trim-bright); }
+.lm-banner p { margin: 0; color: var(--lm-ink); }
+.lm-era-stage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--lm-trim) 16%, transparent), transparent 46%),
+    var(--lm-bg-deep);
+}
+.lm-era-stage .lm-banner { position: relative; left: auto; top: auto; transform: none; }
 @keyframes lm-banner-in {
-  from { opacity: 0; transform: translateX(-50%) translateY(-12px) scale(0.98); }
+  from { opacity: 0.35; transform: translateX(-50%) translateY(-8px) scale(0.99); }
   to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+}
+.lm-era-stage .lm-banner { animation-name: lm-banner-in-static; }
+@keyframes lm-banner-in-static {
+  from { opacity: 0.35; transform: translateY(-8px); }
+  to { opacity: 1; transform: none; }
 }
 
 .lm-end {
@@ -365,7 +388,10 @@ export const THEME_CSS = `
   inset: 0;
   overflow: auto;
   height: 100%;
-  background: var(--lm-bg);
+  background:
+    radial-gradient(circle at 12% 0%, color-mix(in srgb, var(--lm-trim) 12%, transparent), transparent 36%),
+    repeating-linear-gradient(90deg, transparent 0 18px, rgba(255,255,255,0.015) 18px 19px),
+    var(--lm-bg);
   color: var(--lm-ink);
   padding: calc(0.8rem + var(--lm-safe-t)) calc(0.8rem + var(--lm-safe-r)) calc(0.8rem + var(--lm-safe-b)) calc(0.8rem + var(--lm-safe-l));
 }
@@ -440,15 +466,35 @@ export const THEME_CSS = `
   border: 1px solid color-mix(in srgb, var(--lm-trim) 35%, transparent);
 }
 .lm-slot-color { display: flex; align-items: center; gap: 0.3rem; }
-.lm-slot select, .lm-field select {
+.lm-slot-color select { min-width: 3.4rem; padding-right: 1.2rem; }
+.lm-theme select,
+.lm-slot select,
+.lm-field select {
+  -webkit-appearance: none;
+  appearance: none;
   min-height: var(--lm-touch);
   width: 100%;
-  background:
+  background-color: var(--lm-bg-deep);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--lm-trim-bright) 50%),
+    linear-gradient(135deg, var(--lm-trim-bright) 50%, transparent 50%),
     linear-gradient(180deg, color-mix(in srgb, var(--lm-panel) 70%, black), var(--lm-bg));
+  background-position:
+    calc(100% - 14px) 50%,
+    calc(100% - 9px) 50%,
+    0 0;
+  background-size: 5px 5px, 5px 5px, 100% 100%;
+  background-repeat: no-repeat;
   color: var(--lm-ink);
   border: 1px solid var(--lm-trim);
   font: inherit;
-  padding: 0 0.45rem;
+  font-size: 16px;
+  padding: 0 1.6rem 0 0.55rem;
+}
+.lm-theme select option,
+.lm-theme option {
+  background: var(--lm-panel-alt);
+  color: var(--lm-ink);
 }
 .lm-field input[type="range"] {
   min-height: var(--lm-touch);
@@ -529,9 +575,18 @@ export const THEME_CSS = `
   height: 100%;
   overflow: hidden;
   background:
-    radial-gradient(circle at 30% 20%, rgba(255,255,255,0.04), transparent 40%),
-    linear-gradient(180deg, #24301c, #1a2418 40%, #12180f);
+    radial-gradient(circle at 30% 20%, rgba(255,255,255,0.05), transparent 40%),
+    linear-gradient(180deg, #2a3a22, #1a2418 40%, #12180f);
 }
+.lm-hud-command {
+  position: absolute;
+  right: calc(0.7rem + var(--lm-safe-r));
+  bottom: calc(4.4rem + var(--lm-safe-b));
+  width: min(18rem, 42vw);
+  padding: 0.7rem 0.8rem;
+}
+.lm-hud-command h2 { margin: 0 0 0.35rem; font-size: 0.95rem; }
+.lm-hud-command p { margin: 0; color: var(--lm-ink-muted); font-size: 0.82rem; }
 .lm-hud-gallery .lm-resbar { position: absolute; left: 0; right: 0; top: 0; }
 .lm-hud-bl { position: absolute; left: calc(0.6rem + var(--lm-safe-l)); bottom: calc(0.6rem + var(--lm-safe-b)); }
 .lm-hud-bc { position: absolute; left: 50%; bottom: calc(0.7rem + var(--lm-safe-b)); transform: translateX(-50%); display: flex; gap: 0.4rem; }
@@ -552,7 +607,8 @@ export const THEME_CSS = `
 .lm-preview-stage > .lm-screen,
 .lm-preview-stage > .lm-hud-gallery,
 .lm-preview-stage > .lm-loading,
-.lm-preview-stage > .lm-end { min-height: 100%; }
+.lm-preview-stage > .lm-end,
+.lm-preview-stage > .lm-era-stage { min-height: 100%; }
 
 .lm-logo-rule {
   display: block;
@@ -578,5 +634,11 @@ export const THEME_CSS = `
   .lm-menu-nav { gap: 0.28rem; margin-top: 0.6rem; }
   .lm-res small { display: none; }
   .lm-minimap-frame canvas, .lm-minimap-frame .lm-minimap-slot { width: 108px; height: 108px; }
+  .lm-hud-command { display: none; }
+  .lm-preview-nav button { min-height: 36px; }
+}
+@media (max-width: 740px) and (orientation: landscape) {
+  .lm-lobby { grid-template-columns: 1fr; }
+  .lm-slot { grid-template-columns: 1.4rem 1fr 1fr; }
 }
 `;

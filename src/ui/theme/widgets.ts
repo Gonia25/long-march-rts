@@ -49,6 +49,7 @@ export function createResourceBar(doc: Document, stocks: readonly ResourceStockV
     cell.dataset.testid = `theme-res-${stock.id}`;
     const iconDef: ResourceIconDef = { id: stock.id, name: stock.name, colorHex: stock.colorHex };
     cell.append(createResourceIcon(doc, iconDef));
+    cell.title = stock.name;
     const amount = doc.createElement("b");
     amount.textContent = String(stock.amount);
     const rate = doc.createElement("small");
