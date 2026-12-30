@@ -1,0 +1,149 @@
+import { applyTheme } from "../theme/applyTheme";
+import { createButton, createPanel } from "../theme/widgets";
+import type { ThemeEraId } from "../theme/types";
+import type { OptionsEvents, OptionsValues, ScreenMount, UiData } from "./types";
+
+export class OptionsScreen implements ScreenMount {
+  private readonly data: UiData;
+  private readonly events: OptionsEvents;
+  private readonly doc: Document;
+  private readonly era: ThemeEraId;
+  private root: HTMLElement | null = null;
+  private values: OptionsValues;
+
+  constructor(data: UiData, events: OptionsEvents, era: ThemeEraId = "medieval", documentRef?: Document) {
+    this.data = data;
+    this.events = events;
+    this.era = era;
+    this.doc = documentRef ?? document;
+    const firstPreset = Object.keys(data.controls.graphicsPresets)[0] ?? "";
+    this.values = {
+      graphicsPreset: firstPreset,
+      masterVolume: 0.8,
+      musicVolume: 0.7,
+      sfxVolume: 0.85,
+      leftHandedHud: false,
+      lassoDefault: false,
+    };
+  }
+
+  mount(host: HTMLElement): void {
+    this.unmount();
+    applyTheme({ document: this.doc, era: this.era });
+    const screen = this.doc.createElement("section");
+    screen.className = "lm-screen lm-options";
+    screen.dataset.testid = "screen-options";
+    const inner = this.doc.createElement("div");
+    inner.className = "lm-screen-inner";
+    const title = this.doc.createElement("h1");
+    title.className = "lm-display";
+    title.textContent = "Options";
+    inner.append(title);
+
+    const panel = createPanel(this.doc, this.era);
+    const fields = this.doc.createElement("div");
+    fields.className = "lm-fields";
+
+    const gfx = this.doc.createElement("div");
+    gfx.className = "lm-field";
+    const gfxLabel = this.doc.createElement("label");
+    gfxLabel.textContent = "Graphics quality";
+    const gfxSelect = this.doc.createElement("select");
+    gfxSelect.dataset.testid = "options-graphics";
+    for (const [id, detail] of Object.entries(this.data.controls.graphicsPresets)) {
+      const opt = this.doc.createElement("option");
+      opt.value = id;
+      opt.textContent = id.replaceAll("_", " ");
+      opt.title = detail;
+      if (id === this.values.graphicsPreset) opt.selected = true;
+      gfxSelect.append(opt);
+    }
+    const gfxDetail = this.doc.createElement("p");
+    gfxDetail.dataset.testid = "options-graphics-detail";
+    gfxDetail.textContent = this.data.controls.graphicsPresets[this.values.graphicsPreset] ?? "";
+    gfxSelect.addEventListener("change", () => {
+      this.values.graphicsPreset = gfxSelect.value;
+      gfxDetail.textContent = this.data.controls.graphicsPresets[gfxSelect.value] ?? "";
+      this.events.onChange({ ...this.values });
+    });
+    gfx.append(gfxLabel, gfxSelect, gfxDetail);
+    fields.append(gfx);
+
+    fields.append(this.slider("Master volume", "options-master", this.values.masterVolume, (v) => {
+      this.values.masterVolume = v;
+    }));
+    fields.append(this.slider("Music volume", "options-music", this.values.musicVolume, (v) => {
+      this.values.musicVolume = v;
+    }));
+    fields.append(this.slider("Effects volume", "options-sfx", this.values.sfxVolume, (v) => {
+      this.values.sfxVolume = v;
+    }));
+
+    const controls = this.doc.createElement("div");
+    controls.className = "lm-toggles";
+    controls.append(
+      this.toggle("Left-handed HUD", "options-left-handed", this.values.leftHandedHud, (on) => {
+        this.values.leftHandedHud = on;
+      }),
+      this.toggle("Lasso default", "options-lasso", this.values.lassoDefault, (on) => {
+        this.values.lassoDefault = on;
+      }),
+    );
+    const touchNote = this.doc.createElement("p");
+    touchNote.textContent = this.data.controls.touchSettings.join(" · ");
+    fields.append(controls, touchNote);
+    panel.append(fields);
+    inner.append(panel);
+
+    const actions = this.doc.createElement("div");
+    actions.className = "lm-screen-actions";
+    const back = createButton(this.doc, "Back", { testId: "options-back" });
+    back.addEventListener("click", () => this.events.onBack());
+    actions.append(back);
+    inner.append(actions);
+    screen.append(inner);
+    host.append(screen);
+    this.root = screen;
+  }
+
+  unmount(): void {
+    this.root?.remove();
+    this.root = null;
+  }
+
+  private slider(label: string, testId: string, value: number, onChange: (v: number) => void): HTMLElement {
+    const wrap = this.doc.createElement("div");
+    wrap.className = "lm-field";
+    const lab = this.doc.createElement("label");
+    lab.textContent = label;
+    const input = this.doc.createElement("input");
+    input.type = "range";
+    input.min = "0";
+    input.max = "1";
+    input.step = "0.05";
+    input.value = String(value);
+    input.dataset.testid = testId;
+    input.addEventListener("input", () => {
+      onChange(Number(input.value));
+      this.events.onChange({ ...this.values });
+    });
+    wrap.append(lab, input);
+    return wrap;
+  }
+
+  private toggle(label: string, testId: string, on: boolean, onChange: (value: boolean) => void): HTMLButtonElement {
+    const btn = this.doc.createElement("button");
+    btn.type = "button";
+    btn.className = "lm-toggle";
+    btn.dataset.testid = testId;
+    btn.dataset.on = on ? "true" : "false";
+    btn.textContent = label;
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.on !== "true";
+      btn.dataset.on = next ? "true" : "false";
+      onChange(next);
+      this.events.onChange({ ...this.values });
+    });
+    return btn;
+  }
+}
