@@ -7,12 +7,17 @@
  * 3. Build / train / construction / auto-continue
  * 4. Technology research
  * 5. Age-up
- * 6. Combat orders, attack-move leash, persistent military orders
- * 7. Flow-field pathing + local avoidance (units and civilians)
- * 8. Combat resolution
- * 9. Fog of war + assassin stealth
- * 10. Conquest victory
- * 11. Advance tick
+ * 6. Power grid, silos, powered turrets
+ * 7. Combat orders, attack-move leash, persistent military orders
+ * 8. Flow-field pathing + local avoidance (units and civilians)
+ * 9. Air and naval units
+ * 10. Combat resolution
+ * 11. Fog of war + assassin stealth
+ * 12. Power-grid detection
+ * 13. Future-era sidearm fallback, Shield Anchors, Singularity Core
+ * 14. Wonder countdowns
+ * 15. Conquest victory
+ * 16. Advance tick
  */
 
 import { stepAIOpponent } from "./ai/stepAIOpponent";
@@ -31,6 +36,7 @@ import { applyPowerGridDetection, bindModernSim, stepPowerGrid } from "./systems
 import { stepAirUnits, stepNavalUnits } from "./systems/airNaval";
 import { stepWonders } from "./systems/wonders";
 import { processTributeCommands, stepLobbyMatchRules } from "./serialization/matchRules";
+import { stepFutureEra } from "./systems/futureTech";
 import { syncSessionQueuesToMatch, type EconomySession } from "./world/session";
 import { attachAntiquity, markEconomyAttached, stepMorale, syncResearchedFromSets } from "./systems/morale";
 import { stepHeroes } from "./systems/heroes";
@@ -51,6 +57,7 @@ export const SIM_STEP_ORDER = [
   "combat",
   "stealthFog",
   "powerGridDetection",
+  "futureEra",
   "wonders",
   "victory",
   "lobbyRules",
@@ -100,6 +107,7 @@ export function stepMatch(session: EconomySession, options: StepMatchOptions): v
   stepCombat(session.world);
   stepStealthAndFog(session.world);
   applyPowerGridDetection(session);
+  stepFutureEra(session);
   stepWonders(session);
   if (tryGetCombatPathing(session.world) !== undefined) {
     stepHeroes(session.world);
