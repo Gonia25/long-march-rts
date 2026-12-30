@@ -54,6 +54,8 @@ interface GameApi {
   winner: number;
   trainedCount: number;
   spawnArmy?: (count?: number) => void;
+  audioLoaded: boolean;
+  lastAudioCue: string;
 }
 
 declare global {
@@ -374,7 +376,7 @@ function optionsFromLobby(settings: SkirmishSettings): SkirmishOptions {
   };
 }
 
-async function showFrontEnd(root: HTMLElement): Promise<SkirmishOptions> {
+async function showFrontEnd(root: HTMLElement, audio: AudioEngine): Promise<SkirmishOptions> {
   const data = await loadUiData(import.meta.env.BASE_URL);
   return new Promise((resolve) => {
     let menu: MainMenuScreen | undefined;
@@ -448,8 +450,13 @@ async function showFrontEnd(root: HTMLElement): Promise<SkirmishOptions> {
         onBack() {
           showMenuScreen();
         },
-        onChange() {
-          /* presentation-only in Milestone 1 */
+        onChange(values) {
+          audio.setLevels({
+            master: values.masterVolume,
+            music: values.musicVolume,
+            sfx: values.sfxVolume,
+            voice: values.voiceVolume,
+          });
         },
       });
       options.mount(root);
@@ -495,6 +502,8 @@ async function boot(): Promise<void> {
   const registry = await DataRegistry.load((fileName) => fetchJson(fileName));
   registerLockstepNet();
   const catalog = catalogFromRegistry(registry);
+  const audio = new AudioEngine();
+  void audio.preload();
 
   root.replaceChildren();
   const canvas = document.createElement("canvas");
@@ -535,11 +544,13 @@ async function boot(): Promise<void> {
     homeScreen: null,
     winner: -1,
     trainedCount: 0,
+    audioLoaded: false,
+    lastAudioCue: "",
   };
   window.__LONG_MARCH__ = api;
   document.documentElement.dataset.menuReady = "true";
 
-  const options = await showFrontEnd(root);
+  const options = await showFrontEnd(root, audio);
 
   stabilizeRendererSize();
   const width = Math.max(1, canvas.clientWidth || window.innerWidth);
@@ -559,8 +570,12 @@ async function boot(): Promise<void> {
   });
   api.webgl = canvas.getContext("webgl2") !== null;
 
-  const audio = new AudioEngine();
+  audio.setCatalog({
+    unitIdByTypeIndex: catalog.unitIdByTypeIndex,
+    resourceIdByIndex: catalog.resources.map((resource) => resource.id),
+  });
   let pauseScreen: PauseMenuScreen | undefined;
+  let optionsScreen: OptionsScreen | undefined;
   let snapshot: RenderSnapshot | undefined;
   let hud: HudPayload | undefined;
   let mapWidth = sizeDef.width_tiles;
@@ -591,6 +606,7 @@ async function boot(): Promise<void> {
     getWorld: worldView,
   });
   gameHud.mount(hudHost);
+  audio.bindHud(hudHost);
   const powerHud = mountPowerSiloHud(hudHost, registry);
 
   const worker = new Worker(new URL("./sim/simWorker.ts", import.meta.url), { type: "module" });
@@ -661,6 +677,8 @@ async function boot(): Promise<void> {
     snapshotAt = performance.now();
     renderer.applySnapshot(encodeDecodedSnapshot(curr));
     audio.playEventCodes(events);
+    audio.observeSnapshot(curr, 0);
+    audio.startMatchAudio();
     api.buildingCount = curr.buildings.length;
     api.snapshotTick = curr.tick;
     api.trainedCount = curr.entities.length;
@@ -730,6 +748,11 @@ async function boot(): Promise<void> {
           renderer.pushOrderMarker({ x: command.x / SCALE, z: command.y / SCALE, kind: "attack" });
         }
       }
+      const unitTypeBySlot = new Map<number, string>();
+      for (const entity of snapshot?.entities ?? []) {
+        unitTypeBySlot.set(entity.slot, catalog.unitIdByTypeIndex[entity.typeIndex] ?? "civilian");
+      }
+      audio.observeCommands(commands, unitTypeBySlot);
       worker.postMessage({ type: "commands", commands } satisfies { type: string; commands: PlayerCommand[] });
     }
     for (const intent of input.drainCameraIntents()) {
@@ -748,7 +771,24 @@ async function boot(): Promise<void> {
           pauseScreen = undefined;
         },
         onOptions() {
-          /* options stay on the front-end in Milestone 1 */
+          if (optionsScreen !== undefined) return;
+          void loadUiData(import.meta.env.BASE_URL).then((data) => {
+            optionsScreen = new OptionsScreen(data, {
+              onBack() {
+                optionsScreen?.unmount();
+                optionsScreen = undefined;
+              },
+              onChange(values) {
+                audio.setLevels({
+                  master: values.masterVolume,
+                  music: values.musicVolume,
+                  sfx: values.sfxVolume,
+                  voice: values.voiceVolume,
+                });
+              },
+            });
+            optionsScreen.mount(root);
+          });
         },
         onSave() {
           /* save is optional for First Playable */
@@ -771,6 +811,14 @@ async function boot(): Promise<void> {
       pauseScreen = undefined;
     }
     api.selectedIds = [...state.selectedUnits];
+    const selectedTypes = state.selectedUnits.map((slot) => {
+      const entity = snapshot?.entities.find((item) => item.slot === slot);
+      return entity === undefined ? "civilian" : (catalog.unitIdByTypeIndex[entity.typeIndex] ?? "civilian");
+    });
+    audio.observeSelection(selectedTypes);
+    const look = camera.getLookAt();
+    audio.updateAmbience(look.x, look.y, camera.getZoomTiles(), snapshot);
+    audio.startMatchAudio();
     api.friendlyScreens = (snapshot?.entities ?? [])
       .filter((entity) => entity.owner === 0)
       .map((entity) => {
@@ -782,6 +830,8 @@ async function boot(): Promise<void> {
     api.attackMoveArmed = state.attackMoveArmed;
     api.placementBuildingId = state.placement?.buildingId ?? null;
     api.audioUnlocked = audio.isUnlocked;
+    api.audioLoaded = audio.isLoaded;
+    api.lastAudioCue = audio.lastCue;
     selectionLabel.textContent = `Selected ${state.selectedUnits.length}`;
     const stats = renderer.getPerfStats();
     api.drawCalls = stats.drawCalls;

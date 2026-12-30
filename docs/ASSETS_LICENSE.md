@@ -13,7 +13,9 @@ This file covers every asset present on `main` plus the Era V–VI procedural ki
 | Graphic rim-outline and stealth shaders | `src/render/shaders.ts` | Original GLSL for Three.js `ShaderMaterial` | Original work, project license |
 | Team-color palette | `src/render/teamColors.ts` | Original 8-color presentation palette | Original work, project license |
 | Terrain plane and hemisphere/sun lighting | `src/render/IsometricRenderer.ts` | Original runtime Three.js scene setup | Original work, project license |
-| Procedural foley | `src/audio/foley.ts`, `src/audio/audioEngine.ts` | Original Web Audio synthesis; no sample files | Original work, project license |
+| Procedural foley fallback | `src/audio/foley.ts`, `src/audio/audioEngine.ts` | Original Web Audio synthesis used when a sample fails to decode | Original work, project license |
+| Age 1 SFX, ambience, and music | `public/assets/age1/audio/sfx/`, `ambience/`, `music/` | Original procedural synthesis (`scripts/generate_age1_audio.py`) | Original work, project license |
+| Age 1 unit voices | `public/assets/age1/audio/voice/` | Original lines spoken with espeak-ng 1.51, then pitched/filtered locally | espeak-ng GPL-3.0-or-later tool; rendered clips original work, project license |
 | PWA icons | `public/icons/icon-192.png`, `public/icons/icon-512.png`, `public/icons/apple-touch-icon.png` | Original geometric mark (stepped gold L on dark field) generated for this project | Original work, project license |
 | Web app manifest | `public/manifest.webmanifest` | Original PWA metadata | Original work, project license |
 | Service worker | `public/sw.js` | Original offline cache script | Original work, project license |
@@ -44,7 +46,16 @@ Do not import textures whose license is unknown, NC, or ripped from commercial g
 
 ## Audio
 
-There are no `.wav` / `.ogg` / `.mp3` files. Foley voices (`clubThud`, `slingSnap`, `ramCrunch`, `ageUpChime`, `alertPing`) are synthesized in the browser.
+Age 1 ships original `.ogg` (Opus) samples with `.m4a` (AAC) fallbacks under `public/assets/age1/audio/`. Sources:
+
+| filename | source URL | author | license | notes |
+|---|---|---|---|---|
+| `sfx/*.ogg`, `sfx/*.m4a` | generated in-repo | Long March | Original work, project license | UI wood clicks, gather, build, combat, death, horn, fanfare |
+| `ambience/*.ogg`, `ambience/*.m4a` | generated in-repo | Long March | Original work, project license | Birds, wind, stream beds; camera-weighted at runtime |
+| `music/hearth_*.ogg`, `music/hearth_*.m4a` | generated in-repo | Long March | Original work, project license | Three Hearth Age loops: drums, flute, chant |
+| `voice/*.ogg`, `voice/*.m4a` | espeak-ng + local SoX processing | Long March | Original work, project license; espeak-ng is GPL-3.0-or-later and is not redistributed | 4 select + 4 command lines for civilian, clubman, slinger, hunter, scout, shaman, ram, hero |
+
+Runtime mixer, voice anti-spam, and snapshot observers live in `src/audio/`. Procedural Web Audio remains the decode fallback.
 
 ## Fonts and icons
 

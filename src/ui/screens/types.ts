@@ -214,6 +214,7 @@ export interface OptionsValues {
   masterVolume: number;
   musicVolume: number;
   sfxVolume: number;
+  voiceVolume: number;
   leftHandedHud: boolean;
   lassoDefault: boolean;
 }
