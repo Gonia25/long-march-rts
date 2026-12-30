@@ -4,6 +4,8 @@
  * Footprints match buildings.json; visuals never write sim state.
  */
 
+import { workshop } from "./workshop";
+import { roundhouse } from "./roundhouse";
 import { Age1AtlasTile as T } from "./atlas";
 import {
   box,
@@ -241,34 +243,10 @@ function buildComplete(id: string, footprintW: number, footprintH: number, detai
   const w = footprintW * 0.92;
   const d = footprintH * 0.92;
   switch (id) {
-    case "dwelling": {
-      const r=Math.min(w,d)*.545,h=.93;
-      const parts:Age1Part[]=[
-       {geometry:cyl(.81*r,.88*r,h,0,h*.5,0,20),tile:T.Hide},
-       {geometry:cyl(.80*r,1.045*r,.31,0,h+.125,0,20),tile:T.Cloth,team:true},
-       {geometry:cyl(.13*r,.869*r,.72,0,h+.638,0,20),tile:T.Thatch},
-       {geometry:cyl(1.034*r,1.054*r,.10,0,h-.018,0,20),tile:T.Thatch},
-       {geometry:box(.53,.71,.12,0,.38,r*.85),tile:T.Char},
-       {geometry:box(.68,.092,.18,0,.767,r*.87),tile:T.Timber},
-       ...timberFrame(detail,r*1.038,h,1,false),
-      ];
-      for(const d of [-1,1])parts.push({geometry:cyl(.044,.056,.85,.272*d,.405,r*.91,5),tile:T.Timber});
-      return parts;
-    }
-    case "home_base": {
-      const parts = [
-        ...lodgeHall(detail, w, d, 1.7, 1.85),
-        ...firePit(detail, 1.7).map((part) => {
-          part.geometry.translate(0, .13, d * 0.589);
-          return part;
-        }),
-      ];
-      if (detail === "close") {
-        parts.push(...hideRack(-w * 0.38, -d * 0.28, detail));
-        parts.push({ geometry: sphere(0.12, w * 0.32, 1.55, 0.1, 6), tile: T.Stone });
-      }
-      return parts;
-    }
+    case "dwelling":
+      return roundhouse(detail, false);
+    case "home_base":
+      return roundhouse(detail, true);
     case "supply_outpost":
       return [
         pad(w, d),
@@ -493,7 +471,12 @@ export function buildAge1BuildingKit(
   if (state === "damaged") {
     return kitFromBuilders((detail) => buildDamaged(buildingId, footprintW, footprintH, detail), size.w, size.h, T.Char);
   }
-  return kitFromBuilders((detail) => buildComplete(buildingId, footprintW, footprintH, detail), size.w, size.h, size.tile);
+  // Only completed utility buildings use the new workshop geometry.
+  // The damage path above still chars its original frame and debris layout.
+  return kitFromBuilders(
+    (detail) => workshop(buildingId, detail) ?? buildComplete(buildingId, footprintW, footprintH, detail),
+    size.w, size.h, size.tile,
+  );
 }
 
 export function age1ConstructionKey(state: "foundation" | "scaffold", footprintW: number, footprintH: number): string {

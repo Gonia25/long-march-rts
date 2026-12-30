@@ -36,7 +36,7 @@ export interface AnimSelectInput {
 }
 
 export function isAge1Thrower(unitId: string): boolean {
-  return unitId === "rock_slinger" || unitId === "trail_scout";
+  return unitId === "rock_slinger";
 }
 
 export function isAge1Wildlife(unitId: string): boolean {

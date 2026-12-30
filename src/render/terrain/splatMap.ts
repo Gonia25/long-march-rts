@@ -3,6 +3,7 @@
  * Visual only: reads tiles, never mutates sim tables.
  */
 
+import { stampWear } from "./trails";
 import { clamp01, fbm, lerp } from "./noise";
 import { TerrainId, type BuildingStamp, type SplatMaps, type TerrainMapView } from "./types";
 
@@ -23,14 +24,30 @@ function occupiedAt(map: TerrainMapView, x: number, y: number): number {
   return map.occupied[y * map.width + x] ?? 0;
 }
 
-function neighborHas(map: TerrainMapView, x: number, y: number, terrain: number): boolean {
-  for (let dy = -1; dy <= 1; dy++) {
-    for (let dx = -1; dx <= 1; dx++) {
-      if (dx === 0 && dy === 0) continue;
-      if (tileAt(map, x + dx, y + dy) === terrain) return true;
+const FOREST_EDGE = 1;
+const WET_EDGE = 2;
+const NEAR_WATER = 4;
+
+/** The warped water field reaches at most two tiles from the sample.
+ * Compute the neighbourhood once per tile for all sixteen subsamples. */
+function tileContext(map: TerrainMapView): Uint8Array {
+  const result = new Uint8Array(map.width * map.height);
+  for (let y = 0; y < map.height; y++) {
+    for (let x = 0; x < map.width; x++) {
+      let flags = 0;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const t = tileAt(map, x + dx, y + dy);
+          if (t === TerrainId.Water || t === TerrainId.Ford) flags |= NEAR_WATER;
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== 1) continue;
+          if (t === TerrainId.Forest) flags |= FOREST_EDGE;
+          if (t === TerrainId.Water || t === TerrainId.Riverbank) flags |= WET_EDGE;
+        }
+      }
+      result[y * map.width + x] = flags;
     }
   }
-  return false;
+  return result;
 }
 
 function waterMask(terrain: number): number {
@@ -51,95 +68,15 @@ function sampleWaterField(map: TerrainMapView, fx: number, fy: number): number {
   return lerp(lerp(a, b, tx), lerp(c, d, tx), ty);
 }
 
-function organicWater(map: TerrainMapView, splatX: number, splatY: number): number {
+function organicWater(map: TerrainMapView, splatX: number, splatY: number, flags: number): number {
   const fx = (splatX + 0.5) / SPLAT_SCALE;
   const fy = (splatY + 0.5) / SPLAT_SCALE;
+  const n = fbm(fx * 1.4, fy * 1.4, 11, 3);
+  if (!(flags & NEAR_WATER)) return clamp01((n - .5) * .16);
   const warpX = (fbm(fx * 0.42, fy * 0.42, 71, 4) - 0.5) * 2.35;
   const warpY = (fbm(fx * 0.42 + 18, fy * 0.42, 93, 4) - 0.5) * 2.35;
   const field = sampleWaterField(map, fx + warpX - 0.5, fy + warpY - 0.5);
-  const n = fbm(fx * 1.4, fy * 1.4, 11, 3);
   return clamp01(field * 1.08 + (n - 0.5) * 0.16);
-}
-
-function stampWear(
-  path: Float32Array,
-  dirt: Float32Array,
-  width: number,
-  height: number,
-  stamps: readonly BuildingStamp[],
-): void {
-  for (const stamp of stamps) {
-    const cx = (stamp.tileX + stamp.footprintW * 0.5) * SPLAT_SCALE;
-    const cz = (stamp.tileY + stamp.footprintH * 0.5) * SPLAT_SCALE;
-    const radius = Math.max(stamp.footprintW, stamp.footprintH) * SPLAT_SCALE * 0.72 + 3.2;
-    const inner = Math.max(stamp.footprintW, stamp.footprintH) * SPLAT_SCALE * 0.42;
-    const minX = Math.max(0, Math.floor(cx - radius - 1));
-    const maxX = Math.min(width - 1, Math.ceil(cx + radius + 1));
-    const minY = Math.max(0, Math.floor(cz - radius - 1));
-    const maxY = Math.min(height - 1, Math.ceil(cz + radius + 1));
-    for (let y = minY; y <= maxY; y++) {
-      for (let x = minX; x <= maxX; x++) {
-        const dx = x + 0.5 - cx;
-        const dy = y + 0.5 - cz;
-        const dist = Math.hypot(dx, dy);
-        if (dist > radius) continue;
-        const idx = y * width + x;
-        const wear = dist <= inner ? 1 : 1 - (dist - inner) / Math.max(0.001, radius - inner);
-        const n = fbm(x * 0.18, y * 0.18, 41, 3);
-        path[idx] = Math.max(path[idx] ?? 0, wear * (0.62 + n * 0.1));
-        dirt[idx] = Math.max(dirt[idx] ?? 0, wear * 0.28);
-      }
-    }
-  }
-
-  for (let i = 0; i < stamps.length; i++) {
-    const a = stamps[i];
-    if (a === undefined) continue;
-    let best: BuildingStamp | undefined;
-    let bestDist = 18;
-    const ax = a.tileX + a.footprintW * 0.5;
-    const ay = a.tileY + a.footprintH * 0.5;
-    for (let j = 0; j < stamps.length; j++) {
-      if (i === j) continue;
-      const b = stamps[j];
-      if (b === undefined) continue;
-      const bx = b.tileX + b.footprintW * 0.5;
-      const by = b.tileY + b.footprintH * 0.5;
-      const dist = Math.hypot(ax - bx, ay - by);
-      // Each small hut has a meandering footpath towards the central hearth.
-      const distanceWeight = a.footprintW <= 2 && b.footprintW >= 4 ? .33 : 1;
-      if (dist * distanceWeight < bestDist && dist < 14) {
-        bestDist = dist * distanceWeight;
-        best = b;
-      }
-    }
-    if (best === undefined) continue;
-    const x0 = ax * SPLAT_SCALE;
-    const y0 = ay * SPLAT_SCALE;
-    const x1 = (best.tileX + best.footprintW * 0.5) * SPLAT_SCALE;
-    const y1 = (best.tileY + best.footprintH * 0.5) * SPLAT_SCALE;
-    const steps = Math.max(2, Math.ceil(Math.hypot(x1-x0,y1-y0)*1.5));
-    for (let s = 0; s <= steps; s++) {
-      const t = s / steps;
-      const px = lerp(x0, x1, t);
-      const py = lerp(y0, y1, t);
-      const wobble = (fbm(px * 0.2, py * 0.2, 7, 2) - 0.5) * 3.8;
-      const cx = px + wobble;
-      const cy = py - wobble * 0.6;
-      for (let oy = -3; oy <= 3; oy++) {
-        for (let ox = -3; ox <= 3; ox++) {
-          const x = Math.round(cx + ox);
-          const y = Math.round(cy + oy);
-          if (x < 0 || y < 0 || x >= width || y >= height) continue;
-          const falloff = 1 - Math.hypot(ox, oy) / 3.4;
-          if (falloff <= 0) continue;
-          const idx = y * width + x;
-          path[idx] = Math.max(path[idx] ?? 0, falloff * 0.78);
-          dirt[idx] = Math.max(dirt[idx] ?? 0, falloff * 0.22);
-        }
-      }
-    }
-  }
 }
 
 function normalize4(a: number, b: number, c: number, d: number): [number, number, number, number] {
@@ -151,12 +88,13 @@ function normalize4(a: number, b: number, c: number, d: number): [number, number
 export function buildSplatMaps(map: TerrainMapView, buildings: readonly BuildingStamp[] = []): SplatMaps {
   const width = Math.max(1, map.width * SPLAT_SCALE);
   const height = Math.max(1, map.height * SPLAT_SCALE);
+  const context = tileContext(map);
   const splat0 = new Uint8Array(width * height * 4);
   const splat1 = new Uint8Array(width * height * 4);
   const heightMap = new Uint8Array(width * height);
   const pathWear = new Float32Array(width * height);
   const dirtWear = new Float32Array(width * height);
-  stampWear(pathWear, dirtWear, width, height, buildings);
+  stampWear(pathWear, dirtWear, map, SPLAT_SCALE, buildings);
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -170,7 +108,8 @@ export function buildSplatMaps(map: TerrainMapView, buildings: readonly Building
       const idx = y * width + x;
       const wearPath = pathWear[idx] ?? 0;
       const wearDirt = dirtWear[idx] ?? 0;
-      const waterField = organicWater(map, x, y);
+      const flags = context[ty * map.width + tx] ?? 0;
+      const waterField = organicWater(map, x, y, flags);
 
       let grass = 0;
       let lush = 0;
@@ -205,8 +144,8 @@ export function buildSplatMaps(map: TerrainMapView, buildings: readonly Building
         grass = 0.62 + n * 0.22;
         lush = 0.28 + n2 * 0.18;
         dirt = 0.04 + (n > 0.72 ? 0.08 : 0);
-        if (neighborHas(map, tx, ty, TerrainId.Forest)) lush += 0.2;
-        if (neighborHas(map, tx, ty, TerrainId.Riverbank) || neighborHas(map, tx, ty, TerrainId.Water)) {
+        if (flags & FOREST_EDGE) lush += 0.2;
+        if (flags & WET_EDGE) {
           mud += 0.28;
           lush += 0.08;
         }
@@ -264,26 +203,23 @@ export function buildSplatMaps(map: TerrainMapView, buildings: readonly Building
   blurSplat(splat1, width, height);
   blurSplat(splat0, width, height);
   blurSplat(splat1, width, height);
-  blurSplat(splat0, width, height);
   blurSplat(splat1, width, height);
-  blurSplat(splat0, width, height);
-  blurSplat(splat0, width, height);
   return { width, height, splat0, splat1, heightMap };
 }
 
 function blurSplat(data: Uint8Array, width: number, height: number): void {
-  const copy = data.slice();
-  for (let y = 1; y < height - 1; y++) {
-    for (let x = 1; x < width - 1; x++) {
-      for (let c = 0; c < 4; c++) {
-        let sum = 0;
-        for (let oy = -1; oy <= 1; oy++) {
-          for (let ox = -1; ox <= 1; ox++) {
-            sum += copy[((y + oy) * width + (x + ox)) * 4 + c] ?? 0;
-          }
-        }
-        data[(y * width + x) * 4 + c] = Math.round(sum / 9);
-      }
+  // Three rolling rows of unrounded horizontal sums. One rounding step
+  // preserves the original 3x3 box filter without a whole-map copy.
+  const stride = width * 4;
+  const rows = new Uint16Array(stride * 3);
+  for (let y = 0; y < height; y++) {
+    const src = y * stride, slot = (y % 3) * stride;
+    for (let i = 4; i < stride - 4; i++) {
+      rows[slot + i] = data[src + i - 4]! + data[src + i]! + data[src + i + 4]!;
+    }
+    if (y < 2) continue;
+    for (let i = 4; i < stride - 4; i++) {
+      data[src - stride + i] = Math.round((rows[i]! + rows[stride + i]! + rows[stride * 2 + i]!) / 9);
     }
   }
 }

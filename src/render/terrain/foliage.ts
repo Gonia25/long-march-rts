@@ -4,6 +4,7 @@
  */
 
 import * as THREE from "three";
+import { environmentFog } from "./environmentFog";
 import type { ScatterInstance } from "./types";
 
 export type EnvLod = "close" | "combat" | "strategic";
@@ -132,17 +133,38 @@ export function buildPineTreeKit(): FoliageKit {
 }
 
 export function buildRockKit(): FoliageKit {
-  const closeGeo = new THREE.IcosahedronGeometry(0.38, 1);
+  // Split and flatten river stones. Deform by position so co-located
+  // vertices agree even across UV seams. A pale rim catches the low sun.
+  const shape = (g: THREE.BufferGeometry) => {
+    const p = g.getAttribute("position");
+    const c = g.getAttribute("color");
+    for (let i=0; i<p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const shift = Math.sin(15*x + 19*z - 8*y);
+      const height = Math.min(.38, y * .86 + .036*shift + .09*x);
+      p.setXYZ(i, x * (1.1 + .13 * shift) + .13 * y, height, z * (.9 - shift * .14));
+      const light = THREE.MathUtils.smoothstep(height, .03, .41);
+      c.setXYZ(i, .34 + light*.94, .36 + light*.91, .27 + light*1.03);
+    }
+    g.computeVertexNormals();
+    return g;
+  };
+  const closeGeo = new THREE.DodecahedronGeometry(0.38, 0);
   closeGeo.scale(1.15, 0.72, 0.95);
   closeGeo.translate(0, 0.22, 0);
   const combatGeo = new THREE.IcosahedronGeometry(0.36, 0);
   combatGeo.scale(1.1, 0.7, 0.95);
   combatGeo.translate(0, 0.2, 0);
-  return {
-    close: paint(closeGeo, 0x8a8680),
-    combat: paint(combatGeo, 0x8a8680),
-    strategic: paint(combatGeo.clone(), 0x8a8680),
-  };
+  // Three stones share one placement and use 64 triangles together.
+  const chip = shape(paint(new THREE.IcosahedronGeometry(.15).translate(0, .084, 0), 0x968a7e));
+  const flake = shape(paint(new THREE.OctahedronGeometry(.105).translate(0, .07, 0), 0xa39d91));
+  const close = merge([
+    shape(paint(closeGeo, 0x8a8680)),
+    chip.scale(1.43, 1, .95).translate(.38, 0, -.16),
+    flake.scale(1, .79, 1.29).translate(-.28, 0, .32),
+  ]);
+  const combat = shape(paint(combatGeo, 0x8a8680));
+  return { close, combat, strategic: combat.clone() };
 }
 
 function crossedPlanes(width: number, height: number, color: number): THREE.BufferGeometry {
@@ -199,9 +221,13 @@ export function createFoliageMaterial(options: {
   const windUniform = { value: options.wind };
   material.userData.uTime = timeUniform;
   material.userData.uWind = windUniform;
+  material.onBeforeCompile = shader => {
+    shader.fragmentShader = environmentFog(shader.fragmentShader);
+  };
   if (options.wind > 0) {
     material.customProgramCacheKey = () => `age1-foliage-wind-${options.wind}`;
     material.onBeforeCompile = (shader) => {
+      shader.fragmentShader = environmentFog(shader.fragmentShader);
       shader.uniforms.uTime = timeUniform;
       shader.uniforms.uWind = windUniform;
       shader.vertexShader = shader.vertexShader.replace(
@@ -284,61 +310,15 @@ export function fillInstances(
     mesh.setColorAt(i, tint);
   }
   mesh.count = count;
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor !== null) mesh.instanceColor.needsUpdate = true;
+  for (const attr of [mesh.instanceMatrix, mesh.instanceColor]) {
+    if (!attr || !count) continue;
+    attr.clearUpdateRanges();
+    attr.addUpdateRange(0, count * attr.itemSize);
+    attr.needsUpdate = true;
+  }
   mesh.computeBoundingSphere();
   mesh.frustumCulled = true;
   mesh.visible = count > 0;
-}
-
-export function createLeafCardTexture(kind: "grass" | "fern" | "reed"): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext("2d");
-  if (ctx !== null) {
-    ctx.clearRect(0, 0, 64, 64);
-    ctx.fillStyle = "#ffffff";
-    if (kind === "grass") {
-      for (let i = 0; i < 9; i++) {
-        const x = 8 + i * 6;
-        ctx.beginPath();
-        ctx.moveTo(x, 62);
-        ctx.quadraticCurveTo(x + (i % 2 === 0 ? 6 : -6), 30, x + (i % 2 === 0 ? 2 : -2), 8);
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = "#ffffff";
-        ctx.stroke();
-      }
-    } else if (kind === "fern") {
-      ctx.beginPath();
-      ctx.moveTo(32, 62);
-      ctx.lineTo(32, 8);
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "#ffffff";
-      ctx.stroke();
-      for (let i = 0; i < 7; i++) {
-        const y = 14 + i * 6;
-        ctx.beginPath();
-        ctx.moveTo(32, y);
-        ctx.quadraticCurveTo(18, y + 4, 10, y + 8);
-        ctx.moveTo(32, y);
-        ctx.quadraticCurveTo(46, y + 4, 54, y + 8);
-        ctx.stroke();
-      }
-    } else {
-      for (let i = 0; i < 5; i++) {
-        const x = 14 + i * 9;
-        ctx.fillRect(x, 8, 3, 54);
-        ctx.beginPath();
-        ctx.ellipse(x + 1, 8, 4, 7, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.NoColorSpace;
-  texture.needsUpdate = true;
-  return texture;
 }
 
 export function geometryForLod(kit: FoliageKit, lod: EnvLod): THREE.BufferGeometry {

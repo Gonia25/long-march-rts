@@ -527,7 +527,8 @@ export function encodeLmr1Snapshot(world: SimWorld): ArrayBuffer {
     o += 2;
     view.setUint8(o, world.entities.owner[i] ?? 0);
     o += 1;
-    view.setUint8(o, 0);
+    // LMR1 entity byte +3 was padding. Keep the 32-byte stride and trailer intact.
+    view.setUint8(o, Math.min(255, Math.max(0, world.entities.cooldown[i] ?? 0)));
     o += 1;
     view.setUint16(o, world.entities.typeIndex[i] ?? 0, true);
     o += 2;

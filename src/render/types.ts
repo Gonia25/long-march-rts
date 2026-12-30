@@ -130,6 +130,8 @@ export interface SnapshotEntity {
   carryAmount?: number;
   /** ANIM_BIT_MOVING | ANIM_BIT_ATTACKING | ANIM_BIT_HIT */
   animBits?: number;
+  /** Remaining attack cooldown sampled from the sim, saturated to one byte. */
+  cooldownTicks?: number;
 }
 
 export interface SnapshotBuilding {
@@ -154,6 +156,8 @@ export interface SnapshotResource {
 
 export interface RenderSnapshot {
   tick: number;
+  /** Local to a fog-filtered view. Omitted on full worker snapshots. */
+  confirmedDeaths?: ReadonlySet<number>;
   entities: SnapshotEntity[];
   buildings: SnapshotBuilding[];
   resources: SnapshotResource[];

@@ -1,3 +1,6 @@
+import { timberKit } from "../supplies";
+import { canopyKit, canopyMaterials, loadCanopyAtlas } from "../../terrain/canopy";
+import { ScatterWindow } from "../../terrain/scatterWindow";
 /**
  * Instanced Age 1 settlement props. Reads snapshots / tiles; never writes sim state.
  */
@@ -32,10 +35,11 @@ type PropLod = "close" | "combat" | "strategic";
 type PropKey = keyof Age1PropLayout;
 
 interface PropBatch {
+  window: ScatterWindow<PropInstance>;
   key: PropKey;
   kit: PropKit;
   mesh: THREE.InstancedMesh;
-  material: THREE.MeshLambertMaterial;
+  material: THREE.MeshLambertMaterial | THREE.MeshBasicMaterial;
   castShadow: boolean;
 }
 
@@ -57,11 +61,12 @@ export class Age1PropsLayer {
   private resources: PropResource[] = [];
   private currentLod: PropLod = "combat";
 
-  constructor(quality: GraphicsQualityPreset) {
+  constructor(quality: GraphicsQualityPreset, private readonly craft?: THREE.ShaderMaterial) {
     this.quality = quality;
     this.currentLod = "combat";
     this.buildBatches();
     void this.loadPipelineKits();
+    void this.loadBerries();
   }
 
   setMapView(view: TerrainMapView): void {
@@ -107,11 +112,20 @@ export class Age1PropsLayer {
     if (changed) this.rebuild();
   }
 
-  update(zoomTiles: number, lodTier: LodTier, lod: LodConfig, yawDeg: number): void {
+  update(zoomTiles: number, lodTier: LodTier, lod: LodConfig, yawDeg: number, camera?: THREE.Camera): void {
     const nextLod = toLod(lodTier, zoomTiles, lod);
     if (nextLod !== this.currentLod) {
       this.currentLod = nextLod;
       this.applyLod();
+    }
+    if (camera) for (const batch of this.batches) {
+      const right = batch.material.userData.right as { value: THREE.Vector3 } | undefined;
+      if (right) {
+        const yaw = THREE.MathUtils.degToRad(yawDeg);
+        right.value.set(Math.cos(yaw), 0, -Math.sin(yaw));
+      }
+      const items = batch.window.update(camera, 1.6, 1.5, batch.mesh.castShadow);
+      if (items) this.fill(batch.mesh, items);
     }
     if (nextLod === "strategic") this.orientBillboards(yawDeg);
   }
@@ -125,10 +139,33 @@ export class Age1PropsLayer {
   dispose(): void {
     for (const batch of this.batches) {
       batch.mesh.geometry.dispose();
+      batch.mesh.customDepthMaterial?.dispose();
+      batch.material.map?.dispose();
       batch.material.dispose();
+      batch.mesh.dispose();
       disposePropKit(batch.kit);
     }
     this.batches = [];
+  }
+
+  // The untextured mesh stays available while loading and on decode failure.
+  // Bake the very small berries and leaves together, retaining a cutout shadow.
+  private async loadBerries(): Promise<void> {
+    if (typeof window === "undefined") return;
+    const atlas = await loadCanopyAtlas("hearth_berries");
+    if (!atlas) return;
+    const batch = this.batches.find(b => b.key === "berryBushes");
+    if (!batch) { atlas.dispose(); return; }
+    const { color, depth } = canopyMaterials(atlas, batch.key, this.quality === "low" ? 0 : .012);
+    batch.material.dispose();
+    batch.mesh.geometry.dispose();
+    disposePropKit(batch.kit);
+    batch.material = color;
+    batch.mesh.material = color;
+    batch.mesh.customDepthMaterial = depth;
+    batch.kit = canopyKit(1.17, .28);
+    batch.mesh.geometry = batch.kit.close.clone();
+    batch.mesh.computeBoundingSphere();
   }
 
   private async loadPipelineKits(): Promise<void> {
@@ -189,7 +226,8 @@ export class Age1PropsLayer {
           );
         };
       }
-      const mesh = new THREE.InstancedMesh(kit.combat.clone(), material, MAX_INSTANCES);
+      const worked = this.craft && ["palisades","logPiles","stonePiles","hideRacks"].includes(key);
+      const mesh = new THREE.InstancedMesh(kit.combat.clone(), worked ? this.craft! : material, MAX_INSTANCES);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.count = 0;
       mesh.frustumCulled = true;
@@ -197,13 +235,13 @@ export class Age1PropsLayer {
       mesh.receiveShadow = true;
       mesh.visible = false;
       this.group.add(mesh);
-      this.batches.push({ key, kit, mesh, material, castShadow });
+      this.batches.push({ key, kit, mesh, material, castShadow, window: new ScatterWindow() });
     };
-    add("palisades", buildPalisadeKit(), true, false);
-    add("logPiles", buildLogPileKit(), true, false);
-    add("stonePiles", buildStonePileKit(), true, false);
+    add("palisades", this.craft ? timberKit("palisades") : buildPalisadeKit(), true, false);
+    add("logPiles", this.craft ? timberKit("logPiles") : buildLogPileKit(), true, false);
+    add("stonePiles", this.craft ? timberKit("stonePiles") : buildStonePileKit(), true, false);
     add("berryBushes", buildBerryBushKit(), true, true);
-    add("hideRacks", buildHideRackKit(), true, false);
+    add("hideRacks", this.craft ? timberKit("hideRacks") : buildHideRackKit(), true, false);
     add("rocks", buildPropRockKit(), true, false);
     add("ferns", buildPropFernKit(), false, true);
     add("grassTufts", buildPropGrassKit(), false, true);
@@ -213,12 +251,10 @@ export class Age1PropsLayer {
     if (this.mapView === null) return;
     const layout = buildAge1PropLayout(this.mapView, this.buildings, this.resources);
     for (const batch of this.batches) {
-      const items = layout[batch.key];
-      if (this.quality === "low" && (batch.key === "grassTufts" || batch.key === "ferns")) {
-        this.fill(batch.mesh, items.slice(0, 48));
-      } else {
-        this.fill(batch.mesh, items);
-      }
+      const limited = this.quality === "low" && (batch.key === "grassTufts" || batch.key === "ferns");
+      const items = limited ? layout[batch.key].slice(0, 48) : layout[batch.key];
+      batch.window.set(items);
+      this.fill(batch.mesh, items);
     }
     this.applyLod();
   }
@@ -242,19 +278,20 @@ export class Age1PropsLayer {
 
   private applyLod(): void {
     for (const batch of this.batches) {
-      const source = propGeometryForLod(batch.kit, this.currentLod);
+      const sculpted = ["palisades", "logPiles", "stonePiles", "berryBushes", "hideRacks"].includes(batch.key);
+      const source = propGeometryForLod(batch.kit, sculpted && this.currentLod === "strategic" ? "combat" : this.currentLod);
       if (batch.mesh.geometry.getAttribute("position").count !== source.getAttribute("position").count) {
         batch.mesh.geometry.dispose();
         batch.mesh.geometry = source.clone();
       }
-      batch.mesh.castShadow = batch.castShadow && this.currentLod !== "strategic" && this.quality !== "low";
+      batch.mesh.castShadow = batch.castShadow && this.currentLod !== "strategic" && this.quality !== "low" && (batch.key !== "rocks" || this.quality === "high");
     }
   }
 
   private orientBillboards(yawDeg: number): void {
     const yaw = THREE.MathUtils.degToRad(yawDeg);
     for (const batch of this.batches) {
-      if (batch.key === "rocks" || batch.key === "stonePiles" || batch.key === "logPiles") continue;
+      if (batch.key !== "grassTufts" && batch.key !== "ferns") continue;
       for (let i = 0; i < batch.mesh.count; i++) {
         batch.mesh.getMatrixAt(i, this.dummy.matrix);
         this.dummy.matrix.decompose(this.dummy.position, this.dummy.quaternion, this.dummy.scale);

@@ -14,7 +14,8 @@ export interface ClipSourceMap {
 const _pos = new THREE.Vector3();
 const _nrm = new THREE.Vector3();
 const _tmp = new THREE.Vector3();
-const _mat = new THREE.Matrix4();
+const _origin = new THREE.Vector3();
+const _normalMatrix = new THREE.Matrix3();
 
 function findClip(animations: THREE.AnimationClip[], names: readonly string[]): THREE.AnimationClip | undefined {
   for (const want of names) {
@@ -64,15 +65,13 @@ function skinNormal(mesh: THREE.Mesh, vertex: number, target: THREE.Vector3): vo
   if (skinned.isSkinnedMesh === true) {
     _tmp.copy(target);
     // applyBoneTransform treats the vector as a point; subtract origin transform.
-    const origin = new THREE.Vector3(0, 0, 0);
+    const origin = _origin.set(0, 0, 0);
     skinned.applyBoneTransform(vertex, target);
     skinned.applyBoneTransform(vertex, origin);
     target.sub(origin);
     if (target.lengthSq() < 1e-8) target.copy(_tmp);
   }
-  _mat.copy(mesh.matrixWorld).invert();
-  target.applyMatrix4(_mat.transpose()).normalize();
-  target.transformDirection(mesh.matrixWorld);
+  target.applyNormalMatrix(_normalMatrix.getNormalMatrix(mesh.matrixWorld));
 }
 
 export function mergedVertexCount(root: THREE.Object3D): number {
@@ -143,8 +142,8 @@ export function bakeSkinnedVat(
   let vertexCount = 0;
   for (const mesh of meshes) vertexCount += vertexCountOf(mesh);
   const { width, height, stride } = vatLayout(vertexCount);
-  const posData = new Float32Array(width * height * 4);
-  const nrmData = new Float32Array(width * height * 4);
+  const posData = new Uint16Array(width * height * 4);
+  const nrmData = new Uint16Array(width * height * 4);
 
   for (let clip = 0; clip < AGE1_CLIP_COUNT; clip++) {
     const source = findClip(animations, clipMap[clip] ?? ["Idle"]);
@@ -170,14 +169,14 @@ export function bakeSkinnedVat(
           skinNormal(mesh, src, _nrm);
           const v = offset + i;
           const p = (row * stride + v) * 4;
-          posData[p] = _pos.x;
-          posData[p + 1] = _pos.y;
-          posData[p + 2] = _pos.z;
-          posData[p + 3] = 1;
-          nrmData[p] = _nrm.x;
-          nrmData[p + 1] = _nrm.y;
-          nrmData[p + 2] = _nrm.z;
-          nrmData[p + 3] = 1;
+          posData[p] = THREE.DataUtils.toHalfFloat(_pos.x);
+          posData[p + 1] = THREE.DataUtils.toHalfFloat(_pos.y);
+          posData[p + 2] = THREE.DataUtils.toHalfFloat(_pos.z);
+          posData[p + 3] = THREE.DataUtils.toHalfFloat(1);
+          nrmData[p] = THREE.DataUtils.toHalfFloat(_nrm.x);
+          nrmData[p + 1] = THREE.DataUtils.toHalfFloat(_nrm.y);
+          nrmData[p + 2] = THREE.DataUtils.toHalfFloat(_nrm.z);
+          nrmData[p + 3] = THREE.DataUtils.toHalfFloat(1);
         }
         offset += count;
       }
@@ -186,12 +185,12 @@ export function bakeSkinnedVat(
   mixer.stopAllAction();
   mixer.uncacheRoot(root);
 
-  const texture = new THREE.DataTexture(posData, width, height, THREE.RGBAFormat, THREE.FloatType);
+  const texture = new THREE.DataTexture(posData, width, height, THREE.RGBAFormat, THREE.HalfFloatType);
   texture.magFilter = THREE.NearestFilter;
   texture.minFilter = THREE.NearestFilter;
   texture.needsUpdate = true;
   texture.flipY = false;
-  const normalTexture = new THREE.DataTexture(nrmData, width, height, THREE.RGBAFormat, THREE.FloatType);
+  const normalTexture = new THREE.DataTexture(nrmData, width, height, THREE.RGBAFormat, THREE.HalfFloatType);
   normalTexture.magFilter = THREE.NearestFilter;
   normalTexture.minFilter = THREE.NearestFilter;
   normalTexture.needsUpdate = true;

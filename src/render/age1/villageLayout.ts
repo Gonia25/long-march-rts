@@ -6,6 +6,7 @@
 import { TerrainId, type BuildingStamp, type TerrainMapView } from "../terrain/types";
 
 export interface VillageHut {
+  readonly owner?: number;
   readonly tileX: number;
   readonly tileY: number;
   readonly yaw: number;
@@ -13,6 +14,7 @@ export interface VillageHut {
 }
 
 export interface VillageHome {
+  readonly owner?: number;
   readonly id: string;
   readonly tileX: number;
   readonly tileY: number;
@@ -21,12 +23,11 @@ export interface VillageHome {
 }
 
 const HUT_OFFSETS: ReadonlyArray<readonly [number, number, number]> = [
-  [-5.42, -.14, .81],
-  [-3.61, 2.3, 1.52],
-  [-.48, 5.93, 1.28],
-  [-1.62, -5.70, .67],
-  [1.49, -5.35, -.18],
-  [6.17, -.28, .22],
+  [-6.12, .17, .81],
+  [-3.68, 3.09, 1.46],
+  [-1.28, 6.03, 1.07],
+  [2.14, -5.58, .20],
+  [6.54, -.56, .164],
 ];
 
 function tileAt(map: TerrainMapView, x: number, y: number): number {
@@ -64,7 +65,7 @@ export function villageHutsForHomes(
       }
       if (occupiedBuildings.some((b) => overlapsHome(b, tileX, tileY) && b.id !== "home_base")) continue;
       if (overlapsHome(home, tileX, tileY)) continue;
-      huts.push({ tileX, tileY, yaw, scale: 0.92 + ((huts.length * 17) % 5) * 0.03 });
+      huts.push({ owner:home.owner ?? 0, tileX, tileY, yaw, scale: 0.915 + ((huts.length * 17) % 5) * 0.038 });
     }
   }
   return huts;
@@ -73,6 +74,7 @@ export function villageHutsForHomes(
 export function villageHutStamps(huts: readonly VillageHut[]): BuildingStamp[] {
   return huts.map((hut) => ({
     tileX: hut.tileX,
+    yaw: hut.yaw,
     tileY: hut.tileY,
     footprintW: 2,
     footprintH: 2,

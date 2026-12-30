@@ -1,3 +1,5 @@
+import { makeRamCart } from "./ramCart";
+import { HEARTH_ASSETS, compileHearth, makeDistanceMesh } from "./hearth";
 /**
  * Load CC0 Quaternius GLBs, restyle to Age 1 fur/hide + team cloth, attach
  * tools, normalize scale, and bake VAT kits for the instanced unit layer.
@@ -226,8 +228,24 @@ function impostor(width: number, height: number, color: number): THREE.BufferGeo
 }
 
 export async function loadAge1GltfKit(visualId: string): Promise<LoadedAge1Kit | undefined> {
+  if (visualId === "spiked_ram_cart") return makeRamCart();
   const spec = SPECS.find((s) => s.visualId === visualId);
   if (spec === undefined) return undefined;
+  const authored = HEARTH_ASSETS[visualId];
+  if (authored) {
+    // Character GLBs are self-contained, GPU-ready derivatives of the masters.
+    // Avoid loading a Draco decoder or attaching a second weapon at runtime.
+    const { scene, animations } = await loader.loadAsync(BASE + authored);
+    const height = spec.height * (spec.scaleBoost ?? 1);
+    const { geo, vat } = compileHearth(scene, animations, height);
+    const strategic = await makeDistanceMesh(geo, vat).catch(() => geo.clone());
+    return {
+      kit: {
+        id: visualId, rig: "humanoid", close: geo, combat: geo,
+        strategic, impostorW: .70, impostorH: height,
+      }, vat,
+    };
+  }
   const src = await loadScene(spec.url);
   const root = cloneSkinned(src) as THREE.Object3D;
   const animations = (src.userData.animations as THREE.AnimationClip[] | undefined) ?? [];
@@ -236,18 +254,24 @@ export async function loadAge1GltfKit(visualId: string): Promise<LoadedAge1Kit |
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh === true) split.push(mesh);
   });
-  for (const mesh of split) restyleMesh(mesh, spec);
+  const fauna = spec.animal ? await import("./fauna") : undefined;
+  if (fauna) await fauna.dressFauna(root, split, spec.visualId);
+  else for (const mesh of split) restyleMesh(mesh, spec);
   await attachTool(root, spec);
   normalizeRoot(root, spec.height * (spec.scaleBoost ?? 1));
   addTeamCloth(root, spec);
   const close = buildVatGeometry(root);
-  const vat = bakeSkinnedVat(root, animations, spec.animal === true ? ANIMAL_CLIP_MAP : HUMAN_CLIP_MAP);
+  // The boar GLB has no grazing take and lists Death first. Give it its
+  // own standing take for unmatched actions in the standard clip resolver.
+  const idle = spec.visualId === "boar" ? animations.find(a => a.name === "Idle") : undefined;
+  const clips = idle ? [idle, ...animations.filter(a => a !== idle)] : animations;
+  const vat = bakeSkinnedVat(root, clips, spec.animal === true ? ANIMAL_CLIP_MAP : HUMAN_CLIP_MAP);
   const kit: Age1MeshKit = {
     id: visualId,
     rig: spec.animal === true ? "quadruped" : "humanoid",
     close,
     combat: close,
-    strategic: impostor(spec.animal === true ? 1.15 : 0.62, spec.height, spec.fur),
+    strategic: fauna ? fauna.faunaSilhouette(close) : impostor(.62, spec.height, spec.fur),
     impostorW: spec.animal === true ? 1.05 : 0.78,
     impostorH: spec.height,
   };
@@ -255,5 +279,5 @@ export async function loadAge1GltfKit(visualId: string): Promise<LoadedAge1Kit |
 }
 
 export function age1GltfVisualIds(): string[] {
-  return SPECS.map((s) => s.visualId);
+  return [...SPECS.map((s) => s.visualId), "spiked_ram_cart"];
 }

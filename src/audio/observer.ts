@@ -87,7 +87,7 @@ export function cuesFromSnapshots(
   const currEntities = indexBySlot(curr.entities);
 
   for (const entity of prev.entities) {
-    if (!currEntities.has(entity.slot)) {
+    if (!currEntities.has(entity.slot) && (!curr.confirmedDeaths || curr.confirmedDeaths.has(entity.slot))) {
       cues.push({ sfx: Math.random() < 0.5 ? "death_1" : "death_2" });
     }
   }

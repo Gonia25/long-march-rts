@@ -10,6 +10,7 @@ const VERT = /* glsl */ `
 #include <common>
 #include <uv_pars_vertex>
 #include <color_pars_vertex>
+uniform float uTime;
 attribute float teamMask;
 attribute vec3 instanceTeamColor;
 varying vec3 vWorldNormal;
@@ -17,13 +18,25 @@ varying vec3 vWorldPos;
 varying vec3 vTeamColor;
 varying float vTeamMask;
 varying vec2 vAtlasUv;
+varying vec3 vLocal;
+varying float vGrain;
 void main() {
+  vLocal=position;
+  vGrain=1.;
+  #ifdef USE_INSTANCING
+    vGrain=.88+.16*fract(dot(instanceMatrix[3].xz, vec2(.352,.754)));
+  #endif
   vTeamMask = teamMask;
   vTeamColor = instanceTeamColor;
   vAtlasUv = uv;
   #include <color_vertex>
   #include <beginnormal_vertex>
   #include <begin_vertex>
+  // Banner hems catch the breeze, the top rail remains pinned.
+  if(uv.x>.5 && uv.x<.75 && uv.y<.25) {
+    float loose=1.-clamp((uv.y-.012)/.226,0.,1.);
+    transformed.z += loose*.034*sin(uTime*3.1+position.x*11.+loose*4.6);
+  }
   #include <project_vertex>
   vec4 worldPos = vec4(transformed, 1.0);
   vec3 worldN = objectNormal;
@@ -40,12 +53,8 @@ void main() {
 const FRAG = /* glsl */ `
 #include <common>
 #include <color_pars_fragment>
-uniform vec3 uSunDir;
-uniform vec3 uSunColor;
-uniform vec3 uAmbient;
+uniform float uTime;
 uniform float uOpacity;
-uniform float uRimPower;
-uniform float uOutlineWidth;
 uniform float uHasAtlas;
 uniform float uHasNatural;
 uniform sampler2D uAtlas;
@@ -55,46 +64,89 @@ varying vec3 vWorldPos;
 varying vec3 vTeamColor;
 varying float vTeamMask;
 varying vec2 vAtlasUv;
+varying vec3 vLocal;
+varying float vGrain;
+
+// Texture coordinates are authored per segment. Leave a gutter for mipmaps.
+vec3 craft(vec2 uv, vec4 bounds) {
+  vec2 texel = bounds.xy + 4.0 + uv * (bounds.zw - 8.0);
+  return texture2D(uNatural, vec2(texel.x, 1024.0 - texel.y) / 1024.0, -.45).rgb;
+}
 void main() {
   vec3 N = normalize(vWorldNormal);
-  vec3 V = normalize(cameraPosition - vWorldPos);
-  float ndotl = max(dot(N, normalize(uSunDir)), 0.0);
-
   vec2 p = vec2(vAtlasUv.x, 1.-vAtlasUv.y)*4.;
-  float id = floor(p.x)+4.*floor(p.y);
+  int id = int(floor(p.x)+4.*floor(p.y));
   vec2 t = clamp((fract(p)-.048)/.904,0.,1.);
-  vec3 albedo = vec3(1.);
-  #ifdef USE_COLOR
-    albedo = vColor.rgb;
-  #endif
-  if (uHasAtlas > .5) albedo = texture2D(uAtlas, vAtlasUv).rgb;
-  vec3 mask = vec3(1.);
-  if (uHasNatural > .5 && id < 3.5) {
-    if(id<.5) { t.x=fract(t.x*4.); mask=vec3(.80,.89,1.11); }
-    else if(id<1.5) { t.x=fract(t.x*4.); mask=vec3(.59,.59,.63); }
-    else if(id<2.5) {mask=vec3(.8,.76,.72);}
-    else {t.x=fract(t.x*5.);mask=vec3(.67,.69,.72);}
-    vec2 grid = vec2(mod(id,2.),floor(id/2.));
-    vec2 coord = (grid+.02+.96*t)*.5;
-    albedo = texture2D(uNatural, vec2(coord.x,1.-coord.y),-0.65).rgb*mask;
+  vec3 team = dot(vTeamColor,vTeamColor)<.01 ? vec3(.14,.29,.88) : vTeamColor;
+  vec3 dye = pow(team,vec3(2.2));
+  if(team.b>team.r && team.b>team.g) dye = mix(dye,vec3(.022,.038,.36),.94);
+  vec3 albedo = vec3(.30,.18,.088);
+  if(uHasNatural<.5) {
+    if(uHasAtlas>.5) albedo=texture2D(uAtlas, vAtlasUv).rgb;
+    albedo=mix(albedo,dye,vTeamMask);
+  } else if(id==0) {
+    albedo=craft(t,vec4(0.,0.,1024.,512.))*vec3(.90,.90,.94);
+    albedo*=mix(.39,1.,smoothstep(.02,.27,t.y));
+    albedo*=mix(1.,.45,smoothstep(.73,1.,t.y));
+  } else if(id==1 || id==13) {
+    albedo=craft(t,vec4(512.,768.,256.,256.));
+  } else if(id==2) {
+    albedo=craft(t,vec4(0.,512.,256.,512.));
+  } else if(id==3) {
+    albedo=craft(t,vec4(256.,512.,256.,256.));
+  } else if(id==5) {
+    albedo=craft(t,vec4(768.,512.,256.,256.)) * mix(vec3(.33,.21,.13),dye,vTeamMask);
+  } else if(id==7) {
+    albedo=craft(t,vec4(768.,768.,128.,128.));
+  } else if(id==8) {
+    albedo=craft(t,vec4(896.,896.,128.,128.))*.20;
+  } else if(id==9) {
+    albedo=craft(t,vec4(512.,512.,256.,256.));
+  } else if(id==12) {
+    albedo=craft(t,vec4(896.,768.,128.,128.));
+  } else if(id==14) {
+    vec3 icon=craft(t,vec4(768.,896.,128.,128.));
+    albedo=mix(icon,dye*(.37+icon.b*1.6),smoothstep(.04,.18,icon.b-icon.r));
+  } else if(id==15) {
+    albedo=craft(t,vec4(256.,768.,256.,256.));
+  } else {
+    if(uHasAtlas>.5) albedo=texture2D(uAtlas,vAtlasUv).rgb;
   }
-  float occlusion = mix(.36, 1.,smoothstep(.0,.8,vWorldPos.y));
-  float facing = .35+.75*ndotl;
-  float grain=fract(52.982*fract(dot(floor(vWorldPos.xz*53.+vWorldPos.y*21.),vec2(.06711056,.00583715))));
-  albedo *= mix(.86,1.09,grain);
-  vec3 teamCol = dot(vTeamColor,vTeamColor)<.01 ? vec3(.018,.04,.24) : vTeamColor;
-  teamCol = mix(teamCol,vec3(.015,.034,.26),step(teamCol.r,teamCol.b)*.8);
-  albedo=mix(albedo,teamCol*(.6+.6*grain),vTeamMask);
-  vec3 rgb=albedo*facing*occlusion;
-  if(abs(id-8.)<.1) rgb=vec3(.035,.015,.006);
-  if(abs(id-6.)<.1) rgb=mix(vec3(1.,.17,.012),vec3(1.,.84,.18),clamp(grain*1.1+.57-vWorldPos.y,0.,1.));
-  gl_FragColor=vec4(rgb,uOpacity);
+  if(id!=5 && id!=14) albedo=mix(albedo,dye*(.64+.50*albedo.g),vTeamMask);
+  // Upper left light, cool skylight, ambient occlusion under every overhang.
+  float sun=max(dot(N,normalize(vec3(-.63,.8,.42))),0.);
+  float hemi=clamp(N.y*.5+.5,0.,1.);
+  float ao=mix(.47,1.,smoothstep(-.04,.52,vWorldPos.y));
+  vec3 light=mix(vec3(.25,.19,.15),vec3(.59,.62,.75),hemi)+vec3(1.29,1.14,.91)*sun;
+  if(id==1 || id==9 || id==5) {
+    // Occlusion from the projecting eave and the raised sill.
+    ao *= .28 + .72*smoothstep(.04,.40,t.y);
+  }
+  if(id==2)ao*=.76;
+  vec3 rgb=albedo*light*ao*vGrain;
+  #ifdef USE_COLOR
+    rgb *= vColor.rgb;
+    if(id==3 && vColor.r<.025 && vColor.b>.98) {
+      rgb = vec3(.010,.102,.164)+vec3(.22,.32,.32)*pow(abs(sin(t.y*10.+t.x*2.+sin(t.x*7.+uTime*1.6)+uTime*1.6)),32.)*(.44+.43*sin(t.x*12.));
+    } else if(id==3 && vColor.r>.86 && vColor.b<.2) {
+      rgb *= vec3(2.24,1.82,1.01);
+    }
+  #endif
+  // Local firelight covers only the doorway and front beams of the great hall.
+  vec3 rel = vLocal-vec3(0.,.49,2.14);
+  float heat = max(0.,1.-length(rel*vec3(.83,.89,1.30)));
+  float flicker = 1.+.11*sin(uTime*9.3)+.066*sin(uTime*16.1);
+  rgb += vec3(1.,.285,.035)*heat*heat*flicker*(.17+albedo.r*2.35);
+  if(id==6)rgb=vec3(1.,.20,.005)*flicker;
+  gl_FragColor = vec4(rgb+vec3(.033,.032,.030),uOpacity);
+  #include <colorspace_fragment>
 }
 `;
 
 export function createAge1BuildingMaterial(): THREE.ShaderMaterial {
   const material = new THREE.ShaderMaterial({
     uniforms: {
+      uTime: {value: 0},
       uSunDir: { value: new THREE.Vector3(0.45, 0.82, 0.35).normalize() },
       uSunColor: { value: new THREE.Color(1.0, 0.96, 0.88) },
       uAmbient: { value: new THREE.Color(0.4, 0.36, 0.3) },
@@ -124,8 +176,8 @@ export function loadAge1BuildingAtlas(
   if (typeof document === "undefined") return;
   const url = `${baseUrl}${AGE1_ATLAS_URL}`;
   const loader = new THREE.TextureLoader();
-  // Use the existing atlas while the larger material sheet is in flight.
-  const natural = loader.load(baseUrl + "assets/age1/buildings/materials.png", () => {
+  // The original atlas also covers materials outside the craft sheet.
+  const natural = loader.load(baseUrl + "assets/age1/buildings/craft.webp", () => {
     material.uniforms.uHasNatural = { value: 1 };
   });
   natural.colorSpace = THREE.SRGBColorSpace;

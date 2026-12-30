@@ -7,17 +7,21 @@
 import * as THREE from "three";
 import { SCALE } from "../../sim/math/fixed";
 import { teamColorRgb } from "../teamColors";
-import type { RenderCatalog, RenderSnapshot } from "../types";
+import type { RenderCatalog, RenderSnapshot, SnapshotEntity } from "../types";
 import {
   buildingCenter,
   detectDeaths,
   detectHits,
+  detectSlingShots,
+  slingOrigin,
   detectWalkDust,
   entityTile,
   isConstructing,
   projectileArc,
 } from "./detect";
+import { Age1Clip } from "../age1/units/clips";
 import { ParticlePool } from "./particles";
+import { isAge1RenderedUnit } from "../age1/units/meshes";
 import { age1IdleSpread } from "../age1/units/spread";
 
 const MAX_RINGS = 512;
@@ -47,6 +51,8 @@ interface Shot {
   toX: number;
   toZ: number;
   stone: boolean;
+  sling: boolean;
+  releaseSlot: number | undefined;
 }
 
 interface Ghost {
@@ -78,6 +84,8 @@ export class VfxLayer {
   private readonly dummy = new THREE.Object3D();
   private readonly color = new THREE.Color();
   private prev: RenderSnapshot | null = null;
+  private previousTick: RenderSnapshot | null = null;
+  private readonly strides = new Map<number, number>();
   private selection: VfxSelection = { units: [], buildings: [] };
   private pendingMarkers: OrderMarker[] = [];
   private liveMarkers: Array<OrderMarker & { life: number }> = [];
@@ -87,6 +95,7 @@ export class VfxLayer {
   private catalog: RenderCatalog | null = null;
   private unitRanges: number[] = [];
   private readonly lowQuality: boolean;
+  private slingerIndex = -1;
 
   constructor(qualityLow: boolean) {
     this.lowQuality = qualityLow;
@@ -141,7 +150,7 @@ export class VfxLayer {
 
     this.shots = new THREE.InstancedMesh(
       new THREE.SphereGeometry(0.12, 6, 5),
-      new THREE.MeshBasicMaterial({ color: 0xd8c4a0 }),
+      new THREE.MeshLambertMaterial({ color: 0xcbb998, flatShading: true }),
       MAX_SHOTS,
     );
     this.shots.frustumCulled = false;
@@ -167,6 +176,8 @@ export class VfxLayer {
       toX: 0,
       toZ: 0,
       stone: false,
+      sling: false,
+      releaseSlot: undefined,
     }));
     this.ghostPool = Array.from({ length: MAX_GHOSTS }, () => ({
       alive: false,
@@ -181,6 +192,7 @@ export class VfxLayer {
 
   setCatalog(catalog: RenderCatalog): void {
     this.catalog = catalog;
+    this.slingerIndex = catalog.unitIdByTypeIndex.indexOf("rock_slinger");
   }
 
   setUnitRanges(ranges: readonly number[]): void {
@@ -206,26 +218,40 @@ export class VfxLayer {
 
     const tickChanged = this.prev === null || this.prev.tick !== snapshot.tick;
     if (tickChanged) {
-      for (const hit of detectHits(this.prev, snapshot, ranges)) {
-        this.particles.spawn("spark", hit.x, 0.7, hit.z, this.lowQuality ? 3 : 6, 0.3);
-        this.particles.spawn("blood", hit.x, 0.55, hit.z, this.lowQuality ? 2 : 4, 0.22);
-        this.particles.spawn("dust", hit.x, 0.1, hit.z, 3, 0.35);
-        if (hit.ranged) this.spawnShot(hit.fromX, hit.fromZ, hit.x, hit.z, true);
+      const slingTargets = new Set<number>();
+      const offset = (e: SnapshotEntity) => age1IdleSpread(catalog?.unitIdByTypeIndex[e.typeIndex] ?? "",
+        e.slot, e.orderType ?? 0, e.animBits ?? 0);
+      for (const shot of detectSlingShots(this.previousTick, snapshot, this.slingerIndex)) {
+        const shift = offset(shot.from);
+        const destination = shot.victim ? offset(shot.victim) : undefined;
+        const origin = slingOrigin(shot.from.posX / SCALE + shift.dx,
+          shot.from.posY / SCALE + shift.dz, shot.from.facing / SCALE);
+        this.spawnShot(origin.x, origin.z, shot.x + (destination?.dx ?? 0), shot.z + (destination?.dz ?? 0), true, shot.from.slot);
+        if (shot.victim) slingTargets.add(shot.victim.slot);
+      }
+      for (const hit of detectHits(this.previousTick, snapshot, ranges)) {
+        if (slingTargets.has(hit.target.slot)) continue;
+        const shift = offset(hit.target);
+        const x = hit.x + shift.dx, z = hit.z + shift.dz;
+        this.particles.spawn("spark", x, 0.7, z, this.lowQuality ? 2 : 4, 0.3);
+        this.particles.spawn("blood", x, 0.55, z, this.lowQuality ? 1 : 2, 0.22);
+        this.particles.spawn("dust", x, 0.1, z, 1, 0.35);
+        // Keep the generic ranged fallback for later ages. A nearby shaman
+        // or unfired sling is not evidence that a stone was launched.
+        if (hit.ranged && hit.sourceType !== this.slingerIndex &&
+          catalog?.unitIdByTypeIndex[hit.sourceType] !== "hearth_shaman") this.spawnShot(hit.fromX, hit.fromZ, x, z, true);
       }
       for (const death of detectDeaths(this.prev, snapshot)) {
-        this.particles.spawn("dust", death.x, 0.15, death.z, 8, 0.45);
-        this.particles.spawn("blood", death.x, 0.4, death.z, 5, 0.3);
-        this.spawnGhost(death.x, death.z, death.owner);
+        this.particles.spawn("dust", death.x, 0.15, death.z, 3, 0.45);
+        this.particles.spawn("blood", death.x, 0.4, death.z, 2, 0.3);
+        // The animated unit layer already plays death and fades the body.
+        const id = catalog?.unitIdByTypeIndex[death.typeIndex] ?? catalog?.units[death.typeIndex]?.id;
+        if (!id || !isAge1RenderedUnit(id)) this.spawnGhost(death.x, death.z, death.owner);
       }
-    }
-    if (tickChanged) {
-      const dust = detectWalkDust(this.prev, snapshot);
-      const stride = this.lowQuality ? 3 : 1;
-      for (let i = 0; i < dust.length; i += stride) {
-        const step = dust[i];
-        if (step === undefined) continue;
-        this.particles.spawn("dust", step.x, 0.05, step.z, 1, 0.18);
-      }
+      // Compare worker poses only, never the interpolated subframes between them.
+      const dust = detectWalkDust(this.previousTick, snapshot, this.strides, this.lowQuality ? 1.55 : 0.775);
+      for (const step of dust) this.particles.spawn("dust", step.x, 0.11, step.z, 1, 0.12);
+      this.previousTick = snapshot;
     }
 
     this.prev = snapshot;
@@ -240,8 +266,8 @@ export class VfxLayer {
       this.fireAcc = 0;
       this.emitAmbient(snap);
     }
-    this.particles.step(dt);
     this.stepShots(dt);
+    this.particles.step(dt);
     this.stepGhosts(dt);
     this.stepMarkers(dt);
     this.faceBars(camera);
@@ -305,7 +331,8 @@ export class VfxLayer {
         ringN += 1;
       }
       if ((selected || entity.hp < entity.hpMax) && barN < MAX_BARS) {
-        this.writeBar(barN, pose.x + spread.dx, 1.15, pose.z + spread.dz, entity.hp, entity.hpMax);
+        const height = unitId === "spiked_ram_cart" ? 1.5 : isAge1RenderedUnit(unitId) ? 1.96 : 1.15;
+        this.writeBar(barN, pose.x + spread.dx, height, pose.z + spread.dz, entity.hp, entity.hpMax);
         barN += 1;
       }
     }
@@ -386,27 +413,45 @@ export class VfxLayer {
   }
 
   private faceBars(camera: THREE.Camera): void {
-    const yaw = Math.atan2(camera.position.x, camera.position.z);
-    const apply = (mesh: THREE.InstancedMesh): void => {
-      for (let i = 0; i < mesh.count; i++) {
-        mesh.getMatrixAt(i, this.dummy.matrix);
-        this.dummy.matrix.decompose(this.dummy.position, this.dummy.quaternion, this.dummy.scale);
-        this.dummy.rotation.set(0, yaw, 0);
-        this.dummy.updateMatrix();
-        mesh.setMatrixAt(i, this.dummy.matrix);
-      }
+    // Local right must remain parallel to the screen, even during map yaw.
+    for (let i = 0; i < this.bars.count; i++) {
+      this.barFill.getMatrixAt(i, this.dummy.matrix);
+      const ratio = Math.hypot(this.dummy.matrix.elements[0]!, this.dummy.matrix.elements[1]!, this.dummy.matrix.elements[2]!);
+      this.bars.getMatrixAt(i, this.dummy.matrix);
+      this.dummy.position.setFromMatrixPosition(this.dummy.matrix);
+      this.dummy.quaternion.copy(camera.quaternion);
+      this.dummy.scale.setScalar(1);
+      this.dummy.updateMatrix();
+      this.bars.setMatrixAt(i, this.dummy.matrix);
+      this.dummy.translateX(-.43 * (1 - ratio));
+      this.dummy.translateZ(.012);
+      this.dummy.scale.x = ratio;
+      this.dummy.updateMatrix();
+      this.barFill.setMatrixAt(i, this.dummy.matrix);
+    }
+    for (const mesh of [this.bars, this.barFill]) {
+      if (!mesh.count) continue;
+      mesh.instanceMatrix.clearUpdateRanges();
+      mesh.instanceMatrix.addUpdateRange(0, mesh.count * 16);
       mesh.instanceMatrix.needsUpdate = true;
-    };
-    apply(this.bars);
-    apply(this.barFill);
+    }
   }
 
-  private spawnShot(fromX: number, fromZ: number, toX: number, toZ: number, stone: boolean): void {
+  workImpact(clip: Age1Clip, x: number, z: number): void {
+    if (clip === Age1Clip.Gather) return;
+    if (clip === Age1Clip.Mine) this.particles.spawn("spark", x, .38, z, this.lowQuality ? 1 : 3, .11);
+    this.particles.spawn("dust", x, .11, z, this.lowQuality ? 1 : 2, .14);
+  }
+
+  private spawnShot(fromX: number, fromZ: number, toX: number, toZ: number, stone: boolean, releaseSlot?: number): void {
     const slot = this.shotPool.find((shot) => !shot.alive) ?? this.shotPool[0];
     if (slot === undefined) return;
     slot.alive = true;
     slot.t = 0;
-    slot.duration = 0.38 + Math.hypot(toX - fromX, toZ - fromZ) * 0.04;
+    const distance = Math.hypot(toX - fromX, toZ - fromZ);
+    slot.sling = releaseSlot !== undefined;
+    slot.duration = slot.sling ? .075 + .027 * distance : .38 + .04 * distance;
+    slot.releaseSlot = releaseSlot;
     slot.fromX = fromX;
     slot.fromZ = fromZ;
     slot.toX = toX;
@@ -418,15 +463,29 @@ export class VfxLayer {
     let n = 0;
     for (const shot of this.shotPool) {
       if (!shot.alive) continue;
-      shot.t += dt / shot.duration;
+      // The visible pose may be interpolated behind the worker tick. Launch
+      // from that pose exactly once, including on slow displays.
+      if (shot.releaseSlot !== undefined) {
+        const from = this.prev?.entities.find(e => e.slot === shot.releaseSlot);
+        if (from && from.typeIndex === this.slingerIndex) {
+          const shift = age1IdleSpread("rock_slinger", from.slot, from.orderType ?? 0, from.animBits ?? 0);
+          const origin = slingOrigin(from.posX / SCALE + shift.dx, from.posY / SCALE + shift.dz, from.facing / SCALE);
+          shot.fromX = origin.x;
+          shot.fromZ = origin.z;
+        }
+        shot.releaseSlot = undefined;
+      } else shot.t += dt / shot.duration;
       if (shot.t >= 1) {
         shot.alive = false;
         this.particles.spawn("dust", shot.toX, 0.2, shot.toZ, 3, 0.25);
+        if (shot.sling) this.particles.spawn("spark", shot.toX, .75, shot.toZ, this.lowQuality ? 2 : 4, .18);
         continue;
       }
-      const pose = projectileArc(shot.t, shot.fromX, shot.fromZ, shot.toX, shot.toZ, shot.stone ? 1.4 : 0.9);
+      const pose = projectileArc(shot.t, shot.fromX, shot.fromZ, shot.toX, shot.toZ, shot.sling ? .33 : shot.stone ? 1.4 : 0.9);
+      if (shot.sling) pose.y += .93 - .78 * shot.t;
       this.dummy.position.set(pose.x, pose.y, pose.z);
-      this.dummy.scale.setScalar(shot.stone ? 0.7 : 1.1);
+      if (shot.sling) this.dummy.scale.set(.64, .54, .58);
+      else this.dummy.scale.setScalar(shot.stone ? 0.7 : 1.1);
       this.dummy.rotation.set(shot.t * 6, shot.t * 4, 0);
       this.dummy.updateMatrix();
       this.shots.setMatrixAt(n, this.dummy.matrix);

@@ -1,0 +1,106 @@
+import * as THREE from "three";
+import { teamColorRgb } from "../../teamColors";
+
+// One pair of triangles per actor supplies a contact shadow and a team ring.
+// Sharing this pass avoids drawing every animated vertex into a second,
+// unanimated shadow silhouette. Transparent outer edges survive zooming.
+export class GroundContacts {
+  readonly mesh: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  private readonly matrix = new THREE.Matrix4();
+  private readonly tint: THREE.InstancedBufferAttribute;
+  private readonly pose: THREE.InstancedBufferAttribute;
+  constructor(capacity: number) {
+    const geo = new THREE.PlaneGeometry(2.84, 2.48);
+    geo.rotateX(-Math.PI / 2).translate(.58,0,-.32);
+    this.pose = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4),4);
+    geo.setAttribute("instanceShadowPose", this.pose);
+    this.tint = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+    geo.setAttribute("instanceTeamColor", this.tint);
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: `
+        attribute vec3 instanceTeamColor;
+        attribute vec4 instanceShadowPose;
+        varying vec3 vTeam;
+        varying vec4 vPose;
+        varying vec2 vPoint;
+        void main(){
+          vPoint = position.xz;
+          vPose = instanceShadowPose;
+          vTeam = instanceTeamColor;
+          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.);
+        }`,
+      fragmentShader: `
+        varying vec3 vTeam;
+        varying vec4 vPose;
+        varying vec2 vPoint;
+        float capsule(vec2 p, vec2 a, vec2 b, float radius) {
+          vec2 ba=b-a;
+          float w=clamp(dot(p-a,ba)/max(.001,dot(ba,ba)),0.,1.);
+          return length(p-a-ba*w)-radius;
+        }
+        void main(){
+          vec2 forward=vPose.xy, side=vec2(-forward.y,forward.x);
+          if(vPose.w<-.5){
+            float ground=length(vec2(dot(vPoint,forward)*1.06,dot(vPoint,side)*1.92));
+            float projected=length(vec2(dot(vPoint-vec2(.55,-.28),forward)*1.12,dot(vPoint-vec2(.55,-.28),side)*1.76));
+            gl_FragColor=vec4(vec3(.018,.012,.007),max(.55*(1.-smoothstep(.03,.85,ground)),.34*(1.-smoothstep(.41,.89,projected))));
+            #include <colorspace_fragment>
+            return;
+          }
+          bool ram=vPose.w>.5;
+          float r=length(vPoint)/(ram?1.84:1.);
+          float aa=max(.005,fwidth(r)*.56);
+          float ring=1.-smoothstep(.017,.017+aa,abs(r-.416));
+          float d=length((vPoint-vec2(.06,-.017))*vec2(.92,1.14));
+          float shade=.56*(1.-smoothstep(.04,ram?.89:.59,d));
+          // The projected silhouette follows the ground-plane component of the
+          // sun. The lower legs respond to the same phase as the walk cycle.
+          vec2 sun=vec2(1.21,-.62);
+          float silhouette;
+          if(ram) {
+            silhouette=capsule(vPoint,.41*sun-forward*.69,.41*sun+forward*.69,.43);
+          } else {
+            vec2 stride=forward*vPose.z+side*.122;
+            silhouette=min(capsule(vPoint,stride,.52*sun,.077),capsule(vPoint,-stride,.52*sun,.077));
+            silhouette=min(silhouette,capsule(vPoint,.48*sun,.84*sun,.19));
+            silhouette=min(silhouette,length(vPoint-sun)-.133);
+            silhouette=min(silhouette,capsule(vPoint,.79*sun-side*.21,.79*sun+side*.21,.114));
+          }
+          float softness=.034+.073*min(1.,d)+aa;
+          shade=max(shade,.37*(1.-smoothstep(-softness,softness,silhouette)));
+          vec3 team = pow(vTeam,vec3(2.2))*vec3(.39,.42,.71);
+          gl_FragColor = vec4(mix(vec3(.018,.009,.003), team, ring), max(shade,ring * .94));
+          #include <colorspace_fragment>
+        }`,
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
+    });
+    this.mesh = new THREE.InstancedMesh(geo, mat, capacity);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.count = 0;
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = -1;
+  }
+  add(x: number, z: number, owner: number, facing=0, stride=0, cart=false, animal=false): void {
+    const i = this.mesh.count;
+    if (i >= this.tint.count) return;
+    this.mesh.setMatrixAt(i, this.matrix.makeTranslation(x, .105, z));
+    const { r, g, b } = teamColorRgb(owner);
+    this.tint.setXYZ(i, r, g, b);
+    this.pose.setXYZW(i,Math.cos(facing),Math.sin(facing),stride,animal?-1:cart?1:0);
+    this.mesh.count++;
+  }
+  flush(): void {
+    if (!this.mesh.count) return;
+    for (const attr of [this.mesh.instanceMatrix, this.tint, this.pose]) {
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0, this.mesh.count * attr.itemSize);
+      attr.needsUpdate = true;
+    }
+  }
+  dispose(): void {
+    this.mesh.removeFromParent();
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+    this.mesh.dispose();
+  }
+}

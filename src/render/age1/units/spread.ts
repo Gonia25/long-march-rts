@@ -1,15 +1,24 @@
 /**
- * Temporary visual spacing for the opening village. All rendering and hit
- * testing read the same offsets. Release each offset over the first order
- * and keep it at zero thereafter, even when the villager becomes idle again.
+ * Common offsets for rendering and hit testing. Fighters use local spacing.
+ * Opening villagers shed their offsets on the first order and never return
+ * to them, even when the villager becomes idle again.
  */
+import { CrowdSpacing } from "./crowd";
+import type { RenderCatalog, SnapshotEntity } from "../../types";
 import { ANIM_BIT_MOVING } from "./animState";
 
 const departures = new Map<number, number>();
 let visualTime = 0;
+const crowd = new CrowdSpacing();
+
+export function prepareAge1Spread(entities: readonly SnapshotEntity[], catalog: RenderCatalog): void {
+  crowd.update(entities, catalog, visualTime);
+}
+
 const center = { dx: 0, dz: 0 };
 
 export function resetAge1Spread(): void {
+  crowd.clear();
   departures.clear();
   visualTime = 0;
 }
@@ -24,9 +33,9 @@ export function age1IdleSpread(
   orderType: number,
   animBits: number,
 ): { dx: number; dz: number } {
-  if (unitId !== "civilian" && unitId !== "civilian_f") return center;
+  if (unitId !== "civilian" && unitId !== "civilian_f") return crowd.offset(unitId, slot) ?? center;
   const active = (animBits & ANIM_BIT_MOVING) !== 0 || orderType !== 0;
-  if (!departures.has(slot) && (active || visualTime < 0.1)) {
+  if (!departures.has(slot) && (active || visualTime < 0.1 || slot < 6)) {
     departures.set(slot, active ? -Infinity : Infinity);
   }
   let start = departures.get(slot);
@@ -42,6 +51,7 @@ export function age1IdleSpread(
   const rad = (0.95 + (slot % 5) * 0.32) * reduction;
   if (slot === 1) return { dx: 1.28 * reduction, dz: 1.77 * reduction };
   if (slot === 2) return { dx: -1.4 * reduction, dz: 1.15 * reduction };
+  if (slot === 5) return { dx: .18 * reduction, dz: -.75 * reduction };
   if (slot === 4) return { dx: 0.55 * reduction, dz: -2.28 * reduction };
   return { dx: Math.cos(ang) * rad, dz: Math.sin(ang) * rad };
 }

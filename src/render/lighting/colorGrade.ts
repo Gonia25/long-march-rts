@@ -26,7 +26,7 @@ void main() {
   c.r *= 1.0 + uWarm * 0.06;
   c.g *= 1.0 + uWarm * 0.02;
   c.b *= 1.0 - uWarm * 0.04;
-  float vig = smoothstep(0.98, 0.42, length(vUv - 0.5));
+  float vig = 1.0 - smoothstep(0.42, 0.98, length(vUv - 0.5));
   c *= mix(1.0, vig, uVignette);
   gl_FragColor = vec4(c, src.a);
   #include <colorspace_fragment>
