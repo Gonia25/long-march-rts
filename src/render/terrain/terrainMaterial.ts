@@ -31,7 +31,7 @@ export function createTerrainMaterial(textures: TerrainTextureSet, mapWidth: num
   const material = new THREE.MeshLambertMaterial({
     color: 0xffffff,
   });
-  material.customProgramCacheKey = () => "age1-terrain-splat-lambert-v3";
+  material.customProgramCacheKey = () => "age1-terrain-splat-lambert-v4";
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSplat0 = uniforms.uSplat0;
     shader.uniforms.uSplat1 = uniforms.uSplat1;
@@ -89,16 +89,19 @@ export function createTerrainMaterial(textures: TerrainTextureSet, mapWidth: num
       vec4 s0 = texture2D(uSplat0, splatUv);
       vec4 s1 = texture2D(uSplat1, splatUv);
       vec2 tiled = vAge1WorldPos.xz * uTileRepeat;
-      vec3 grass = texture2D(uGrassDiff, tiled).rgb * vec3(0.86, 1.18, 0.7);
-      vec3 lush = texture2D(uLushDiff, tiled * 1.05).rgb * vec3(0.8, 1.2, 0.66);
+      float macro = texture2D(uGrassDiff, vAge1WorldPos.xz * 0.045).g;
+      float tuft = texture2D(uLushDiff, vAge1WorldPos.xz * 0.31).r;
+      vec3 grass = texture2D(uGrassDiff, tiled).rgb * vec3(0.92, 1.22, 0.68);
+      grass *= 0.88 + macro * 0.22 + tuft * 0.08;
+      vec3 lush = texture2D(uLushDiff, tiled * 1.05).rgb * vec3(0.78, 1.24, 0.62);
       vec3 forest = texture2D(uForestDiff, tiled * 0.92).rgb;
-      lush = mix(lush, forest, 0.22);
-      vec3 dirt = texture2D(uDirtDiff, tiled * 0.9).rgb * vec3(1.05, 0.96, 0.82);
-      vec3 path = texture2D(uPathDiff, tiled * 0.82).rgb * vec3(1.28, 1.08, 0.74);
+      lush = mix(lush, forest, 0.34);
+      vec3 dirt = texture2D(uDirtDiff, tiled * 0.9).rgb * vec3(1.12, 0.98, 0.78);
+      vec3 path = texture2D(uPathDiff, tiled * 0.82).rgb * vec3(1.52, 1.22, 0.7);
       vec3 rock = texture2D(uRockDiff, tiled * 0.7).rgb;
-      vec3 mud = texture2D(uMudDiff, tiled * 0.78).rgb * vec3(1.12, 1.02, 0.86);
+      vec3 mud = texture2D(uMudDiff, tiled * 0.78).rgb * vec3(1.16, 1.04, 0.84);
       vec3 albedo = grass * s0.r + lush * s0.g + dirt * s0.b + path * s0.a + rock * s1.r + mud * s1.g;
-      albedo *= mix(0.52, 1.08, s1.a);
+      albedo *= mix(0.58, 1.12, s1.a);
       diffuseColor.rgb = albedo;
       `,
     );

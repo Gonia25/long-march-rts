@@ -6,7 +6,7 @@
 import { clamp01, fbm, lerp } from "./noise";
 import { TerrainId, type BuildingStamp, type SplatMaps, type TerrainMapView } from "./types";
 
-const SPLAT_SCALE = 2;
+const SPLAT_SCALE = 4;
 
 function tileAt(map: TerrainMapView, x: number, y: number): number {
   if (x < 0 || y < 0 || x >= map.width || y >= map.height) return TerrainId.Water;
@@ -33,6 +33,34 @@ function neighborHas(map: TerrainMapView, x: number, y: number, terrain: number)
   return false;
 }
 
+function waterMask(terrain: number): number {
+  if (terrain === TerrainId.Water) return 1;
+  if (terrain === TerrainId.Ford) return 0.42;
+  return 0;
+}
+
+function sampleWaterField(map: TerrainMapView, fx: number, fy: number): number {
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const tx = fx - x0;
+  const ty = fy - y0;
+  const a = waterMask(tileAt(map, x0, y0));
+  const b = waterMask(tileAt(map, x0 + 1, y0));
+  const c = waterMask(tileAt(map, x0, y0 + 1));
+  const d = waterMask(tileAt(map, x0 + 1, y0 + 1));
+  return lerp(lerp(a, b, tx), lerp(c, d, tx), ty);
+}
+
+function organicWater(map: TerrainMapView, splatX: number, splatY: number): number {
+  const fx = (splatX + 0.5) / SPLAT_SCALE;
+  const fy = (splatY + 0.5) / SPLAT_SCALE;
+  const warpX = (fbm(fx * 0.42, fy * 0.42, 71, 4) - 0.5) * 2.35;
+  const warpY = (fbm(fx * 0.42 + 18, fy * 0.42, 93, 4) - 0.5) * 2.35;
+  const field = sampleWaterField(map, fx + warpX - 0.5, fy + warpY - 0.5);
+  const n = fbm(fx * 1.4, fy * 1.4, 11, 3);
+  return clamp01(field * 1.08 + (n - 0.5) * 0.16);
+}
+
 function stampWear(
   path: Float32Array,
   dirt: Float32Array,
@@ -43,8 +71,8 @@ function stampWear(
   for (const stamp of stamps) {
     const cx = (stamp.tileX + stamp.footprintW * 0.5) * SPLAT_SCALE;
     const cz = (stamp.tileY + stamp.footprintH * 0.5) * SPLAT_SCALE;
-    const radius = Math.max(stamp.footprintW, stamp.footprintH) * SPLAT_SCALE * 1.15 + 4.4;
-    const inner = Math.max(stamp.footprintW, stamp.footprintH) * SPLAT_SCALE * 0.42;
+    const radius = Math.max(stamp.footprintW, stamp.footprintH) * SPLAT_SCALE * 1.35 + 10.5;
+    const inner = Math.max(stamp.footprintW, stamp.footprintH) * SPLAT_SCALE * 0.55;
     const minX = Math.max(0, Math.floor(cx - radius - 1));
     const maxX = Math.min(width - 1, Math.ceil(cx + radius + 1));
     const minY = Math.max(0, Math.floor(cz - radius - 1));
@@ -58,8 +86,8 @@ function stampWear(
         const idx = y * width + x;
         const wear = dist <= inner ? 1 : 1 - (dist - inner) / Math.max(0.001, radius - inner);
         const n = fbm(x * 0.18, y * 0.18, 41, 3);
-        path[idx] = Math.max(path[idx] ?? 0, wear * (0.72 + n * 0.28));
-        dirt[idx] = Math.max(dirt[idx] ?? 0, wear * 0.55);
+        path[idx] = Math.max(path[idx] ?? 0, wear * (0.86 + n * 0.14));
+        dirt[idx] = Math.max(dirt[idx] ?? 0, wear * 0.72);
       }
     }
   }
@@ -96,15 +124,16 @@ function stampWear(
       const wobble = (fbm(px * 0.2, py * 0.2, 7, 2) - 0.5) * 1.6;
       const cx = px + wobble;
       const cy = py - wobble * 0.6;
-      for (let oy = -2; oy <= 2; oy++) {
-        for (let ox = -2; ox <= 2; ox++) {
+      for (let oy = -5; oy <= 5; oy++) {
+        for (let ox = -5; ox <= 5; ox++) {
           const x = Math.round(cx + ox);
           const y = Math.round(cy + oy);
           if (x < 0 || y < 0 || x >= width || y >= height) continue;
-          const falloff = 1 - Math.hypot(ox, oy) / 2.6;
+          const falloff = 1 - Math.hypot(ox, oy) / 5.4;
           if (falloff <= 0) continue;
           const idx = y * width + x;
-          path[idx] = Math.max(path[idx] ?? 0, falloff * 0.82);
+          path[idx] = Math.max(path[idx] ?? 0, falloff * 0.92);
+          dirt[idx] = Math.max(dirt[idx] ?? 0, falloff * 0.45);
         }
       }
     }
@@ -139,6 +168,7 @@ export function buildSplatMaps(map: TerrainMapView, buildings: readonly Building
       const idx = y * width + x;
       const wearPath = pathWear[idx] ?? 0;
       const wearDirt = dirtWear[idx] ?? 0;
+      const waterField = organicWater(map, x, y);
 
       let grass = 0;
       let lush = 0;
@@ -149,33 +179,33 @@ export function buildSplatMaps(map: TerrainMapView, buildings: readonly Building
       let water = 0;
       let ao = 0.92;
 
-      if (terrain === TerrainId.Water) {
-        water = 1;
-        mud = 0.15;
-        ao = 0.7;
-      } else if (terrain === TerrainId.Ford) {
-        path = 0.55;
-        dirt = 0.25;
-        mud = 0.2;
-        ao = 0.8;
-      } else if (terrain === TerrainId.Riverbank) {
-        mud = 0.62 + n * 0.2;
-        dirt = 0.18;
-        lush = 0.12;
-        grass = 0.08;
+      if (waterField > 0.18 || terrain === TerrainId.Water || terrain === TerrainId.Ford) {
+        water = terrain === TerrainId.Water ? Math.max(waterField, 0.58) : waterField;
+        mud = clamp01(0.55 - waterField * 0.4 + n * 0.12);
+        if (terrain === TerrainId.Ford) {
+          path = 0.42;
+          dirt = 0.22;
+          water *= 0.55;
+        }
+        ao = 0.7 + water * 0.08;
+      } else if (terrain === TerrainId.Riverbank || waterField > 0.04) {
+        mud = 0.58 + n * 0.22 + waterField * 0.3;
+        dirt = 0.16;
+        lush = 0.14;
+        grass = 0.1;
         ao = 0.78;
       } else if (terrain === TerrainId.Forest) {
-        lush = 0.58 + n * 0.22;
-        grass = 0.18;
-        dirt = 0.16 + n2 * 0.1;
-        ao = 0.62 + n * 0.1;
+        lush = 0.62 + n * 0.22;
+        grass = 0.14;
+        dirt = 0.18 + n2 * 0.12;
+        ao = 0.58 + n * 0.12;
       } else {
-        grass = 0.55 + n * 0.2;
-        lush = 0.28 + n2 * 0.18;
-        dirt = 0.08 + (n > 0.62 ? 0.12 : 0);
-        if (neighborHas(map, tx, ty, TerrainId.Forest)) lush += 0.18;
+        grass = 0.5 + n * 0.22;
+        lush = 0.3 + n2 * 0.2;
+        dirt = 0.08 + (n > 0.58 ? 0.16 : 0);
+        if (neighborHas(map, tx, ty, TerrainId.Forest)) lush += 0.2;
         if (neighborHas(map, tx, ty, TerrainId.Riverbank) || neighborHas(map, tx, ty, TerrainId.Water)) {
-          mud += 0.22;
+          mud += 0.28;
           lush += 0.08;
         }
       }
@@ -196,13 +226,13 @@ export function buildSplatMaps(map: TerrainMapView, buildings: readonly Building
         ao = Math.min(ao, 0.84 - wearPath * 0.08);
       }
 
-      if (terrain !== TerrainId.Water) {
+      if (water < 0.92) {
         const [g, l, d, p] = normalize4(grass, lush, dirt, path);
         grass = g;
         lush = l;
         dirt = d;
         path = p;
-        const cover = clamp01(rock + mud);
+        const cover = clamp01(rock + mud + water);
         const remain = 1 - cover;
         grass *= remain;
         lush *= remain;
@@ -221,9 +251,9 @@ export function buildSplatMaps(map: TerrainMapView, buildings: readonly Building
       splat1[o + 3] = Math.round(clamp01(ao) * 255);
 
       let h = 0.42 + elev * 0.08 + (n - 0.5) * 0.05;
-      if (terrain === TerrainId.Water) h = 0.18;
+      if (water > 0.55) h = 0.16 + (1 - water) * 0.08;
       else if (terrain === TerrainId.Ford) h = 0.28;
-      else if (terrain === TerrainId.Riverbank) h = 0.32 + n * 0.03;
+      else if (terrain === TerrainId.Riverbank || water > 0.12) h = 0.32 + n * 0.03;
       heightMap[idx] = Math.round(clamp01(h) * 255);
     }
   }
@@ -232,6 +262,9 @@ export function buildSplatMaps(map: TerrainMapView, buildings: readonly Building
   blurSplat(splat1, width, height);
   blurSplat(splat0, width, height);
   blurSplat(splat1, width, height);
+  blurSplat(splat1, width, height);
+  blurSplat(splat1, width, height);
+  blurSplat(splat0, width, height);
   return { width, height, splat0, splat1, heightMap };
 }
 

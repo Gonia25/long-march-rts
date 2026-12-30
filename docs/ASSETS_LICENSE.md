@@ -15,6 +15,7 @@ This file covers every asset present on `main` plus the Era V–VI procedural ki
 | Team-color palette | `src/render/teamColors.ts` | Original 8-color presentation palette | Original work, project license |
 | Terrain plane and hemisphere/sun lighting | `src/render/IsometricRenderer.ts` | Original runtime Three.js scene setup | Original work, project license |
 | Age 1 splat terrain, water, scatter, and lighting | `src/render/terrain/`, `src/render/lighting/` | Original shaders, layout, and procedural tree/rock/fern/reed meshes | Original work, project license |
+| Age 1 trees and stumps | `public/assets/age1/env/nature/` | Quaternius Ultimate Nature Pack (`CommonTree_3`, `PineTree_1`, `TreeStump`), restyled at runtime | CC0 1.0 |
 | Procedural foley fallback | `src/audio/foley.ts`, `src/audio/audioEngine.ts` | Original Web Audio synthesis used when a sample fails to decode | Original work, project license |
 | Age 1 SFX, ambience, and music | `public/assets/age1/audio/sfx/`, `ambience/`, `music/` | Original procedural synthesis (`scripts/generate_age1_audio.py`) | Original work, project license |
 | Age 1 unit voices | `public/assets/age1/audio/voice/` | Original lines spoken with espeak-ng 1.51, then pitched/filtered locally | espeak-ng GPL-3.0-or-later tool; rendered clips original work, project license |
@@ -52,6 +53,9 @@ Age 1 environment maps live under `public/assets/age1/env/`. They were downloade
 | `forest_diff.jpg` | https://polyhaven.com/a/forest_ground_04 | Rob Tuytel, Rico Cilliers / Poly Haven | CC0 1.0 | Mixed into lush/forest splat |
 | `bark_diff.jpg` | https://polyhaven.com/a/bark_willow_02 | Charlotte Baglioni / Poly Haven | CC0 1.0 | Leafy tree trunks |
 | `pine_bark_diff.jpg` | https://polyhaven.com/a/pine_bark | Dimitrios Savva / Poly Haven | CC0 1.0 | Pine trunks |
+| `nature/CommonTree_3.glb` | https://quaternius.com/packs/ultimatenature.html | Quaternius | CC0 1.0 | Broadleaf tree mesh, palette restyle |
+| `nature/PineTree_1.glb` | https://quaternius.com/packs/ultimatenature.html | Quaternius | CC0 1.0 | Pine tree mesh, palette restyle |
+| `nature/TreeStump.glb` | https://quaternius.com/packs/ultimatenature.html | Quaternius | CC0 1.0 | Chopped-tree stump |
 
 Do not import textures whose license is unknown, NC, or ripped from commercial games.
 

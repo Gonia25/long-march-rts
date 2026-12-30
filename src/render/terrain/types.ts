@@ -31,6 +31,11 @@ export interface ScatterInstance {
   readonly kind: number;
 }
 
+export interface DepletedWoodSite {
+  readonly tileX: number;
+  readonly tileY: number;
+}
+
 export interface Age1EnvironmentLayout {
   readonly leafyTrees: ScatterInstance[];
   readonly pineTrees: ScatterInstance[];
@@ -38,6 +43,7 @@ export interface Age1EnvironmentLayout {
   readonly ferns: ScatterInstance[];
   readonly grassClumps: ScatterInstance[];
   readonly reeds: ScatterInstance[];
+  readonly stumps: ScatterInstance[];
 }
 
 export interface SplatMaps {

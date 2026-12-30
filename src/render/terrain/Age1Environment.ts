@@ -23,17 +23,18 @@ import {
   type EnvLod,
   type FoliageKit,
 } from "./foliage";
+import { loadLeafyTreeKit, loadPineTreeKit, loadStumpKit, buildStumpKit } from "./gltfFoliage";
 import { buildSplatMaps } from "./splatMap";
 import { bindSplatTextures, createTerrainMaterial, type TerrainMaterialHandles } from "./terrainMaterial";
 import { disposeTextureSet, loadTerrainTextures, makeDataTexture, type TerrainTextureSet } from "./textures";
-import type { BuildingStamp, TerrainMapView } from "./types";
+import type { BuildingStamp, DepletedWoodSite, TerrainMapView } from "./types";
 import { createWaterLayer, type WaterLayer } from "./water";
 
 interface ScatterBatch {
   kit: FoliageKit;
   mesh: THREE.InstancedMesh;
   material: THREE.MeshLambertMaterial;
-  itemsKey: "leafyTrees" | "pineTrees" | "rocks" | "ferns" | "grassClumps" | "reeds";
+  itemsKey: "leafyTrees" | "pineTrees" | "rocks" | "ferns" | "grassClumps" | "reeds" | "stumps";
   castShadow: boolean;
 }
 
@@ -59,7 +60,11 @@ export class Age1Environment {
   private heightTex: THREE.DataTexture | null = null;
   private mapView: TerrainMapView | null = null;
   private buildings: BuildingStamp[] = [];
+  private depleted: DepletedWoodSite[] = [];
   private batches: ScatterBatch[] = [];
+  private leafyKit: FoliageKit = buildLeafyTreeKit();
+  private pineKit: FoliageKit = buildPineTreeKit();
+  private stumpKit: FoliageKit = buildStumpKit();
   private readonly dummy = new THREE.Object3D();
   private loaded = false;
   private loadPromise: Promise<void> | null = null;
@@ -110,14 +115,28 @@ export class Age1Environment {
         footprintH: def?.footprintH ?? 1,
       });
     }
-    const changed =
+    const nextDepleted: DepletedWoodSite[] = [];
+    for (const site of snapshot.resources) {
+      const resource = catalog.resources[site.resourceIndex];
+      if (resource?.id === "wood" && site.remaining <= 0) {
+        nextDepleted.push({ tileX: site.tileX, tileY: site.tileY });
+      }
+    }
+    const buildingsChanged =
       next.length !== this.buildings.length ||
       next.some((stamp, i) => {
         const prev = this.buildings[i];
         return prev === undefined || prev.tileX !== stamp.tileX || prev.tileY !== stamp.tileY;
       });
+    const depletedChanged =
+      nextDepleted.length !== this.depleted.length ||
+      nextDepleted.some((site, i) => {
+        const prev = this.depleted[i];
+        return prev === undefined || prev.tileX !== site.tileX || prev.tileY !== site.tileY;
+      });
     this.buildings = next;
-    if (changed && this.mapView !== null) this.rebuildWorld();
+    this.depleted = nextDepleted;
+    if ((buildingsChanged || depletedChanged) && this.mapView !== null) this.rebuildWorld();
   }
 
   update(timeSec: number, zoomTiles: number, lodTier: LodTier, lod: LodConfig, yawDeg: number): void {
@@ -157,7 +176,16 @@ export class Age1Environment {
   }
 
   private async load(): Promise<void> {
-    this.textures = await loadTerrainTextures();
+    const [textures, leafy, pine, stump] = await Promise.all([
+      loadTerrainTextures(),
+      this.quality === "low" ? Promise.resolve(buildLeafyTreeKit()) : loadLeafyTreeKit(),
+      this.quality === "low" ? Promise.resolve(buildPineTreeKit()) : loadPineTreeKit(),
+      this.quality === "low" ? Promise.resolve(buildStumpKit()) : loadStumpKit(),
+    ]);
+    this.textures = textures;
+    this.leafyKit = leafy;
+    this.pineKit = pine;
+    this.stumpKit = stump;
     this.loaded = true;
     this.rebuildTerrainMesh();
     this.rebuildWorld();
@@ -190,7 +218,7 @@ export class Age1Environment {
       this.terrainMesh.geometry.dispose();
     }
     this.terrainHandles?.material.dispose();
-    const segments = this.quality === "low" ? 1 : Math.min(64, Math.max(this.mapWidth, this.mapHeight));
+    const segments = this.quality === "low" ? 1 : Math.min(96, Math.max(this.mapWidth, this.mapHeight));
     const geo = new THREE.PlaneGeometry(this.mapWidth, this.mapHeight, segments, segments);
     geo.rotateX(-Math.PI / 2);
     let material: THREE.Material;
@@ -258,12 +286,13 @@ export class Age1Environment {
     const fernAlpha = typeof document !== "undefined" ? createLeafCardTexture("fern") : undefined;
     const reedAlpha = typeof document !== "undefined" ? createLeafCardTexture("reed") : undefined;
     const wind = this.quality === "low" ? 0 : 1;
-    add(buildLeafyTreeKit(), "leafyTrees", 0.045 * wind, undefined, true);
-    add(buildPineTreeKit(), "pineTrees", 0.03 * wind, undefined, true);
+    add(this.leafyKit, "leafyTrees", 0.055 * wind, undefined, true);
+    add(this.pineKit, "pineTrees", 0.035 * wind, undefined, true);
     add(buildRockKit(), "rocks", 0, this.textures.rockMeshDiff, true);
     add(buildFernKit(), "ferns", 0.08 * wind, undefined, false, fernAlpha);
     add(buildGrassKit(), "grassClumps", 0.1 * wind, undefined, false, grassAlpha);
     add(buildReedKit(), "reeds", 0.07 * wind, undefined, false, reedAlpha);
+    add(this.stumpKit, "stumps", 0, undefined, true);
   }
 
   private rebuildWorld(): void {
@@ -284,7 +313,7 @@ export class Age1Environment {
       bindSplatTextures(this.terrainHandles, this.splat0, this.splat1, this.heightTex, this.mapView.width, this.mapView.height);
     }
     this.water?.setMaps(this.splat1, this.mapView.width, this.mapView.height);
-    const layout = buildAge1EnvironmentLayout(this.mapView, this.buildings);
+    const layout = buildAge1EnvironmentLayout(this.mapView, this.buildings, this.depleted);
     for (const batch of this.batches) {
       fillInstances(batch.mesh, layout[batch.itemsKey], this.dummy);
     }
@@ -305,7 +334,7 @@ export class Age1Environment {
   private orientBillboards(yawDeg: number): void {
     const yaw = THREE.MathUtils.degToRad(yawDeg);
     for (const batch of this.batches) {
-      if (batch.itemsKey === "rocks") continue;
+      if (batch.itemsKey === "rocks" || batch.itemsKey === "stumps") continue;
       for (let i = 0; i < batch.mesh.count; i++) {
         batch.mesh.getMatrixAt(i, this.dummy.matrix);
         this.dummy.matrix.decompose(this.dummy.position, this.dummy.quaternion, this.dummy.scale);
