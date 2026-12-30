@@ -1,0 +1,153 @@
+/**
+ * Shared simulation contracts for later waves.
+ * Gameplay numbers are never declared here — they are loaded from `/data/*.json`.
+ */
+
+import type { Fixed } from "./math/fixed";
+
+/** Six resource identifiers as stored in `data/resources.json`. */
+export type ResourceId = string;
+
+/** Integer resource stockpile keyed by {@link ResourceId}. */
+export type ResourceStock = Record<ResourceId, number>;
+
+/** 16.16 resource stockpile keyed by {@link ResourceId}. */
+export type ResourceStockFx = Record<ResourceId, Fixed>;
+
+/** Armor class id from `data/armor_damage_matrix.json`. */
+export type ArmorClassId = string;
+
+/** Damage class id from `data/armor_damage_matrix.json`. */
+export type DamageClassId = string;
+
+/** Stable string id used by units, buildings, techs, civs, maps, and modes. */
+export type ContentId = string;
+
+/**
+ * Commands issued by a player (human, AI, or replay).
+ * Positions and ranges are Fixed 16.16. Entity ids are SoA slot indices.
+ */
+export type PlayerCommand =
+  | MoveCommand
+  | AttackCommand
+  | AttackMoveCommand
+  | GatherCommand
+  | BuildCommand
+  | RepairCommand
+  | PopulateCommand
+  | StopCommand
+  | HoldPositionCommand
+  | TrainCommand
+  | ResearchCommand
+  | AgeUpCommand
+  | RallyCommand
+  | StanceCommand;
+
+interface CommandBase {
+  /** Simulation tick this command is scheduled for. */
+  tick: number;
+  /** Player slot that issued the command. */
+  playerId: number;
+}
+
+export interface MoveCommand extends CommandBase {
+  type: "move";
+  entityIds: readonly number[];
+  x: Fixed;
+  y: Fixed;
+}
+
+export interface AttackCommand extends CommandBase {
+  type: "attack";
+  entityIds: readonly number[];
+  targetId: number;
+  targetKind: EntityKind;
+}
+
+export interface AttackMoveCommand extends CommandBase {
+  type: "attackMove";
+  entityIds: readonly number[];
+  x: Fixed;
+  y: Fixed;
+}
+
+export interface GatherCommand extends CommandBase {
+  type: "gather";
+  entityIds: readonly number[];
+  siteId: number;
+}
+
+export interface BuildCommand extends CommandBase {
+  type: "build";
+  entityIds: readonly number[];
+  buildingId: ContentId;
+  x: Fixed;
+  y: Fixed;
+}
+
+export interface RepairCommand extends CommandBase {
+  type: "repair";
+  entityIds: readonly number[];
+  buildingSlot: number;
+}
+
+export interface PopulateCommand extends CommandBase {
+  type: "populate";
+  entityIds: readonly number[];
+  buildingSlot: number;
+}
+
+export interface StopCommand extends CommandBase {
+  type: "stop";
+  entityIds: readonly number[];
+}
+
+export interface HoldPositionCommand extends CommandBase {
+  type: "holdPosition";
+  entityIds: readonly number[];
+}
+
+export interface TrainCommand extends CommandBase {
+  type: "train";
+  buildingSlot: number;
+  unitId: ContentId;
+}
+
+export interface ResearchCommand extends CommandBase {
+  type: "research";
+  buildingSlot: number;
+  techId: ContentId;
+}
+
+export interface AgeUpCommand extends CommandBase {
+  type: "ageUp";
+  buildingSlot: number;
+}
+
+export interface RallyCommand extends CommandBase {
+  type: "rally";
+  buildingSlot: number;
+  x: Fixed;
+  y: Fixed;
+}
+
+export interface StanceCommand extends CommandBase {
+  type: "stance";
+  entityIds: readonly number[];
+  stance: UnitStance;
+}
+
+/** What a SoA slot refers to when a command names a target. */
+export type EntityKind = "unit" | "building" | "resourceSite";
+
+/** Military stance values used by Stop / Hold / Persistent Orders. */
+export type UnitStance = "aggressive" | "defensive" | "standGround" | "hold";
+
+/** Discriminant union of every {@link PlayerCommand} type tag. */
+export type PlayerCommandType = PlayerCommand["type"];
+
+/** Result of attempting to enqueue a command. */
+export interface CommandEnqueueResult {
+  ok: boolean;
+  reason?: string;
+}
