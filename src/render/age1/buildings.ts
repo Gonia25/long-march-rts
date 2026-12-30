@@ -121,8 +121,8 @@ function roundHut(
   const parts: Age1Part[] = [
     { geometry: cyl(radius * 1.02, radius * 1.08, 0.12, 0, 0.08, 0, s), tile: T.Stone },
     { geometry: cyl(radius, radius * 1.02, wallH, 0, wallH * 0.5 + 0.1, 0, s), tile: wallTile },
-    { geometry: cone(radius * 1.18, roofH, 0, wallH + roofH * 0.5 + 0.1, 0, s), tile: T.Thatch },
-    teamBand(radius * 1.04, wallH + 0.12, detail, 0.06),
+    { geometry: cone(radius * 1.22, roofH, 0, wallH + roofH * 0.42 + 0.1, 0, s), tile: T.Thatch },
+    teamBand(radius * 1.06, wallH * 0.72 + 0.1, detail, 0.07),
     ...door(radius * 0.42, wallH * 0.72, radius * 0.92),
   ];
   if (detail === "close") {
@@ -136,11 +136,11 @@ function lodgeHall(detail: Age1Detail, w: number, d: number, wallH: number, roof
   const s = segs(detail, 12, 8);
   const parts: Age1Part[] = [
     pad(w, d, T.Stone),
-    { geometry: box(w * 0.86, wallH, d * 0.78, 0, wallH * 0.5 + 0.08, -d * 0.04), tile: T.Hide },
-    { geometry: cone(Math.max(w, d) * 0.62, roofH, 0, wallH + roofH * 0.48, 0, s), tile: T.Thatch },
-    { geometry: box(w * 0.9, 0.1, 0.12, 0, wallH + 0.12, d * 0.34), tile: T.Timber },
-    teamBand(Math.min(w, d) * 0.42, wallH + 0.08, detail, 0.07),
-    ...door(w * 0.22, wallH * 0.7, d * 0.36),
+    { geometry: cyl(Math.min(w, d) * 0.42, Math.min(w, d) * 0.46, wallH, 0, wallH * 0.5 + 0.08, 0, s), tile: T.Hide },
+    { geometry: cone(Math.max(w, d) * 0.58, roofH, 0, wallH + roofH * 0.4, 0, s), tile: T.Thatch },
+    { geometry: box(w * 0.55, 0.12, 0.14, 0, wallH + 0.08, d * 0.38), tile: T.Timber },
+    teamBand(Math.min(w, d) * 0.44, wallH * 0.7, detail, 0.08),
+    ...door(w * 0.2, wallH * 0.72, Math.min(w, d) * 0.44),
   ];
   const posts = detail === "close" ? [-0.38, 0.38] : [-0.34, 0.34];
   for (const px of posts) {
@@ -178,17 +178,17 @@ function buildComplete(id: string, footprintW: number, footprintH: number, detai
   const d = footprintH * 0.92;
   switch (id) {
     case "dwelling":
-      return [pad(w, d), ...roundHut(detail, Math.min(w, d) * 0.42, 0.72, 0.78)];
+      return [pad(w, d), ...roundHut(detail, Math.min(w, d) * 0.44, 0.95, 1.05)];
     case "home_base": {
       const parts = [
         pad(w, d, T.Stone),
-        ...lodgeHall(detail, w, d, 1.35, 1.35),
-        ...firePit(detail, 1.35).map((part) => {
-          part.geometry.translate(0, 0, d * 0.18);
+        ...lodgeHall(detail, w, d, 1.7, 1.85),
+        ...firePit(detail, 1.55).map((part) => {
+          part.geometry.translate(0, 0, d * 0.22);
           return part;
         }),
-        ...banner(-w * 0.38, d * 0.38, 1.7, detail),
-        ...banner(w * 0.38, d * 0.38, 1.7, detail),
+        ...banner(-w * 0.38, d * 0.38, 2.05, detail),
+        ...banner(w * 0.38, d * 0.38, 2.05, detail),
       ];
       if (detail === "close") {
         parts.push(...hideRack(-w * 0.38, -d * 0.28, detail));
