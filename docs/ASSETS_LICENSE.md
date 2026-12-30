@@ -47,6 +47,20 @@ There are no `.wav` / `.ogg` / `.mp3` files. Foley voices (`clubThud`, `slingSna
 
 The boot shell uses a CSS system serif stack. No webfont files are bundled. PWA icons are original PNGs under `public/icons/`.
 
+### UI theme kit (self-hosted OFL fonts)
+
+The UI kit in `src/ui/theme/` and `src/ui/screens/` uses original CSS/SVG/canvas chrome. Fonts are SIL Open Font License 1.1, latin subsets, self-hosted under `public/fonts/`. Full OFL texts are in `public/fonts/licenses/`.
+
+| Asset | Path | Origin | License |
+|---|---|---|---|
+| Cinzel (latin variable) | `public/fonts/cinzel/cinzel-latin-variable.woff2` | Cinzel Project Authors, Google Fonts | SIL OFL 1.1 |
+| Cormorant Garamond roman | `public/fonts/cormorant/cormorant-latin-variable.woff2` | Cormorant Project Authors | SIL OFL 1.1 |
+| Cormorant Garamond italic | `public/fonts/cormorant/cormorant-latin-italic.woff2` | Cormorant Project Authors | SIL OFL 1.1 |
+| Source Sans 3 (latin variable) | `public/fonts/source-sans/source-sans-latin-variable.woff2` | Adobe | SIL OFL 1.1 (Reserved Font Name Source) |
+| Orbitron (latin variable) | `public/fonts/orbitron/orbitron-latin-variable.woff2` | Orbitron Project Authors | SIL OFL 1.1 (Reserved Font Name Orbitron) |
+| Exo 2 (latin variable) | `public/fonts/exo2/exo2-latin-variable.woff2` | Exo 2 Project Authors | SIL OFL 1.1 |
+| UI frames, resource icons, idle glyphs, menu silhouettes | `src/ui/theme/`, `src/ui/screens/menuBackdrop.ts` | Original procedural SVG/CSS/canvas | Original work, project license |
+
 ## Third-party code
 
 - **Three.js** — MIT License. Copyright Three.js authors. Used for WebGL2 rendering, `InstancedMesh`, and geometry primitives.
