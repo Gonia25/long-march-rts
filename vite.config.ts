@@ -63,6 +63,12 @@ export default defineConfig({
   build: {
     target: "es2022",
     sourcemap: true,
+    rollupOptions: {
+      input: {
+        main: path.join(repoRoot, "index.html"),
+        uiPreview: path.join(repoRoot, "ui-preview.html"),
+      },
+    },
   },
   server: {
     port: 5173,

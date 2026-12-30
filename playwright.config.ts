@@ -5,6 +5,7 @@ const previewUrl = "http://127.0.0.1:4173/long-march-rts/";
 export default defineConfig({
   testDir: "tests/e2e",
   fullyParallel: true,
+  ...(process.env.CI ? { workers: 1 } : {}),
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
