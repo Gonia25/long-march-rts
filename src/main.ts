@@ -23,9 +23,8 @@ import {
   MainMenuScreen,
   OptionsScreen,
   PauseMenuScreen,
-  SkirmishLobbyScreen,
-  type SkirmishSettings,
 } from "./ui/screens/index";
+import { LobbyScreen, type SkirmishLobbyConfig } from "./ui/lobby";
 import { applyTheme, createEndScreen, setThemeEra, themeEraFromAge } from "./ui/theme/index";
 import type { ThemeEraId } from "./ui/theme/types";
 import * as THREE from "three";
@@ -69,6 +68,9 @@ interface SkirmishOptions {
   mapSize: string;
   popCap: number;
   difficulty: string;
+  seed: number;
+  playerCount: number;
+  lobby: SkirmishLobbyConfig;
 }
 
 async function fetchJson(fileName: string): Promise<unknown> {
@@ -366,13 +368,17 @@ function difficultyId(label: string): string {
   return "normal";
 }
 
-function optionsFromLobby(settings: SkirmishSettings): SkirmishOptions {
+function optionsFromLobby(settings: SkirmishLobbyConfig): SkirmishOptions {
   const ai = settings.slots.find((slot) => slot.kind === "ai");
+  const occupied = settings.slots.filter((slot) => slot.occupied && slot.kind !== "closed");
   return {
     mapType: settings.mapTypeId,
     mapSize: settings.mapSizeId,
     popCap: settings.populationCap,
     difficulty: difficultyId(ai?.aiDifficulty ?? "Normal"),
+    seed: settings.seed,
+    playerCount: Math.max(1, occupied.length),
+    lobby: settings,
   };
 }
 
@@ -380,7 +386,7 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine): Promise<Skir
   const data = await loadUiData(import.meta.env.BASE_URL);
   return new Promise((resolve) => {
     let menu: MainMenuScreen | undefined;
-    let lobby: SkirmishLobbyScreen | undefined;
+    let lobby: LobbyScreen | undefined;
     let campaign: CampaignSelectScreen | undefined;
     let options: OptionsScreen | undefined;
 
@@ -419,11 +425,12 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine): Promise<Skir
 
     const showLobby = (): void => {
       clearScreens();
-      lobby = new SkirmishLobbyScreen(data, {
+      // Wave 4 hook: main menu Skirmish now mounts the data-driven LobbyScreen.
+      lobby = new LobbyScreen(data, {
         onBack() {
           showMenuScreen();
         },
-        onStartSkirmish(settings) {
+        onStart(settings) {
           clearScreens();
           resolve(optionsFromLobby(settings));
         },
@@ -706,14 +713,43 @@ async function boot(): Promise<void> {
 
   worker.postMessage({
     type: "init",
-    seed: 1,
-    playerCount: 2,
+    seed: options.seed,
+    playerCount: options.playerCount,
     baseUrl: import.meta.env.BASE_URL,
     mapType: options.mapType,
     mapSize: options.mapSize,
     popCap: options.popCap,
     difficulty: options.difficulty,
+    lobby: options.lobby,
   });
+
+  if (options.lobby.tribute) {
+    const tributeBar = document.createElement("div");
+    tributeBar.dataset.testid = "tribute-bar";
+    tributeBar.style.cssText =
+      "position:absolute;left:0.5rem;bottom:0.5rem;z-index:7;display:flex;gap:0.35rem;pointer-events:auto;";
+    for (let r = 0; r < registry.resources.types.length; r++) {
+      const res = registry.resources.types[r];
+      if (res === undefined) continue;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.testid = `tribute-${res.id}`;
+      btn.textContent = `Tribute ${res.name}`;
+      btn.addEventListener("click", () => {
+        worker.postMessage({
+          type: "tribute",
+          tribute: {
+            fromPlayer: 0,
+            toPlayer: 1,
+            resourceIndex: r,
+            amount: registry.resources.carry_load_base,
+          },
+        });
+      });
+      tributeBar.append(btn);
+    }
+    root.append(tributeBar);
+  }
 
   await firstSnapshot;
 

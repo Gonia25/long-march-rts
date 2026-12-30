@@ -4,6 +4,7 @@
 
 import { fxDiv, fxFromInt, type Fixed } from "../math/fixed";
 import { SIM_TICK_HZ } from "../world/clock";
+import { endAgeReached } from "../serialization/matchRules";
 import { canAfford, deductCost, syncSessionQueuesToMatch, type EconomySession, type QueueItem } from "../world/session";
 
 function ticksPerSecondFx(): Fixed {
@@ -25,6 +26,7 @@ export function countBuildingsOfAge(session: EconomySession, playerId: number, a
 
 export function canAgeUp(session: EconomySession, playerId: number, buildingSlot: number): { ok: boolean; reason?: string } {
   const current = session.world.players.age[playerId] ?? 0;
+  if (endAgeReached(session.world, playerId)) return { ok: false, reason: "lobby end age" };
   const next = session.registry.agesById.get(current + 1);
   if (next === undefined) return { ok: false, reason: "max age" };
   const b = session.world.buildings;
