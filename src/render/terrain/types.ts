@@ -17,6 +17,9 @@ export interface TerrainMapView {
 }
 
 export interface BuildingStamp {
+  /** Visual doorway orientation in world space. */
+  readonly yaw?: number;
+  readonly centralHearth?: boolean;
   readonly tileX: number;
   readonly tileY: number;
   readonly footprintW: number;

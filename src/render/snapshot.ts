@@ -61,7 +61,7 @@ export function encodeDecodedSnapshot(snapshot: RenderSnapshot): ArrayBuffer {
     o += 2;
     view.setUint8(o, e.owner);
     o += 1;
-    view.setUint8(o, 0);
+    view.setUint8(o, Math.min(255, Math.max(0, e.cooldownTicks ?? 0)));
     o += 1;
     view.setUint16(o, e.typeIndex, true);
     o += 2;
@@ -142,6 +142,7 @@ export function encodeRenderSnapshot(world: SimWorld): ArrayBuffer {
     entities.push({
       slot: i,
       owner: world.entities.owner[i] ?? 0,
+      cooldownTicks: world.entities.cooldown[i] ?? 0,
       typeIndex: world.entities.typeIndex[i] ?? 0,
       flags: world.entities.stateFlags[i] ?? 0,
       posX: world.entities.posX[i] ?? 0,
@@ -205,7 +206,7 @@ export function encodeRenderSnapshot(world: SimWorld): ArrayBuffer {
     o += 2;
     view.setUint8(o, e.owner);
     o += 1;
-    view.setUint8(o, 0);
+    view.setUint8(o, Math.min(255, Math.max(0, e.cooldownTicks ?? 0)));
     o += 1;
     view.setUint16(o, e.typeIndex, true);
     o += 2;
@@ -298,6 +299,7 @@ export function decodeRenderSnapshot(buf: ArrayBuffer): RenderSnapshot {
     entities.push({
       slot: view.getUint16(o, true),
       owner: view.getUint8(o + 2),
+      cooldownTicks: view.getUint8(o + 3),
       typeIndex: view.getUint16(o + 4, true),
       flags: view.getUint16(o + 6, true),
       posX: view.getInt32(o + 8, true),

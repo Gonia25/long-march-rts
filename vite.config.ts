@@ -59,6 +59,7 @@ function serveDataFiles(): Plugin {
 
 export default defineConfig({
   base: BASE,
+  optimizeDeps: { include: ["meshoptimizer/simplifier"] },
   plugins: [serveDataFiles()],
   build: {
     target: "es2022",

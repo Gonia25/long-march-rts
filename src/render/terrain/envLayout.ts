@@ -3,6 +3,7 @@
  * Places trees, rocks, ferns, grass clumps, reeds, and stumps without touching sim state.
  */
 
+import { sampleSplatChannel } from "./splatMap";
 import { fbm, hash2 } from "./noise";
 import {
   TerrainId,
@@ -11,14 +12,15 @@ import {
   type DepletedWoodSite,
   type ScatterInstance,
   type TerrainMapView,
+  type SplatMaps,
 } from "./types";
 
 const MAX_TREES = 1400;
 const MAX_PINES = 800;
 const MAX_ROCKS = 480;
-const MAX_FERNS = 700;
-const MAX_GRASS = 900;
-const MAX_REEDS = 700;
+const MAX_FERNS = 1800;
+const MAX_GRASS = 2600;
+const MAX_REEDS = 1500;
 const MAX_STUMPS = 400;
 
 function tileAt(map: TerrainMapView, x: number, y: number): number {
@@ -78,6 +80,7 @@ export function buildAge1EnvironmentLayout(
   map: TerrainMapView,
   buildings: readonly BuildingStamp[] = [],
   depleted: readonly DepletedWoodSite[] = [],
+  masks?: SplatMaps,
 ): Age1EnvironmentLayout {
   const leafyTrees: ScatterInstance[] = [];
   const pineTrees: ScatterInstance[] = [];
@@ -86,6 +89,20 @@ export function buildAge1EnvironmentLayout(
   const grassClumps: ScatterInstance[] = [];
   const reeds: ScatterInstance[] = [];
   const stumps: ScatterInstance[] = [];
+
+  // A fixed prefix of the map left the south half bare. Keep deterministic
+  // reservoir samples for the small plants without allocating a map-sized list.
+  const seen = new Map<ScatterInstance[], number>();
+  const plant = (list: ScatterInstance[], cap: number, item: ScatterInstance) => {
+    if (masks && sampleSplatChannel(masks, item.x, item.z, 3, 0) > .12) return;
+    const count = (seen.get(list) ?? 0) + 1;
+    seen.set(list, count);
+    if (list.length < cap) list.push(item);
+    else {
+      const index = Math.floor(hash2(item.x, item.z, 372) * count);
+      if (index < cap) list[index] = item;
+    }
+  };
 
   for (let y = 0; y < map.height; y++) {
     for (let x = 0; x < map.width; x++) {
@@ -101,7 +118,7 @@ export function buildAge1EnvironmentLayout(
       const elev = elevAt(map, x, y);
 
       if (terrain === TerrainId.Water) {
-        if (h > 0.78) {
+        if (h > .78 && neighborTerrain(map, x, y, TerrainId.Riverbank)) {
           push(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.28 + h2 * 0.38, kind: 1 });
         }
         continue;
@@ -137,7 +154,7 @@ export function buildAge1EnvironmentLayout(
           }
         }
         if (h3 > 0.5) {
-          push(ferns, MAX_FERNS, {
+          plant(ferns, MAX_FERNS, {
             x: px + (h - 0.5) * 0.4,
             z: pz + (h2 - 0.5) * 0.4,
             yaw: h3 * Math.PI * 2,
@@ -149,14 +166,14 @@ export function buildAge1EnvironmentLayout(
       }
 
       if (terrain === TerrainId.Riverbank || neighborTerrain(map, x, y, TerrainId.Water)) {
-        if (h > 0.28) {
-          push(reeds, MAX_REEDS, { x: px, z: pz, yaw, scale: 0.75 + h2 * 0.5, kind: 0 });
+        if (terrain !== TerrainId.Ford && h > .34) {
+          plant(reeds, MAX_REEDS, { x: px, z: pz, yaw, scale: .66 + h2 * .64, kind: 0 });
         }
         if (h3 > 0.72) {
-          push(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.45 + h * 0.55, kind: 0 });
+          push(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: .34 + h * .65, kind: 0 });
         }
         if (h2 > 0.62) {
-          push(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.65 + h3 * 0.4, kind: 0 });
+          plant(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.65 + h3 * 0.4, kind: 0 });
         }
         continue;
       }
@@ -178,13 +195,19 @@ export function buildAge1EnvironmentLayout(
         push(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.4 + h2 * 0.45, kind: 1 });
       }
 
-      if (h2 > 0.28) {
-        push(grassClumps, MAX_GRASS, { x: px, z: pz, yaw, scale: 0.9 + h * 0.7, kind: 0 });
+      if (h2 + .47 * fbm(px * .27, pz * .27, 699, 2) > .91) {
+        const scale = .42 + h * .63;
+        plant(grassClumps, MAX_GRASS, { x: px, z: pz, yaw, scale, kind: 0 });
+        if (h > .57) {
+          plant(grassClumps, MAX_GRASS, {
+            x: px + Math.cos(yaw) * .41, z: pz + Math.sin(yaw) * .41, yaw: yaw + 2.4, scale: scale * .73, kind: 0,
+          });
+        }
       }
       if (neighborTerrain(map, x, y, TerrainId.Forest) && h3 > 0.32) {
-        push(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.7 + h * 0.45, kind: 0 });
+        plant(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.7 + h * 0.45, kind: 0 });
       } else if (h3 > 0.9) {
-        push(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.6 + h2 * 0.4, kind: 0 });
+        plant(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.6 + h2 * 0.4, kind: 0 });
       }
 
       if (h > 0.955) {
@@ -207,11 +230,22 @@ export function buildAge1EnvironmentLayout(
     if (i % 3 === 0) oaks.push({ ...tree, scale: tree.scale * 0.92 });
     else broadleaf.push(tree);
   }
-  const clearSightLine=(t: ScatterInstance) => !buildings.some(b => {
-    const radius = b.footprintW >= 4 ? 4.2 : 1.8;
-    return (t.x-b.tileX-b.footprintW*.5)**2 + (t.z-b.tileY-b.footprintH*.5)**2 < radius*radius;
-  });
-  return { leafyTrees: broadleaf.filter(clearSightLine), oakTrees: oaks.filter(clearSightLine), pineTrees: pineTrees.filter(clearSightLine), rocks, ferns, grassClumps, reeds, stumps };
+  // A tree's roots may be clear of a hut while its crown completely
+  // covers the door. Allow for the spread of each tree and the lane.
+  const clearSightLine = (tree: ScatterInstance) => {
+    if (masks && sampleSplatChannel(masks, tree.x, tree.z, 3, 0) > .035) return false;
+    return !buildings.some(b => {
+      const room = b.centralHearth ? 4.93 : Math.max(b.footprintW, b.footprintH) * .5 + 1.87;
+      const radius = room + (tree.scale - .85) * .64;
+      const dx = tree.x - b.tileX - b.footprintW * .5;
+      const dz = tree.z - b.tileY - b.footprintH * .5;
+      return dx * dx + dz * dz < radius * radius;
+    });
+  };
+  return {
+    leafyTrees: broadleaf.filter(clearSightLine), oakTrees: oaks.filter(clearSightLine),
+    pineTrees: pineTrees.filter(clearSightLine), rocks, ferns, grassClumps, reeds, stumps,
+  };
 }
 
 export function layoutCounts(layout: Age1EnvironmentLayout): Record<string, number> {

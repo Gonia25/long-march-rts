@@ -121,20 +121,20 @@ export function buildAge1PropLayout(
         [{ id: "home_base", tileX: building.tileX, tileY: building.tileY, footprintW: building.footprintW, footprintH: building.footprintH }],
         null,
       );
-      for (const hut of huts) {
+      for (const [index, hut] of huts.entries()) {
         push(berryBushes, MAX_BERRIES, { x: hut.tileX + 2.3, z: hut.tileY + 0.4, yaw: hut.yaw, scale: 1.36 });
-        push(logPiles, MAX_LOGS, { x: hut.tileX - 0.4, z: hut.tileY + 2.2, yaw: hut.yaw + 0.6, scale: .98 });
+        if (index===0 || index===2) push(logPiles, MAX_LOGS, { x: hut.tileX - 0.4, z: hut.tileY + 2.2, yaw: hut.yaw + 0.6, scale: .98 });
       }
-      push(logPiles, MAX_LOGS, { x: c.x - 2.4, z: c.z + 1.6, yaw: 0.4, scale: 1 });
-      push(logPiles, MAX_LOGS, { x: c.x - 2.1, z: c.z + 2.5, yaw: 1.1, scale: 0.88 });
-      push(stonePiles, MAX_STONES, { x: c.x + 3.9, z: c.z + 1.75, yaw: 0.2, scale: 1 });
-      push(hideRacks, MAX_RACKS, { x: c.x - 3.2, z: c.z - 2.0, yaw: -0.3, scale: 1 });
+      push(logPiles, MAX_LOGS, { x: c.x - 1.23, z: c.z + 3.02, yaw: 1.1, scale: 0.88 });
+      push(stonePiles, MAX_STONES, { x: c.x + 4.65, z: c.z + 1.30, yaw: 0.2, scale: 1 });
+      push(hideRacks, MAX_RACKS, { x: c.x - 3.92, z: c.z - 2.65, yaw: 0.16, scale: 1 });
       push(berryBushes, MAX_BERRIES, { x: c.x - 1.6, z: c.z - 2.2, yaw: 0.5, scale: 1.05 });
       push(berryBushes, MAX_BERRIES, { x: c.x - 0.6, z: c.z + 3.3, yaw: 1.4, scale: 1.15 });
+      push(logPiles, MAX_LOGS, { x: c.x + .64, z: c.z - 3.43, yaw: 1.19, scale: .98 });
       push(stonePiles, MAX_STONES, { x: c.x + 1.2, z: c.z + 4.5, yaw: 0.6, scale: 1.05 });
       for(let j=0;j<12;j++){
         const a=j*2.39;
-        push(berryBushes,MAX_BERRIES,{x:c.x+3.26+Math.cos(a)*(.12+j*.077),z:c.z+3.98+Math.sin(a)*(.17+j*.065),yaw:a,scale:1.75-j*.035});
+        push(berryBushes,MAX_BERRIES,{x:c.x+3.72+Math.cos(a)*(.12+j*.069),z:c.z+3.68+Math.sin(a)*(.17+j*.063),yaw:a,scale:1.75-j*.035});
       }
       for(let i=0;i<64;i++){
         const a=i*2.39,r=3.0+hash2(i,13,16)*6.7;

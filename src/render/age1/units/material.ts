@@ -18,12 +18,19 @@ uniform sampler2D uVat;
 uniform sampler2D uVatNrm;
 uniform vec2 uVatSize;
 uniform float uRowsPerFrame;
+#ifdef HEARTH
+  attribute vec2 instancePoseMix;
+  varying vec2 vHearthUv;
+#endif
 varying vec3 vWorldNormal;
 varying vec3 vWorldPos;
 varying vec3 vTeamColor;
 varying float vTeamMask;
 varying float vOpacity;
 void main() {
+  #ifdef HEARTH
+    vHearthUv = uv;
+  #endif
   vTeamMask = teamMask;
   vTeamColor = instanceTeamColor;
   vOpacity = instanceAnim.z;
@@ -43,6 +50,15 @@ void main() {
   vec3 n1 = texture2D(uVatNrm, uv1).xyz;
   vec3 transformed = mix(p0, p1, blend);
   vec3 objectNormal = normalize(mix(n0, n1, blend));
+  #ifdef HEARTH
+    vec3 n = mix(n0, n1, blend);
+    if (instancePoseMix.y > .001) {
+      vec2 oldUv = (texel + vec2(0., instancePoseMix.x * uRowsPerFrame)) / uVatSize;
+      transformed = mix(transformed, texture2D(uVat, oldUv).xyz, instancePoseMix.y);
+      n = mix(n, texture2D(uVatNrm, oldUv).xyz, instancePoseMix.y);
+    }
+    objectNormal = normalize(n * 2.0 - 1.0);
+  #endif
   #include <project_vertex>
   vec4 worldPos = vec4(transformed, 1.0);
   vec3 worldN = objectNormal;
@@ -62,6 +78,10 @@ const FRAG = /* glsl */ `
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform vec3 uAmbient;
+#ifdef HEARTH
+  varying vec2 vHearthUv;
+  uniform sampler2D uHearthAtlas;
+#endif
 uniform float uOpacity;
 uniform float uRimPower;
 uniform float uOutlineWidth;
@@ -79,21 +99,43 @@ void main() {
   #ifdef USE_COLOR
     albedo = vColor.rgb;
   #endif
+  #ifdef HEARTH
+    // Color-key only the painted indigo straps. Neutral blue-grey flint
+    // and the tan cloth panel sharing the material remain independent.
+    vec3 dyed = texture2D(uHearthAtlas, vHearthUv).rgb * albedo;
+    float strap = max(vTeamMask, smoothstep(.028,.14, dyed.b - max(dyed.r,dyed.g)));
+    vec3 teamDye = pow(vTeamColor, vec3(2.2)) * clamp(.57 + dyed.b * 1.15, .55, 1.28);
+    vec3 base = mix(dyed, teamDye, strap);
+    float up = clamp(N.y * .5 + .5, 0., 1.);
+    vec3 sky = mix(vec3(.37,.32,.28), vec3(.90,.95,1.), up);
+    float sun = max(dot(N, normalize(vec3(-.44,.81,.40))), 0.);
+    float edge = pow(1.0 - abs(dot(N,V)), 3.);
+    vec3 warm = vec3(1.,.79,.52) * (.02+.15*up) * edge;
+    vec3 lit = pow(max(base, vec3(0.)), vec3(.90)) * (sky + vec3(1.22,1.10,.88) * sun) + warm;
+    lit *= mix(.70,1.0,smoothstep(.03,.46,vWorldPos.y));
+    float alpha = uOpacity * vOpacity;
+    if (alpha < .04) discard;
+    gl_FragColor = vec4(lit, alpha);
+    #include <colorspace_fragment>
+  #else
   vec3 lit = pow(albedo,vec3(1.28)) * (.49*uAmbient + uSunColor * (ndotl*.79+.12));
   float rim = pow(1.0 - max(dot(N, V), 0.0), uRimPower);
-  float outline = smoothstep(uOutlineWidth, 0.0, max(dot(N, V), 0.0));
+  float outline = 1.0 - smoothstep(0.0, uOutlineWidth, max(dot(N, V), 0.0));
   vec3 team = mix(lit, vTeamColor, clamp(vTeamMask, 0.0, 1.0));
   vec3 rgb = mix(team, vec3(0.04, 0.03, 0.03), outline * 0.92);
   rgb += vTeamColor * rim * 0.09;
   float alpha = uOpacity * vOpacity;
   if (alpha < 0.04) discard;
   gl_FragColor = vec4(rgb, alpha);
+  #endif
 }
 `;
 
-export function createAge1VatMaterial(vat: THREE.DataTexture, vatNrm: THREE.DataTexture, width: number, height: number, stealth: boolean): THREE.ShaderMaterial {
+export function createAge1VatMaterial(vat: THREE.DataTexture, vatNrm: THREE.DataTexture, width: number, height: number, stealth: boolean, atlas?: THREE.Texture, layers = 1): THREE.ShaderMaterial {
   const material = new THREE.ShaderMaterial({
+    defines: atlas ? { HEARTH: 1 } : {},
     uniforms: {
+      uHearthAtlas: { value: atlas ?? null },
       uSunDir: { value: new THREE.Vector3(0.45, 0.82, 0.35).normalize() },
       uSunColor: { value: new THREE.Color(1.05, 1.0, 0.9) },
       uAmbient: { value: new THREE.Color(0.66, 0.62, 0.52) },
@@ -103,7 +145,7 @@ export function createAge1VatMaterial(vat: THREE.DataTexture, vatNrm: THREE.Data
       uVat: { value: vat },
       uVatNrm: { value: vatNrm },
       uVatSize: { value: new THREE.Vector2(width, height) },
-      uRowsPerFrame: { value: height / AGE1_VAT_ROWS },
+      uRowsPerFrame: { value: atlas ? layers : height / AGE1_VAT_ROWS },
     },
     vertexShader: VERT,
     fragmentShader: FRAG,

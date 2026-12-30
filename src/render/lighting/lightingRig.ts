@@ -15,7 +15,7 @@ export class LightingRig {
   readonly sun: THREE.DirectionalLight;
   readonly hemi: THREE.HemisphereLight;
   readonly fill: THREE.DirectionalLight;
-  readonly sunDirection = new THREE.Vector3(0.74, 0.46, 0.38).normalize();
+  readonly sunDirection = new THREE.Vector3(-0.74, 0.66, 0.38).normalize();
 
   constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer | null, options: LightingRigOptions) {
     scene.background = new THREE.Color(0xcfe0b4);
@@ -23,10 +23,10 @@ export class LightingRig {
       scene.fog = new THREE.FogExp2(0xd5e0b8, 0.0036);
     }
 
-    this.hemi = new THREE.HemisphereLight(0xfff4dc, 0x7a9a4c, 1.05);
+    this.hemi = new THREE.HemisphereLight(0xfff4dc, 0x7a9a4c, 0.88);
     scene.add(this.hemi);
 
-    this.sun = new THREE.DirectionalLight(0xffe8c4, 2.75);
+    this.sun = new THREE.DirectionalLight(0xffedcd, 2.66);
     this.sun.castShadow = options.shadowMapSize > 0;
     this.sun.shadow.mapSize.set(Math.max(1, options.shadowMapSize), Math.max(1, options.shadowMapSize));
     this.sun.shadow.bias = -0.0004;

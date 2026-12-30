@@ -57,7 +57,7 @@ Kenney: https://kenney.nl — donate/support encouraged. Quaternius: https://qua
 
 Era V–VI (`src/render/era5_6/`) likewise builds Combat Walkers, swarm clusters, Grav-Skimmers, Orbital Gunships, Hover-Dreadnoughts, Singularity Core, the rest of the Age 13–18 roster, Era V–VI mercenaries, and Luminous-Cyber building skins from original procedural geometry. Kits expose `close` / `combat` / `strategic` LODs for InstancedMesh batching. Strategic LODs are team-tinted billboard impostors.
 
-Age 1 buildings ship one original 1024×1024 PNG atlas at `public/assets/age1/buildings/atlas.png`. No KTX2/Basis or third-party PBR maps are used for this pass. Texture VRAM otherwise remains the runtime shadow map documented in `docs/BUILD_PLAN.md`.
+Age 1 buildings retain the original 1024×1024 PNG atlas at `public/assets/age1/buildings/atlas.png`. No KTX2/Basis or third-party PBR maps are used for this pass. Texture VRAM otherwise remains the runtime shadow map documented in `docs/BUILD_PLAN.md`.
 
 ## CC0 / MIT textures
 
@@ -129,6 +129,23 @@ The UI kit in `src/ui/theme/` and `src/ui/screens/` uses original CSS/SVG/canvas
 | Orbitron (latin variable) | `public/fonts/orbitron/orbitron-latin-variable.woff2` | Orbitron Project Authors | SIL OFL 1.1 (Reserved Font Name Orbitron) |
 | Exo 2 (latin variable) | `public/fonts/exo2/exo2-latin-variable.woff2` | Exo 2 Project Authors | SIL OFL 1.1 |
 | UI frames, resource icons, idle glyphs, menu silhouettes | `src/ui/theme/`, `src/ui/screens/menuBackdrop.ts` | Original procedural SVG/CSS/canvas | Original work, project license |
+
+## Hearth character checkpoint
+
+| Asset | Path | Origin | Rights |
+|---|---|---|---|
+| Clubman | `public/assets/age1/units/hearth_clubman.glb` | Simplified, retouched and reanimated from the project owner's supplied game model | Owner-supplied source, no new third-party licence asserted |
+| Civilian variants and Rock Slinger | `public/assets/age1/units/hearth_civilian*.glb`, `hearth_slinger.glb` | Shared source body and skeleton, new procedural clothing, equipment, surfaces and animation | Same underlying source rights as Clubman |
+| Canopy and berry textures | `public/assets/age1/env/hearth_*.webp` | Original Three.js renders of procedurally constructed branches, leaves and fruit | Original work, project licence |
+
+## Hearth village checkpoint
+
+| Asset | Project path | Origin |
+|---|---|---|
+| Scout, Shaman, Scorpion II and the four revised workers and fighters | `public/assets/age1/units/hearth_*.glb` | Project character workshop. New geometry, paint, bindings and motion with selected material images from the supplied Clubman. The underlying owner-supplied rights are unchanged. |
+| Reed, timber, hide, stone and cloth atlas | `public/assets/age1/buildings/craft.webp` | Original Blender reed geometry and procedural material sheets made for this project. |
+| Hall, huts, utility buildings, supplies, ram and effects | `src/render/age1/` | Original runtime geometry and shaders. |
+| Animal refinements | `src/render/age1/units/fauna.ts` | Runtime changes to the existing project wildlife assets described above. |
 
 ## Third-party code
 

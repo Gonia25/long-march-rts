@@ -11,8 +11,9 @@ import { age1IdleSpread, resetAge1Spread, tickAge1Spread } from "./render/age1/u
 import { registerLockstepNet } from "./sim/net/index";
 import { mountPowerSiloHud } from "./ui/powerSiloHud";
 import { detectDefaultQuality } from "./render/renderConfig";
-import { decodeRenderSnapshot, encodeDecodedSnapshot } from "./render/snapshot";
-import type { RenderSnapshot, SnapshotEntity } from "./render/types";
+import { decodeRenderSnapshot } from "./render/snapshot";
+import { applyFogToSnapshot, interpolateSnapshots } from "./render/visibleSnapshot";
+import type { RenderSnapshot } from "./render/types";
 import { DataRegistry } from "./sim/data/registry";
 import { SCALE } from "./sim/math/fixed";
 import { SIM_TICK_MS, type HudPayload } from "./sim/simWorker";
@@ -37,7 +38,6 @@ import * as THREE from "three";
 const TITLE = "LONG MARCH";
 const UNIT_PICK_PX = 22;
 const BUILDING_PICK_PX = 28;
-const FOG_VISIBLE = 2;
 
 interface GameApi {
   bootReady: boolean;
@@ -88,10 +88,6 @@ async function fetchJson(fileName: string): Promise<unknown> {
   return response.json() as Promise<unknown>;
 }
 
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
 function qualityFromQuery(): "low" | "medium" | "high" | null {
   if (typeof window === "undefined") return null;
   const value = new URLSearchParams(window.location.search).get("quality");
@@ -112,56 +108,8 @@ function stabilizeRendererSize(): void {
   };
 }
 
-function interpolateSnapshots(prev: RenderSnapshot | undefined, curr: RenderSnapshot, alpha: number): RenderSnapshot {
-  if (prev === undefined || alpha >= 1) return curr;
-  const prevBySlot = new Map<number, SnapshotEntity>();
-  for (const entity of prev.entities) prevBySlot.set(entity.slot, entity);
-  const entities = curr.entities.map((entity) => {
-    const before = prevBySlot.get(entity.slot);
-    if (before === undefined) return entity;
-    const turn = (entity.facing - before.facing) / SCALE;
-    const shortest = Math.atan2(Math.sin(turn), Math.cos(turn));
-    return {
-      ...entity,
-      posX: Math.round(lerp(before.posX, entity.posX, alpha)),
-      posY: Math.round(lerp(before.posY, entity.posY, alpha)),
-      facing: Math.round(before.facing + shortest * SCALE * alpha),
-    };
-  });
-  return { ...curr, entities };
-}
-
 function fxToTiles(fixed: number): number {
   return fixed / SCALE;
-}
-
-function fogAt(fog: Uint8Array | undefined, width: number, tileX: number, tileY: number): number {
-  if (fog === undefined) return FOG_VISIBLE;
-  if (tileX < 0 || tileY < 0 || tileX >= width) return 0;
-  return fog[tileY * width + tileX] ?? 0;
-}
-
-function applyFogToSnapshot(
-  snapshot: RenderSnapshot,
-  fog: Uint8Array | undefined,
-  mapWidth: number,
-  localPlayer: number,
-): RenderSnapshot {
-  if (fog === undefined) return snapshot;
-  return {
-    ...snapshot,
-    entities: snapshot.entities.filter((entity) => {
-      if (entity.owner === localPlayer) return true;
-      const tx = Math.floor(fxToTiles(entity.posX));
-      const ty = Math.floor(fxToTiles(entity.posY));
-      return fogAt(fog, mapWidth, tx, ty) === FOG_VISIBLE;
-    }),
-    buildings: snapshot.buildings.filter((building) => {
-      if (building.owner === localPlayer) return true;
-      return fogAt(fog, mapWidth, building.tileX, building.tileY) === FOG_VISIBLE;
-    }),
-    resources: snapshot.resources.filter((site) => fogAt(fog, mapWidth, site.tileX, site.tileY) === FOG_VISIBLE),
-  };
 }
 
 class RendererPickAdapter implements PickAdapter {
@@ -744,7 +692,7 @@ async function boot(): Promise<void> {
     const events = new Uint8Array(message["events"] as ArrayBuffer);
     if (message["fog"] instanceof ArrayBuffer) fog = new Uint8Array(message["fog"]);
     prev = curr;
-    curr = applyFogToSnapshot(decodeRenderSnapshot(buffer), fog, mapWidth, 0);
+    curr = applyFogToSnapshot(decodeRenderSnapshot(buffer), fog, mapWidth, 0, prev);
     snapshot = curr;
     hud = message["hud"] as HudPayload;
     powerHud.update({
@@ -754,7 +702,7 @@ async function boot(): Promise<void> {
       siloWarningRemainingS: null,
     });
     snapshotAt = performance.now();
-    renderer.applySnapshot(encodeDecodedSnapshot(curr));
+    renderer.applySnapshot(curr);
     audio.playEventCodes(events);
     audio.observeSnapshot(curr, 0);
     audio.startMatchAudio();
@@ -837,7 +785,7 @@ async function boot(): Promise<void> {
     renderer.setSelection({ units: liveState.selectedUnits, buildings: liveState.selectedBuildings });
     if (curr !== undefined) {
       snapshot = interpolateSnapshots(prev, curr, alpha);
-      renderer.applySnapshot(encodeDecodedSnapshot(snapshot));
+      renderer.applySnapshot(snapshot);
     }
     renderer.render(frameMs);
 

@@ -1,6 +1,6 @@
-/** Stream / river water plane with scrolling flow, depth tint, fresnel, and bank foam. */
-
+/** A single sheet of moving water over the terrain's water and shore masks. */
 import * as THREE from "three";
+import { surfaceNoise } from "./surfaceNoise";
 
 export interface WaterLayer {
   mesh: THREE.Mesh;
@@ -12,9 +12,7 @@ export interface WaterLayer {
 
 const WATER_VERT = /* glsl */ `
 varying vec3 vWorldPos;
-varying vec2 vUv;
 void main() {
-  vUv = uv;
   vec4 world = modelMatrix * vec4(position, 1.0);
   vWorldPos = world.xyz;
   gl_Position = projectionMatrix * viewMatrix * world;
@@ -23,81 +21,66 @@ void main() {
 
 const WATER_FRAG = /* glsl */ `
 uniform sampler2D uSplat1;
+uniform sampler2D uField;
 uniform vec2 uMapSize;
 uniform float uTime;
-uniform vec3 uSunDir;
-uniform vec3 uDeep;
-uniform vec3 uShallow;
-uniform vec3 uSky;
 varying vec3 vWorldPos;
-varying vec2 vUv;
-
-float hash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  float a = hash(i);
-  float b = hash(i + vec2(1.0, 0.0));
-  float c = hash(i + vec2(0.0, 1.0));
-  float d = hash(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
 
 void main() {
-  vec2 splatUv = vec2(vWorldPos.x / max(uMapSize.x, 1.0), vWorldPos.z / max(uMapSize.y, 1.0));
-  vec4 splat = texture2D(uSplat1, splatUv);
-  float shingle = noise( vWorldPos.xz * 6.5 );
-  float water = splat.b + (shingle-.5)*.11;
-  float mud = splat.g;
-  if (water < 0.155) discard;
+  vec2 p = vWorldPos.xz;
+  vec4 field = texture2D(uSplat1, p / uMapSize);
+  if (field.b < .09) discard;
 
-  float depth = smoothstep(0.16, 0.9, water);
-  float bank = smoothstep(0.08, 0.38, water) * (1.0 - smoothstep(0.42, 0.86, water));
+  // Anchor the current to the world. The anisotropic chop and reflections
+  // move at different speeds, keeping ripples out of lockstep.
+  vec2 drift = vec2(.036, -.062) * uTime;
+  vec2 basis = mat2(.7071, .7071, .7071, -.7071) * p;
+  vec4 shelf = texture2D(uField, p * (3.77 / 128.));
+  vec4 tide = texture2D(uField, (basis * .49 + drift) / 128.);
+  vec4 eddy = texture2D(uField, (basis * vec2(3.1, 1.4) + drift * 2.4 + tide.xy * 1.9) / 128.);
+  vec4 wave = texture2D(uField, (basis * vec2(15., 3.7) + eddy.xy * 2.4 + drift * 9.3) / 128.);
+  vec4 fleck = texture2D(uField, (basis * vec2(31., 11.6) + wave.rg * 1.57 + drift * 14.7) / 128.);
+  float channel = field.b + (shelf.g - .5) * .19 + (wave.r - .5) * .046;
+  float depth = smoothstep(.16, .94, channel);
+  float surge = smoothstep(.24, .45, channel) * (1. - smoothstep(.47, .81, channel));
+  float wake = 1. - smoothstep(.49, .72, field.a);
 
-  vec2 flowUv = vWorldPos.xz * 0.42 + vec2(uTime * 0.035, uTime * 0.12);
-  float n = noise(flowUv * 3.4) * 0.55 + noise(flowUv * 7.1 + 4.0) * 0.25;
-  float streak = sin((vWorldPos.x * 0.55 + vWorldPos.z * 1.35) * 2.4 + uTime * 1.7 + n * 4.0);
-  vec3 N = normalize(vec3(n * 0.35 + streak * 0.04, 1.0, n * 0.28));
-  vec3 V = normalize(cameraPosition - vWorldPos);
-  float fres = pow(1.0 - max(dot(N, V), 0.0), 2.2);
-  float spec = pow(max(dot(reflect(-normalize(uSunDir), N), V), 0.0), 56.0);
+  // Cool reflected sky in the channel, dark shallows at the bank and
+  // refracted sunlight along the ford. Leave the existing stones visible.
+  float reflection = tide.g * .45 + eddy.a * .27 + wave.g * .18 + fleck.r * .1;
+  vec3 deep = mix(vec3(.011, .028, .037), vec3(.146, .219, .269), reflection);
+  vec3 shallow = mix(vec3(.053, .071, .052), vec3(.128, .163, .139), reflection);
+  vec3 rgb = mix(shallow, deep, depth);
+  rgb *= (.66 + wave.b * .49 + eddy.b * .25) * (1. - .58 * wake);
+  float cusp = smoothstep(.665, .897, wave.x * .71 + fleck.z * .29);
+  float glint = smoothstep(.19,.62,channel) * cusp * smoothstep(.32, .78, eddy.z + tide.r*.38 - .16);
+  rgb += vec3(.61,.71,.83) * (.68*glint + .17*cusp + .024*fleck.y);
 
-  vec3 color = mix(uShallow, uDeep, depth)*vec3(.64,.68,.67);
-  vec2 eddies = vec2(vWorldPos.x+vWorldPos.z,vWorldPos.z-vWorldPos.x);
-  float smallWaves = noise(eddies*vec2(10.2,3.2)+vec2(.6*uTime,.4*uTime+4.0*n));
-  float glint = smoothstep(.70,.92,smallWaves) * smoothstep(.36,.79,noise(vWorldPos.xz*1.4+uTime*.13));
-  color = mix(color, uSky, fres * 0.095);
-  color += vec3(.51,.52,.52)*glint*(.48+bank*.6);
-  color *= .78 + smallWaves*.28 + n*.25;
-  color += vec3(0.72, 0.78, 0.74) * spec * 0.28;
-  color += vec3(0.12, 0.16, 0.14) * streak * 0.08 * depth;
-
-  float foamNoise = noise(vWorldPos.xz * 1.8 + vec2(uTime * 0.2, -uTime * 0.15));
-  float foam = bank * (0.35 + 0.65 * foamNoise) * (0.55 + 0.45 * sin(vWorldPos.x * 2.6 + vWorldPos.z * 2.1 + uTime * 1.4));
-  color = mix(color, vec3(0.62, 0.74, 0.72), foam * .11);
-
-  float alpha = smoothstep(.15,.43,water)*mix(.65,.97,depth) + foam*.08;
-  if (water < 0.12) alpha *= mud * 0.28;
-  gl_FragColor = vec4(color, alpha);
+  // Water curls around the AO footprints of actual rocks. The shoreline
+  // wave fades out at both edges of its mask, avoiding a continuous rim.
+  float fringe = 1. - smoothstep(.008,.127,abs(channel - .44 + .084*sin(uTime*1.6 + eddy.g*4.3)));
+  // A tree's broader cast shadow may colour the water, but only
+  // the darker contact region around the stones breaks the current.
+  float stone = 1. - smoothstep(.023,.126,abs(field.a - .321 + (wave.z-.5)*.074));
+  float bubbles = smoothstep(.43,.74, fleck.a*.54 + wave.w*.46);
+  float rip = smoothstep(.49,.81, eddy.g*.46 + wave.w*.54);
+  float foam = (fringe*.51 + surge*rip*.62 + stone*.68) * bubbles;
+  rgb = mix(rgb, vec3(.73,.83,.85), min(.96, foam));
+  float opacity = smoothstep(.14,.46,channel) * mix(.43,.97,depth);
+  gl_FragColor = vec4(rgb, min(1.,opacity + foam*.79 + glint*.28));
 }
 `;
 
-export function createWaterLayer(mapWidth: number, mapHeight: number): WaterLayer {
+export function createWaterLayer(mapWidth: number, mapHeight: number, field?: THREE.Texture): WaterLayer {
   const geometry = new THREE.PlaneGeometry(mapWidth, mapHeight, 1, 1);
   geometry.rotateX(-Math.PI / 2);
+  const surface = field ?? surfaceNoise();
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uSplat1: { value: null },
+      uField: { value: surface },
       uMapSize: { value: new THREE.Vector2(mapWidth, mapHeight) },
       uTime: { value: 0 },
-      uSunDir: { value: new THREE.Vector3(0.42, 0.82, 0.28).normalize() },
-      uDeep: { value: new THREE.Color(0x718991) },
-      uShallow: { value: new THREE.Color(0xaaac9b) },
-      uSky: { value: new THREE.Color(0xe4ead8) },
     },
     vertexShader: WATER_VERT,
     fragmentShader: WATER_FRAG,
@@ -125,6 +108,7 @@ export function createWaterLayer(mapWidth: number, mapHeight: number): WaterLaye
       if (timeUniform !== undefined) timeUniform.value = timeSec;
     },
     dispose() {
+      if (!field) surface.dispose();
       geometry.dispose();
       material.dispose();
     },
