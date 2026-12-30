@@ -1,0 +1,104 @@
+{
+  "era": "age01",
+  "outputDir": "public/assets/age1/pipeline",
+  "entries": [
+    {
+      "id": "tree_pine",
+      "category": "tree",
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/syuhei176/ai-game-assets/main/models/environment/tree_pine.glb",
+      "tags": ["vegetation", "lush"]
+    },
+    {
+      "id": "tree_oak",
+      "category": "tree",
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/syuhei176/ai-game-assets/main/models/environment/tree_oak.glb",
+      "tags": ["vegetation", "lush"]
+    },
+    {
+      "id": "rock_large",
+      "category": "rock",
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/syuhei176/ai-game-assets/main/models/environment/rock_large.glb",
+      "tags": ["prop", "scatter"]
+    },
+    {
+      "id": "rock_medium",
+      "category": "rock",
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/syuhei176/ai-game-assets/main/models/environment/rock_medium.glb",
+      "tags": ["prop", "scatter"]
+    },
+    {
+      "id": "rock_small",
+      "category": "rock",
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/syuhei176/ai-game-assets/main/models/environment/rock_small.glb",
+      "tags": ["prop", "scatter"]
+    },
+    {
+      "id": "fence_simple",
+      "category": "fence",
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/Hidencod/tge-assets/main/packs/nature-kit/fence-simple.glb",
+      "tags": ["fence", "wood"]
+    },
+    {
+      "id": "fence_corner",
+      "category": "fence",
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/Hidencod/tge-assets/main/packs/nature-kit/fence-corner.glb",
+      "tags": ["fence", "wood"]
+    },
+    {
+      "id": "fence_gate",
+      "category": "fence",
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/Hidencod/tge-assets/main/packs/nature-kit/fence-gate.glb",
+      "tags": ["fence", "wood"]
+    },
+    {
+      "id": "plant_bush",
+      "category": "bush",
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/Hidencod/tge-assets/main/packs/nature-kit/plant-bush.glb",
+      "tags": ["vegetation"]
+    },
+    {
+      "id": "plant_bush_detailed",
+      "category": "bush",
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/Hidencod/tge-assets/main/packs/nature-kit/plant-bushdetailed.glb",
+      "tags": ["vegetation"]
+    },
+    {
+      "id": "stump_round",
+      "category": "prop",
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/Hidencod/tge-assets/main/packs/nature-kit/stump-round.glb",
+      "tags": ["wood", "scatter"]
+    },
+    {
+      "id": "log_stack",
+      "category": "prop",
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/Hidencod/tge-assets/main/packs/nature-kit/log-stack.glb",
+      "tags": ["wood", "scatter"]
+    },
+    {
+      "id": "tree_conifer_quaternius",
+      "category": "tree",
+      "license": "CC0 — Quaternius (via mint.gg curated pack)",
+      "sourceUrl": "https://raw.githubusercontent.com/mintdotgg/free-low-poly-models/main/glb/low-poly-game-pine-tree.glb",
+      "tags": ["vegetation"]
+    },
+    {
+      "id": "villager_farmer",
+      "category": "unit",
+      "license": "CC0 — Quaternius (via mint.gg curated pack)",
+      "sourceUrl": "https://raw.githubusercontent.com/mintdotgg/free-low-poly-models/main/glb/low-poly-farmer-character.glb",
+      "tags": ["villager", "fur"]
+    }
+  ]
+}

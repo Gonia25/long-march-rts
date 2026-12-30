@@ -1,0 +1,356 @@
+{
+  "schema": 1,
+  "era": "age01",
+  "generatedAt": "2026-12-30T16:35:04.783Z",
+  "styleRef": "tools/asset-pipeline/eras/age01.style.json",
+  "assets": [
+    {
+      "id": "tree_pine",
+      "category": "tree",
+      "tags": [
+        "vegetation",
+        "lush"
+      ],
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/syuhei176/ai-game-assets/main/models/environment/tree_pine.glb",
+      "lods": {
+        "close": "assets/age1/pipeline/glb/tree_pine_close.glb",
+        "combat": "assets/age1/pipeline/glb/tree_pine_combat.glb",
+        "strategic": "assets/age1/pipeline/glb/tree_pine_strategic.glb"
+      },
+      "triangles": {
+        "close": 230,
+        "combat": 230,
+        "strategic": 226
+      },
+      "placement": {
+        "groundOffset": 0,
+        "defaultScale": 1,
+        "castShadow": true
+      }
+    },
+    {
+      "id": "tree_oak",
+      "category": "tree",
+      "tags": [
+        "vegetation",
+        "lush"
+      ],
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/syuhei176/ai-game-assets/main/models/environment/tree_oak.glb",
+      "lods": {
+        "close": "assets/age1/pipeline/glb/tree_oak_close.glb",
+        "combat": "assets/age1/pipeline/glb/tree_oak_combat.glb",
+        "strategic": "assets/age1/pipeline/glb/tree_oak_strategic.glb"
+      },
+      "triangles": {
+        "close": 196,
+        "combat": 196,
+        "strategic": 193
+      },
+      "placement": {
+        "groundOffset": 0,
+        "defaultScale": 1,
+        "castShadow": true
+      }
+    },
+    {
+      "id": "rock_large",
+      "category": "rock",
+      "tags": [
+        "prop",
+        "scatter"
+      ],
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/syuhei176/ai-game-assets/main/models/environment/rock_large.glb",
+      "lods": {
+        "close": "assets/age1/pipeline/glb/rock_large_close.glb",
+        "combat": "assets/age1/pipeline/glb/rock_large_combat.glb",
+        "strategic": "assets/age1/pipeline/glb/rock_large_strategic.glb"
+      },
+      "triangles": {
+        "close": 80,
+        "combat": 80,
+        "strategic": 79
+      },
+      "placement": {
+        "groundOffset": 0,
+        "defaultScale": 1,
+        "castShadow": false
+      }
+    },
+    {
+      "id": "rock_medium",
+      "category": "rock",
+      "tags": [
+        "prop",
+        "scatter"
+      ],
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/syuhei176/ai-game-assets/main/models/environment/rock_medium.glb",
+      "lods": {
+        "close": "assets/age1/pipeline/glb/rock_medium_close.glb",
+        "combat": "assets/age1/pipeline/glb/rock_medium_combat.glb",
+        "strategic": "assets/age1/pipeline/glb/rock_medium_strategic.glb"
+      },
+      "triangles": {
+        "close": 136,
+        "combat": 135,
+        "strategic": 125
+      },
+      "placement": {
+        "groundOffset": 0,
+        "defaultScale": 1,
+        "castShadow": false
+      }
+    },
+    {
+      "id": "rock_small",
+      "category": "rock",
+      "tags": [
+        "prop",
+        "scatter"
+      ],
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/syuhei176/ai-game-assets/main/models/environment/rock_small.glb",
+      "lods": {
+        "close": "assets/age1/pipeline/glb/rock_small_close.glb",
+        "combat": "assets/age1/pipeline/glb/rock_small_combat.glb",
+        "strategic": "assets/age1/pipeline/glb/rock_small_strategic.glb"
+      },
+      "triangles": {
+        "close": 16,
+        "combat": 16,
+        "strategic": 16
+      },
+      "placement": {
+        "groundOffset": 0,
+        "defaultScale": 1,
+        "castShadow": false
+      }
+    },
+    {
+      "id": "fence_simple",
+      "category": "fence",
+      "tags": [
+        "fence",
+        "wood"
+      ],
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/Hidencod/tge-assets/main/packs/nature-kit/fence-simple.glb",
+      "lods": {
+        "close": "assets/age1/pipeline/glb/fence_simple_close.glb",
+        "combat": "assets/age1/pipeline/glb/fence_simple_combat.glb",
+        "strategic": "assets/age1/pipeline/glb/fence_simple_strategic.glb"
+      },
+      "triangles": {
+        "close": 64,
+        "combat": 64,
+        "strategic": 64
+      },
+      "placement": {
+        "groundOffset": 0,
+        "defaultScale": 1,
+        "castShadow": true
+      }
+    },
+    {
+      "id": "fence_corner",
+      "category": "fence",
+      "tags": [
+        "fence",
+        "wood"
+      ],
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/Hidencod/tge-assets/main/packs/nature-kit/fence-corner.glb",
+      "lods": {
+        "close": "assets/age1/pipeline/glb/fence_corner_close.glb",
+        "combat": "assets/age1/pipeline/glb/fence_corner_combat.glb",
+        "strategic": "assets/age1/pipeline/glb/fence_corner_strategic.glb"
+      },
+      "triangles": {
+        "close": 116,
+        "combat": 116,
+        "strategic": 116
+      },
+      "placement": {
+        "groundOffset": 0,
+        "defaultScale": 1,
+        "castShadow": true
+      }
+    },
+    {
+      "id": "fence_gate",
+      "category": "fence",
+      "tags": [
+        "fence",
+        "wood"
+      ],
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/Hidencod/tge-assets/main/packs/nature-kit/fence-gate.glb",
+      "lods": {
+        "close": "assets/age1/pipeline/glb/fence_gate_close.glb",
+        "combat": "assets/age1/pipeline/glb/fence_gate_combat.glb",
+        "strategic": "assets/age1/pipeline/glb/fence_gate_strategic.glb"
+      },
+      "triangles": {
+        "close": 524,
+        "combat": 352,
+        "strategic": 330
+      },
+      "placement": {
+        "groundOffset": 0,
+        "defaultScale": 1,
+        "castShadow": true
+      }
+    },
+    {
+      "id": "plant_bush",
+      "category": "bush",
+      "tags": [
+        "vegetation"
+      ],
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/Hidencod/tge-assets/main/packs/nature-kit/plant-bush.glb",
+      "lods": {
+        "close": "assets/age1/pipeline/glb/plant_bush_close.glb",
+        "combat": "assets/age1/pipeline/glb/plant_bush_combat.glb",
+        "strategic": "assets/age1/pipeline/glb/plant_bush_strategic.glb"
+      },
+      "triangles": {
+        "close": 32,
+        "combat": 32,
+        "strategic": 32
+      },
+      "placement": {
+        "groundOffset": 0,
+        "defaultScale": 1,
+        "castShadow": true
+      }
+    },
+    {
+      "id": "plant_bush_detailed",
+      "category": "bush",
+      "tags": [
+        "vegetation"
+      ],
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/Hidencod/tge-assets/main/packs/nature-kit/plant-bushdetailed.glb",
+      "lods": {
+        "close": "assets/age1/pipeline/glb/plant_bush_detailed_close.glb",
+        "combat": "assets/age1/pipeline/glb/plant_bush_detailed_combat.glb",
+        "strategic": "assets/age1/pipeline/glb/plant_bush_detailed_strategic.glb"
+      },
+      "triangles": {
+        "close": 104,
+        "combat": 104,
+        "strategic": 104
+      },
+      "placement": {
+        "groundOffset": 0,
+        "defaultScale": 1,
+        "castShadow": true
+      }
+    },
+    {
+      "id": "stump_round",
+      "category": "prop",
+      "tags": [
+        "wood",
+        "scatter"
+      ],
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/Hidencod/tge-assets/main/packs/nature-kit/stump-round.glb",
+      "lods": {
+        "close": "assets/age1/pipeline/glb/stump_round_close.glb",
+        "combat": "assets/age1/pipeline/glb/stump_round_combat.glb",
+        "strategic": "assets/age1/pipeline/glb/stump_round_strategic.glb"
+      },
+      "triangles": {
+        "close": 56,
+        "combat": 56,
+        "strategic": 56
+      },
+      "placement": {
+        "groundOffset": 0,
+        "defaultScale": 1,
+        "castShadow": true
+      }
+    },
+    {
+      "id": "log_stack",
+      "category": "prop",
+      "tags": [
+        "wood",
+        "scatter"
+      ],
+      "license": "CC0 — Kenney Nature Kit",
+      "sourceUrl": "https://raw.githubusercontent.com/Hidencod/tge-assets/main/packs/nature-kit/log-stack.glb",
+      "lods": {
+        "close": "assets/age1/pipeline/glb/log_stack_close.glb",
+        "combat": "assets/age1/pipeline/glb/log_stack_combat.glb",
+        "strategic": "assets/age1/pipeline/glb/log_stack_strategic.glb"
+      },
+      "triangles": {
+        "close": 184,
+        "combat": 184,
+        "strategic": 184
+      },
+      "placement": {
+        "groundOffset": 0,
+        "defaultScale": 1,
+        "castShadow": true
+      }
+    },
+    {
+      "id": "tree_conifer_quaternius",
+      "category": "tree",
+      "tags": [
+        "vegetation"
+      ],
+      "license": "CC0 — Quaternius (via mint.gg curated pack)",
+      "sourceUrl": "https://raw.githubusercontent.com/mintdotgg/free-low-poly-models/main/glb/low-poly-game-pine-tree.glb",
+      "lods": {
+        "close": "assets/age1/pipeline/glb/tree_conifer_quaternius_close.glb",
+        "combat": "assets/age1/pipeline/glb/tree_conifer_quaternius_combat.glb",
+        "strategic": "assets/age1/pipeline/glb/tree_conifer_quaternius_strategic.glb"
+      },
+      "triangles": {
+        "close": 230,
+        "combat": 230,
+        "strategic": 226
+      },
+      "placement": {
+        "groundOffset": 0,
+        "defaultScale": 1,
+        "castShadow": true
+      }
+    },
+    {
+      "id": "villager_farmer",
+      "category": "unit",
+      "tags": [
+        "villager",
+        "fur"
+      ],
+      "license": "CC0 — Quaternius (via mint.gg curated pack)",
+      "sourceUrl": "https://raw.githubusercontent.com/mintdotgg/free-low-poly-models/main/glb/low-poly-farmer-character.glb",
+      "lods": {
+        "close": "assets/age1/pipeline/glb/villager_farmer_close.glb",
+        "combat": "assets/age1/pipeline/glb/villager_farmer_combat.glb",
+        "strategic": "assets/age1/pipeline/glb/villager_farmer_strategic.glb"
+      },
+      "triangles": {
+        "close": 5476,
+        "combat": 5460,
+        "strategic": 5456
+      },
+      "placement": {
+        "groundOffset": 0,
+        "defaultScale": 1,
+        "castShadow": true
+      }
+    }
+  ],
+  "preview": "assets/age1/pipeline/age01_contact_sheet.jpg"
+}
