@@ -34,6 +34,7 @@ export { registerEra2Archetypes } from "./era2/index";
 export { registerEra34Archetypes } from "./era3_4/index";
 export { registerEra56Archetypes, createArchetypeRegistry } from "./era5_6/index";
 export { VfxLayer } from "./vfx/index";
+export { Age1UnitLayer, buildAge1UnitKit, isAge1RenderedUnit, selectAge1Clip } from "./age1/units/index";
 export type {
   IsometricRendererOptions,
   CameraConfig,

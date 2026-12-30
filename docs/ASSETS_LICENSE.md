@@ -9,6 +9,7 @@ This file covers every asset present on `main` plus the Era V–VI procedural ki
 | Asset | Path | Origin | License |
 |---|---|---|---|
 | Age 1–3 unit, building, and resource meshes | `src/render/meshes.ts` | Original procedural Three.js geometry, vertex colors, `teamMask` | Original work, project license |
+| Age 1 Hearth Age unit, cart, and wildlife kits + VAT clips | `src/render/age1/units/`, `public/assets/age1/units/` | Original procedural low-poly meshes, rigid-bone clips baked to vertex-animation textures at runtime | Original work, project license |
 | Era V–VI unit, mercenary, building, and evolution-skin meshes | `src/render/era5_6/` | Original procedural Three.js geometry (angular sci-fi, rim-light ready) | Original work, project license |
 | Graphic rim-outline and stealth shaders | `src/render/shaders.ts` | Original GLSL for Three.js `ShaderMaterial` | Original work, project license |
 | Team-color palette | `src/render/teamColors.ts` | Original 8-color presentation palette | Original work, project license |
