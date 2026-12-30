@@ -5151,7 +5151,7 @@
     "building_id": "war_camp",
     "role": "Anti-Air Infantry",
     "upgrade_line": "anti_air_infantry",
-    "upgrades_from": null,
+    "upgrades_from": "aa_gun_squad",
     "cost": {
       "food": 70,
       "water": 65,
@@ -6248,6 +6248,90 @@
       "Focus fire",
       "Snipers",
       "Anti-Armor / Massed counter-class"
+    ]
+  },
+  {
+    "id": "aa_gun_squad",
+    "name": "AA Gun Crew",
+    "age": 10,
+    "era": 4,
+    "building_id": "war_camp",
+    "role": "Anti-Air Infantry",
+    "upgrade_line": "anti_air_infantry",
+    "upgrades_from": null,
+    "cost": {
+      "food": 60,
+      "water": 50,
+      "wood": 25,
+      "stone": 0,
+      "gold": 45,
+      "copper": 80
+    },
+    "pop": 1,
+    "train_time_s": 18,
+    "hard_cap": 0,
+    "hp": 210,
+    "attack": 62,
+    "attack_cooldown_s": 1.4,
+    "range_tiles": 10,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.6,
+    "armor_class": "light_bio",
+    "damage_class": "anti_air",
+    "vision_tiles": 10,
+    "special_abilities": [
+      "0 min range; 2.25x vs Air"
+    ],
+    "counters": [
+      "Biplane Fighters",
+      "Biplane Bombers"
+    ],
+    "countered_by": [
+      "Infantry",
+      "Tanks",
+      "Artillery"
+    ]
+  },
+  {
+    "id": "aa_mech",
+    "name": "AA Mech",
+    "age": 14,
+    "era": 5,
+    "building_id": "cyber_foundry",
+    "role": "Anti-Air Mech",
+    "upgrade_line": "anti_air_infantry",
+    "upgrades_from": "de_aa_squad",
+    "cost": {
+      "food": 70,
+      "water": 140,
+      "wood": 50,
+      "stone": 40,
+      "gold": 150,
+      "copper": 260
+    },
+    "pop": 2,
+    "train_time_s": 26,
+    "hard_cap": 0,
+    "hp": 980,
+    "attack": 165,
+    "attack_cooldown_s": 1.1,
+    "range_tiles": 13.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.6,
+    "armor_class": "heavy_armor",
+    "damage_class": "anti_air",
+    "vision_tiles": 14,
+    "special_abilities": [
+      "0 min range; walks; 2.25x vs Air"
+    ],
+    "counters": [
+      "Stealth Bombers",
+      "Gunships",
+      "Drones"
+    ],
+    "countered_by": [
+      "Railgun Tanks",
+      "Siege Walkers"
     ]
   }
 ]

@@ -11,6 +11,7 @@ import {
   getCombatPathing,
   type CombatPathingSession,
 } from "../pathing/session";
+import { radarDetectRadiusFx } from "./powerGrid";
 
 function stampCircle(
   session: CombatPathingSession,
@@ -108,6 +109,8 @@ export function stepFog(world: SimWorld): void {
     const vision = stats.visionFx > 0 ? stats.visionFx : stats.detectionFx;
     if (vision > 0) stampCircle(session, fog, center.x, center.y, vision, FOG_VISIBLE, "fog");
     let detect = stats.detectionFx;
+    const radarRadius = radarDetectRadiusFx(world, owner, stats.id);
+    if (radarRadius !== undefined) detect = radarRadius;
     if (session.keenWatch && detect > 0) {
       detect = detect + session.rules.keenWatchBonusFx;
     }

@@ -258,6 +258,10 @@ export function stepCombat(world: SimWorld): void {
     if ((e.cooldown[slot] ?? 0) > 0) continue;
     const stats = session.statsForSlot(slot);
     if (stats === undefined || stats.attack <= 0) continue;
+    // Air attack runs, AA infantry vs air, and powered-turret fire are resolved
+    // in stepAirUnits / stepPowerGrid so sortie, Low Power, and AA rules apply.
+    if (stats.armorClass === "air_unit") continue;
+    if (stats.damageClass === "anti_air" && stats.armorClass !== "naval_hull") continue;
 
     const kind = session.targetKind[slot] ?? 0;
     const target = e.orderTarget[slot] ?? -1;

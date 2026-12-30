@@ -191,7 +191,7 @@ describe("historical campaigns", () => {
       }
     }
 
-    expect(techIds.size).toBe(63);
+    expect(techIds.size).toBe(64);
     expect(mercIds.size).toBe(15);
   });
 

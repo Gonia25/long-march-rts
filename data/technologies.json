@@ -1069,5 +1069,22 @@
     },
     "research_time_s": 32,
     "effect": "Grand Academies project a 16-tile protective dome that blocks enemy Prophet/Seer Calamities (Tremor, Blight, Ashfall, Gale, Ion Storm, Solar Flare)."
+  },
+  {
+    "id": "tech_a10_flak",
+    "name": "Proximity Flak",
+    "age": 10,
+    "category": "utility",
+    "building_id": "flak_battery",
+    "cost": {
+      "food": 0,
+      "water": 180,
+      "wood": 140,
+      "stone": 240,
+      "gold": 150,
+      "copper": 240
+    },
+    "research_time_s": 40,
+    "effect": "+15% Anti-Air range & damage"
   }
 ]
