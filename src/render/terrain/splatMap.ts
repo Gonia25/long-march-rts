@@ -219,8 +219,8 @@ export function buildSplatMaps(map: TerrainMapView, buildings: readonly Building
       }
 
       if (occupied !== 0 || wearPath > 0.05) {
-        path = Math.max(path, wearPath);
-        dirt = Math.max(dirt, wearDirt * 0.7 + (occupied !== 0 ? 0.16 : 0));
+        path = Math.max(path, wearPath * 1.05);
+        dirt = Math.max(dirt, wearDirt * 0.85 + (occupied !== 0 ? 0.2 : 0));
         grass *= 1 - Math.max(wearPath * 0.7, occupied !== 0 ? 0.28 : 0);
         lush *= 1 - Math.max(wearPath * 0.7, occupied !== 0 ? 0.32 : 0);
         ao = Math.min(ao, 0.84 - wearPath * 0.08);

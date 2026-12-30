@@ -191,7 +191,9 @@ function lodgeHall(detail: Age1Detail, w: number, d: number, wallH: number, roof
   }
   if (detail === "close") {
     parts.push({ geometry: box(w * 0.62, 0.08, 0.08, 0, wallH * 0.55, radius * 0.98), tile: T.Rope });
-    parts.push({ geometry: cyl(0.1, 0.12, 0.5, 0, wallH + roofH + 0.08, 0, 6), tile: T.Char });
+    parts.push({ geometry: box(w * 0.7, 0.07, 0.07, 0, wallH * 0.28, radius * 0.96), tile: T.Timber });
+    parts.push({ geometry: cyl(0.1, 0.12, 0.62, 0, wallH + roofH + 0.12, 0, 6), tile: T.Char });
+    parts.push({ geometry: cone(0.16, 0.22, 0, wallH + roofH + 0.48, 0, 6), tile: T.Thatch });
     parts.push({ geometry: sphere(0.11, -w * 0.18, wallH + 0.15, radius * 0.7, 6), tile: T.Stone });
     parts.push({ geometry: sphere(0.1, w * 0.2, wallH + 0.12, radius * 0.68, 6), tile: T.Stone });
     parts.push({ geometry: cyl(radius * 1.06, radius * 1.12, 0.16, 0, 0.2, -d * 0.04, s), tile: T.Stone });
