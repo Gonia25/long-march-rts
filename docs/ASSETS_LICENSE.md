@@ -23,6 +23,10 @@ This file covers every asset present on `main` plus the Era V–VI procedural ki
 | Service worker | `public/sw.js` | Original offline cache script | Original work, project license |
 | UI / HUD chrome | `src/ui/`, `index.html` | Original HTML/CSS; system font stack (`Palatino Linotype`, Palatino, Times New Roman, serif) | Original work; fonts are OS-provided, not bundled |
 | Age 1 carved-wood HUD icons and portraits | `src/ui/hud/icons.ts`, `src/ui/GameHUD.ts`, `src/ui/hudStyles.ts` | Original procedural SVG glyphs and CSS frames | Original work, project license |
+| Age 1 carved command panel, portrait frame, and minimap chrome | `src/ui/carvedPanel.ts` | Original CSS wood-grain, bevel, and carved-corner frames | Original work, project license |
+| Age 1 settlement props (palisade, log/stone piles, berry bushes, hide rack, rocks, ferns, grass) | `src/render/age1/props/` | Original procedural Three.js geometry, instanced | Original work, project license |
+| Age 1 lodge fire pit, glow, and smoke | `src/render/age1/hearthFire.ts` | Original procedural pit mesh, point light, and instanced smoke | Original work, project license |
+| Age 1 warm sun, AO-leaning fill, and color grade | `src/render/lighting/lightingRig.ts`, `src/render/lighting/colorGrade.ts` | Original lighting rig and fullscreen grade shader | Original work, project license |
 | Age 1 battlefield VFX | `src/render/vfx/` | Original instanced Three.js particles, rings, bars, scaffolds, and markers | Original work, project license |
 | UI theme kit fonts | `public/fonts/` | Cinzel, Cormorant Garamond, Source Sans 3, Orbitron, Exo 2 (copied from the merged UI theme kit) | SIL Open Font License 1.1 |
 | Three.js | `node_modules/three` (dependency) | https://github.com/mrdoob/three.js | MIT |

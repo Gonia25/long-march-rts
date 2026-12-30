@@ -13,6 +13,7 @@ import { drawMinimap, minimapNormFromEvent } from "./minimap";
 import { applyTheme, setThemeEra, themeEraFromAge } from "./theme";
 import { createResourceIcon } from "./theme/icons";
 import { createAgeEmblem, createCommandIcon, createPopIcon, createPortrait } from "./hud/icons";
+import { ensureCarvedPanelStyles } from "./carvedPanel";
 
 export type HudLayoutKind = "ipad_landscape" | "phone_landscape";
 
@@ -97,11 +98,13 @@ export class GameHUD {
   };
 
   private ensureStyles(): void {
-    if (this.doc.getElementById(HUD_STYLE_ID) !== null) return;
-    const style = this.doc.createElement("style");
-    style.id = HUD_STYLE_ID;
-    style.textContent = HUD_CSS;
-    this.doc.head.append(style);
+    if (this.doc.getElementById(HUD_STYLE_ID) === null) {
+      const style = this.doc.createElement("style");
+      style.id = HUD_STYLE_ID;
+      style.textContent = HUD_CSS;
+      this.doc.head.append(style);
+    }
+    ensureCarvedPanelStyles(this.doc);
   }
 
   private render(): void {

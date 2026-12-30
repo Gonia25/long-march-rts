@@ -1,0 +1,244 @@
+/**
+ * Instanced Age 1 settlement props. Reads snapshots / tiles; never writes sim state.
+ */
+
+import * as THREE from "three";
+import { usesBillboardImpostors } from "../../lod";
+import type { GraphicsQualityPreset, LodConfig, LodTier, RenderCatalog, RenderSnapshot } from "../../types";
+import type { TerrainMapView } from "../../terrain/types";
+import {
+  buildAge1PropLayout,
+  type Age1PropLayout,
+  type PropBuilding,
+  type PropInstance,
+  type PropResource,
+} from "./layout";
+import {
+  buildBerryBushKit,
+  buildHideRackKit,
+  buildLogPileKit,
+  buildPalisadeKit,
+  buildPropFernKit,
+  buildPropGrassKit,
+  buildPropRockKit,
+  buildStonePileKit,
+  disposePropKit,
+  propGeometryForLod,
+  type PropKit,
+} from "./meshes";
+
+type PropLod = "close" | "combat" | "strategic";
+type PropKey = keyof Age1PropLayout;
+
+interface PropBatch {
+  key: PropKey;
+  kit: PropKit;
+  mesh: THREE.InstancedMesh;
+  material: THREE.MeshLambertMaterial;
+  castShadow: boolean;
+}
+
+const MAX_INSTANCES = 1024;
+
+function toLod(tier: LodTier, zoomTiles: number, lod: LodConfig): PropLod {
+  if (usesBillboardImpostors(zoomTiles, lod)) return "strategic";
+  return tier === "close" ? "close" : "combat";
+}
+
+export class Age1PropsLayer {
+  readonly group = new THREE.Group();
+
+  private readonly quality: GraphicsQualityPreset;
+  private readonly dummy = new THREE.Object3D();
+  private batches: PropBatch[] = [];
+  private mapView: TerrainMapView | null = null;
+  private buildings: PropBuilding[] = [];
+  private resources: PropResource[] = [];
+  private currentLod: PropLod = "combat";
+
+  constructor(quality: GraphicsQualityPreset) {
+    this.quality = quality;
+    this.currentLod = "combat";
+    this.buildBatches();
+  }
+
+  setMapView(view: TerrainMapView): void {
+    this.mapView = {
+      width: view.width,
+      height: view.height,
+      tiles: view.tiles.slice(),
+      elevation: view.elevation.slice(),
+      occupied: view.occupied.slice(),
+    };
+    this.rebuild();
+  }
+
+  applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog): void {
+    const nextBuildings: PropBuilding[] = [];
+    for (const building of snapshot.buildings) {
+      const id = catalog.buildingIdByTypeIndex[building.typeIndex] ?? catalog.buildings[building.typeIndex]?.id;
+      const def = catalog.buildings.find((entry) => entry.id === id);
+      if (id === undefined) continue;
+      nextBuildings.push({
+        id,
+        tileX: building.tileX,
+        tileY: building.tileY,
+        footprintW: def?.footprintW ?? 1,
+        footprintH: def?.footprintH ?? 1,
+        owner: building.owner,
+      });
+    }
+    const nextResources: PropResource[] = snapshot.resources.map((site) => ({
+      resourceIndex: site.resourceIndex,
+      tileX: site.tileX,
+      tileY: site.tileY,
+    }));
+    const changed =
+      nextBuildings.length !== this.buildings.length ||
+      nextResources.length !== this.resources.length ||
+      nextBuildings.some((stamp, i) => {
+        const prev = this.buildings[i];
+        return prev === undefined || prev.tileX !== stamp.tileX || prev.tileY !== stamp.tileY || prev.id !== stamp.id;
+      });
+    this.buildings = nextBuildings;
+    this.resources = nextResources;
+    if (changed) this.rebuild();
+  }
+
+  update(zoomTiles: number, lodTier: LodTier, lod: LodConfig, yawDeg: number): void {
+    const nextLod = toLod(lodTier, zoomTiles, lod);
+    if (nextLod !== this.currentLod) {
+      this.currentLod = nextLod;
+      this.applyLod();
+    }
+    if (nextLod === "strategic") this.orientBillboards(yawDeg);
+  }
+
+  drawCalls(): number {
+    let calls = 0;
+    for (const batch of this.batches) if (batch.mesh.count > 0) calls += 1;
+    return calls;
+  }
+
+  dispose(): void {
+    for (const batch of this.batches) {
+      batch.mesh.geometry.dispose();
+      batch.material.dispose();
+      disposePropKit(batch.kit);
+    }
+    this.batches = [];
+  }
+
+  private buildBatches(): void {
+    const add = (key: PropKey, kit: PropKit, castShadow: boolean, wind: boolean): void => {
+      const material = new THREE.MeshLambertMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        side: THREE.DoubleSide,
+      });
+      if (wind && this.quality !== "low") {
+        const timeUniform = { value: 0 };
+        material.userData.uTime = timeUniform;
+        material.onBeforeCompile = (shader) => {
+          shader.uniforms.uTime = timeUniform;
+          shader.vertexShader = shader.vertexShader.replace(
+            "#include <common>",
+            "#include <common>\nuniform float uTime;",
+          );
+          shader.vertexShader = shader.vertexShader.replace(
+            "#include <begin_vertex>",
+            `#include <begin_vertex>
+            #ifdef USE_INSTANCING
+              vec3 instPos = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+            #else
+              vec3 instPos = vec3(0.0);
+            #endif
+            float sway = sin(uTime * 1.4 + instPos.x * 0.4 + instPos.z * 0.3) * 0.06 * max(transformed.y, 0.0);
+            transformed.x += sway;`,
+          );
+        };
+      }
+      const mesh = new THREE.InstancedMesh(kit.combat.clone(), material, MAX_INSTANCES);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.count = 0;
+      mesh.frustumCulled = true;
+      mesh.castShadow = castShadow && this.quality !== "low";
+      mesh.receiveShadow = true;
+      mesh.visible = false;
+      this.group.add(mesh);
+      this.batches.push({ key, kit, mesh, material, castShadow });
+    };
+    add("palisades", buildPalisadeKit(), true, false);
+    add("logPiles", buildLogPileKit(), true, false);
+    add("stonePiles", buildStonePileKit(), true, false);
+    add("berryBushes", buildBerryBushKit(), true, true);
+    add("hideRacks", buildHideRackKit(), true, false);
+    add("rocks", buildPropRockKit(), true, false);
+    add("ferns", buildPropFernKit(), false, true);
+    add("grassTufts", buildPropGrassKit(), false, true);
+  }
+
+  private rebuild(): void {
+    if (this.mapView === null) return;
+    const layout = buildAge1PropLayout(this.mapView, this.buildings, this.resources);
+    for (const batch of this.batches) {
+      const items = layout[batch.key];
+      if (this.quality === "low" && (batch.key === "grassTufts" || batch.key === "ferns")) {
+        this.fill(batch.mesh, items.slice(0, 48));
+      } else {
+        this.fill(batch.mesh, items);
+      }
+    }
+    this.applyLod();
+  }
+
+  private fill(mesh: THREE.InstancedMesh, items: readonly PropInstance[]): void {
+    const count = Math.min(items.length, mesh.instanceMatrix.count);
+    for (let i = 0; i < count; i++) {
+      const item = items[i];
+      if (item === undefined) continue;
+      this.dummy.position.set(item.x, 0, item.z);
+      this.dummy.rotation.set(0, item.yaw, 0);
+      this.dummy.scale.setScalar(item.scale);
+      this.dummy.updateMatrix();
+      mesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    mesh.count = count;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    mesh.visible = count > 0;
+  }
+
+  private applyLod(): void {
+    for (const batch of this.batches) {
+      const source = propGeometryForLod(batch.kit, this.currentLod);
+      if (batch.mesh.geometry.getAttribute("position").count !== source.getAttribute("position").count) {
+        batch.mesh.geometry.dispose();
+        batch.mesh.geometry = source.clone();
+      }
+      batch.mesh.castShadow = batch.castShadow && this.currentLod !== "strategic" && this.quality !== "low";
+    }
+  }
+
+  private orientBillboards(yawDeg: number): void {
+    const yaw = THREE.MathUtils.degToRad(yawDeg);
+    for (const batch of this.batches) {
+      if (batch.key === "rocks" || batch.key === "stonePiles" || batch.key === "logPiles") continue;
+      for (let i = 0; i < batch.mesh.count; i++) {
+        batch.mesh.getMatrixAt(i, this.dummy.matrix);
+        this.dummy.matrix.decompose(this.dummy.position, this.dummy.quaternion, this.dummy.scale);
+        this.dummy.rotation.set(0, yaw, 0);
+        this.dummy.updateMatrix();
+        batch.mesh.setMatrixAt(i, this.dummy.matrix);
+      }
+      batch.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  tick(timeSec: number): void {
+    for (const batch of this.batches) {
+      const uniform = batch.material.userData.uTime as { value: number } | undefined;
+      if (uniform !== undefined) uniform.value = timeSec;
+    }
+  }
+}

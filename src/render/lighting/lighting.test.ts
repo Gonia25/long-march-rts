@@ -12,6 +12,7 @@ describe("Age 1 lighting rig", () => {
     expect(rig.sun.target.position.x).toBe(40);
     expect(rig.sun.target.position.z).toBe(36);
     expect(rig.sun.color.r).toBeGreaterThan(rig.sun.color.b);
+    expect(rig.sunDirection.y).toBeLessThan(0.7);
     expect(scene.fog).toBeInstanceOf(THREE.FogExp2);
   });
 
