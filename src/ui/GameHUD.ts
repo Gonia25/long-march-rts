@@ -1,5 +1,6 @@
 /**
- * Minimal iPad Landscape & Phone HUD with Empire Earth-style minimap.
+ * Age 1 carved-wood HUD: illustrated resource icons, Hearth Age emblem,
+ * portrait + command grid, carved minimap, and notification toasts.
  * Layout copy and control labels come from DataRegistry / controls.json.
  */
 
@@ -9,6 +10,9 @@ import { powerUnlockAge, selectedCivilians } from "../input/classify";
 import type { InputWorldView, SelectionFilter } from "../input/types";
 import { HUD_CSS, HUD_STYLE_ID } from "./hudStyles";
 import { drawMinimap, minimapNormFromEvent } from "./minimap";
+import { applyTheme, setThemeEra, themeEraFromAge } from "./theme";
+import { createResourceIcon } from "./theme/icons";
+import { createAgeEmblem, createCommandIcon, createPopIcon, createPortrait } from "./hud/icons";
 
 export type HudLayoutKind = "ipad_landscape" | "phone_landscape";
 
@@ -31,6 +35,9 @@ export class GameHUD {
   private raf = 0;
   private commandSignature = "";
   private topSignature = "";
+  private portraitSignature = "";
+  private lastHp = new Map<string, number>();
+  private toastUntil = 0;
 
   constructor(options: GameHUDOptions) {
     this.registry = options.registry;
@@ -41,6 +48,7 @@ export class GameHUD {
 
   mount(host: HTMLElement): void {
     this.unmount();
+    applyTheme({ era: "ancient", root: this.doc.documentElement, document: this.doc });
     const fallback = this.controller.config.phoneMinimapPx * 4;
     this.layout = this.detectLayout(host.clientWidth || fallback * 2, host.clientHeight || fallback * 2);
     this.ensureStyles();
@@ -49,6 +57,12 @@ export class GameHUD {
     root.dataset.testid = "game-hud";
     host.append(root);
     this.root = root;
+    const stop = (ev: Event): void => {
+      ev.stopPropagation();
+    };
+    root.addEventListener("pointerdown", stop);
+    root.addEventListener("pointerup", stop);
+    root.addEventListener("pointermove", stop);
     this.render();
     this.tick();
   }
@@ -119,7 +133,7 @@ export class GameHUD {
     const canvas = this.doc.createElement("canvas");
     canvas.className = "lm-minimap";
     canvas.dataset.testid = "minimap";
-    const size = phone ? cfg.phoneMinimapPx : cfg.phoneMinimapPx + cfg.zoomMinTiles;
+    const size = phone ? cfg.phoneMinimapPx : Math.max(168, cfg.phoneMinimapPx + cfg.zoomMinTiles);
     canvas.width = size;
     canvas.height = size;
     canvas.style.width = `${size}px`;
@@ -177,12 +191,20 @@ export class GameHUD {
       groups.append(btn);
     }
     center.append(groups);
-    root.append(center);
+    bl.append(center);
 
+    const dock = this.doc.createElement("div");
+    dock.className = "lm-command-dock lm-hidden";
+    dock.dataset.testid = "hud-command-dock";
+    const portrait = this.doc.createElement("div");
+    portrait.className = "lm-portrait";
+    portrait.dataset.testid = "hud-portrait";
+    dock.append(portrait);
     const right = this.doc.createElement("div");
     right.className = "lm-right";
     right.dataset.testid = "hud-command-panel";
-    root.append(right);
+    dock.append(right);
+    root.append(dock);
 
     const cancel = this.doc.createElement("button");
     cancel.type = "button";
@@ -213,6 +235,11 @@ export class GameHUD {
     place.append(rotate, check, cancelPlace);
     root.append(place);
 
+    const toasts = this.doc.createElement("div");
+    toasts.className = "lm-toasts";
+    toasts.dataset.testid = "hud-toasts";
+    root.append(toasts);
+
     this.sync();
   }
 
@@ -227,10 +254,10 @@ export class GameHUD {
       btn.textContent = def.label;
       btn.title = def.action;
       const positions = [
-        { left: "-2.3rem", top: "0.2rem" },
-        { left: "-2.3rem", bottom: "0.2rem" },
-        { right: "-2.3rem", bottom: "0.2rem" },
-        { right: "-2.3rem", top: "0.2rem" },
+        { left: "-2.6rem", top: "0.2rem" },
+        { left: "-2.6rem", bottom: "0.2rem" },
+        { right: "-2.6rem", bottom: "0.2rem" },
+        { right: "-2.6rem", top: "0.2rem" },
       ];
       const pos = positions[i] ?? positions[0];
       if (pos !== undefined) Object.assign(btn.style, pos);
@@ -278,6 +305,7 @@ export class GameHUD {
     if (root === null) return;
     const world = this.getWorld();
     const state = this.controller.getState();
+    setThemeEra(this.doc.documentElement, themeEraFromAge(world.age, this.registry.ages));
     this.syncTop(root, world);
     this.syncFilter(root, state.filter);
     this.syncIdle(root, state.idleCivilianCount, state.idleMilitaryCount);
@@ -291,6 +319,8 @@ export class GameHUD {
     const attack = root.querySelector<HTMLElement>("[data-testid='btn_attack_move']");
     if (attack !== null) attack.dataset.armed = state.attackMoveArmed ? "true" : "false";
     this.syncCommandPanel(root, world, state.commandPanelVisible);
+    this.syncPortrait(root, world);
+    this.syncToasts(root, world);
     const canvas = root.querySelector<HTMLCanvasElement>("[data-testid='minimap']");
     if (canvas !== null) {
       const ctx = canvas.getContext("2d");
@@ -322,29 +352,39 @@ export class GameHUD {
       const cell = this.doc.createElement("div");
       cell.className = "lm-res";
       cell.dataset.testid = `res-${res.id}`;
-      const swatch = this.doc.createElement("span");
-      swatch.textContent = res.name;
-      swatch.style.color = res.color_hex;
+      cell.title = res.name;
+      cell.append(createResourceIcon(this.doc, { id: res.id, name: res.name, colorHex: res.color_hex }));
+      const label = this.doc.createElement("span");
+      label.className = "lm-res-name";
+      label.textContent = res.name;
+      cell.append(label);
       const amount = this.doc.createElement("b");
       amount.textContent = String(world.stocks[res.id] ?? 0);
       const rate = this.doc.createElement("small");
       const income = world.incomePerMin[res.id] ?? 0;
       rate.textContent = `+${income}/min`;
-      cell.append(swatch, amount, rate);
+      cell.append(amount, rate);
       top.append(cell);
     }
-    const pop = this.doc.createElement("div");
-    pop.className = "lm-res";
-    pop.dataset.testid = "hud-pop";
-    pop.textContent = `${world.pop}/${world.popCap}`;
-    top.append(pop);
 
     const ageDef = this.registry.agesById.get(world.age);
     const age = this.doc.createElement("div");
-    age.className = "lm-res";
+    age.className = "lm-age-chip";
     age.dataset.testid = "hud-age";
-    age.textContent = ageDef?.name ?? String(world.age);
+    age.append(createAgeEmblem(this.doc));
+    const ageLabel = this.doc.createElement("span");
+    ageLabel.textContent = ageDef?.name ?? String(world.age);
+    age.append(ageLabel);
     top.append(age);
+
+    const pop = this.doc.createElement("div");
+    pop.className = "lm-pop-chip";
+    pop.dataset.testid = "hud-pop";
+    pop.append(createPopIcon(this.doc));
+    const popLabel = this.doc.createElement("span");
+    popLabel.textContent = `${world.pop}/${world.popCap}`;
+    pop.append(popLabel);
+    top.append(pop);
 
     const ageUp = this.doc.createElement("button");
     ageUp.type = "button";
@@ -367,6 +407,7 @@ export class GameHUD {
 
     const menu = this.doc.createElement("button");
     menu.type = "button";
+    menu.className = "lm-menu";
     menu.dataset.testid = "hud-menu";
     menu.textContent = "Menu";
     menu.addEventListener("click", () => this.controller.hudAction({ type: "pauseMenu" }));
@@ -387,8 +428,20 @@ export class GameHUD {
     if (milBadge !== null) milBadge.textContent = String(mil);
   }
 
+  private iconButton(testId: string, iconId: string, title: string, onClick: () => void): HTMLButtonElement {
+    const btn = this.doc.createElement("button");
+    btn.type = "button";
+    btn.dataset.testid = testId;
+    btn.title = title;
+    btn.setAttribute("aria-label", title);
+    btn.append(createCommandIcon(this.doc, iconId, title));
+    btn.addEventListener("click", onClick);
+    return btn;
+  }
+
   private syncCommandPanel(root: HTMLElement, world: InputWorldView, visible: boolean): void {
     const panel = root.querySelector<HTMLElement>("[data-testid='hud-command-panel']");
+    const dock = root.querySelector<HTMLElement>("[data-testid='hud-command-dock']");
     if (panel === null) return;
     const state = this.controller.getState();
     const signature = [
@@ -399,6 +452,7 @@ export class GameHUD {
       state.multiBuild ? "1" : "0",
       this.layout,
     ].join("|");
+    dock?.classList.toggle("lm-hidden", !visible);
     if (signature === this.commandSignature) return;
     this.commandSignature = signature;
     panel.replaceChildren();
@@ -407,50 +461,128 @@ export class GameHUD {
     grid.className = "lm-cmd";
     const civilians = selectedCivilians(this.registry, world, state.selectedUnits);
     if (civilians.length > 0) {
-      const multi = this.doc.createElement("button");
-      multi.type = "button";
-      multi.dataset.testid = "multi-build-toggle";
-      multi.textContent = "Multi-build";
+      const multi = this.iconButton("multi-build-toggle", "multi", "Multi-build", () =>
+        this.controller.hudAction({ type: "toggleMultiBuild" }),
+      );
       multi.dataset.active = state.multiBuild ? "true" : "false";
-      multi.addEventListener("click", () => this.controller.hudAction({ type: "toggleMultiBuild" }));
       grid.append(multi);
       const buildable = this.registry.buildings.filter((b) => b.age <= world.age && b.id !== "home_base");
       const limit = this.layout === "phone_landscape" ? 7 : 11;
       for (const building of buildable.slice(0, limit)) {
-        const btn = this.doc.createElement("button");
-        btn.type = "button";
-        btn.dataset.testid = `build-${building.id}`;
-        btn.textContent = building.name;
-        btn.title = building.function;
-        btn.addEventListener("click", () => this.controller.hudAction({ type: "beginPlace", buildingId: building.id }));
-        grid.append(btn);
+        grid.append(
+          this.iconButton(`build-${building.id}`, building.id, building.name, () =>
+            this.controller.hudAction({ type: "beginPlace", buildingId: building.id }),
+          ),
+        );
       }
     } else if (state.selectedBuildings.length > 0) {
       const building = world.buildings.find((b) => b.slot === state.selectedBuildings[0]);
       if (building !== undefined) {
         const trainable = this.registry.units.filter((u) => u.building_id === building.typeId && u.age <= world.age);
         for (const unit of trainable) {
-          const btn = this.doc.createElement("button");
-          btn.type = "button";
-          btn.dataset.testid = `train-${unit.id}`;
-          btn.textContent = unit.name;
-          btn.addEventListener("click", () => this.controller.hudAction({ type: "train", unitId: unit.id }));
-          grid.append(btn);
+          grid.append(
+            this.iconButton(`train-${unit.id}`, unit.id, unit.name, () =>
+              this.controller.hudAction({ type: "train", unitId: unit.id }),
+            ),
+          );
         }
       }
     } else if (state.selectedUnits.length > 0) {
-      const stop = this.doc.createElement("button");
-      stop.type = "button";
-      stop.textContent = "Stop";
-      stop.dataset.testid = "cmd-stop";
-      stop.addEventListener("click", () => this.controller.hudAction({ type: "stop" }));
-      const hold = this.doc.createElement("button");
-      hold.type = "button";
-      hold.textContent = "Hold";
-      hold.dataset.testid = "cmd-hold";
-      hold.addEventListener("click", () => this.controller.hudAction({ type: "hold" }));
-      grid.append(stop, hold);
+      grid.append(
+        this.iconButton("cmd-stop", "stop", "Stop", () => this.controller.hudAction({ type: "stop" })),
+        this.iconButton("cmd-hold", "hold", "Hold", () => this.controller.hudAction({ type: "hold" })),
+        this.iconButton("cmd-attack-move", "attack-move", "Attack-move", () =>
+          this.controller.hudAction({ type: "attackMove" }),
+        ),
+      );
     }
     panel.append(grid);
+  }
+
+  private syncPortrait(root: HTMLElement, world: InputWorldView): void {
+    const portrait = root.querySelector<HTMLElement>("[data-testid='hud-portrait']");
+    if (portrait === null) return;
+    const state = this.controller.getState();
+    const units = world.entities.filter((entity) => state.selectedUnits.includes(entity.slot));
+    const building = world.buildings.find((b) => b.slot === state.selectedBuildings[0]);
+    const signature = `${units.map((u) => `${u.slot}:${u.hp}:${u.hpMax}`).join(",")}|${building?.slot ?? ""}:${building?.hp ?? 0}`;
+    if (signature === this.portraitSignature && portrait.childElementCount > 0) return;
+    this.portraitSignature = signature;
+    portrait.replaceChildren();
+    if (units.length > 1) {
+      const grid = this.doc.createElement("div");
+      grid.className = "lm-multi-portraits";
+      grid.dataset.testid = "hud-multi-portraits";
+      for (const unit of units.slice(0, 12)) {
+        const def = this.registry.units.find((u) => u.id === unit.typeId);
+        grid.append(createPortrait(this.doc, unit.typeId, def?.name ?? unit.typeId));
+      }
+      portrait.append(grid);
+      return;
+    }
+    if (units.length === 1) {
+      const unit = units[0];
+      if (unit === undefined) return;
+      const def = this.registry.units.find((u) => u.id === unit.typeId);
+      portrait.append(createPortrait(this.doc, unit.typeId, def?.name ?? unit.typeId));
+      const name = this.doc.createElement("div");
+      name.className = "lm-portrait-name";
+      name.textContent = def?.name ?? unit.typeId;
+      const hp = this.doc.createElement("div");
+      hp.className = "lm-hp";
+      hp.dataset.testid = "hud-portrait-hp";
+      const fill = this.doc.createElement("span");
+      const ratio = unit.hpMax <= 0 ? 0 : Math.max(0, Math.min(1, unit.hp / unit.hpMax));
+      fill.style.width = `${ratio * 100}%`;
+      hp.append(fill);
+      portrait.append(name, hp);
+      return;
+    }
+    if (building !== undefined) {
+      const def = this.registry.buildings.find((b) => b.id === building.typeId);
+      portrait.append(createPortrait(this.doc, building.typeId, def?.name ?? building.typeId));
+      const name = this.doc.createElement("div");
+      name.className = "lm-portrait-name";
+      name.textContent = def?.name ?? building.typeId;
+      const hp = this.doc.createElement("div");
+      hp.className = "lm-hp";
+      const fill = this.doc.createElement("span");
+      const ratio = building.hpMax <= 0 ? 0 : Math.max(0, Math.min(1, building.hp / building.hpMax));
+      fill.style.width = `${ratio * 100}%`;
+      hp.append(fill);
+      portrait.append(name, hp);
+    }
+  }
+
+  private syncToasts(root: HTMLElement, world: InputWorldView): void {
+    const host = root.querySelector<HTMLElement>("[data-testid='hud-toasts']");
+    if (host === null) return;
+    let damaged = false;
+    const next = new Map<string, number>();
+    for (const entity of world.entities) {
+      if (entity.owner !== world.playerId) continue;
+      const key = `u${entity.slot}`;
+      next.set(key, entity.hp);
+      const before = this.lastHp.get(key);
+      if (before !== undefined && entity.hp < before) damaged = true;
+    }
+    for (const building of world.buildings) {
+      if (building.owner !== world.playerId) continue;
+      const key = `b${building.slot}`;
+      next.set(key, building.hp);
+      const before = this.lastHp.get(key);
+      if (before !== undefined && building.hp < before) damaged = true;
+    }
+    this.lastHp = next;
+    const now = typeof performance === "undefined" ? Date.now() : performance.now();
+    if (damaged && now > this.toastUntil) {
+      this.toastUntil = now + 4500;
+      const toast = this.doc.createElement("div");
+      toast.className = "lm-toast";
+      toast.dataset.testid = "hud-toast";
+      toast.textContent = "Your village is under attack";
+      host.append(toast);
+      window.setTimeout(() => toast.remove(), 4200);
+    }
   }
 }

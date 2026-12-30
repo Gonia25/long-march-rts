@@ -1,0 +1,171 @@
+/**
+ * Age 1 HUD glyphs: command icons, portraits, population, and the Hearth Age emblem.
+ * Drawn as original SVG so the in-game bar matches the carved-wood concept HUD.
+ */
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function svgEl(doc: Document, name: string, attrs: Record<string, string>): SVGElement {
+  const node = doc.createElementNS(SVG_NS, name);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  return node;
+}
+
+function wrap(doc: Document, title: string, size: number, children: SVGElement[]): SVGSVGElement {
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 64 64");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("lm-icon");
+  const titleEl = svgEl(doc, "title", {});
+  titleEl.textContent = title;
+  svg.append(titleEl);
+  for (const child of children) svg.append(child);
+  return svg;
+}
+
+export function createPopIcon(doc: Document): SVGSVGElement {
+  return wrap(doc, "Population", 22, [
+    svgEl(doc, "circle", { cx: "32", cy: "20", r: "9", fill: "#f0d2b0" }),
+    svgEl(doc, "path", { d: "M16 54c2-16 10-22 16-22s14 6 16 22", fill: "#c4a46a" }),
+    svgEl(doc, "path", { d: "M20 40c6 3 18 3 24 0", fill: "none", stroke: "#6a4a2c", "stroke-width": "2" }),
+  ]);
+}
+
+export function createAgeEmblem(doc: Document): SVGSVGElement {
+  return wrap(doc, "Hearth Age", 28, [
+    svgEl(doc, "circle", { cx: "32", cy: "32", r: "26", fill: "#3a2414", stroke: "#c4a46a", "stroke-width": "2.4" }),
+    svgEl(doc, "ellipse", { cx: "32", cy: "44", rx: "14", ry: "5", fill: "#5a3a22" }),
+    svgEl(doc, "path", { d: "M32 14c-2 8-10 12-10 22 0 7 4 12 10 12s10-5 10-12c0-10-8-14-10-22z", fill: "#e07840" }),
+    svgEl(doc, "path", { d: "M32 22c-1 5-6 8-6 14 0 4 2 7 6 7s6-3 6-7c0-6-5-9-6-14z", fill: "#f0d78c" }),
+  ]);
+}
+
+export function createPortrait(doc: Document, typeId: string, title: string): SVGSVGElement {
+  const military = /club|spear|sling|bow|scout|hunter|ram|hero|shaman/i.test(typeId);
+  const fur = military ? "#6a4a32" : "#8a6a42";
+  const band = military ? "#8a3b22" : "#2f6bff";
+  return wrap(doc, title, 72, [
+    svgEl(doc, "rect", { x: "2", y: "2", width: "60", height: "60", rx: "6", fill: "#2a1c12", stroke: "#c4a46a", "stroke-width": "2" }),
+    svgEl(doc, "ellipse", { cx: "32", cy: "58", rx: "22", ry: "8", fill: "#1a120c" }),
+    svgEl(doc, "path", { d: "M14 58c2-18 10-24 18-24s16 6 18 24", fill: fur }),
+    svgEl(doc, "path", { d: "M18 42c6 4 22 4 28 0", fill: "none", stroke: band, "stroke-width": "3.2" }),
+    svgEl(doc, "circle", { cx: "32", cy: "26", r: "12", fill: "#e8c4a0" }),
+    svgEl(doc, "path", { d: "M20 24c2-12 8-16 12-16s10 4 12 16c-4-4-8-5-12-5s-8 1-12 5z", fill: "#3a2414" }),
+    svgEl(doc, "circle", { cx: "27", cy: "26", r: "1.5", fill: "#2a1c12" }),
+    svgEl(doc, "circle", { cx: "37", cy: "26", r: "1.5", fill: "#2a1c12" }),
+    svgEl(doc, "path", { d: "M28 32c2 2 6 2 8 0", fill: "none", stroke: "#8a5a34", "stroke-width": "1.4" }),
+    military
+      ? svgEl(doc, "path", { d: "M46 18 L52 40 L44 36 Z", fill: "#c8ced6" })
+      : svgEl(doc, "rect", { x: "44", y: "34", width: "10", height: "4", rx: "1", fill: "#7a5230" }),
+  ]);
+}
+
+type DrawFn = (doc: Document) => SVGElement[];
+
+const COMMAND_DRAW: Record<string, DrawFn> = {
+  stop: (doc) => [
+    svgEl(doc, "rect", { x: "16", y: "16", width: "32", height: "32", rx: "3", fill: "#c94a38" }),
+    svgEl(doc, "rect", { x: "20", y: "20", width: "24", height: "24", rx: "2", fill: "#8a2a22" }),
+  ],
+  hold: (doc) => [
+    svgEl(doc, "path", { d: "M32 10 L50 18 V34 C50 46 32 54 32 54 C32 54 14 46 14 34 V18 Z", fill: "#c4a46a" }),
+    svgEl(doc, "path", { d: "M32 16 L44 22 V34 C44 42 32 48 32 48 C32 48 20 42 20 34 V22 Z", fill: "#6a4a2c" }),
+  ],
+  attack: (doc) => [
+    svgEl(doc, "path", { d: "M18 46 L40 14 L46 18 L24 50 Z", fill: "#d8c4a0" }),
+    svgEl(doc, "path", { d: "M46 46 L24 14 L18 18 L40 50 Z", fill: "#c4a46a" }),
+    svgEl(doc, "circle", { cx: "32", cy: "32", r: "4", fill: "#8a3b22" }),
+  ],
+  "attack-move": (doc) => [
+    svgEl(doc, "circle", { cx: "32", cy: "32", r: "20", fill: "none", stroke: "#e8d2a0", "stroke-width": "3" }),
+    svgEl(doc, "path", { d: "M32 14 L40 36 H24 Z", fill: "#e07840" }),
+    svgEl(doc, "rect", { x: "29", y: "36", width: "6", height: "12", fill: "#e07840" }),
+  ],
+  multi: (doc) => [
+    svgEl(doc, "rect", { x: "12", y: "28", width: "18", height: "18", rx: "2", fill: "#8a5a32" }),
+    svgEl(doc, "rect", { x: "24", y: "18", width: "18", height: "18", rx: "2", fill: "#c4a46a" }),
+    svgEl(doc, "rect", { x: "34", y: "30", width: "18", height: "18", rx: "2", fill: "#6a4a2c" }),
+  ],
+  dwelling: (doc) => [
+    svgEl(doc, "ellipse", { cx: "32", cy: "50", rx: "18", ry: "5", fill: "#3a2414" }),
+    svgEl(doc, "path", { d: "M16 40 L32 16 L48 40 Z", fill: "#c4a46a" }),
+    svgEl(doc, "rect", { x: "20", y: "38", width: "24", height: "14", fill: "#8a5a32" }),
+    svgEl(doc, "rect", { x: "28", y: "42", width: "8", height: "10", fill: "#3a2414" }),
+    svgEl(doc, "rect", { x: "18", y: "36", width: "28", height: "4", fill: "#2f6bff" }),
+  ],
+  home_base: (doc) => [
+    svgEl(doc, "path", { d: "M10 42 L32 12 L54 42 Z", fill: "#a07848" }),
+    svgEl(doc, "rect", { x: "16", y: "40", width: "32", height: "16", fill: "#6a4a2c" }),
+    svgEl(doc, "circle", { cx: "32", cy: "46", r: "5", fill: "#e07840" }),
+  ],
+  supply_outpost: (doc) => [
+    svgEl(doc, "rect", { x: "14", y: "24", width: "36", height: "26", rx: "2", fill: "#8a5a32" }),
+    svgEl(doc, "path", { d: "M14 24 L32 12 L50 24 Z", fill: "#c4a46a" }),
+    svgEl(doc, "rect", { x: "28", y: "34", width: "8", height: "16", fill: "#3a2414" }),
+  ],
+  granary_silo: (doc) => [
+    svgEl(doc, "ellipse", { cx: "32", cy: "20", rx: "14", ry: "6", fill: "#c4a46a" }),
+    svgEl(doc, "rect", { x: "18", y: "20", width: "28", height: "28", fill: "#8a5a32" }),
+    svgEl(doc, "ellipse", { cx: "32", cy: "48", rx: "14", ry: "6", fill: "#6a4a2c" }),
+  ],
+  timber_yard: (doc) => [
+    svgEl(doc, "rect", { x: "12", y: "34", width: "40", height: "8", rx: "3", fill: "#7a5230" }),
+    svgEl(doc, "rect", { x: "14", y: "24", width: "36", height: "8", rx: "3", fill: "#8a5a34" }),
+    svgEl(doc, "rect", { x: "16", y: "14", width: "32", height: "8", rx: "3", fill: "#a07848" }),
+  ],
+  farm_plot: (doc) => [
+    svgEl(doc, "rect", { x: "12", y: "18", width: "40", height: "32", rx: "2", fill: "#5a7a32" }),
+    svgEl(doc, "path", { d: "M16 42 L24 22 L28 42 M32 42 L38 20 L42 42 M46 42 L50 24", fill: "none", stroke: "#c4d46a", "stroke-width": "2" }),
+  ],
+  sanctuary: (doc) => [
+    svgEl(doc, "circle", { cx: "32", cy: "34", r: "16", fill: "#3a2414", stroke: "#c4a46a", "stroke-width": "2" }),
+    svgEl(doc, "path", { d: "M32 18c-2 8-8 10-8 18 0 6 4 10 8 10s8-4 8-10c0-8-6-10-8-18z", fill: "#e07840" }),
+  ],
+  war_camp: (doc) => [
+    svgEl(doc, "path", { d: "M14 48 L32 14 L50 48 Z", fill: "#6a4a2c" }),
+    svgEl(doc, "rect", { x: "28", y: "28", width: "8", height: "20", fill: "#c4a46a" }),
+    svgEl(doc, "path", { d: "M22 22 L42 22", stroke: "#8a3b22", "stroke-width": "3" }),
+  ],
+  sling_grounds: (doc) => [
+    svgEl(doc, "circle", { cx: "32", cy: "32", r: "8", fill: "#8e949e" }),
+    svgEl(doc, "path", { d: "M18 46 Q32 10 46 46", fill: "none", stroke: "#c4a46a", "stroke-width": "3" }),
+  ],
+  cartwright_pit: (doc) => [
+    svgEl(doc, "circle", { cx: "22", cy: "42", r: "8", fill: "#3a2414", stroke: "#c4a46a", "stroke-width": "2" }),
+    svgEl(doc, "circle", { cx: "44", cy: "42", r: "8", fill: "#3a2414", stroke: "#c4a46a", "stroke-width": "2" }),
+    svgEl(doc, "rect", { x: "16", y: "24", width: "32", height: "12", fill: "#8a5a32" }),
+  ],
+  civilian: (doc) => [
+    svgEl(doc, "circle", { cx: "32", cy: "20", r: "8", fill: "#e8c4a0" }),
+    svgEl(doc, "path", { d: "M18 52c2-16 8-20 14-20s12 4 14 20", fill: "#c4a46a" }),
+  ],
+  clubman: (doc) => [
+    svgEl(doc, "circle", { cx: "28", cy: "18", r: "7", fill: "#e8c4a0" }),
+    svgEl(doc, "path", { d: "M16 52c2-16 8-20 12-20s12 4 14 20", fill: "#6a4a32" }),
+    svgEl(doc, "rect", { x: "40", y: "16", width: "6", height: "28", rx: "2", fill: "#8a5a32" }),
+  ],
+  rock_slinger: (doc) => [
+    svgEl(doc, "circle", { cx: "26", cy: "18", r: "7", fill: "#e8c4a0" }),
+    svgEl(doc, "path", { d: "M14 52c2-16 8-20 12-20s12 4 14 20", fill: "#6a4a32" }),
+    svgEl(doc, "path", { d: "M40 20 Q52 32 40 46", fill: "none", stroke: "#c4a46a", "stroke-width": "2.4" }),
+    svgEl(doc, "circle", { cx: "48", cy: "32", r: "4", fill: "#8e949e" }),
+  ],
+};
+
+function fallback(doc: Document): SVGElement[] {
+  return [
+    svgEl(doc, "rect", { x: "14", y: "14", width: "36", height: "36", rx: "4", fill: "#6a4a2c", stroke: "#c4a46a", "stroke-width": "2" }),
+    svgEl(doc, "circle", { cx: "32", cy: "32", r: "8", fill: "#c4a46a" }),
+  ];
+}
+
+export function createCommandIcon(doc: Document, id: string, title: string): SVGSVGElement {
+  const draw = COMMAND_DRAW[id] ?? fallback;
+  return wrap(doc, title, 28, draw(doc));
+}
+
+export function commandIconIds(): readonly string[] {
+  return Object.keys(COMMAND_DRAW);
+}
