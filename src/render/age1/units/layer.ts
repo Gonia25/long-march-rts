@@ -12,12 +12,14 @@ import type { LodConfig, LodTier, RenderCatalog, RenderSnapshot, SnapshotEntity 
 import { bakeVat, type BakedVat } from "./bake";
 import { AGE1_FRAMES_PER_CLIP, Age1Clip, clipInfo, clipRowStart } from "./clips";
 import { createAge1ImpostorMaterial, createAge1VatMaterial } from "./material";
+import { age1GltfVisualIds, loadAge1GltfKit } from "./gltfKits";
 import { buildAge1UnitKit, isAge1RenderedUnit, type Age1MeshKit } from "./meshes";
 import { selectAge1Clip } from "./selectAnim";
 
 const MAX_INSTANCES = 4096;
 const CORPSE_FADE_SEC = 1.8;
-const WILDLIFE_CAP = 48;
+const WILDLIFE_CAP = 72;
+const FLEE_RADIUS = 3.4;
 
 interface LivePose {
   x: number;
@@ -62,6 +64,17 @@ interface VatBatch {
 interface CarryBatch {
   mesh: THREE.InstancedMesh;
   team: THREE.InstancedBufferAttribute;
+}
+
+interface WildlifeActor {
+  kind: string;
+  homeX: number;
+  homeZ: number;
+  x: number;
+  z: number;
+  facing: number;
+  phase: number;
+  flee: number;
 }
 
 function visualIdFor(unitId: string, slot: number): string {
@@ -133,10 +146,13 @@ export class Age1UnitLayer {
   private readonly live = new Map<number, LivePose>();
   private readonly corpses: Corpse[] = [];
   private readonly lastPos = new Map<number, { x: number; z: number }>();
+  private readonly wildlife: WildlifeActor[] = [];
+  private wildlifeSeed = "";
   private elapsed = 0;
   private lod: LodConfig | null = null;
   private zoomTiles = 36;
   private yawDeg = 45;
+  private gltfReady = false;
   textureBytes = 0;
 
   constructor(scene: THREE.Scene) {
@@ -159,6 +175,42 @@ export class Age1UnitLayer {
     this.carry.set("food", this.createCarry("food"));
     this.carry.set("stone", this.createCarry("stone"));
     this.carry.set("hide", this.createCarry("hide"));
+    void this.startGltfLoad();
+  }
+
+  private async startGltfLoad(): Promise<void> {
+    if (typeof window === "undefined") return;
+    for (const id of age1GltfVisualIds()) {
+      try {
+        const loaded = await loadAge1GltfKit(id);
+        if (loaded === undefined) continue;
+        this.replaceBatch(id, loaded.kit, loaded.vat);
+      } catch (error) {
+        console.warn(`Age 1 glTF kit ${id} failed; keeping procedural fallback`, error);
+      }
+    }
+    this.gltfReady = true;
+  }
+
+  private replaceBatch(visualId: string, kit: Age1MeshKit, vat: BakedVat): void {
+    const prev = this.batches.get(visualId);
+    if (prev !== undefined) {
+      this.scene.remove(prev.opaque, prev.stealth, prev.impostorOpaque, prev.impostorStealth);
+      prev.opaque.geometry.dispose();
+      prev.stealth.geometry.dispose();
+      prev.impostorOpaque.geometry.dispose();
+      prev.impostorStealth.geometry.dispose();
+      prev.kit.close.dispose();
+      if (prev.kit.combat !== prev.kit.close) prev.kit.combat.dispose();
+      prev.kit.strategic.dispose();
+      prev.vat.texture.dispose();
+      prev.vat.normalTexture.dispose();
+      prev.vatMaterial.dispose();
+      prev.vatStealth.dispose();
+      prev.impostorMaterial.dispose();
+      prev.impostorStealthMat.dispose();
+    }
+    this.batches.set(visualId, this.createBatchFrom(visualId, kit, vat));
   }
 
   setView(zoomTiles: number, yawDeg: number, lod: LodConfig): void {
@@ -291,6 +343,10 @@ export class Age1UnitLayer {
   private createBatch(visualId: string): VatBatch {
     const kit = buildAge1UnitKit(visualId);
     const vat = bakeVat(kit.close, kit.rig);
+    return this.createBatchFrom(visualId, kit, vat);
+  }
+
+  private createBatchFrom(visualId: string, kit: Age1MeshKit, vat: BakedVat): VatBatch {
     this.textureBytes += vat.width * vat.height * 8 * 4;
     const vatMaterial = createAge1VatMaterial(vat.texture, vat.normalTexture, vat.width, vat.height, false);
     const vatStealth = createAge1VatMaterial(vat.texture, vat.normalTexture, vat.width, vat.height, true);
@@ -399,7 +455,7 @@ export class Age1UnitLayer {
     this.dummy.position.set(pose.x, 0, pose.z);
     const impostor = this.impostors();
     this.dummy.rotation.set(0, impostor ? THREE.MathUtils.degToRad(this.yawDeg) : pose.facingRad, 0);
-    const scale = unitId === "spiked_ram_cart" ? 1.05 : 1.22;
+    const scale = unitId === "spiked_ram_cart" ? 1.05 : this.gltfReady ? 1.12 : 1.22;
     this.dummy.scale.set(scale, scale, scale);
     this.dummy.updateMatrix();
     const mesh = impostor ? (stealthed ? batch.impostorStealth : batch.impostorOpaque) : stealthed ? batch.stealth : batch.opaque;
@@ -454,39 +510,105 @@ export class Age1UnitLayer {
     owners.set(corpse.visualId, bucket);
   }
 
+  private rebuildWildlifeHomes(snapshot: RenderSnapshot): void {
+    const seed = snapshot.resources.map((site) => `${site.slot}:${site.tileX}:${site.tileY}:${site.resourceIndex}`).join("|");
+    if (seed === this.wildlifeSeed && this.wildlife.length > 0) return;
+    this.wildlifeSeed = seed;
+    this.wildlife.length = 0;
+    for (const site of snapshot.resources) {
+      if (this.wildlife.length >= WILDLIFE_CAP) break;
+      if (site.resourceIndex !== 0 && site.resourceIndex !== 2) continue;
+      const seedN = (site.tileX * 73856093) ^ (site.tileY * 19349663) ^ site.slot;
+      if (site.resourceIndex === 2) {
+        if (seedN % 7 !== 0) continue;
+        const x = site.tileX + 0.5 + (((seedN >>> 3) % 7) - 3) * 0.4;
+        const z = site.tileY + 0.5 + (((seedN >>> 8) % 7) - 3) * 0.4;
+        this.wildlife.push({
+          kind: "wolf",
+          homeX: x,
+          homeZ: z,
+          x,
+          z,
+          facing: ((seedN >>> 12) % 628) / 100,
+          phase: site.slot * 0.2,
+          flee: 0,
+        });
+        continue;
+      }
+      const herd = 3 + (seedN % 2);
+      for (let i = 0; i < herd && this.wildlife.length < WILDLIFE_CAP; i++) {
+        const kind = i === 0 && seedN % 5 === 0 ? "boar" : "deer";
+        const ang = ((seedN >>> (i + 2)) % 628) / 100;
+        const rad = 0.55 + i * 0.38;
+        const x = site.tileX + 0.5 + Math.cos(ang) * rad;
+        const z = site.tileY + 0.5 + Math.sin(ang) * rad;
+        this.wildlife.push({
+          kind,
+          homeX: x,
+          homeZ: z,
+          x,
+          z,
+          facing: ang,
+          phase: site.slot * 0.17 + i * 0.31,
+          flee: 0,
+        });
+      }
+    }
+  }
+
   private spawnWildlife(
     snapshot: RenderSnapshot,
     owners: Map<string, { opaque: number[]; stealth: number[] }>,
   ): void {
-    let spawned = 0;
-    for (const site of snapshot.resources) {
-      if (spawned >= WILDLIFE_CAP) break;
-      if (site.resourceIndex !== 0 && site.resourceIndex !== 2) continue;
-      const seed = (site.tileX * 73856093) ^ (site.tileY * 19349663) ^ site.slot;
-      const kind = site.resourceIndex === 0 ? (seed % 5 === 0 ? "boar" : "deer") : seed % 7 === 0 ? "wolf" : "";
-      if (kind === "") continue;
-      const ox = ((seed >>> 3) % 7) - 3;
-      const oz = ((seed >>> 8) % 7) - 3;
-      const x = site.tileX + 0.5 + ox * 0.35;
-      const z = site.tileY + 0.5 + oz * 0.35;
-      const facing = ((seed >>> 12) % 628) / 100;
-      const batch = this.batches.get(kind);
+    this.rebuildWildlifeHomes(snapshot);
+    const threats: Array<{ x: number; z: number }> = [];
+    for (const entity of snapshot.entities) {
+      const pose = entityWorldPosition(entity);
+      threats.push({ x: pose.x, z: pose.z });
+    }
+    for (const actor of this.wildlife) {
+      let nearest = FLEE_RADIUS + 1;
+      let nx = 0;
+      let nz = 0;
+      for (const threat of threats) {
+        const dx = actor.x - threat.x;
+        const dz = actor.z - threat.z;
+        const d = Math.hypot(dx, dz);
+        if (d < nearest) {
+          nearest = d;
+          nx = dx;
+          nz = dz;
+        }
+      }
+      if (nearest < FLEE_RADIUS) {
+        actor.flee = Math.min(1, actor.flee + 0.18);
+        const len = Math.hypot(nx, nz) || 1;
+        actor.x += (nx / len) * 0.085;
+        actor.z += (nz / len) * 0.085;
+        actor.facing = Math.atan2(nx, nz);
+      } else {
+        actor.flee = Math.max(0, actor.flee - 0.04);
+        actor.x += (actor.homeX - actor.x) * 0.03;
+        actor.z += (actor.homeZ - actor.z) * 0.03;
+      }
+      const batch = this.batches.get(actor.kind);
       if (batch === undefined) continue;
       const impostor = this.impostors();
-      this.dummy.position.set(x, 0, z);
-      this.dummy.rotation.set(0, impostor ? THREE.MathUtils.degToRad(this.yawDeg) : facing, 0);
-      this.dummy.scale.set(1, 1, 1);
+      this.dummy.position.set(actor.x, 0, actor.z);
+      this.dummy.rotation.set(0, impostor ? THREE.MathUtils.degToRad(this.yawDeg) : actor.facing, 0);
+      const animalScale = actor.kind === "deer" ? 1.05 : 1;
+      this.dummy.scale.set(animalScale, animalScale, animalScale);
       this.dummy.updateMatrix();
       const mesh = impostor ? batch.impostorOpaque : batch.opaque;
       const anim = impostor ? batch.impOpaqueAnim : batch.opaqueAnim;
       if (mesh.count >= MAX_INSTANCES) continue;
       mesh.setMatrixAt(mesh.count, this.dummy.matrix);
-      this.writeAnim(anim, mesh.count, site.resourceIndex === 0 ? Age1Clip.Gather : Age1Clip.Idle, 1, site.slot * 0.2);
+      const clip = actor.flee > 0.2 ? Age1Clip.Run : actor.kind === "wolf" ? Age1Clip.Idle : Age1Clip.Gather;
+      this.writeAnim(anim, mesh.count, clip, 1, actor.phase);
       mesh.count += 1;
-      const bucket = owners.get(kind) ?? { opaque: [], stealth: [] };
+      const bucket = owners.get(actor.kind) ?? { opaque: [], stealth: [] };
       bucket.opaque.push(0);
-      owners.set(kind, bucket);
-      spawned += 1;
+      owners.set(actor.kind, bucket);
     }
   }
 
