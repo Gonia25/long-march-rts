@@ -12,6 +12,7 @@ This document is the stable module map for later waves. Gameplay numbers live on
 | Renderer | `src/render/` | Three.js WebGL2 isometric camera, instancing, LOD, snapshot ingest |
 | Era art | `src/render/era2`, `era3_4`, `era5_6` | Age 4–18 InstancedMesh archetypes registered by the renderer |
 | Input / HUD | `src/input/`, `src/ui/` | Touch + PC controller, real camera picking, map placement validation, HUD, Power/Silo overlay |
+| UI theme | `src/ui/theme/`, `src/ui/screens/` | `applyTheme` on boot, `setThemeEra` on age-up, MainMenu → SkirmishLobby → worker start |
 | Net | `src/sim/net/` | Lockstep + WebRTC constructors via `registerLockstepNet()`; lobby UI exists for a later wave |
 | Audio / PWA | `src/audio/`, `public/` | Procedural foley, manifest, service worker |
 | Bootstrap | `src/main.ts`, `index.html` | Main menu, worker bridge, interpolation, victory/defeat overlay |

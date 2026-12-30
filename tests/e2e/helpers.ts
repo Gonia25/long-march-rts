@@ -17,11 +17,14 @@ export function attachConsoleGuards(page: Page): ConsoleSink {
 
 export async function bootGame(page: Page): Promise<void> {
   await page.goto("./");
-  await expect(page.getByTestId("main-menu")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId("boot-ready")).toHaveText("DataRegistry loaded with 0 errors.");
-  await page.getByTestId("menu-new-skirmish").click();
-  await expect(page.locator("html")).toHaveAttribute("data-boot-ready", "true", { timeout: 20_000 });
-  await expect(page.getByTestId("game-canvas")).toBeVisible();
+  await expect(page.getByTestId("boot-ready")).toHaveText("DataRegistry loaded with 0 errors.", { timeout: 30_000 });
+  await expect(page.getByTestId("screen-main-menu")).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId("menu-skirmish").click();
+  await expect(page.getByTestId("screen-skirmish-lobby")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("lobby-map-size").selectOption("tiny");
+  await page.getByTestId("lobby-start").click();
+  await expect(page.locator("html")).toHaveAttribute("data-boot-ready", "true", { timeout: 45_000 });
+  await expect(page.getByTestId("game-canvas")).toBeVisible({ timeout: 10_000 });
   await page.waitForFunction(() => window.__LONG_MARCH__?.bootReady === true);
   await page.waitForFunction(() => (window.__LONG_MARCH__?.snapshotTick ?? 0) > 0);
   await page.waitForFunction(() => (window.__LONG_MARCH__?.buildingCount ?? 0) > 0);

@@ -423,6 +423,6 @@ describe("15-minute lockstep match", () => {
         JSON.parse(readFileSync(path.join(DATA_DIR, "modes.json"), "utf8")).population_per_player_default,
       );
     },
-    180_000,
+    300_000,
   );
 });

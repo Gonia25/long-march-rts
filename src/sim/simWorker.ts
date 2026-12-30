@@ -9,10 +9,13 @@
 
 import { DataRegistry, DATA_FILE_NAMES, type DataFileName } from "./data/index";
 import type { PlayerCommand } from "./types";
+import { fxFromInt } from "./math/fixed";
+import { unitTypeIndex } from "./world/dataAccess";
 import {
   computeSimStateHash64,
   enqueueCommand,
   getPlayerStock,
+  spawnEntity,
   type SimWorld,
 } from "./worldState";
 import {
@@ -121,6 +124,8 @@ interface WorkerInbound {
   mapSize?: string;
   popCap?: number;
   difficulty?: string;
+  count?: number;
+  unitId?: string;
 }
 
 export interface MatchSetupOptions {
@@ -337,6 +342,39 @@ function collectCombatAudio(runtime: DawnRuntime): void {
     }
     runtime.lastAge[p] = age;
   }
+}
+
+function spawnDebugArmy(runtime: DawnRuntime, count: number, unitId: string): void {
+  const unit = runtime.registry.unitsById.get(unitId) ?? runtime.registry.unitsById.get("clubman");
+  if (unit === undefined) return;
+  const typeIndex = unitTypeIndex(runtime.registry, unit.id);
+  const homeX = runtime.homeTileX;
+  const homeY = runtime.homeTileY;
+  const n = Math.max(1, Math.min(count, 80));
+  for (let i = 0; i < n; i++) {
+    const col = i % 10;
+    const row = Math.floor(i / 10);
+    spawnEntity(runtime.world, {
+      owner: 0,
+      typeIndex,
+      kind: 0,
+      x: fxFromInt(homeX + 6 + col),
+      y: fxFromInt(homeY + 6 + row),
+      facing: 0,
+      hp: unit.hp,
+    });
+    spawnEntity(runtime.world, {
+      owner: 1,
+      typeIndex,
+      kind: 0,
+      x: fxFromInt(homeX + 18 + col),
+      y: fxFromInt(homeY + 6 + row),
+      facing: 0,
+      hp: unit.hp,
+    });
+  }
+  runtime.world.players.pop[0] = (runtime.world.players.pop[0] ?? 0) + n * unit.pop;
+  runtime.world.players.pop[1] = (runtime.world.players.pop[1] ?? 0) + n * unit.pop;
 }
 
 export function stepDawnRuntime(
@@ -632,6 +670,9 @@ function startWorkerLoop(): void {
     }
     if (message.type === "commands" && runtime !== undefined && message.commands !== undefined) {
       for (const command of message.commands) enqueueCommand(runtime.world, command);
+    }
+    if (message.type === "debugSpawn" && runtime !== undefined) {
+      spawnDebugArmy(runtime, message.count ?? 40, message.unitId ?? "clubman");
     }
   };
 }

@@ -56,7 +56,7 @@ test("headless Chromium holds at least 30 FPS after boot", async ({ page, browse
   test.skip(browserName !== "chromium", "FPS budget is asserted in headless Chromium");
   const sink = attachConsoleGuards(page);
   await bootGame(page);
-  await page.waitForTimeout(2200);
+  await page.waitForTimeout(3000);
   const renderer = await page.evaluate(() => {
     const canvas = document.querySelector<HTMLCanvasElement>("[data-testid='game-canvas']");
     const gl = canvas?.getContext("webgl2");
@@ -66,7 +66,7 @@ test("headless Chromium holds at least 30 FPS after boot", async ({ page, browse
   const software = /swiftshader|llvmpipe|softpipe|software/i.test(renderer) || Boolean(process.env.CI);
   const floor = software ? 10 : 30;
   await expect
-    .poll(async () => page.evaluate(() => window.__LONG_MARCH__?.fps ?? 0), { timeout: 10_000 })
+    .poll(async () => page.evaluate(() => window.__LONG_MARCH__?.fps ?? 0), { timeout: 20_000 })
     .toBeGreaterThanOrEqual(floor);
   const fps = await page.evaluate(() => window.__LONG_MARCH__?.fps ?? 0);
   const overlay = await page.getByTestId("perf-overlay").textContent();

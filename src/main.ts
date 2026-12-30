@@ -17,6 +17,17 @@ import { SCALE } from "./sim/math/fixed";
 import { SIM_TICK_MS, type HudPayload } from "./sim/simWorker";
 import type { PlayerCommand } from "./sim/types";
 import { GameHUD } from "./ui/GameHUD";
+import {
+  CampaignSelectScreen,
+  loadUiData,
+  MainMenuScreen,
+  OptionsScreen,
+  PauseMenuScreen,
+  SkirmishLobbyScreen,
+  type SkirmishSettings,
+} from "./ui/screens/index";
+import { applyTheme, createEndScreen, setThemeEra, themeEraFromAge } from "./ui/theme/index";
+import type { ThemeEraId } from "./ui/theme/types";
 import * as THREE from "three";
 
 const TITLE = "LONG MARCH";
@@ -42,6 +53,7 @@ interface GameApi {
   homeScreen: { x: number; y: number } | null;
   winner: number;
   trainedCount: number;
+  spawnArmy?: (count?: number) => void;
 }
 
 declare global {
@@ -339,19 +351,7 @@ function installStyles(): void {
     [data-testid="boot-ready"], [data-testid="game-title"], [data-testid="selection-count"] {
       position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
     }
-    #main-menu, #victory-screen {
-      position: absolute; inset: 0; z-index: 8; display: flex; align-items: center; justify-content: center;
-      background: rgba(18, 14, 10, 0.88); color: #f3e6d4; font-family: Palatino, serif;
-    }
-    #main-menu form, #victory-screen .lm-victory-card {
-      background: #2a2118; padding: 1.4rem 1.6rem; min-width: min(28rem, 92vw); border: 1px solid #6b5438;
-    }
-    #main-menu h1 { margin: 0 0 0.8rem; }
-    #main-menu label { display: flex; justify-content: space-between; gap: 1rem; margin: 0.45rem 0; }
-    #main-menu select, #main-menu button, #victory-screen button {
-      font: inherit; padding: 0.35rem 0.6rem; background: #3b2d20; color: #f3e6d4; border: 1px solid #8a704c;
-    }
-    #main-menu button { margin-top: 0.8rem; width: 100%; }
+    #victory-screen { position: absolute; inset: 0; z-index: 8; }
   `;
   document.head.append(style);
 }
@@ -364,105 +364,124 @@ function difficultyId(label: string): string {
   return "normal";
 }
 
-function showMenu(root: HTMLElement, registry: DataRegistry): Promise<SkirmishOptions> {
+function optionsFromLobby(settings: SkirmishSettings): SkirmishOptions {
+  const ai = settings.slots.find((slot) => slot.kind === "ai");
+  return {
+    mapType: settings.mapTypeId,
+    mapSize: settings.mapSizeId,
+    popCap: settings.populationCap,
+    difficulty: difficultyId(ai?.aiDifficulty ?? "Normal"),
+  };
+}
+
+async function showFrontEnd(root: HTMLElement): Promise<SkirmishOptions> {
+  const data = await loadUiData(import.meta.env.BASE_URL);
   return new Promise((resolve) => {
-    const overlay = document.createElement("div");
-    overlay.id = "main-menu";
-    overlay.dataset.testid = "main-menu";
-    const form = document.createElement("form");
-    const title = document.createElement("h1");
-    title.textContent = TITLE;
-    form.append(title);
+    let menu: MainMenuScreen | undefined;
+    let lobby: SkirmishLobbyScreen | undefined;
+    let campaign: CampaignSelectScreen | undefined;
+    let options: OptionsScreen | undefined;
 
-    const typeLabel = document.createElement("label");
-    typeLabel.textContent = "Map type";
-    const typeSelect = document.createElement("select");
-    typeSelect.dataset.testid = "menu-map-type";
-    for (const type of registry.maps.types) {
-      const option = document.createElement("option");
-      option.value = type.id;
-      option.textContent = type.name;
-      if (type.id === "river_valley") option.selected = true;
-      typeSelect.append(option);
-    }
-    typeLabel.append(typeSelect);
+    const clearScreens = (): void => {
+      menu?.unmount();
+      lobby?.unmount();
+      campaign?.unmount();
+      options?.unmount();
+      menu = undefined;
+      lobby = undefined;
+      campaign = undefined;
+      options = undefined;
+    };
 
-    const sizeLabel = document.createElement("label");
-    sizeLabel.textContent = "Map size";
-    const sizeSelect = document.createElement("select");
-    sizeSelect.dataset.testid = "menu-map-size";
-    for (const size of registry.maps.sizes) {
-      if (size.max_players < 2) continue;
-      const option = document.createElement("option");
-      option.value = size.id;
-      option.textContent = `${size.name} (${size.width_tiles}×${size.height_tiles})`;
-      if (size.id === "tiny") option.selected = true;
-      sizeSelect.append(option);
-    }
-    sizeLabel.append(sizeSelect);
-
-    const popLabel = document.createElement("label");
-    popLabel.textContent = "Population cap";
-    const popSelect = document.createElement("select");
-    popSelect.dataset.testid = "menu-pop-cap";
-    for (const cap of registry.modes.population_per_player_options) {
-      const option = document.createElement("option");
-      option.value = String(cap);
-      option.textContent = String(cap);
-      if (cap === registry.modes.population_per_player_default) option.selected = true;
-      popSelect.append(option);
-    }
-    popLabel.append(popSelect);
-
-    const diffLabel = document.createElement("label");
-    diffLabel.textContent = "AI difficulty";
-    const diffSelect = document.createElement("select");
-    diffSelect.dataset.testid = "menu-ai-difficulty";
-    const difficulties = registry.modes.lobby_settings.ai_difficulties;
-    const labels = Array.isArray(difficulties) ? difficulties.map(String) : ["Normal (1.0x Fair)"];
-    for (const label of labels) {
-      const option = document.createElement("option");
-      option.value = difficultyId(label);
-      option.textContent = label;
-      if (option.value === "normal") option.selected = true;
-      diffSelect.append(option);
-    }
-    diffLabel.append(diffSelect);
-
-    const start = document.createElement("button");
-    start.type = "submit";
-    start.dataset.testid = "menu-new-skirmish";
-    start.textContent = "New Skirmish";
-    form.append(typeLabel, sizeLabel, popLabel, diffLabel, start);
-    overlay.append(form);
-    root.append(overlay);
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      overlay.remove();
-      resolve({
-        mapType: typeSelect.value,
-        mapSize: sizeSelect.value,
-        popCap: Number(popSelect.value),
-        difficulty: diffSelect.value,
+    const showMenuScreen = (): void => {
+      clearScreens();
+      menu = new MainMenuScreen({
+        onAction(action) {
+          if (action === "skirmish") {
+            showLobby();
+            return;
+          }
+          if (action === "campaign") {
+            showCampaign();
+            return;
+          }
+          if (action === "options") {
+            showOptions();
+            return;
+          }
+          showNotice(root, `${action} is not available in this First Playable build.`);
+        },
       });
-    });
+      menu.mount(root);
+    };
+
+    const showLobby = (): void => {
+      clearScreens();
+      lobby = new SkirmishLobbyScreen(data, {
+        onBack() {
+          showMenuScreen();
+        },
+        onStartSkirmish(settings) {
+          clearScreens();
+          resolve(optionsFromLobby(settings));
+        },
+      });
+      lobby.mount(root);
+    };
+
+    const showCampaign = (): void => {
+      clearScreens();
+      campaign = new CampaignSelectScreen(data, {
+        onBack() {
+          showMenuScreen();
+        },
+        onStartMission() {
+          showNotice(root, "Campaign missions unlock after First Playable.");
+        },
+      });
+      campaign.mount(root);
+    };
+
+    const showOptions = (): void => {
+      clearScreens();
+      options = new OptionsScreen(data, {
+        onBack() {
+          showMenuScreen();
+        },
+        onChange() {
+          /* presentation-only in Milestone 1 */
+        },
+      });
+      options.mount(root);
+    };
+
+    showMenuScreen();
   });
 }
 
-function showVictory(root: HTMLElement, winner: number): void {
+function showNotice(root: HTMLElement, text: string): void {
+  const existing = root.querySelector("[data-testid='menu-notice']");
+  existing?.remove();
+  const notice = document.createElement("p");
+  notice.dataset.testid = "menu-notice";
+  notice.textContent = text;
+  notice.style.cssText = "position:absolute;left:1rem;bottom:1rem;z-index:9;color:var(--lm-ink,#f3e6d4);";
+  root.append(notice);
+}
+
+function showVictory(root: HTMLElement, winner: number, era: ThemeEraId): void {
   if (root.querySelector("#victory-screen") !== null) return;
-  const overlay = document.createElement("div");
+  const overlay = createEndScreen(
+    document,
+    era,
+    winner === 0 ? "victory" : "defeat",
+    winner === 0 ? "Victory" : "Defeat",
+    winner === 0 ? "The enemy has no remaining forces." : "Your forces have been eliminated.",
+  );
   overlay.id = "victory-screen";
   overlay.dataset.testid = "victory-screen";
-  const card = document.createElement("div");
-  card.className = "lm-victory-card";
-  const heading = document.createElement("h2");
-  heading.dataset.testid = winner === 0 ? "victory-title" : "defeat-title";
-  heading.textContent = winner === 0 ? "Victory" : "Defeat";
-  const detail = document.createElement("p");
-  detail.textContent = winner === 0 ? "The enemy has no remaining forces." : "Your forces have been eliminated.";
-  card.append(heading, detail);
-  overlay.append(card);
+  const heading = overlay.querySelector("h1");
+  if (heading !== null) heading.dataset.testid = winner === 0 ? "victory-title" : "defeat-title";
   root.append(overlay);
 }
 
@@ -470,6 +489,7 @@ async function boot(): Promise<void> {
   const root = document.getElementById("app");
   if (root === null) throw new Error("Missing #app root");
   installStyles();
+  applyTheme({ era: "ancient", baseUrl: import.meta.env.BASE_URL });
   registerPwa();
 
   const registry = await DataRegistry.load((fileName) => fetchJson(fileName));
@@ -519,7 +539,7 @@ async function boot(): Promise<void> {
   window.__LONG_MARCH__ = api;
   document.documentElement.dataset.menuReady = "true";
 
-  const options = await showMenu(root, registry);
+  const options = await showFrontEnd(root);
 
   stabilizeRendererSize();
   const width = Math.max(1, canvas.clientWidth || window.innerWidth);
@@ -540,6 +560,7 @@ async function boot(): Promise<void> {
   api.webgl = canvas.getContext("webgl2") !== null;
 
   const audio = new AudioEngine();
+  let pauseScreen: PauseMenuScreen | undefined;
   let snapshot: RenderSnapshot | undefined;
   let hud: HudPayload | undefined;
   let mapWidth = sizeDef.width_tiles;
@@ -644,9 +665,14 @@ async function boot(): Promise<void> {
     api.snapshotTick = curr.tick;
     api.trainedCount = curr.entities.length;
     api.winner = hud.winner;
-    if (hud.winner >= 0) showVictory(root, hud.winner);
+    setThemeEra(document.documentElement, themeEraFromAge(hud.age, registry.ages));
+    if (hud.winner >= 0) showVictory(root, hud.winner, themeEraFromAge(hud.age, registry.ages));
     window.clearTimeout(snapshotTimeout);
     resolveFirstSnapshot?.();
+  };
+
+  api.spawnArmy = (count = 40) => {
+    worker.postMessage({ type: "debugSpawn", count, unitId: "clubman" });
   };
 
   worker.postMessage({
@@ -705,6 +731,36 @@ async function boot(): Promise<void> {
     }
 
     const state = input.getState();
+    if (state.pausedMenu && pauseScreen === undefined) {
+      pauseScreen = new PauseMenuScreen({
+        onResume() {
+          input.hudAction({ type: "pauseMenu" });
+          pauseScreen?.unmount();
+          pauseScreen = undefined;
+        },
+        onOptions() {
+          /* options stay on the front-end in Milestone 1 */
+        },
+        onSave() {
+          /* save is optional for First Playable */
+        },
+        onLoad() {
+          /* load is optional for First Playable */
+        },
+        onSurrender() {
+          showVictory(root, 1, themeEraFromAge(hud?.age ?? 1, registry.ages));
+          pauseScreen?.unmount();
+          pauseScreen = undefined;
+        },
+        onQuit() {
+          window.location.reload();
+        },
+      });
+      pauseScreen.mount(root);
+    } else if (!state.pausedMenu && pauseScreen !== undefined) {
+      pauseScreen.unmount();
+      pauseScreen = undefined;
+    }
     api.selectedIds = [...state.selectedUnits];
     api.friendlyScreens = (snapshot?.entities ?? [])
       .filter((entity) => entity.owner === 0)

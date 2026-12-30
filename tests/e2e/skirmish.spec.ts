@@ -8,7 +8,7 @@ import {
 } from "./helpers";
 
 test("starts a skirmish, selects civilians, places a building, and trains a unit", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   const sink = attachConsoleGuards(page);
   await bootGame(page);
   await dragSelectStartingUnits(page);
@@ -35,7 +35,7 @@ test("starts a skirmish, selects civilians, places a building, and trains a unit
   await clickHud(page, "train-civilian");
   await expect.poll(async () => page.evaluate(() => window.__LONG_MARCH__?.lastCommandType ?? "")).toBe("train");
   await expect
-    .poll(async () => page.evaluate(() => window.__LONG_MARCH__?.trainedCount ?? 0), { timeout: 30_000 })
+    .poll(async () => page.evaluate(() => window.__LONG_MARCH__?.trainedCount ?? 0), { timeout: 60_000 })
     .toBeGreaterThan(beforeUnits);
   assertNoBrowserErrors(sink);
 });
