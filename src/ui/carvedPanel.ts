@@ -104,6 +104,8 @@ export const CARVED_PANEL_CSS = `
   border-width: 3px;
 }
 .lm-cancel {
+  /* Keep the middle of the opening clearing available for placing a dwelling. */
+  left: clamp(50%, calc(50% + 15rem), calc(100% - 6rem));
   bottom: 13.1rem;
   background: linear-gradient(180deg, #6a4528, #2a1c12);
   border: 2px solid #c4a46a;

@@ -207,7 +207,11 @@ export function buildAge1EnvironmentLayout(
     if (i % 3 === 0) oaks.push({ ...tree, scale: tree.scale * 0.92 });
     else broadleaf.push(tree);
   }
-  return { leafyTrees: broadleaf, oakTrees: oaks, pineTrees, rocks, ferns, grassClumps, reeds, stumps };
+  const clearSightLine=(t: ScatterInstance) => !buildings.some(b => {
+    const radius = b.footprintW >= 4 ? 4.2 : 1.8;
+    return (t.x-b.tileX-b.footprintW*.5)**2 + (t.z-b.tileY-b.footprintH*.5)**2 < radius*radius;
+  });
+  return { leafyTrees: broadleaf.filter(clearSightLine), oakTrees: oaks.filter(clearSightLine), pineTrees: pineTrees.filter(clearSightLine), rocks, ferns, grassClumps, reeds, stumps };
 }
 
 export function layoutCounts(layout: Age1EnvironmentLayout): Record<string, number> {

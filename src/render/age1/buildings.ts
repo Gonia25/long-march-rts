@@ -166,44 +166,53 @@ function roundHut(
   return parts;
 }
 
-function lodgeHall(detail: Age1Detail, w: number, d: number, wallH: number, roofH: number): Age1Part[] {
-  const s = segs(detail, 14, 10);
-  const radius = Math.min(w, d) * 0.46;
-  const parts: Age1Part[] = [
-    pad(w, d, T.Stone),
-    { geometry: cyl(radius * 1.04, radius * 1.08, wallH * 1.18, 0, wallH * 0.59 + 0.1, -d * 0.04, s), tile: T.Hide },
-    { geometry: cyl(radius * 1.06, radius * 1.12, 0.36, 0, 0.26, -d * 0.04, s), tile: T.Stone },
-    { geometry: cone(Math.max(w, d) * 0.48, roofH * 0.42, 0, wallH * 1.18 + roofH * 0.18, 0, s), tile: T.Thatch },
-    { geometry: cone(Math.max(w, d) * 0.36, roofH * 0.36, 0, wallH * 1.18 + roofH * 0.38, 0, s), tile: T.Thatch },
-    { geometry: cone(Math.max(w, d) * 0.24, roofH * 0.3, 0, wallH * 1.18 + roofH * 0.56, 0, s), tile: T.Thatch },
-    { geometry: cyl(radius * 1.1, radius * 1.18, 0.14, 0, wallH + 0.18, -d * 0.04, s), tile: T.Thatch },
-    { geometry: box(w * 0.28, wallH * 0.55, 0.05, -w * 0.28, wallH * 0.42, radius * 0.9), tile: T.StretchedHide },
-    { geometry: box(w * 0.22, wallH * 0.48, 0.05, w * 0.3, wallH * 0.4, radius * 0.88), tile: T.Hide },
-    { geometry: box(w * 0.42, wallH * 0.78, 0.1, 0, wallH * 0.42, radius * 0.92), tile: T.Char },
-    { geometry: box(w * 0.5, 0.12, 0.16, 0, wallH * 0.86, radius * 0.95), tile: T.Timber },
-    { geometry: box(0.12, wallH * 0.82, 0.12, -w * 0.2, wallH * 0.45, radius * 0.95), tile: T.Timber },
-    { geometry: box(0.12, wallH * 0.82, 0.12, w * 0.2, wallH * 0.45, radius * 0.95), tile: T.Timber },
-    teamBand(radius * 1.04, wallH * 0.68, detail, 0.07),
-  ];
-  const postCount = detail === "close" ? 8 : 6;
-  for (let i = 0; i < postCount; i++) {
-    const a = (i / postCount) * Math.PI * 2;
-    parts.push({
-      geometry: cyl(0.07, 0.085, wallH + 0.25, Math.cos(a) * radius * 1.02, wallH * 0.5 + 0.12, Math.sin(a) * radius * 1.02 - d * 0.04, segs(detail, 6, 5)),
-      tile: T.Timber,
-    });
+function timberFrame(detail:Age1Detail,r:number, eave:number, height:number, chief:boolean): Age1Part[]{
+  const parts:Age1Part[]=[];
+  const n=chief ? 18:12;
+  for(let i=0;i<n;++i){
+    const a=2*Math.PI*i/n;
+    const x=Math.sin(a),z=Math.cos(a);
+    const thick=chief?.041:.022;
+    const length=Math.hypot(r*.86,height);
+    const g=cyl(thick,thick*1.35,length,0,0,0,5);
+    g.rotateX(Math.atan2(-r*.86,height)).rotateY(a).translate(x*r*.565,eave+height*.48,z*r*.565);
+    if(chief||i%2===0)parts.push({geometry:g,tile:T.Timber});
+    if(i>1 && i<n-1) {
+      parts.push({geometry:cyl(thick*1.3,thick*1.85,eave+.14,r*x*.87,(eave+.14)*.5,r*z*.87,5),tile:T.Timber});
+    }
   }
-  if (detail === "close") {
-    parts.push({ geometry: box(w * 0.62, 0.08, 0.08, 0, wallH * 0.55, radius * 0.98), tile: T.Rope });
-    parts.push({ geometry: box(w * 0.7, 0.07, 0.07, 0, wallH * 0.28, radius * 0.96), tile: T.Timber });
-    parts.push({ geometry: cyl(0.1, 0.12, 0.62, 0, wallH + roofH + 0.12, 0, 6), tile: T.Char });
-    parts.push({ geometry: cone(0.16, 0.22, 0, wallH + roofH + 0.48, 0, 6), tile: T.Thatch });
-    parts.push({ geometry: sphere(0.11, -w * 0.18, wallH + 0.15, radius * 0.7, 6), tile: T.Stone });
-    parts.push({ geometry: sphere(0.1, w * 0.2, wallH + 0.12, radius * 0.68, 6), tile: T.Stone });
-    parts.push({ geometry: cyl(radius * 1.06, radius * 1.12, 0.16, 0, 0.2, -d * 0.04, s), tile: T.Stone });
-    parts.push({ geometry: box(0.18, 0.7, 0.06, -w * 0.12, wallH * 0.4, radius * 1.02), tile: T.Timber });
-    parts.push({ geometry: box(0.18, 0.7, 0.06, w * 0.12, wallH * 0.4, radius * 1.02), tile: T.Timber });
-    parts.push(teamBand(radius * 1.1, wallH * 0.42, detail, 0.05));
+  const cnt = chief?28:15;
+  for(let i=0;i<cnt;i++){
+    const a=(i+.3)*2*Math.PI/cnt;
+    if(Math.cos(a)>.92)continue;
+    const q=(chief?.24:.134)*(1+.22*Math.sin(1.7*i));
+    const g=sphere(q,0,0,0,5);g.scale(1.24,.78,1.).rotateY(i).translate(r*.90*Math.sin(a),q*.52,r*.90*Math.cos(a));
+    parts.push({geometry:g,tile:T.Stone});
+  }
+  const beam=chief?.053:.026;
+  for(const f of [.04,.64,.92]) parts.push({geometry:torus(r*(1-.86*f)+.008,beam,0,eave+height*f,0,4,segs(detail,26,18)),tile:T.Timber});
+  parts.push({geometry:cyl(r*.109,r*.19,.16,0,eave+height+.046,0,12),tile:T.Char});
+  return parts;
+}
+function lodgeHall(detail: Age1Detail, w: number, d: number, wallH: number, roofH: number): Age1Part[] {
+  const s=segs(detail,32,24),r=Math.min(w,d)*.551, h=wallH*.86, top=roofH*1.15;
+  const parts:Age1Part[]=[
+    {geometry:cyl(r*.805,r*.85,h+.06,0,h*.5,0,s),tile:T.Hide},
+    {geometry:cyl(r*.86,r*.89,.35,0,.175,0,s),tile:T.Stone},
+    {geometry:cyl(r*.143,r,top,0,h+.5*top,0,s),tile:T.Thatch},
+    {geometry:cyl(r,r*1.01,.115,0,h,0,s),tile:T.Thatch},
+    {geometry:cyl(r*.86,r*.86,.145,0,h-.19,0,s),tile:T.Banner,team:true},
+    ...timberFrame(detail,r,h,top,true),
+    {geometry:box(1.16,1.40,.25,0,.7,r*.847),tile:T.Char},
+    {geometry:box(1.54,.18,.52,0,1.46,r*.875),tile:T.Timber},
+    {geometry:box(1.56,.055,.83,0,.08,r*1.01),tile:T.Stone},
+  ];
+  for (const dir of [-1,1]){
+    parts.push({geometry:cyl(.092,.13,1.72,.65*dir,.84,r*.97,7),tile:T.Timber});
+    parts.push({geometry:cyl(.068,.086,1.57,.475*dir,1.92,r*.925,7,0,dir*.735),tile:T.Timber});
+    parts.push({geometry:box(.23,.82,.057,.69*dir,.95,r*1.032),tile:T.Banner,team:true});
+    for(const y of [.53,.6,1.29,1.38])parts.push({geometry:torus(.12,.023,.65*dir,y,r*.97,4,8),tile:T.Rope});
+    parts.push({geometry:cyl(.054,.06,1.21,.17*dir,h+top+.15,0,6,0,.46*dir),tile:T.Timber});
   }
   return parts;
 }
@@ -233,20 +242,26 @@ function buildComplete(id: string, footprintW: number, footprintH: number, detai
   const d = footprintH * 0.92;
   switch (id) {
     case "dwelling": {
-      const parts = [pad(w, d), ...roundHut(detail, Math.min(w, d) * 0.44, 0.95, 1.05)];
-      if (detail === "close") parts.push(...hideRack(w * 0.28, -d * 0.28, detail));
+      const r=Math.min(w,d)*.545,h=.93;
+      const parts:Age1Part[]=[
+       {geometry:cyl(.81*r,.88*r,h,0,h*.5,0,20),tile:T.Hide},
+       {geometry:cyl(.80*r,1.045*r,.31,0,h+.125,0,20),tile:T.Cloth,team:true},
+       {geometry:cyl(.13*r,.869*r,.72,0,h+.638,0,20),tile:T.Thatch},
+       {geometry:cyl(1.034*r,1.054*r,.10,0,h-.018,0,20),tile:T.Thatch},
+       {geometry:box(.53,.71,.12,0,.38,r*.85),tile:T.Char},
+       {geometry:box(.68,.092,.18,0,.767,r*.87),tile:T.Timber},
+       ...timberFrame(detail,r*1.038,h,1,false),
+      ];
+      for(const d of [-1,1])parts.push({geometry:cyl(.044,.056,.85,.272*d,.405,r*.91,5),tile:T.Timber});
       return parts;
     }
     case "home_base": {
       const parts = [
-        pad(w, d, T.Stone),
         ...lodgeHall(detail, w, d, 1.7, 1.85),
         ...firePit(detail, 1.7).map((part) => {
-          part.geometry.translate(0, 0, d * 0.08);
+          part.geometry.translate(0, .13, d * 0.589);
           return part;
         }),
-        ...banner(-w * 0.38, d * 0.38, 2.05, detail),
-        ...banner(w * 0.38, d * 0.38, 2.05, detail),
       ];
       if (detail === "close") {
         parts.push(...hideRack(-w * 0.38, -d * 0.28, detail));

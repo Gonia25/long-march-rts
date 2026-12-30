@@ -21,12 +21,12 @@ export interface VillageHome {
 }
 
 const HUT_OFFSETS: ReadonlyArray<readonly [number, number, number]> = [
-  [-5.2, -3.4, 0.4],
-  [5.4, -2.6, -0.5],
-  [-4.6, 4.2, 1.1],
-  [4.8, 3.8, -1.2],
-  [-6.4, 0.6, 0.2],
-  [6.2, 0.2, 2.4],
+  [-5.42, -.14, .81],
+  [-3.61, 2.3, 1.52],
+  [-.48, 5.93, 1.28],
+  [-1.62, -5.70, .67],
+  [1.49, -5.35, -.18],
+  [6.17, -.28, .22],
 ];
 
 function tileAt(map: TerrainMapView, x: number, y: number): number {

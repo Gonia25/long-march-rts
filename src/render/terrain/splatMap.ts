@@ -106,8 +106,10 @@ function stampWear(
       const bx = b.tileX + b.footprintW * 0.5;
       const by = b.tileY + b.footprintH * 0.5;
       const dist = Math.hypot(ax - bx, ay - by);
-      if (dist < bestDist) {
-        bestDist = dist;
+      // Each small hut has a meandering footpath towards the central hearth.
+      const distanceWeight = a.footprintW <= 2 && b.footprintW >= 4 ? .33 : 1;
+      if (dist * distanceWeight < bestDist && dist < 14) {
+        bestDist = dist * distanceWeight;
         best = b;
       }
     }
@@ -116,12 +118,12 @@ function stampWear(
     const y0 = ay * SPLAT_SCALE;
     const x1 = (best.tileX + best.footprintW * 0.5) * SPLAT_SCALE;
     const y1 = (best.tileY + best.footprintH * 0.5) * SPLAT_SCALE;
-    const steps = Math.max(2, Math.ceil(bestDist * SPLAT_SCALE));
+    const steps = Math.max(2, Math.ceil(Math.hypot(x1-x0,y1-y0)*1.5));
     for (let s = 0; s <= steps; s++) {
       const t = s / steps;
       const px = lerp(x0, x1, t);
       const py = lerp(y0, y1, t);
-      const wobble = (fbm(px * 0.2, py * 0.2, 7, 2) - 0.5) * 1.6;
+      const wobble = (fbm(px * 0.2, py * 0.2, 7, 2) - 0.5) * 3.8;
       const cx = px + wobble;
       const cy = py - wobble * 0.6;
       for (let oy = -3; oy <= 3; oy++) {

@@ -3,6 +3,7 @@
  * lighting, team-color bands, and per-instance opacity for corpse fade.
  */
 
+import { AGE1_VAT_ROWS } from "./clips";
 import * as THREE from "three";
 import { STEALTH_ALPHA } from "../../teamColors";
 
@@ -16,6 +17,7 @@ attribute vec4 instanceAnim;
 uniform sampler2D uVat;
 uniform sampler2D uVatNrm;
 uniform vec2 uVatSize;
+uniform float uRowsPerFrame;
 varying vec3 vWorldNormal;
 varying vec3 vWorldPos;
 varying vec3 vTeamColor;
@@ -30,8 +32,11 @@ void main() {
   float row0 = instanceAnim.x + floor(frame);
   float row1 = instanceAnim.x + min(floor(frame) + 1.0, instanceAnim.w);
   float blend = fract(frame);
-  vec2 uv0 = vec2((vertexIndex + 0.5) / uVatSize.x, (row0 + 0.5) / uVatSize.y);
-  vec2 uv1 = vec2((vertexIndex + 0.5) / uVatSize.x, (row1 + 0.5) / uVatSize.y);
+  float bandRow = floor(vertexIndex / uVatSize.x);
+  float column = vertexIndex - bandRow * uVatSize.x;
+  vec2 texel = vec2(column, bandRow) + 0.5;
+  vec2 uv0 = (texel + vec2(0.0, row0 * uRowsPerFrame)) / uVatSize;
+  vec2 uv1 = (texel + vec2(0.0, row1 * uRowsPerFrame)) / uVatSize;
   vec3 p0 = texture2D(uVat, uv0).xyz;
   vec3 p1 = texture2D(uVat, uv1).xyz;
   vec3 n0 = texture2D(uVatNrm, uv0).xyz;
@@ -74,12 +79,12 @@ void main() {
   #ifdef USE_COLOR
     albedo = vColor.rgb;
   #endif
-  vec3 lit = albedo * (uAmbient + uSunColor * band);
+  vec3 lit = pow(albedo,vec3(1.28)) * (.49*uAmbient + uSunColor * (ndotl*.79+.12));
   float rim = pow(1.0 - max(dot(N, V), 0.0), uRimPower);
   float outline = smoothstep(uOutlineWidth, 0.0, max(dot(N, V), 0.0));
   vec3 team = mix(lit, vTeamColor, clamp(vTeamMask, 0.0, 1.0));
   vec3 rgb = mix(team, vec3(0.04, 0.03, 0.03), outline * 0.92);
-  rgb += vTeamColor * rim * 0.28;
+  rgb += vTeamColor * rim * 0.09;
   float alpha = uOpacity * vOpacity;
   if (alpha < 0.04) discard;
   gl_FragColor = vec4(rgb, alpha);
@@ -98,6 +103,7 @@ export function createAge1VatMaterial(vat: THREE.DataTexture, vatNrm: THREE.Data
       uVat: { value: vat },
       uVatNrm: { value: vatNrm },
       uVatSize: { value: new THREE.Vector2(width, height) },
+      uRowsPerFrame: { value: height / AGE1_VAT_ROWS },
     },
     vertexShader: VERT,
     fragmentShader: FRAG,

@@ -17,9 +17,9 @@ const WOOD_DARK = 0x4a3018;
 const BARK = 0x7a5230;
 const STONE = 0x8a8680;
 const STONE_DARK = 0x6a6660;
-const LEAF = 0x3d7a32;
-const LEAF_LIT = 0x5a9a3c;
-const BERRY = 0xb42838;
+const LEAF = 0x39491c;
+const LEAF_LIT = 0x66752d;
+const BERRY = 0xe02027;
 const HIDE = 0xc4a070;
 const HIDE_DARK = 0x8a5a32;
 
@@ -85,7 +85,7 @@ function berryBushClose(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [
     paint(sphere(0.32, 0, 0.28, 0, 6), LEAF),
     paint(sphere(0.24, 0.2, 0.26, 0.08, 5), LEAF_LIT),
-    paint(sphere(0.22, -0.18, 0.24, -0.06, 5), 0x2f6428),
+    paint(sphere(0.22, -0.18, 0.24, -0.06, 5), 0x303d15),
     paint(sphere(0.18, 0.04, 0.42, -0.04, 5), LEAF_LIT),
   ];
   const berries: Array<[number, number, number]> = [
@@ -98,7 +98,7 @@ function berryBushClose(): THREE.BufferGeometry {
     [-0.2, 0.26, -0.1],
     [0.16, 0.44, 0.04],
   ];
-  for (const [x, y, z] of berries) parts.push(paint(sphere(0.045, x, y, z, 5), BERRY));
+  for (const [x, y, z] of berries) parts.push(paint(sphere(0.038, x*1.27, y+.143, z*1.29, 5), BERRY));
   return merge(parts);
 }
 
@@ -156,22 +156,27 @@ export function buildPropRockKit(): PropKit {
   return { close: rockClose(), combat: rockCombat(), strategic: rockCombat().clone() };
 }
 
-export function buildPropFernKit(): PropKit {
-  return {
-    close: crossedPlanes(0.95, 0.7, 0x3d7a38),
-    combat: crossedPlanes(0.86, 0.62, 0x3d7a38),
-    strategic: crossedPlanes(0.74, 0.52, 0x3d7a38),
-  };
+function whorl(count:number, grass:boolean):THREE.BufferGeometry{
+  const parts:THREE.BufferGeometry[]=[];
+  for(let i=0;i<count;i++){
+    const a=2.4*i,r=(.56+.51*(i*17%11)/11)*(grass?.27:.49);
+    const w=grass?.022:.061;
+    const h=r*(grass?1.06:.84)*(.7+.6*Math.sin(a)*Math.sin(a));
+    const g=new THREE.BufferGeometry();
+    g.setAttribute("position",new THREE.Float32BufferAttribute([
+       0,0,0,-w,h*.87,r*.49,0,h*.95,r*.45,0,h*.95,r*.45,w,h*.87,r*.49,0,0,0,
+       0,h*.95,r*.45,-w,h*.87,r*.49,0,h*.59,r, 0,h*.59,r,w,h*.87,r*.49,0,h*.95,r*.45
+    ],3));g.rotateY(a); g.computeVertexNormals();
+    parts.push(paint(g,[0x506421,0x829142,0x556233,0x383e14][i%4]!));
+  }
+  return merge(parts);
 }
-
-export function buildPropGrassKit(): PropKit {
-  return {
-    close: crossedPlanes(0.7, 0.48, 0x6a9a3a),
-    combat: crossedPlanes(0.62, 0.42, 0x6a9a3a),
-    strategic: crossedPlanes(0.52, 0.36, 0x6a9a3a),
-  };
+export function buildPropFernKit():PropKit{
+  return {close:whorl(15,false),combat:whorl(9,false),strategic:crossedPlanes(.09,.06,0x556233)};
 }
-
+export function buildPropGrassKit():PropKit{
+  return {close:whorl(10,true),combat:whorl(6,true),strategic:crossedPlanes(.06,.04,0x556233)};
+}
 export function disposePropKit(kit: PropKit): void {
   kit.close.dispose();
   kit.combat.dispose();

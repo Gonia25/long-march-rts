@@ -5,8 +5,9 @@ import { fxFromInt } from "../../../sim/math/fixed";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { packEntityAnimWord, unpackEntityAnimWord, ANIM_BIT_MOVING } from "./animState";
-import { bakeVat, sampleVatPosition } from "./bake";
-import { Age1Clip } from "./clips";
+import { bakeVat, sampleVatPosition, vatLayout } from "./bake";
+import { Age1Clip, AGE1_VAT_ROWS } from "./clips";
+import { age1IdleSpread, resetAge1Spread, tickAge1Spread } from "./spread";
 import { AGE1_UNIT_IDS, buildAge1UnitKit, isAge1RenderedUnit, teamMaskCoverageAge1 } from "./meshes";
 import { selectAge1Clip } from "./selectAnim";
 import { ANIMAL_CLIP_MAP, HUMAN_CLIP_MAP } from "./bakeSkinned";
@@ -23,6 +24,30 @@ function loadRegistry(): DataRegistry {
 }
 
 describe("Age 1 units and VAT animation", () => {
+  it("packs large animation frames into complete rows within the mobile texture limit", () => {
+    for (const count of [1, 4096, 4097, 8460]) {
+      const { width, height, stride } = vatLayout(count);
+      expect(width).toBeLessThanOrEqual(4096);
+      expect(stride).toBeGreaterThanOrEqual(count);
+      expect(stride % width).toBe(0);
+      expect(width * height).toBe(AGE1_VAT_ROWS * stride);
+    }
+  });
+
+  it("eases away the starting offset on the first order without snapping back on idle", () => {
+    resetAge1Spread();
+    const idle = age1IdleSpread("civilian", 0, 0, 0);
+    expect(idle.dx).toBeGreaterThan(0);
+    expect(age1IdleSpread("civilian", 0, 1, ANIM_BIT_MOVING)).toEqual(idle);
+    for (let i = 0; i < 4; i++) tickAge1Spread(0.08);
+    const halfway = age1IdleSpread("civilian", 0, 1, ANIM_BIT_MOVING);
+    expect(halfway.dx).toBeGreaterThan(0);
+    expect(halfway.dx).toBeLessThan(idle.dx);
+    for (let i = 0; i < 6; i++) tickAge1Spread(0.08);
+    expect(age1IdleSpread("civilian", 0, 0, 0)).toEqual({ dx: 0, dz: 0 });
+    resetAge1Spread();
+  });
+
   it("builds every Age 1 roster kit plus wildlife with team-color coverage", () => {
     for (const id of AGE1_UNIT_IDS) {
       const kit = buildAge1UnitKit(id);

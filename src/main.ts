@@ -7,7 +7,7 @@ import { InputController } from "./input/InputController";
 import { MapPlacementValidator, type MapPlacementView } from "./input/placement";
 import type { CameraAdapter, InputWorldView, PickAdapter, PickHit } from "./input/types";
 import { catalogFromRegistry, IsometricRenderer } from "./render/index";
-import { age1IdleSpread } from "./render/age1/units/spread";
+import { age1IdleSpread, resetAge1Spread, tickAge1Spread } from "./render/age1/units/spread";
 import { registerLockstepNet } from "./sim/net/index";
 import { mountPowerSiloHud } from "./ui/powerSiloHud";
 import { detectDefaultQuality } from "./render/renderConfig";
@@ -119,11 +119,13 @@ function interpolateSnapshots(prev: RenderSnapshot | undefined, curr: RenderSnap
   const entities = curr.entities.map((entity) => {
     const before = prevBySlot.get(entity.slot);
     if (before === undefined) return entity;
+    const turn = (entity.facing - before.facing) / SCALE;
+    const shortest = Math.atan2(Math.sin(turn), Math.cos(turn));
     return {
       ...entity,
       posX: Math.round(lerp(before.posX, entity.posX, alpha)),
       posY: Math.round(lerp(before.posY, entity.posY, alpha)),
-      facing: Math.round(lerp(before.facing, entity.facing, alpha)),
+      facing: Math.round(before.facing + shortest * SCALE * alpha),
     };
   });
   return { ...curr, entities };
@@ -300,12 +302,15 @@ function buildWorldView(
     snapshot?.entities.map((entity) => {
       const unit = registry.units[entity.typeIndex];
       const merc = unit === undefined ? registry.mercenaries[entity.typeIndex - registry.units.length] : undefined;
+      const typeId = unit?.id ?? merc?.id ?? "civilian";
+      // Use the rendered coordinates for drag selection and focus as well as direct taps.
+      const spread = age1IdleSpread(typeId, entity.slot, entity.orderType ?? 0, entity.animBits ?? 0);
       return {
         slot: entity.slot,
         owner: entity.owner,
-        typeId: unit?.id ?? merc?.id ?? "civilian",
-        x: fxToTiles(entity.posX),
-        y: fxToTiles(entity.posY),
+        typeId,
+        x: fxToTiles(entity.posX) + spread.dx,
+        y: fxToTiles(entity.posY) + spread.dz,
         hp: entity.hp,
         hpMax: entity.hpMax,
         idle: (entity.flags & 8) !== 0,
@@ -616,6 +621,7 @@ async function boot(): Promise<void> {
   const renderScale = navigator.webdriver ? 0.5 : 1;
   const sizeDef = registry.maps.sizes.find((s) => s.id === options.mapSize) ?? registry.maps.sizes[0];
   if (sizeDef === undefined) throw new Error("maps.json is missing a playable size");
+  resetAge1Spread();
   const renderer = new IsometricRenderer({
     canvas,
     catalog,
@@ -723,8 +729,8 @@ async function boot(): Promise<void> {
       );
       // Look south of the lodge so the start village and the dwelling tile
       // sit above the carved command dock instead of under it.
-      renderer.cameraController.jumpToWorld(homeX + 1.2, homeY + 6.2);
-      renderer.cameraController.setZoomTiles(30);
+      renderer.cameraController.jumpToWorld(homeX + 2.74, homeY + 2.74);
+      renderer.cameraController.setZoomTiles(27);
       return;
     }
     if (message["type"] === "error") {
@@ -816,6 +822,7 @@ async function boot(): Promise<void> {
       fpsWindow = now;
     }
     const frameMs = now - lastFrame;
+    tickAge1Spread(frameMs / 1000);
     lastFrame = now;
     const nextWidth = Math.max(1, Math.floor(canvas.clientWidth * renderScale));
     const nextHeight = Math.max(1, Math.floor(canvas.clientHeight * renderScale));
@@ -825,7 +832,7 @@ async function boot(): Promise<void> {
       renderer.resize(nextWidth, nextHeight);
     }
 
-    const alpha = Math.min(1, (now - snapshotAt) / SIM_TICK_MS);
+    const alpha = Math.max(0, Math.min(1, (now - snapshotAt) / SIM_TICK_MS));
     const liveState = input.getState();
     renderer.setSelection({ units: liveState.selectedUnits, buildings: liveState.selectedBuildings });
     if (curr !== undefined) {

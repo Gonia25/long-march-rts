@@ -33,7 +33,7 @@ export function remapUvToAtlas(geometry: THREE.BufferGeometry, tile: Age1AtlasTi
   for (let i = 0; i < uv.count; i++) {
     const u = uv.getX(i);
     const v = uv.getY(i);
-    uv.setXY(i, rect.u0 + (u - Math.floor(u)) * du, rect.v0 + (v - Math.floor(v)) * dv);
+    uv.setXY(i, rect.u0 + Math.max(0, Math.min(1,u)) * du, rect.v0 + Math.max(0, Math.min(1,v)) * dv);
   }
   uv.needsUpdate = true;
 }

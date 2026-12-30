@@ -149,16 +149,19 @@ export class Age1UnitLayer {
   private readonly lastPos = new Map<number, { x: number; z: number }>();
   private readonly wildlife: WildlifeActor[] = [];
   private wildlifeSeed = "";
-  private workSites: Array<{ x: number; z: number }> = [];
   private elapsed = 0;
   private lod: LodConfig | null = null;
   private zoomTiles = 36;
   private yawDeg = 45;
+  private readonly groundRings:THREE.InstancedMesh;
   private gltfReady = false;
   textureBytes = 0;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
+    const ring = new THREE.RingGeometry(.36,.405,32);ring.rotateX(-Math.PI/2);
+    this.groundRings=new THREE.InstancedMesh(ring, new THREE.MeshBasicMaterial({color:0x173686,side:THREE.DoubleSide}),MAX_INSTANCES);
+    this.groundRings.count=0; this.groundRings.frustumCulled=false;scene.add(this.groundRings);
     const ids = [
       "civilian",
       "civilian_f",
@@ -232,9 +235,7 @@ export class Age1UnitLayer {
   }
 
   applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog): void {
-    this.workSites = snapshot.resources
-      .filter((site) => site.resourceIndex === 0 || site.resourceIndex === 2)
-      .map((site) => ({ x: site.tileX + 0.5, z: site.tileY + 0.5 }));
+    this.groundRings.count=0;
     for (const batch of this.batches.values()) this.resetBatch(batch);
     for (const batch of this.carry.values()) {
       batch.mesh.count = 0;
@@ -324,6 +325,7 @@ export class Age1UnitLayer {
   }
 
   dispose(): void {
+    this.scene.remove(this.groundRings);this.groundRings.geometry.dispose();(this.groundRings.material as THREE.Material).dispose();
     for (const batch of this.batches.values()) {
       batch.opaque.geometry.dispose();
       batch.stealth.geometry.dispose();
@@ -425,13 +427,6 @@ export class Age1UnitLayer {
     return this.lod !== null && usesBillboardImpostors(this.zoomTiles, this.lod);
   }
 
-  private nearWorkSite(x: number, z: number): boolean {
-    for (const site of this.workSites) {
-      if (Math.hypot(site.x - x, site.z - z) <= 3.2) return true;
-    }
-    return false;
-  }
-
   private writeAnim(attr: THREE.InstancedBufferAttribute, index: number, clip: Age1Clip, opacity: number, phase: number): void {
     const info = clipInfo(clip);
     const cycle = info.loop ? (this.elapsed + phase) / info.durationSec : Math.min(1, phase);
@@ -454,7 +449,7 @@ export class Age1UnitLayer {
     const pose = entityWorldPosition(entity);
     const prev = this.lastPos.get(entity.slot);
     const movingHint = prev !== undefined && Math.hypot(pose.x - prev.x, pose.z - prev.z) > 0.01;
-    let clip = selectAge1Clip({
+    const clip = selectAge1Clip({
       unitId,
       orderType: entity.orderType ?? 0,
       carryResource: entity.carryResource ?? -1,
@@ -463,21 +458,12 @@ export class Age1UnitLayer {
       hp: entity.hp,
       movingHint,
     });
-    if (
-      clip === Age1Clip.Idle &&
-      (unitId === "civilian" || unitId === "civilian_f")
-    ) {
-      const beat = entity.slot % 4;
-      if (this.nearWorkSite(pose.x, pose.z) || beat !== 3) {
-        clip = beat === 0 ? Age1Clip.Chop : beat === 1 ? Age1Clip.Gather : beat === 2 ? Age1Clip.Carry : Age1Clip.Gather;
-      }
-    }
     const stealthed = (entity.flags & EntityFlag.Stealthed) !== 0;
     const spread = age1IdleSpread(unitId, entity.slot, entity.orderType ?? 0, entity.animBits ?? 0);
     this.dummy.position.set(pose.x + spread.dx, 0, pose.z + spread.dz);
     const impostor = this.impostors();
     this.dummy.rotation.set(0, impostor ? THREE.MathUtils.degToRad(this.yawDeg) : pose.facingRad, 0);
-    const scale = unitId === "spiked_ram_cart" ? 1.05 : this.gltfReady ? 1 : 1.02;
+    const scale = unitId === "spiked_ram_cart" ? 1.05 : this.gltfReady ? 1.22 : 1.20;
     this.dummy.scale.set(scale, scale, scale);
     this.dummy.updateMatrix();
     const mesh = impostor ? (stealthed ? batch.impostorStealth : batch.impostorOpaque) : stealthed ? batch.stealth : batch.opaque;
@@ -489,6 +475,10 @@ export class Age1UnitLayer {
         ? batch.stealthAnim
         : batch.opaqueAnim;
     if (mesh.count >= MAX_INSTANCES) return;
+    if(unitId==="civilian" && entity.owner===0 && this.groundRings.count<MAX_INSTANCES) {
+       const mat=new THREE.Matrix4().makeTranslation(pose.x+spread.dx,.109,pose.z+spread.dz);
+       this.groundRings.setMatrixAt(this.groundRings.count++,mat);this.groundRings.instanceMatrix.needsUpdate=true;
+    }
     mesh.setMatrixAt(mesh.count, this.dummy.matrix);
     this.writeAnim(anim, mesh.count, clip, 1, entity.slot * 0.17);
     mesh.count += 1;
@@ -497,8 +487,8 @@ export class Age1UnitLayer {
     else bucket.opaque.push(entity.owner);
     owners.set(visualId, bucket);
 
-    if (((entity.carryAmount ?? 0) > 0 || clip === Age1Clip.Carry) && !impostor) {
-      const res = (entity.carryAmount ?? 0) > 0 ? (entity.carryResource ?? 0) : entity.slot % 3 === 0 ? 2 : 0;
+    if ((entity.carryAmount ?? 0) > 0 && !impostor) {
+      const res = entity.carryResource ?? 0;
       const key = res === 2 ? "log" : res === 0 || res === 1 ? "food" : "stone";
       const carry = this.carry.get(key);
       if (carry !== undefined && carry.mesh.count < MAX_INSTANCES) {

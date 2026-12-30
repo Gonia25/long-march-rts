@@ -4,8 +4,8 @@
  */
 
 import * as THREE from "three";
-import { AGE1_CLIP_COUNT, AGE1_FRAMES_PER_CLIP, AGE1_VAT_ROWS, Age1Clip } from "./clips";
-import type { BakedVat } from "./bake";
+import { AGE1_CLIP_COUNT, AGE1_FRAMES_PER_CLIP, Age1Clip } from "./clips";
+import { vatLayout, type BakedVat } from "./bake";
 
 export interface ClipSourceMap {
   readonly [clip: number]: readonly string[];
@@ -142,8 +142,7 @@ export function bakeSkinnedVat(
   const meshes = collectMeshes(root);
   let vertexCount = 0;
   for (const mesh of meshes) vertexCount += vertexCountOf(mesh);
-  const width = Math.max(1, vertexCount);
-  const height = AGE1_VAT_ROWS;
+  const { width, height, stride } = vatLayout(vertexCount);
   const posData = new Float32Array(width * height * 4);
   const nrmData = new Float32Array(width * height * 4);
 
@@ -170,7 +169,7 @@ export function bakeSkinnedVat(
           skinPoint(mesh, src, _pos);
           skinNormal(mesh, src, _nrm);
           const v = offset + i;
-          const p = (row * width + v) * 4;
+          const p = (row * stride + v) * 4;
           posData[p] = _pos.x;
           posData[p + 1] = _pos.y;
           posData[p + 2] = _pos.z;

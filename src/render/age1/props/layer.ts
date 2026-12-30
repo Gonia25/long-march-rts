@@ -141,6 +141,7 @@ export class Age1PropsLayer {
       { key: "rocks", id: "rock_medium", height: 0.55, color: 0x8a8680 },
     ];
     for (const swap of swaps) {
+      if (["palisades","logPiles","stonePiles","berryBushes"].includes(swap.key)) continue;
       try {
         const close = await loadPipelineGeometry(swap.id, "close", swap.height, swap.color);
         const combat = await loadPipelineGeometry(swap.id, "combat", swap.height, swap.color);
@@ -227,7 +228,7 @@ export class Age1PropsLayer {
     for (let i = 0; i < count; i++) {
       const item = items[i];
       if (item === undefined) continue;
-      this.dummy.position.set(item.x, 0, item.z);
+      this.dummy.position.set(item.x, .04, item.z);
       this.dummy.rotation.set(0, item.yaw, 0);
       this.dummy.scale.setScalar(item.scale);
       this.dummy.updateMatrix();

@@ -15,13 +15,20 @@ export interface BakedVat {
   vertexCount: number;
 }
 
+// Split each logical frame into equal-width rows, including on mobile GPUs.
+export function vatLayout(count: number) {
+  const vertices = Math.max(1, count);
+  const rows = Math.ceil(vertices / 4096);
+  const width = Math.ceil(vertices / rows);
+  return { width, height: AGE1_VAT_ROWS * rows, stride: width * rows };
+}
+
 export function bakeVat(geometry: THREE.BufferGeometry, rig: RigKind): BakedVat {
   const position = geometry.getAttribute("position");
   const normal = geometry.getAttribute("normal");
   const boneIndex = geometry.getAttribute("boneIndex");
   const vertexCount = position.count;
-  const width = Math.max(1, vertexCount);
-  const height = AGE1_VAT_ROWS;
+  const { width, height, stride } = vatLayout(vertexCount);
   const posData = new Float32Array(width * height * 4);
   const nrmData = new Float32Array(width * height * 4);
   const bindWorld = computeBindWorld(rig);
@@ -37,7 +44,7 @@ export function bakeVat(geometry: THREE.BufferGeometry, rig: RigKind): BakedVat 
         const pz = position.getZ(v);
         const [x, y, z] = transformPoint(skin, bone * 16, px, py, pz);
         const [nx, ny, nz] = transformDir(skin, bone * 16, normal.getX(v), normal.getY(v), normal.getZ(v));
-        const i = (row * width + v) * 4;
+        const i = (row * stride + v) * 4;
         posData[i] = x;
         posData[i + 1] = y;
         posData[i + 2] = z;
@@ -66,6 +73,6 @@ export function bakeVat(geometry: THREE.BufferGeometry, rig: RigKind): BakedVat 
 export function sampleVatPosition(vat: BakedVat, clip: Age1Clip, frame: number, vertex: number): [number, number, number] {
   const data = vat.texture.image.data as Float32Array;
   const row = clip * AGE1_FRAMES_PER_CLIP + frame;
-  const i = (row * vat.width + vertex) * 4;
+  const i = (row * vat.width * (vat.height / AGE1_VAT_ROWS) + vertex) * 4;
   return [data[i] ?? 0, data[i + 1] ?? 0, data[i + 2] ?? 0];
 }

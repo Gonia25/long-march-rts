@@ -620,7 +620,7 @@ export class IsometricRenderer {
       const cx = building.tileX + (def?.footprintW ?? 1) * 0.5;
       const cz = building.tileY + (def?.footprintH ?? 1) * 0.5;
       this.dummy.position.set(cx, 0, cz);
-      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.rotation.set(0, buildingId==="home_base" ? .79 : 0, 0);
       this.dummy.scale.set(1, 1, 1);
       this.dummy.updateMatrix();
       batch.opaque.setMatrixAt(batch.opaque.count, this.dummy.matrix);
