@@ -7,6 +7,7 @@
 
 import type { PlayerCommand } from "../types";
 import type { SimWorld } from "../worldState";
+import { runAntiquityTactics } from "./antiquityTactics";
 import { runCounterCompDirector } from "./counterCompDirector";
 import { difficultyFromUnknown, parseDifficultyTable } from "./parseData";
 import { perceiveWorld } from "./perception";
@@ -60,6 +61,9 @@ export function stepAIOpponent(
   const slot = world.tick % DIRECTOR_STAGGER_TICKS;
   const director = DIRECTORS[slot];
   if (director !== undefined) director(ctx);
+
+  // Integration hook: Era II tactics extend EconomyDirector and CounterCompDirector.
+  runAntiquityTactics(ctx);
 
   // Easy plays a thinner command stream; Hard/Brutal keep full director output.
   // Income multipliers are exposed separately so Normal stays zero-cheat.
