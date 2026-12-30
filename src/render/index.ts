@@ -1,0 +1,46 @@
+/** Public Wave 1 rendering + camera surface. */
+
+export { IsometricRenderer } from "./IsometricRenderer";
+export { IsometricCameraController } from "./IsometricCameraController";
+export { catalogFromRegistry, cameraConfigFromControls, lodConfigFromCamera } from "./renderConfig";
+export { lodTierForZoom, usesBillboardImpostors } from "./lod";
+export {
+  unitsInScreenRect,
+  unitsInLasso,
+  pointInRect,
+  pointInPolygon,
+  ndcToScreen,
+  screenToNdc,
+} from "./projection";
+export {
+  IPAD_PERF_BUDGET,
+  DESKTOP_PERF_BUDGET,
+  clampDpr,
+  nextDynamicDpr,
+  evaluatePerfBudget,
+  assertPerfBudget,
+} from "./perfBudget";
+export {
+  encodeRenderSnapshot,
+  decodeRenderSnapshot,
+  SNAPSHOT_MAGIC,
+  SNAPSHOT_VERSION,
+} from "./snapshot";
+export { createGraphicRimOutlineMaterial, createStealthTranslucentMaterial } from "./shaders";
+export { TEAM_COLORS_HEX, STEALTH_ALPHA, TEAM_COLOR_COUNT } from "./teamColors";
+export { buildUnitMesh, buildBuildingMesh, buildResourceMesh, teamMaskCoverage } from "./meshes";
+export type {
+  IsometricRendererOptions,
+  CameraConfig,
+  LodConfig,
+  LodTier,
+  PerfStats,
+  RenderCatalog,
+  RenderSnapshot,
+  NdcPoint,
+  ScreenPoint,
+  ScreenRect,
+  WorldTile,
+  GraphicsQualityPreset,
+  ArchitectureSetId,
+} from "./types";

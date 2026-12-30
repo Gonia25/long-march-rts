@@ -1,0 +1,120 @@
+/**
+ * Custom GLSL: GraphicRimOutline (crisp silhouettes + team-color panels)
+ * and StealthTranslucent (45% alpha). Written for Three.js ShaderMaterial
+ * with InstancedMesh (`USE_INSTANCING` + `instanceMatrix`).
+ */
+
+import * as THREE from "three";
+import { STEALTH_ALPHA, teamColorRgb } from "./teamColors";
+
+const VERT = /* glsl */ `
+#include <common>
+#include <uv_pars_vertex>
+#include <color_pars_vertex>
+attribute float teamMask;
+attribute vec3 instanceTeamColor;
+varying vec3 vWorldNormal;
+varying vec3 vWorldPos;
+varying vec3 vTeamColor;
+varying float vTeamMask;
+void main() {
+  vTeamMask = teamMask;
+  vTeamColor = instanceTeamColor;
+  #include <color_vertex>
+  #include <beginnormal_vertex>
+  #include <begin_vertex>
+  #include <project_vertex>
+  vec4 worldPos = vec4(transformed, 1.0);
+  vec3 worldN = objectNormal;
+  #ifdef USE_INSTANCING
+    worldPos = instanceMatrix * worldPos;
+    worldN = mat3(instanceMatrix) * worldN;
+  #endif
+  worldPos = modelMatrix * worldPos;
+  vWorldPos = worldPos.xyz;
+  vWorldNormal = normalize(mat3(modelMatrix) * worldN);
+}
+`;
+
+const FRAG = /* glsl */ `
+#include <common>
+#include <color_pars_fragment>
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uAmbient;
+uniform float uOpacity;
+uniform float uRimPower;
+uniform float uOutlineWidth;
+varying vec3 vWorldNormal;
+varying vec3 vWorldPos;
+varying vec3 vTeamColor;
+varying float vTeamMask;
+void main() {
+  vec3 N = normalize(vWorldNormal);
+  vec3 V = normalize(cameraPosition - vWorldPos);
+  float ndotl = max(dot(N, normalize(uSunDir)), 0.0);
+  float band = ndotl > 0.72 ? 1.0 : (ndotl > 0.38 ? 0.78 : 0.55);
+  vec3 albedo = vec3(1.0);
+  #ifdef USE_COLOR
+    albedo = vColor.rgb;
+  #endif
+  vec3 lit = albedo * (uAmbient + uSunColor * band);
+  float rim = pow(1.0 - max(dot(N, V), 0.0), uRimPower);
+  float outline = smoothstep(uOutlineWidth, 0.0, max(dot(N, V), 0.0));
+  vec3 team = mix(lit, vTeamColor, clamp(vTeamMask, 0.0, 1.0));
+  vec3 rgb = mix(team, vec3(0.04, 0.03, 0.03), outline * 0.92);
+  rgb += vTeamColor * rim * 0.28;
+  gl_FragColor = vec4(rgb, uOpacity);
+}
+`;
+
+export interface GraphicRimUniforms {
+  uSunDir: THREE.IUniform<THREE.Vector3>;
+  uSunColor: THREE.IUniform<THREE.Color>;
+  uAmbient: THREE.IUniform<THREE.Color>;
+  uOpacity: THREE.IUniform<number>;
+  uRimPower: THREE.IUniform<number>;
+  uOutlineWidth: THREE.IUniform<number>;
+}
+
+export function createGraphicRimOutlineMaterial(_playerId = 0): THREE.ShaderMaterial {
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      uSunDir: { value: new THREE.Vector3(0.45, 0.82, 0.35).normalize() },
+      uSunColor: { value: new THREE.Color(1.0, 0.96, 0.88) },
+      uAmbient: { value: new THREE.Color(0.38, 0.34, 0.3) },
+      uOpacity: { value: 1 },
+      uRimPower: { value: 2.4 },
+      uOutlineWidth: { value: 0.22 },
+    },
+    vertexShader: VERT,
+    fragmentShader: FRAG,
+    lights: false,
+    fog: false,
+    vertexColors: true,
+  });
+  material.toneMapped = false;
+  return material;
+}
+
+export function createStealthTranslucentMaterial(playerId = 0): THREE.ShaderMaterial {
+  const material = createGraphicRimOutlineMaterial(playerId);
+  material.transparent = true;
+  material.depthWrite = false;
+  material.uniforms.uOpacity = { value: STEALTH_ALPHA };
+  return material;
+}
+
+export function writeInstanceTeamColors(
+  attribute: THREE.InstancedBufferAttribute,
+  owners: readonly number[],
+): void {
+  for (let i = 0; i < owners.length; i++) {
+    const rgb = teamColorRgb(owners[i] ?? 0);
+    attribute.setXYZ(i, rgb.r, rgb.g, rgb.b);
+  }
+  attribute.needsUpdate = true;
+}
+
+export const GRAPHIC_RIM_VERTEX_SHADER = VERT;
+export const GRAPHIC_RIM_FRAGMENT_SHADER = FRAG;
