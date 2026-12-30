@@ -70,6 +70,7 @@ export class Age1Environment {
     this.mapWidth = Math.max(1, mapWidth);
     this.mapHeight = Math.max(1, mapHeight);
     this.quality = quality;
+    this.currentLod = quality === "low" ? "strategic" : "combat";
     this.buildFallback();
   }
 
@@ -122,7 +123,7 @@ export class Age1Environment {
   update(timeSec: number, zoomTiles: number, lodTier: LodTier, lod: LodConfig, yawDeg: number): void {
     if (this.terrainHandles !== null) this.terrainHandles.uniforms.uTime.value = timeSec;
     this.water?.update(timeSec);
-    const nextLod = envLod(lodTier, zoomTiles, lod);
+    const nextLod = this.quality === "low" ? "strategic" : envLod(lodTier, zoomTiles, lod);
     if (nextLod !== this.currentLod) {
       this.currentLod = nextLod;
       this.applyLod();
@@ -189,7 +190,7 @@ export class Age1Environment {
       this.terrainMesh.geometry.dispose();
     }
     this.terrainHandles?.material.dispose();
-    const segments = this.quality === "low" ? 16 : Math.min(64, Math.max(this.mapWidth, this.mapHeight));
+    const segments = this.quality === "low" ? 1 : Math.min(64, Math.max(this.mapWidth, this.mapHeight));
     const geo = new THREE.PlaneGeometry(this.mapWidth, this.mapHeight, segments, segments);
     geo.rotateX(-Math.PI / 2);
     let material: THREE.Material;
@@ -268,6 +269,10 @@ export class Age1Environment {
   private rebuildWorld(): void {
     if (!this.loaded || this.mapView === null) return;
     if (this.terrainMesh === null) this.rebuildTerrainMesh();
+    if (this.quality === "low") {
+      for (const batch of this.batches) fillInstances(batch.mesh, [], this.dummy);
+      return;
+    }
     const maps = buildSplatMaps(this.mapView, this.buildings);
     this.splat0?.dispose();
     this.splat1?.dispose();
@@ -281,14 +286,7 @@ export class Age1Environment {
     this.water?.setMaps(this.splat1, this.mapView.width, this.mapView.height);
     const layout = buildAge1EnvironmentLayout(this.mapView, this.buildings);
     for (const batch of this.batches) {
-      const skipDetail =
-        this.quality === "low" && (batch.itemsKey === "ferns" || batch.itemsKey === "grassClumps" || batch.itemsKey === "reeds");
-      const source = skipDetail ? [] : layout[batch.itemsKey];
-      const items =
-        this.quality === "low" && (batch.itemsKey === "leafyTrees" || batch.itemsKey === "pineTrees" || batch.itemsKey === "rocks")
-          ? source.filter((_, index) => index % 2 === 0)
-          : source;
-      fillInstances(batch.mesh, items, this.dummy);
+      fillInstances(batch.mesh, layout[batch.itemsKey], this.dummy);
     }
     this.applyLod();
   }

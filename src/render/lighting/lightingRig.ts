@@ -18,15 +18,15 @@ export class LightingRig {
   readonly sunDirection = new THREE.Vector3(0.46, 0.78, 0.32).normalize();
 
   constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer | null, options: LightingRigOptions) {
-    scene.background = new THREE.Color(0xb7c4b4);
+    scene.background = new THREE.Color(0xc4b89a);
     if (options.quality !== "low") {
-      scene.fog = new THREE.FogExp2(0xc5cbb8, 0.0075);
+      scene.fog = new THREE.FogExp2(0xcbbfa6, 0.0062);
     }
 
-    this.hemi = new THREE.HemisphereLight(0xffe6c4, 0x4a5a34, 0.72);
+    this.hemi = new THREE.HemisphereLight(0xffe2b8, 0x3f4e2c, 0.58);
     scene.add(this.hemi);
 
-    this.sun = new THREE.DirectionalLight(0xffe0b0, 1.55);
+    this.sun = new THREE.DirectionalLight(0xffd29a, 1.85);
     this.sun.castShadow = options.shadowMapSize > 0;
     this.sun.shadow.mapSize.set(Math.max(1, options.shadowMapSize), Math.max(1, options.shadowMapSize));
     this.sun.shadow.bias = -0.00035;
@@ -42,8 +42,8 @@ export class LightingRig {
     scene.add(this.fill);
 
     if (renderer !== null) {
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.12;
+      renderer.toneMapping = options.quality === "low" ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.18;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.shadowMap.enabled = options.shadowMapSize > 0;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;

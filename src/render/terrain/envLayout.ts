@@ -127,8 +127,8 @@ export function buildAge1EnvironmentLayout(
         push(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.4 + h2 * 0.45, kind: 1 });
       }
 
-      if (h2 > 0.78) {
-        push(grassClumps, MAX_GRASS, { x: px, z: pz, yaw, scale: 0.7 + h * 0.55, kind: 0 });
+      if (h2 > 0.62) {
+        push(grassClumps, MAX_GRASS, { x: px, z: pz, yaw, scale: 0.85 + h * 0.6, kind: 0 });
       }
       if (neighborTerrain(map, x, y, TerrainId.Forest) && h3 > 0.48) {
         push(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.7 + h * 0.45, kind: 0 });

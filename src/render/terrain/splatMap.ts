@@ -43,7 +43,7 @@ function stampWear(
   for (const stamp of stamps) {
     const cx = (stamp.tileX + stamp.footprintW * 0.5) * SPLAT_SCALE;
     const cz = (stamp.tileY + stamp.footprintH * 0.5) * SPLAT_SCALE;
-    const radius = Math.max(stamp.footprintW, stamp.footprintH) * SPLAT_SCALE * 0.95 + 3.2;
+    const radius = Math.max(stamp.footprintW, stamp.footprintH) * SPLAT_SCALE * 1.15 + 4.4;
     const inner = Math.max(stamp.footprintW, stamp.footprintH) * SPLAT_SCALE * 0.42;
     const minX = Math.max(0, Math.floor(cx - radius - 1));
     const maxX = Math.min(width - 1, Math.ceil(cx + radius + 1));
@@ -228,6 +228,8 @@ export function buildSplatMaps(map: TerrainMapView, buildings: readonly Building
     }
   }
 
+  blurSplat(splat0, width, height);
+  blurSplat(splat1, width, height);
   blurSplat(splat0, width, height);
   blurSplat(splat1, width, height);
   return { width, height, splat0, splat1, heightMap };

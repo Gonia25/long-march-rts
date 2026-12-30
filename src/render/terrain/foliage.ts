@@ -98,33 +98,37 @@ function billboard(width: number, height: number, color: number): THREE.BufferGe
 
 export function buildLeafyTreeKit(): FoliageKit {
   const close = merge([
-    paint(cyl(0.08, 0.13, 0.85, 0, 0.42, 0, 7), 0x6b4a2c),
-    paint(sphere(0.62, 0, 1.15, 0, 8), 0x4f8f38),
-    paint(sphere(0.48, 0.28, 1.28, 0.1, 7), 0x63a344),
-    paint(sphere(0.42, -0.26, 1.22, -0.12, 7), 0x3f7c30),
-    paint(sphere(0.34, 0.05, 1.52, -0.08, 6), 0x74b04c),
+    paint(cyl(0.07, 0.14, 1.15, 0, 0.57, 0, 7), 0x6a4528),
+    paint(sphere(0.58, 0.02, 1.42, 0.02, 8), 0x3f7a30),
+    paint(sphere(0.46, 0.34, 1.52, 0.12, 7), 0x5a9a3c),
+    paint(sphere(0.42, -0.32, 1.46, -0.14, 7), 0x356e2a),
+    paint(sphere(0.36, 0.08, 1.78, -0.1, 6), 0x6eae48),
+    paint(sphere(0.28, -0.12, 1.68, 0.22, 6), 0x4d8c36),
+    paint(sphere(0.22, 0.22, 1.88, 0.04, 5), 0x7cbc52),
   ]);
   const combat = merge([
-    paint(cyl(0.09, 0.13, 0.8, 0, 0.4, 0, 5), 0x6b4a2c),
-    paint(sphere(0.7, 0, 1.2, 0, 6), 0x4f8f38),
-    paint(sphere(0.42, 0.22, 1.38, 0.08, 5), 0x63a344),
+    paint(cyl(0.08, 0.14, 1.05, 0, 0.52, 0, 5), 0x6a4528),
+    paint(sphere(0.68, 0, 1.48, 0, 6), 0x3f7a30),
+    paint(sphere(0.4, 0.28, 1.62, 0.1, 5), 0x5a9a3c),
+    paint(sphere(0.32, -0.22, 1.7, -0.08, 5), 0x6eae48),
   ]);
-  return { close, combat, strategic: billboard(1.5, 2.1, 0x4f8f38) };
+  return { close, combat, strategic: billboard(1.7, 2.5, 0x3f7a30) };
 }
 
 export function buildPineTreeKit(): FoliageKit {
   const close = merge([
-    paint(cyl(0.07, 0.11, 0.7, 0, 0.35, 0, 6), 0x5a3a24),
-    paint(cone(0.62, 0.85, 0, 0.95, 0, 7), 0x2b5a32),
-    paint(cone(0.5, 0.75, 0, 1.4, 0, 7), 0x336838),
-    paint(cone(0.34, 0.65, 0, 1.82, 0, 6), 0x3d7540),
+    paint(cyl(0.06, 0.12, 0.95, 0, 0.47, 0, 6), 0x5a3a24),
+    paint(cone(0.7, 0.95, 0, 1.15, 0, 8), 0x244e2c),
+    paint(cone(0.54, 0.85, 0, 1.62, 0, 7), 0x2f6234),
+    paint(cone(0.38, 0.75, 0, 2.08, 0, 7), 0x3a7340),
+    paint(cone(0.22, 0.55, 0, 2.48, 0, 6), 0x45804a),
   ]);
   const combat = merge([
-    paint(cyl(0.08, 0.11, 0.65, 0, 0.32, 0, 5), 0x5a3a24),
-    paint(cone(0.58, 1.35, 0, 1.2, 0, 6), 0x2b5a32),
-    paint(cone(0.36, 0.7, 0, 1.75, 0, 5), 0x3d7540),
+    paint(cyl(0.07, 0.12, 0.85, 0, 0.42, 0, 5), 0x5a3a24),
+    paint(cone(0.64, 1.45, 0, 1.4, 0, 6), 0x244e2c),
+    paint(cone(0.38, 0.85, 0, 2.05, 0, 5), 0x3a7340),
   ]);
-  return { close, combat, strategic: billboard(1.2, 2.3, 0x2b5a32) };
+  return { close, combat, strategic: billboard(1.35, 2.7, 0x244e2c) };
 }
 
 export function buildRockKit(): FoliageKit {
@@ -151,17 +155,17 @@ function crossedPlanes(width: number, height: number, color: number): THREE.Buff
 
 export function buildFernKit(): FoliageKit {
   return {
-    close: crossedPlanes(0.7, 0.55, 0x3d7a38),
-    combat: crossedPlanes(0.65, 0.5, 0x3d7a38),
-    strategic: crossedPlanes(0.6, 0.45, 0x3d7a38),
+    close: crossedPlanes(0.95, 0.72, 0x3d7a38),
+    combat: crossedPlanes(0.88, 0.66, 0x3d7a38),
+    strategic: crossedPlanes(0.8, 0.58, 0x3d7a38),
   };
 }
 
 export function buildGrassKit(): FoliageKit {
   return {
-    close: crossedPlanes(0.45, 0.38, 0x5a8a3a),
-    combat: crossedPlanes(0.42, 0.34, 0x5a8a3a),
-    strategic: crossedPlanes(0.4, 0.3, 0x5a8a3a),
+    close: crossedPlanes(0.72, 0.52, 0x5a8a3a),
+    combat: crossedPlanes(0.66, 0.48, 0x5a8a3a),
+    strategic: crossedPlanes(0.58, 0.42, 0x5a8a3a),
   };
 }
 

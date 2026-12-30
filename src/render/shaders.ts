@@ -81,8 +81,8 @@ export function createGraphicRimOutlineMaterial(_playerId = 0): THREE.ShaderMate
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uSunDir: { value: new THREE.Vector3(0.46, 0.78, 0.32).normalize() },
-      uSunColor: { value: new THREE.Color(1.0, 0.9, 0.74) },
-      uAmbient: { value: new THREE.Color(0.4, 0.36, 0.3) },
+      uSunColor: { value: new THREE.Color(1.0, 0.86, 0.66) },
+      uAmbient: { value: new THREE.Color(0.42, 0.36, 0.28) },
       uOpacity: { value: 1 },
       uRimPower: { value: 2.4 },
       uOutlineWidth: { value: 0.22 },
