@@ -81,10 +81,26 @@ interface ShieldRuntime {
   domeHp: Int32Array;
   rechargeTicks: Int32Array;
   interceptReady: Uint8Array;
+  disableTicks: Int32Array;
   singularityHoldTicks: Int32Array;
   singularityArmed: Uint8Array;
   winner: number;
 }
+
+interface ModernPowerView {
+  powerGenerated: Int32Array;
+  powerUsed: Int32Array;
+}
+
+type WorldWithFutureShield = SimWorld & {
+  modernSim?: ModernPowerView;
+  futureShieldIntercept?: (
+    session: EconomySession,
+    defenderId: number,
+    x: Fixed,
+    y: Fixed,
+  ) => boolean;
+};
 
 const sessions = new WeakMap<SimWorld, ShieldRuntime>();
 
@@ -194,11 +210,14 @@ export function attachShieldAnchors(
     domeHp: new Int32Array(SIM_WORLD_CAPACITY),
     rechargeTicks: new Int32Array(SIM_WORLD_CAPACITY),
     interceptReady: new Uint8Array(SIM_WORLD_CAPACITY),
+    disableTicks: new Int32Array(SIM_WORLD_CAPACITY),
     singularityHoldTicks: new Int32Array(SIM_WORLD_CAPACITY),
     singularityArmed: new Uint8Array(SIM_WORLD_CAPACITY),
     winner: -1,
   };
   sessions.set(world, runtime);
+  (world as WorldWithFutureShield).futureShieldIntercept = (session, defenderId, x, y) =>
+    interceptWarheadAt(world, registry, session, defenderId, x, y);
   return runtime;
 }
 
@@ -265,8 +284,9 @@ export function playerHasShieldPower(
   playerId: number,
   rules: FutureDefenseRules,
 ): boolean {
-  const generated = playerPowerGenerated(world, registry, session, playerId, rules);
-  const used = playerPowerUsed(world, registry, session, playerId);
+  const modern = (world as WorldWithFutureShield).modernSim;
+  const generated = modern?.powerGenerated[playerId] ?? playerPowerGenerated(world, registry, session, playerId, rules);
+  const used = modern?.powerUsed[playerId] ?? playerPowerUsed(world, registry, session, playerId);
   return generated >= used && generated >= rules.shield.powerRequired;
 }
 
@@ -336,6 +356,11 @@ function syncAnchorState(
     }
     const id = buildingContentId(session, world, slot) || registry.buildings[b.typeIndex[slot] ?? 0]?.id || "";
     if (id === runtime.rules.shield.buildingId && isBuildingComplete(session, slot)) {
+      if ((runtime.disableTicks[slot] ?? 0) > 0) {
+        runtime.domeHp[slot] = 0;
+        runtime.interceptReady[slot] = 0;
+        continue;
+      }
       if ((runtime.domeHp[slot] ?? 0) === 0 && (runtime.rechargeTicks[slot] ?? 0) === 0 && (runtime.interceptReady[slot] ?? 0) === 0) {
         const owner = b.owner[slot] ?? 0;
         runtime.domeHp[slot] = shieldDomeCapacity(runtime.rules, session, owner);
@@ -384,6 +409,7 @@ export function findCoveringAnchor(
     if (!isBuildingComplete(session, slot)) continue;
     const id = buildingContentId(session, world, slot) || registry.buildings[b.typeIndex[slot] ?? 0]?.id || "";
     if (id !== runtime.rules.shield.buildingId) continue;
+    if ((runtime.disableTicks[slot] ?? 0) > 0) continue;
     if (!playerHasShieldPower(world, registry, session, defenderId, runtime.rules)) continue;
     const center = anchorCenter(world, registry, slot);
     const dSq = fxDistSq(center.x, center.y, target.x, target.y);
@@ -422,6 +448,41 @@ export function absorbDomeDamage(
   return leftover;
 }
 
+export function interceptWarheadAt(
+  world: SimWorld,
+  registry: DataRegistry,
+  session: EconomySession | undefined,
+  defenderId: number,
+  x: Fixed,
+  y: Fixed,
+): boolean {
+  const runtime = tryGetShieldRuntime(world);
+  if (runtime === undefined) return false;
+  syncAnchorState(world, registry, session, runtime);
+  const tileX = Math.trunc((x | 0) / 65536);
+  const tileY = Math.trunc((y | 0) / 65536);
+  const slot = findCoveringAnchor(world, registry, session, defenderId, tileX, tileY);
+  if (slot < 0) return false;
+  if ((runtime.interceptReady[slot] ?? 0) <= 0 || (runtime.rechargeTicks[slot] ?? 0) > 0) return false;
+  runtime.interceptReady[slot] = (runtime.interceptReady[slot] ?? 0) - 1;
+  if ((runtime.interceptReady[slot] ?? 0) <= 0) {
+    beginShieldRecharge(runtime, session, world, slot);
+  }
+  return true;
+}
+
+export function disableShieldOrPlant(
+  world: SimWorld,
+  buildingSlot: number,
+  disableSecondsFx: Fixed,
+): void {
+  const runtime = tryGetShieldRuntime(world);
+  if (runtime === undefined) return;
+  runtime.disableTicks[buildingSlot] = secondsFxToTicks(disableSecondsFx, runtime.rules.ticksPerSecond);
+  runtime.domeHp[buildingSlot] = 0;
+  runtime.interceptReady[buildingSlot] = 0;
+}
+
 export function launchStrategicWarhead(
   world: SimWorld,
   registry: DataRegistry,
@@ -455,6 +516,9 @@ export function stepShieldAnchors(
   const b = world.buildings;
   for (let slot = 0; slot < b.count; slot++) {
     if (b.alive[slot] !== 1) continue;
+    if ((runtime.disableTicks[slot] ?? 0) > 0) {
+      runtime.disableTicks[slot] = (runtime.disableTicks[slot] ?? 0) - 1;
+    }
     const recharge = runtime.rechargeTicks[slot] ?? 0;
     if (recharge <= 0) continue;
     runtime.rechargeTicks[slot] = recharge - 1;

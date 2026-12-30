@@ -13,6 +13,8 @@ import {
 } from "../../src/sim/pathing/session";
 import { createEconomySession, wrapEconomySession } from "../../src/sim/world/session";
 import { secondsFxToTicks } from "../../src/sim/pathing/fxUtil";
+import { bindModernSim, launchStrategicSilo, parseBuildingGuns, stepPowerGrid } from "../../src/sim/systems/powerGrid";
+import { wonderCountdownSeconds } from "../../src/sim/systems/wonders";
 import {
   PHASE_REAVER_ALIAS,
   OPTICAL_GHOST_ALIAS,
@@ -101,6 +103,16 @@ describe("Wave 4A future-era data", () => {
     expect(catalog.buildings.some((building) => building.id === "cyber_foundry")).toBe(true);
     expect(catalog.buildings.some((building) => building.id === "shield_anchor")).toBe(true);
     expect(catalog.buildings.some((building) => building.id === "wonder_singularity_core")).toBe(true);
+    expect(catalog.buildings.some((building) => building.id === "energy_wall")).toBe(true);
+    expect(catalog.buildings.some((building) => building.id === "laser_point_defense")).toBe(true);
+    expect(catalog.buildings.some((building) => building.id === "laser_tower")).toBe(true);
+    const pd = registry.buildingsById.get("laser_point_defense");
+    if (pd === undefined) throw new Error("missing laser_point_defense");
+    const guns = parseBuildingGuns(pd);
+    expect(guns.aaAttack).toBe(155);
+    expect(guns.attack).toBe(90);
+    expect(guns.aaRangeFx).toBe(fxFromJsonNumber(14));
+    expect(registry.buildingsById.get("energy_wall")?.function).toMatch(/block air/i);
     expect(catalog.technologies.some((tech) => tech.id === "tech_a16_util")).toBe(true);
     expect(catalog.mercenaries.some((merc) => merc.tier === rules.sidearm.minTier)).toBe(true);
     expect(rules.sidearm.rangeFx).toBe(fxFromJsonNumber(3));
@@ -225,6 +237,7 @@ describe("required acceptance tests", () => {
       docs,
     });
     attachFutureEra(economy.world, registry, docs, economy);
+    bindModernSim(economy);
     economy.world.players.age[0] = 18;
     economy.world.players.age[1] = 16;
 
@@ -232,6 +245,7 @@ describe("required acceptance tests", () => {
     const anchor = spawnCatalogBuilding(combat, { owner: 1, contentId: "shield_anchor", tileX: 16, tileY: 16 });
     economy.buildingComplete[plant] = 1;
     economy.buildingComplete[anchor] = 1;
+    stepPowerGrid(economy);
     stepShieldAnchors(economy.world, registry, economy);
 
     const defense = loadFutureDefenseRules(registry);
@@ -272,6 +286,91 @@ describe("required acceptance tests", () => {
     expect(stepFutureEra(economy)).toBe(0);
     expect(economy.winner).toBe(0);
     expect(stepSingularityVictory(economy.world, registry, economy)).toBe(0);
+    expect(wonderCountdownSeconds(economy, "wonder_singularity_core")).toBe(5 * 60);
+  });
+
+  it("Wave 3 silo launches are intercepted by a powered Shield Anchor", () => {
+    const registry = DataRegistry.fromBundle(loadBundleFromDisk());
+    const docs = loadDocs();
+    const economy = createEconomySession({
+      seed: 51,
+      playerCount: 2,
+      registry,
+      generateMap: false,
+      sizeId: "tiny",
+    });
+    const tiny = registry.maps.sizes.find((s) => s.id === "tiny");
+    if (tiny === undefined) throw new Error("maps.json missing tiny size");
+    const combat = attachCombatPathing(economy.world, registry, {
+      width: tiny.width_tiles,
+      height: tiny.height_tiles,
+      docs,
+    });
+    attachFutureEra(economy.world, registry, docs, economy);
+    bindModernSim(economy);
+    economy.world.players.age[0] = 16;
+    economy.world.players.age[1] = 16;
+    const atkPlant = spawnCatalogBuilding(combat, { owner: 0, contentId: "power_plant", tileX: 6, tileY: 6 });
+    const silo = spawnCatalogBuilding(combat, { owner: 0, contentId: "strategic_silo", tileX: 10, tileY: 6 });
+    const defPlant = spawnCatalogBuilding(combat, { owner: 1, contentId: "power_plant", tileX: 20, tileY: 20 });
+    const anchor = spawnCatalogBuilding(combat, { owner: 1, contentId: "shield_anchor", tileX: 24, tileY: 24 });
+    const victim = spawnCatalogUnit(combat, {
+      owner: 1,
+      contentId: "hover_dreadnought",
+      x: fxFromInt(25),
+      y: fxFromInt(25),
+    });
+    for (const slot of [atkPlant, silo, defPlant, anchor]) economy.buildingComplete[slot] = 1;
+    stepPowerGrid(economy);
+    stepShieldAnchors(economy.world, registry, economy);
+    const hpBefore = economy.world.entities.hp[victim] ?? 0;
+    expect(launchStrategicSilo(economy, silo, fxFromInt(25), fxFromInt(25)).ok).toBe(true);
+    const warning = registry.buildingsById.get("strategic_silo");
+    if (warning === undefined) throw new Error("missing silo");
+    const warnS = Number(/(\d+)s\s+visible warning/i.exec(warning.function)?.[1]);
+    for (let i = 0; i < warnS * 20 + 2; i++) stepPowerGrid(economy);
+    expect(economy.world.entities.alive[victim]).toBe(1);
+    expect(economy.world.entities.hp[victim]).toBe(hpBefore);
+    expect(shieldInterceptReady(economy.world, anchor)).toBe(0);
+  });
+
+  it("Harmonic Shielding raises dome capacity and shortens recharge from tech text", () => {
+    const registry = DataRegistry.fromBundle(loadBundleFromDisk());
+    const docs = loadDocs();
+    const economy = createEconomySession({
+      seed: 61,
+      playerCount: 2,
+      registry,
+      generateMap: false,
+      sizeId: "tiny",
+    });
+    const tiny = registry.maps.sizes.find((s) => s.id === "tiny");
+    if (tiny === undefined) throw new Error("maps.json missing tiny size");
+    const combat = attachCombatPathing(economy.world, registry, {
+      width: tiny.width_tiles,
+      height: tiny.height_tiles,
+      docs,
+    });
+    attachFutureEra(economy.world, registry, docs, economy);
+    bindModernSim(economy);
+    economy.world.players.age[1] = 16;
+    economy.researched[1]?.add("tech_a16_util");
+    const plant = spawnCatalogBuilding(combat, { owner: 1, contentId: "power_plant", tileX: 8, tileY: 8 });
+    const anchor = spawnCatalogBuilding(combat, { owner: 1, contentId: "shield_anchor", tileX: 14, tileY: 14 });
+    economy.buildingComplete[plant] = 1;
+    economy.buildingComplete[anchor] = 1;
+    stepPowerGrid(economy);
+    stepShieldAnchors(economy.world, registry, economy);
+    const defense = loadFutureDefenseRules(registry);
+    expect(shieldDomeHp(economy.world, anchor)).toBe(Math.round(defense.shield.domeHp * 1.3));
+    launchStrategicWarhead(economy.world, registry, economy, 0, 1, 15, 15);
+    const base = secondsFxToTicks(defense.shield.rechargeSecondsFx, defense.ticksPerSecond);
+    const shortened = secondsFxToTicks(
+      defense.shield.rechargeSecondsFx - defense.shield.harmonicRechargeDeltaSecondsFx,
+      defense.ticksPerSecond,
+    );
+    expect(shieldRechargeRemaining(economy.world, anchor)).toBe(shortened);
+    expect(shortened).toBeLessThan(base);
   });
 });
 
