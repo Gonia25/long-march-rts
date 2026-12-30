@@ -40,7 +40,7 @@ export function isAge1Thrower(unitId: string): boolean {
 }
 
 export function isAge1Wildlife(unitId: string): boolean {
-  return unitId === "deer" || unitId === "boar" || unitId === "wolf";
+  return unitId === "sheep" || unitId === "deer" || unitId === "boar" || unitId === "wolf";
 }
 
 function isWorker(unitId: string): boolean {

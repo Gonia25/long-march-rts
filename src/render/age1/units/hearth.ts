@@ -259,7 +259,7 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
  * Sample the atlas before collapse so merged UV islands cannot stretch across
  * a torso. Only the small triangle index list is different between poses.
  */
-export async function makeDistanceMesh(geo: THREE.BufferGeometry, vat: BakedVat): Promise<THREE.BufferGeometry> {
+export async function makeDistanceMeshes(geo: THREE.BufferGeometry, vat: BakedVat) {
   const { MeshoptSimplifier } = await import("meshoptimizer/simplifier");
   await MeshoptSimplifier.ready;
   const atlas = vat.hearth!.atlas.image as HTMLCanvasElement;
@@ -282,5 +282,16 @@ export async function makeDistanceMesh(geo: THREE.BufferGeometry, vat: BakedVat)
   );
   if (reduced.length < 60) throw new Error("Empty strategic geometry");
   result.setIndex(new THREE.BufferAttribute(new Uint16Array(reduced), 1));
-  return result;
+  // Preserve the silhouette and team/skin boundaries when a larger formation
+  // is in view. This intermediate mesh shares every vertex and animation
+  // lookup with the far mesh. Only one extra index buffer is needed.
+  const [mid] = MeshoptSimplifier.simplifyWithAttributes(
+    new Uint32Array(geo.index!.array),new Float32Array(point.array),3,
+    new Float32Array(color.array),3,[.052,.065,.082],null,
+    820*3,.115,["Permissive","RegularizeLight"],
+  );
+  const combat=new THREE.BufferGeometry();
+  for(const name of Object.keys(result.attributes)) combat.setAttribute(name,result.getAttribute(name));
+  combat.setIndex(new THREE.BufferAttribute(new Uint16Array(mid.length>reduced.length ? mid : reduced),1));
+  return {strategic:result,combat};
 }

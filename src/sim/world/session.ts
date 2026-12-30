@@ -19,7 +19,7 @@ import {
   type SimWorld,
 } from "../worldState";
 import { QUEUE_SLOT_CAP, QueueKindCode, queueOffset } from "./matchState";
-import { fxFromInt, type Fixed } from "../math/fixed";
+import { FX_HALF, fxAtan2, fxFromInt, type Fixed } from "../math/fixed";
 import {
   buildingTypeIndex,
   costAmount,
@@ -29,6 +29,8 @@ import {
   unitTypeIndex,
 } from "./dataAccess";
 import { generateMap } from "./maps/index";
+import { refreshHutBlockers } from "./hutBlockers";
+import { openingWorkers } from "./maps/approaches";
 import type { GeneratedRiverValleyMap } from "./riverValley";
 import { markOccupiedRect, type TileMap } from "./tileMap";
 
@@ -54,6 +56,10 @@ export const enum SiteKind {
   Wood = 7,
   Farm = 8,
   Well = 9,
+  Sheep = 10,
+  Deer = 11,
+  Spring = 12,
+  FlushedDeer = 13,
 }
 
 export interface QueueItem {
@@ -69,6 +75,8 @@ export interface MultiBuildState {
 }
 
 export interface EconomySession {
+  /** Optional presentation hook. Only actual deliveries count as income. */
+  onDeposit?: (playerId: number, resourceIndex: number, amount: number, building?: number) => void;
   world: SimWorld;
   registry: DataRegistry;
   map: TileMap;
@@ -186,7 +194,10 @@ export function syncSessionQueuesToMatch(session: EconomySession): void {
         item.kind === "unit" ? QueueKindCode.Unit : item.kind === "tech" ? QueueKindCode.Tech : QueueKindCode.Age;
       match.queueRemainingFx[offset] = item.remainingFx;
       if (item.kind === "unit") {
-        match.queueIndex[offset] = Math.max(0, session.registry.units.findIndex((u) => u.id === item.id));
+        const { units, mercenaries } = session.registry;
+        const unit = units.findIndex(u => u.id === item.id);
+        const mercenary = unit < 0 ? mercenaries.findIndex(u => u.id === item.id) : -1;
+        match.queueIndex[offset] = mercenary >= 0 ? units.length + mercenary : Math.max(0, unit);
       } else if (item.kind === "tech") {
         match.queueIndex[offset] = Math.max(0, session.registry.technologies.findIndex((t) => t.id === item.id));
       } else {
@@ -243,6 +254,12 @@ function siteKindFromGenerated(kind: GeneratedRiverValleyMap["sites"][number]["k
       return SiteKind.Forage;
     case "wood":
       return SiteKind.Wood;
+    case "sheep":
+      return SiteKind.Sheep;
+    case "deer":
+      return SiteKind.Deer;
+    case "spring":
+      return SiteKind.Spring;
     default:
       return SiteKind.Generic;
   }
@@ -266,9 +283,12 @@ export function deductCost(session: EconomySession, playerId: number, cost: Reso
   }
 }
 
-export function addStock(session: EconomySession, playerId: number, resourceIndex: number, amount: number): void {
+export function addStock(
+  session: EconomySession, playerId: number, resourceIndex: number, amount: number, building?: number,
+): void {
   const next = getPlayerStock(session.world, playerId, resourceIndex) + amount;
   setPlayerStock(session.world, playerId, resourceIndex, next);
+  session.onDeposit?.(playerId, resourceIndex, amount, building);
 }
 
 export function applyStandardStart(session: EconomySession, generated: GeneratedRiverValleyMap): void {
@@ -308,15 +328,18 @@ export function applyStandardStart(session: EconomySession, generated: Generated
       session.buildingComplete[slot] = 1;
       session.world.buildings.buildProgress[slot] = fxFromInt(1);
       markOccupiedRect(session.map, start.tileX, start.tileY, footprint.w, footprint.h, 1);
+      refreshHutBlockers(session.world, session.registry);
     }
-    for (let i = 0; i < civCount; i++) {
+    const center = { x: start.tileX + (footprint.w >> 1), y: start.tileY + (footprint.h >> 1) };
+    const workers = openingWorkers(session.map, center, civCount, generated.typeId === "tournament" && p % 2 === 1);
+    for (const [i, worker] of workers.entries()) {
       const unit = spawnEntity(session.world, {
         owner: p,
         typeIndex: civIndex,
         kind: 0,
-        x: fxFromInt(start.tileX + footprint.w + (i % 3)),
-        y: fxFromInt(start.tileY + Math.floor(i / 3)),
-        facing: 0,
+        x: fxFromInt(worker.x) + FX_HALF,
+        y: fxFromInt(worker.y) + FX_HALF,
+        facing: fxAtan2(fxFromInt(1 + i % 4), fxFromInt(1 + (i * 3 + 2) % 5)),
         hp: civilian.hp,
       });
       if (unit >= 0) {

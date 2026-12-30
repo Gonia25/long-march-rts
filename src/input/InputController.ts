@@ -13,6 +13,7 @@ import {
   idleCivilians,
   idleMilitary,
   isMilitaryType,
+  isCivilianType,
   isPopulateBuilding,
   isWallBuilding,
   selectedCivilians,
@@ -61,6 +62,7 @@ export class InputController {
   private readonly pick: PickAdapter;
   private readonly camera: CameraAdapter;
   private readonly placement: PlacementValidator;
+  private readonly requestSettlement:(()=>void)|undefined;
 
   private filter: SelectionFilter;
   private lassoMode = false;
@@ -74,6 +76,11 @@ export class InputController {
   private lastCommands: PlayerCommand[] = [];
   private showCancelDeselect = false;
   private pausedMenu = false;
+  private selectedSite:number|null=null;
+  private observed:NonNullable<InputHudState["observed"]>|null=null;
+  private placementError="";
+  private lastReconciledTick=-1;
+  private lastMouse:ScreenPoint|null=null;
   private commandPanelForced = false;
 
   private readonly groups: number[][];
@@ -88,6 +95,9 @@ export class InputController {
   private pinchStartDist = 0;
   private pinchStartZoom = 0;
   private twoFingerMid: ScreenPoint | null = null;
+  private pinchAngle=0;
+  private twisting=false;
+  private queuedRotation=0;
   private wallStart: TilePoint | null = null;
   private wallTiles: TilePoint[] = [];
   private placingBuildingId: string | null = null;
@@ -100,7 +110,14 @@ export class InputController {
   private lastPointer: ScreenPoint | null = null;
 
   private boundTarget: HTMLElement | Window | null = null;
+  private readonly onDomPointerLeave=():void=>{
+    if(!this.pointers.size) this.lastPointer=null;
+  };
   private readonly onDomPointerDown = (ev: PointerEvent): void => {
+    if (this.pausedMenu) return;
+    if (ev.currentTarget instanceof HTMLElement && ev.currentTarget.hasPointerCapture !== undefined) {
+      try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch { /* Synthetic event */ }
+    }
     this.pointerDown(fromPointerEvent(ev));
   };
   private readonly onDomPointerMove = (ev: PointerEvent): void => {
@@ -109,12 +126,42 @@ export class InputController {
   private readonly onDomPointerUp = (ev: PointerEvent): void => {
     this.pointerUp(fromPointerEvent(ev));
   };
+  private readonly onDomCancel = (): void => this.cancelGesture();
+
+  cancelGesture(): void {
+    this.pointers.clear();
+    this.keysDown.clear();
+    this.dragKind = "none";
+    this.dragPath = [];
+    this.twoFingerMid = null;
+    this.twisting=false;
+    this.queuedRotation=0;
+    this.lastPointer = null;
+    this.wallStart = null;
+  }
+
   private readonly onDomWheel = (ev: WheelEvent): void => {
     ev.preventDefault();
     this.wheel(ev.deltaY);
   };
   private readonly onDomKeyDown = (ev: KeyboardEvent): void => {
-    this.keyDown(fromKeyEvent(ev));
+    if (ev.key === "Escape" && !ev.repeat) {
+      if (document.querySelector('[data-testid="screen-options"]')) return;
+      if (this.placingBuildingId !== null || this.attackMoveArmed) {
+        this.cancelPlacement();
+        this.attackMoveArmed=false;
+      } else {
+        this.hudAction({ type: "pauseMenu" });
+      }
+      return;
+    }
+    if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLSelectElement) return;
+    if (this.pausedMenu && !matchHotkey(this.config.pcHotkeys.tacticalPause, fromKeyEvent(ev))) return;
+    const sample=fromKeyEvent(ev);
+    if(!ev.metaKey && !ev.ctrlKey && ["tab"," ","arrowup","arrowdown","arrowleft","arrowright","home","f1","f2","f3","f4"].includes(normalizeKey(sample))){
+      ev.preventDefault();
+    }
+    this.keyDown(sample);
   };
   private readonly onDomKeyUp = (ev: KeyboardEvent): void => {
     this.keyUp(fromKeyEvent(ev));
@@ -126,6 +173,7 @@ export class InputController {
     this.getWorld = options.getWorld;
     this.pick = options.pick;
     this.camera = options.camera;
+    this.requestSettlement=options.requestSettlement;
     this.placement = options.placement ?? new PlacementStub(options.registry);
     this.config = loadControlsConfig(options.registry);
     this.filter = this.config.filterDefault;
@@ -137,9 +185,10 @@ export class InputController {
     this.unbindDom();
     this.boundTarget = target;
     target.addEventListener("pointerdown", this.onDomPointerDown as EventListener);
+    target.addEventListener("pointerleave",this.onDomPointerLeave);
     target.addEventListener("pointermove", this.onDomPointerMove as EventListener);
     target.addEventListener("pointerup", this.onDomPointerUp as EventListener);
-    target.addEventListener("pointercancel", this.onDomPointerUp as EventListener);
+    target.addEventListener("pointercancel", this.onDomCancel as EventListener);
     target.addEventListener("wheel", this.onDomWheel as EventListener, { passive: false });
     const keyTarget: Window | HTMLElement = target instanceof HTMLElement ? window : target;
     keyTarget.addEventListener("keydown", this.onDomKeyDown as EventListener);
@@ -150,9 +199,10 @@ export class InputController {
     const target = this.boundTarget;
     if (target === null) return;
     target.removeEventListener("pointerdown", this.onDomPointerDown as EventListener);
+    target.removeEventListener("pointerleave",this.onDomPointerLeave);
     target.removeEventListener("pointermove", this.onDomPointerMove as EventListener);
     target.removeEventListener("pointerup", this.onDomPointerUp as EventListener);
-    target.removeEventListener("pointercancel", this.onDomPointerUp as EventListener);
+    target.removeEventListener("pointercancel", this.onDomCancel as EventListener);
     target.removeEventListener("wheel", this.onDomWheel as EventListener);
     const keyTarget: Window | HTMLElement = target instanceof HTMLElement ? window : target;
     keyTarget.removeEventListener("keydown", this.onDomKeyDown as EventListener);
@@ -173,9 +223,41 @@ export class InputController {
     return out;
   }
 
+  /** Only called after receiving the restored world's first visible snapshot. */
+  restoreGroups(saved:ReadonlyArray<readonly number[]>):void {
+    const living=new Set(this.getWorld().entities.filter(u=>u.owner===this.playerId && u.alive).map(u=>u.slot));
+    for(let i=0;i<this.groups.length;i++) {
+      this.groups[i]=[...new Set(saved[i]??[])].filter(slot=>living.has(slot));
+    }
+  }
+
   getState(): InputHudState {
     const world = this.getWorld();
+    if (this.lastReconciledTick!==world.tick) {
+      this.lastReconciledTick=world.tick;
+      if (this.selectedUnits.length || this.groups.some(g=>g.length)) {
+        const living=new Set(world.entities.filter(e=>e.alive && e.owner===this.playerId).map(e=>e.slot));
+        this.selectedUnits=this.selectedUnits.filter(s=>living.has(s));
+        for (let i=0;i<this.groups.length;i++) if (this.groups[i]?.length) this.groups[i]=this.groups[i]!.filter(s=>living.has(s));
+      }
+      this.selectedBuildings=this.selectedBuildings.filter(s=>world.buildings.some(b=>b.slot===s && b.alive && b.owner===this.playerId));
+      if (!this.selectedUnits.length) this.attackMoveArmed=false;
+      if (this.selectedSite!==null && !world.resources.some(r=>r.slot===this.selectedSite && r.alive)) this.selectedSite=null;
+    }
+    const target=this.observed;
+    if(target) {
+      // Inspect a visible rival without making it part of the command selection.
+      // Closing sight or reusing its slot invalidates the card immediately.
+      const list=target.kind==="unit"?world.entities:world.buildings;
+      if(this.selectedUnits.length || this.selectedBuildings.length || this.selectedSite!==null ||
+        !list.some(it=>it.alive && it.slot===target.slot && it.owner===target.owner && it.typeId===target.typeId))
+        this.observed=null;
+    }
     return {
+      observed:this.observed,
+      selectedSite:this.selectedSite,
+      placementError:this.placementError,
+      dragPath:this.dragKind==="select" && this.dragPath.length>1 ? this.dragPath : [],
       filter: this.filter,
       lassoMode: this.lassoMode,
       multiSelectIdle: this.multiSelectIdle,
@@ -207,15 +289,24 @@ export class InputController {
     this.filter = filter;
   }
 
-  advanceTime(timeMs: number): void {
-    this.lastNowMs = timeMs;
+  advanceTime(timeMs:number, elapsedMs=16.67):void {
+    this.lastNowMs=timeMs;
+    if(this.pausedMenu) return;
     this.maybeFireLongPress(timeMs);
-    this.applyEdgeScroll();
+    if(this.pointers.size===0) {
+      this.applyEdgeScroll(elapsedMs);
+      if(Math.abs(this.queuedRotation)>.0001){
+        const limit=Math.min(elapsedMs,50)*Math.PI/1000;
+        const turn=Math.max(-limit,Math.min(limit,this.queuedRotation));
+        this.camera.rotateBy(turn);
+        this.queuedRotation-=turn;
+      }
+    }
   }
 
   pointerDown(sample: PointerSample): void {
     this.lastNowMs = sample.timeMs;
-    this.lastPointer = { x: sample.x, y: sample.y };
+    this.lastPointer=sample.pointerType==="mouse"?{x:sample.x,y:sample.y}:null;
     this.pointers.set(sample.pointerId, {
       sample,
       start: { x: sample.x, y: sample.y },
@@ -232,8 +323,11 @@ export class InputController {
       return;
     }
 
+    this.selectedSite=null;
+    this.observed=null;
+    this.placementError="";
     if (this.placingBuildingId !== null && isWallBuilding(this.registry, this.placingBuildingId) && this.config.dragToBuildWalls) {
-      const hit = this.pick.pick(sample.x, sample.y);
+      const hit = this.placementHit(sample);
       this.wallStart = { tileX: hitTileX(hit), tileY: hitTileY(hit) };
       this.wallTiles = [{ ...this.wallStart }];
       this.dragKind = "wall";
@@ -242,12 +336,12 @@ export class InputController {
     }
 
     if (this.placingBuildingId !== null) {
+      this.lastMouse={x:sample.x,y:sample.y};
       this.dragKind = "place";
       return;
     }
 
-    const hit = this.pick.pick(sample.x, sample.y);
-    if (hit.kind === "ground" && (sample.pointerType !== "mouse" || sample.button === 0)) {
+    if (sample.pointerType !== "mouse" || sample.button === 0) {
       this.dragKind = "select";
       this.dragPath = [{ x: sample.x, y: sample.y }];
     } else {
@@ -256,8 +350,9 @@ export class InputController {
   }
 
   pointerMove(sample: PointerSample): void {
+    this.lastMouse={x:sample.x,y:sample.y};
     this.lastNowMs = sample.timeMs;
-    this.lastPointer = { x: sample.x, y: sample.y };
+    this.lastPointer=sample.pointerType==="mouse"?{x:sample.x,y:sample.y}:null;
     const active = this.pointers.get(sample.pointerId);
     if (active === undefined) return;
     const prev = active.last;
@@ -272,6 +367,10 @@ export class InputController {
     if (this.dragKind === "camera") {
       const dx = sample.x - prev.x;
       const dy = sample.y - prev.y;
+      if(sample.pointerType==="mouse" && sample.altKey) {
+        this.camera.rotateBy(dx*Math.PI/540);
+        return;
+      }
       this.camera.panByScreen(dx, dy);
       this.cameraIntents.push({ type: "pan", dx, dy });
       return;
@@ -279,7 +378,7 @@ export class InputController {
 
     if (this.dragKind === "wall" && this.wallStart !== null) {
       this.dragPath.push({ x: sample.x, y: sample.y });
-      const hit = this.pick.pick(sample.x, sample.y);
+      const hit = this.placementHit(sample);
       const end = { tileX: hitTileX(hit), tileY: hitTileY(hit) };
       this.wallTiles = this.placement.traceWallSegment(this.wallStart, end);
       return;
@@ -293,11 +392,11 @@ export class InputController {
   pointerUp(sample: PointerSample): void {
     this.lastNowMs = sample.timeMs;
     const active = this.pointers.get(sample.pointerId);
+    if (!active) return;
     this.pointers.delete(sample.pointerId);
 
     if (this.dragKind === "camera" && this.touchPointerCount() < 2) {
-      this.dragKind = "none";
-      this.twoFingerMid = null;
+      this.cancelGesture();
       return;
     }
 
@@ -318,7 +417,7 @@ export class InputController {
     }
 
     const start = active?.start ?? { x: sample.x, y: sample.y };
-    const moved = distSq(start, { x: sample.x, y: sample.y }) > 0;
+    const moved = distSq(start, { x: sample.x, y: sample.y }) > (sample.pointerType === "touch" ? 9 : 3) ** 2;
     if (this.dragKind === "select" && moved && this.dragPath.length > 1) {
       this.finishDragSelect();
       this.dragKind = "none";
@@ -344,6 +443,10 @@ export class InputController {
     this.keysDown.add(key);
     if (sample.repeat) return;
 
+    if((key==="q" || key==="e") && !sample.metaKey && !sample.ctrlKey && !sample.altKey){
+      this.queuedRotation+=(key==="q"?-1:1)*Math.PI/4;
+      return;
+    }
     const hotkeys = this.config.pcHotkeys;
     if (matchHotkey(hotkeys.filterAll, sample)) {
       this.filter = "All";
@@ -370,10 +473,12 @@ export class InputController {
       return;
     }
     if (matchHotkey(hotkeys.tacticalPause, sample)) {
+      this.cancelGesture();
       this.pausedMenu = !this.pausedMenu;
       return;
     }
     if (matchHotkey(hotkeys.resetCameraNorth, sample)) {
+      this.queuedRotation=0;
       this.camera.resetNorth();
       this.cameraIntents.push({ type: "resetNorth" });
       return;
@@ -383,7 +488,8 @@ export class InputController {
       return;
     }
     if (matchHotkey(hotkeys.populateGarrison, sample)) {
-      this.issuePopulateSelected();
+      if(this.requestSettlement)this.requestSettlement();
+      else this.issuePopulateSelected();
       return;
     }
 
@@ -424,6 +530,36 @@ export class InputController {
 
   hudAction(action: HudAction): void {
     switch (action.type) {
+      case "cancelGroupPress":
+        this.groupPress=null;
+        break;
+      case "selectType": {
+        const ids=new Set(this.selectedUnits);
+        const matches=this.getWorld().entities.filter(u=>ids.has(u.slot) && u.alive &&
+          u.owner===this.playerId && u.typeId===action.typeId);
+        if(matches.length){
+          this.selectedUnits=matches.map(u=>u.slot);
+          this.selectedBuildings=[];
+          this.selectedSite=null;
+          this.cancelPlacement();
+          this.attackMoveArmed=false;
+          if(matches.length===ids.size){
+            const sx=matches.reduce((n,u)=>n+u.x,0),sy=matches.reduce((n,u)=>n+u.y,0);
+            this.camera.jumpToWorld(sx/matches.length,sy/matches.length);
+          }
+        }
+        break;
+      }
+      case "keepSelection": {
+        const world=this.getWorld();
+        const slots=new Set(this.selectedUnits);
+        this.selectedSite=null;
+        this.cancelPlacement();
+        this.selectedBuildings=[];
+        this.selectedUnits=world.entities.filter(u=>u.owner===this.playerId && u.alive && slots.has(u.slot)
+          && entityPassesFilter(this.registry,u,action.filter)).map(u=>u.slot);
+        break;
+      }
       case "filter":
         this.filter = action.filter;
         break;
@@ -437,7 +573,88 @@ export class InputController {
         this.multiBuild = !this.multiBuild;
         if (!this.multiBuild) this.queuedFoundations = [];
         break;
+      case "focusUnit":
+        this.focusUnit(action.slot);
+        break;
+      case "home": {
+        const world=this.getWorld();
+        const ours=world.buildings.filter(b=>b.alive && b.owner===this.playerId);
+        const home=ours.find(b=>b.typeId==="home_base");
+        // Nomad openings and the loss of the town must not leave the shortcut dead.
+        // Prefer a free builder, then a busy one, then the remaining settlement.
+        if(!home){
+          const survivors=world.entities.filter(u=>u.alive && u.owner===this.playerId);
+          const worker=idleCivilians(this.registry,world)[0] ??
+            survivors.find(u=>isCivilianType(this.registry,u.typeId));
+          const target=worker??(!ours.length?survivors[0]:undefined);
+          if(target){this.focusUnit(target.slot); break;}
+        }
+        const b=home??ours.find(s=>s.typeId==="supply_outpost")??ours[0];
+        if (!b) break;
+        this.observed=null;
+        this.selectedSite=null;
+        this.cancelPlacement();
+        this.attackMoveArmed=false;
+        this.selectedUnits=[];
+        this.selectedBuildings=[b.slot];
+        const offset=home?2.7:1;
+        this.camera.jumpToWorld(b.tileX+offset,b.tileY+offset);
+        break;
+      }
+      case "deliver":
+        this.issueDelivery();
+        break;
+      case "populate":
+        this.issuePopulateSelected();
+        break;
+      case "locate": {
+        this.observed=null;
+        const world=this.getWorld();
+        const base=world.buildings.find(b=>b.owner===this.playerId && b.alive && b.typeId==="home_base");
+        const origin=base?{x:base.tileX+2,y:base.tileY+2}:this.camera.getLookAt();
+        const distance=(x:number,y:number)=>(x-origin.x)**2+(y-origin.y)**2;
+        // Start nearest the Hearth and cycle through known *visible* deposits.
+        // Looking never sends a worker, buys a unit or changes the rally point.
+        const nearby=world.resources.filter(r=>r.alive && r.remaining>0 && r.resourceId===action.resourceId)
+          .sort((a,b)=>distance(a.tileX+.5,a.tileY+.5)-distance(b.tileX+.5,b.tileY+.5)||a.slot-b.slot);
+        // Offer the nearest berry patch, herd and hunt before visiting each
+        // individual sheep. All deposits remain in the cycle.
+        const sources=action.resourceId==="food"?cycleFood(nearby):nearby;
+        const index=sources.findIndex(r=>r.slot===this.selectedSite);
+        const site=sources[index+1]??sources[0];
+        this.selectedSite=site?.slot??null;
+        if(site) this.camera.jumpToWorld(site.tileX+.5,site.tileY+.5);
+        break;
+      }
+      case "dismissSite":
+        this.observed=null;
+        this.selectedSite=null;
+        break;
+      case "staff": {
+        const world=this.getWorld();
+        const b=world.buildings.find(b=>b.slot===action.buildingSlot && b.alive && b.owner===this.playerId);
+        const info=world.report?.workshops[action.buildingSlot];
+        if(b && this.selectedBuildings[0]===b.slot && info?.ready && info.occupants<(info.capacity??0) &&
+            idleCivilians(this.registry,world).some(u=>u.slot===action.entitySlot)){
+          this.emitPopulate([action.entitySlot],b.slot);
+        }
+        break;
+      }
+      case "assignIdle": {
+        const world=this.getWorld();
+        const target=world.resources.find(r=>r.slot===action.siteId && r.alive);
+        if (!target) break;
+        const distance=(x:number,y:number)=>(x-target.tileX-.5)**2+(y-target.tileY-.5)**2;
+        const idle=idleCivilians(this.registry,world).sort((a,b)=>distance(a.x,a.y)-distance(b.x,b.y))[0];
+        if (idle) this.emit({type:"gather",tick:world.tick,playerId:this.playerId,entityIds:[idle.slot],siteId:target.slot});
+        break;
+      }
       case "cancelDeselect":
+        this.observed=null;
+        this.selectedSite=null;
+        this.commandPanelForced=false;
+        this.cancelPlacement();
+        this.attackMoveArmed=false;
         this.selectedUnits = [];
         this.selectedBuildings = [];
         this.showCancelDeselect = false;
@@ -479,6 +696,14 @@ export class InputController {
       case "train":
         this.emitTrain(action.unitId);
         break;
+      case "cancelLast": {
+        const buildingSlot = this.selectedBuildings[0];
+        if (buildingSlot !== undefined && action.expectedLength > 0) {
+          this.emit({ type: "cancelLast", tick: this.getWorld().tick, playerId: this.playerId,
+            buildingSlot, expectedLength: action.expectedLength });
+        }
+        break;
+      }
       case "research":
         this.emitResearch(action.techId);
         break;
@@ -488,11 +713,18 @@ export class InputController {
       case "stop":
         this.emitStop();
         break;
+      case "stance":
+        if(this.selectedUnits.length) this.emit({
+          type:"stance",tick:this.getWorld().tick, playerId:this.playerId,
+          stance:action.stance,entityIds:[...this.selectedUnits],
+        });
+        break;
       case "hold":
         this.emitHold();
         break;
       case "pauseMenu":
-        this.pausedMenu = !this.pausedMenu;
+        this.cancelGesture();
+      this.pausedMenu = !this.pausedMenu;
         break;
       case "minimapTap":
         this.jumpMinimap(action.nx, action.ny);
@@ -511,7 +743,34 @@ export class InputController {
     this.dragKind = "minimap";
   }
 
+  private rallyToDeposit(siteId:number): boolean {
+    const world=this.getWorld();
+    const site=world.resources.find(s=>s.alive && s.slot===siteId);
+    if(!site || [10,11,13].includes(site.siteKind??0)) return false;
+    const homes=world.buildings.filter(b=>b.owner===this.playerId && b.alive && b.typeId==="home_base" &&
+      this.selectedBuildings.includes(b.slot));
+    for (const home of homes) {
+      this.emit({
+        type:"rally", tick:world.tick, playerId:this.playerId, buildingSlot:home.slot,
+        x:toFixed(site.tileX+.5), y:toFixed(site.tileY+.5),
+      });
+    }
+    return homes.length>0;
+  }
+
   private handleTap(sample: PointerSample): void {
+    this.selectedSite=null;
+    if (!this.attackMoveArmed) {
+      const target=this.pick.pick(sample.x,sample.y);
+      if (target.kind==="resource") {
+        this.selectedSite=target.slot;
+        if (!this.selectedUnits.length) {
+          if(this.rallyToDeposit(target.slot)) return;
+          this.selectedBuildings=[];
+          return;
+        }
+      }
+    }
     if (sample.pointerType === "mouse" && sample.button === 2) {
       this.handleContext(sample, false);
       return;
@@ -571,6 +830,9 @@ export class InputController {
     if (entity.owner !== this.playerId) {
       if (this.selectedUnits.length > 0) {
         this.emitAttack(slot, "unit");
+      } else {
+        this.selectedBuildings=[];
+        this.observed={kind:"unit",slot,owner:entity.owner,typeId:entity.typeId};
       }
       return;
     }
@@ -606,6 +868,10 @@ export class InputController {
     if (building === undefined) return;
     if (building.owner !== this.playerId) {
       if (this.selectedUnits.length > 0) this.emitAttack(slot, "building");
+      else {
+        this.selectedBuildings=[];
+        this.observed={kind:"building",slot,owner:building.owner,typeId:building.typeId};
+      }
       return;
     }
     if (this.selectedUnits.length > 0) {
@@ -615,7 +881,15 @@ export class InputController {
           this.emitRepair(civilians, slot);
           return;
         }
-        if (isPopulateBuilding(this.registry, building.typeId)) {
+        const site = this.productionSite(building);
+        if (site!==undefined) {
+          this.selectedSite=site;
+          this.emit({type:"gather",tick:world.tick,playerId:this.playerId,entityIds:civilians,siteId:site});
+          return;
+        }
+        // In single player a tap opens production. Only an explicit,
+        // confirmed Populate command assigns a permanent resident.
+        if (!world.report && isPopulateBuilding(this.registry, building.typeId)) {
           this.emitPopulate(civilians, slot);
           return;
         }
@@ -627,6 +901,13 @@ export class InputController {
       this.selectedBuildings = [slot];
       this.selectedUnits = [];
     }
+  }
+
+  private productionSite(building:{typeId:string;tileX:number;tileY:number}):number|undefined {
+    const kind=building.typeId==="farm_plot"?8:building.typeId==="water_well"?9:0;
+    if (!kind) return;
+    return this.getWorld().resources.find(r=>r.alive && r.siteKind===kind &&
+        r.tileX>=building.tileX && r.tileX<building.tileX+2 && r.tileY>=building.tileY && r.tileY<building.tileY+2)?.slot;
   }
 
   private handleContext(sample: PointerSample, fromTouch: boolean): void {
@@ -669,8 +950,26 @@ export class InputController {
           this.emitRepair(civilians, building.slot);
           return;
         }
-        if (civilians.length > 0 && isPopulateBuilding(this.registry, building.typeId)) {
-          this.emitPopulate(civilians, building.slot);
+        const site=this.productionSite(building);
+        if (civilians.length && site!==undefined) {
+          this.selectedSite=site;
+          this.emit({type:"gather",tick:world.tick,playerId:this.playerId,entityIds:civilians,siteId:site});
+          return;
+        }
+        if (civilians.length > 0 && (isPopulateBuilding(this.registry, building.typeId) ||
+            (world.report && building.typeId==="supply_outpost"))) {
+          if(!world.report) {
+            this.emitPopulate(civilians, building.slot);
+            return;
+          }
+          // Right-clicking a friendly roof must never consume the workforce.
+          // An empty-handed group may be moving onto the ground behind a roof.
+          const carrying=world.entities.some(e=>civilians.includes(e.slot) && (e.carryAmount??0)>0);
+          if(carrying)this.issueDelivery(building.slot);
+          else {
+            const ground=this.pick.ground?.(sample.x,sample.y);
+            if(ground?.kind==="ground")this.emitMove(ground.x,ground.y);
+          }
           return;
         }
       }
@@ -705,6 +1004,7 @@ export class InputController {
         selected.push(entity.slot);
       }
     }
+    this.selectedSite=null;
     this.selectedUnits = selected;
     this.selectedBuildings = [];
   }
@@ -724,6 +1024,7 @@ export class InputController {
       const inside = useLasso ? pointInPolygon(screen, this.dragPath) : pointInRect(screen, rect);
       if (inside) selected.push(entity.slot);
     }
+    this.selectedSite=null;
     this.selectedUnits = selected;
     this.selectedBuildings = [];
     this.showCancelDeselect = false;
@@ -777,7 +1078,10 @@ export class InputController {
   private selectGroup(slot: number): void {
     const index = slot - 1;
     const group = this.groups[index];
-    if (group === undefined) return;
+    if (!group?.length) return;
+    this.cancelPlacement();
+    this.selectedSite=null;
+    this.attackMoveArmed=false;
     this.selectedUnits = [...group];
     this.selectedBuildings = [];
     this.showCancelDeselect = false;
@@ -806,10 +1110,28 @@ export class InputController {
     this.selectGroup(slot);
   }
 
+  private focusUnit(slot:number):void {
+    const unit=this.getWorld().entities.find(u=>u.slot===slot && u.owner===this.playerId && u.alive);
+    if(!unit) return;
+    this.cancelPlacement();
+    this.observed=null;
+    this.selectedSite=null;
+    this.attackMoveArmed=false;
+    this.selectedBuildings=[];
+    this.selectedUnits=[slot];
+    this.showCancelDeselect=false;
+    this.camera.jumpToWorld(unit.x,unit.y);
+    this.cameraIntents.push({type:"jump",x:unit.x,y:unit.y});
+  }
+
   private cycleIdle(kind: "civ" | "mil"): void {
     const world = this.getWorld();
     const list = kind === "civ" ? idleCivilians(this.registry, world) : idleMilitary(this.registry, world);
     if (list.length === 0) return;
+    this.cancelPlacement();
+    this.attackMoveArmed=false;
+    this.observed=null;
+    this.selectedSite=null;
     if (this.multiSelectIdle && this.config.multiSelectToggle) {
       this.selectedUnits = list.map((e) => e.slot);
       this.selectedBuildings = [];
@@ -857,20 +1179,33 @@ export class InputController {
       return;
     }
     this.placingBuildingId = buildingId;
+    this.placementError="";
+    this.lastMouse=null;
     this.wallStart = null;
     this.wallTiles = [];
+  }
+
+  private problem(f:QueuedFoundation, previous:readonly QueuedFoundation[],world:InputWorldView):string {
+    if(this.placement.problem) return this.placement.problem(f,previous,world);
+    return this.placement.validateBuildingPlacement(f.buildingId,f.tileX,f.tileY,world) ? "" : "Blocked · choose a clear site";
   }
 
   private finishStandardOrMultiPlace(sample: PointerSample): void {
     const buildingId = this.placingBuildingId;
     if (buildingId === null) return;
-    const hit = this.pick.pick(sample.x, sample.y);
+    const hit = this.placementHit(sample);
     const tileX = hitTileX(hit);
     const tileY = hitTileY(hit);
     const world = this.getWorld();
-    if (!this.placement.validateBuildingPlacement(buildingId, tileX, tileY, world)) return;
+    const problem=this.problem({buildingId,tileX,tileY},this.queuedFoundations,world);
+    if (problem) {
+      this.placementError=problem;
+      this.lastMouse={x:sample.x,y:sample.y};
+      return;
+    }
     if (this.multiBuild) {
       this.queuedFoundations = [...this.queuedFoundations, { buildingId, tileX, tileY }];
+      this.lastMouse=null;
       return;
     }
     this.emitBuild(buildingId, tileX, tileY);
@@ -881,26 +1216,38 @@ export class InputController {
     const buildingId = this.placingBuildingId;
     if (buildingId === null) return;
     const world = this.getWorld();
+    const line:QueuedFoundation[]=[];
+    const plan=[...this.queuedFoundations];
+    let lastIssue="";
     for (const tile of this.wallTiles) {
-      if (!this.placement.validateBuildingPlacement(buildingId, tile.tileX, tile.tileY, world)) continue;
-      if (this.multiBuild) {
-        this.queuedFoundations = [
-          ...this.queuedFoundations,
-          { buildingId, tileX: tile.tileX, tileY: tile.tileY },
-        ];
-      } else {
-        this.emitBuild(buildingId, tile.tileX, tile.tileY);
-      }
+      const proposed={buildingId,...tile};
+      const issue=this.problem(proposed,plan,world);
+      if(issue) {lastIssue=issue;continue;}
+      line.push(proposed);
+      plan.push(proposed);
     }
-    this.wallStart = null;
-    this.wallTiles = [];
-    if (!this.multiBuild) this.placingBuildingId = null;
+    this.wallStart=null;
+    this.wallTiles=[];
+    this.lastMouse=null;
+    if(!line.length) { this.placementError=lastIssue; return; }
+    if(this.multiBuild) {
+      this.queuedFoundations=plan;
+    } else {
+      for(const f of line) this.emitBuild(f.buildingId,f.tileX,f.tileY);
+      this.placingBuildingId=null;
+    }
   }
 
   private confirmMultiBuild(): void {
-    for (const foundation of this.queuedFoundations) {
-      this.emitBuild(foundation.buildingId, foundation.tileX, foundation.tileY);
+    const world=this.getWorld();
+    if(!this.queuedFoundations.length) return;
+    const ready:QueuedFoundation[]=[];
+    for(const f of this.queuedFoundations) {
+      const problem=this.problem(f,ready,world);
+      if(problem) {this.placementError=problem;return;}
+      ready.push(f);
     }
+    for (const f of ready) this.emitBuild(f.buildingId, f.tileX, f.tileY);
     this.queuedFoundations = [];
     this.placingBuildingId = null;
     this.multiBuild = false;
@@ -914,20 +1261,31 @@ export class InputController {
     this.multiBuild = false;
   }
 
+  private placementHit(point:ScreenPoint):PickHit {
+    return this.pick.ground?.(point.x,point.y)??this.pick.pick(point.x,point.y);
+  }
+
   private currentPlacementPreview(): PlacementPreview | null {
     const buildingId = this.placingBuildingId;
     if (buildingId === null) return null;
     const world = this.getWorld();
-    const tiles = this.wallTiles.length > 0 ? this.wallTiles : this.queuedFoundations.map((f) => ({ tileX: f.tileX, tileY: f.tileY }));
-    const def = this.registry.buildingsById.get(buildingId);
-    const count = Math.max(tiles.length, 1);
-    return {
-      buildingId,
-      tiles,
-      valid: tiles.map((t) => this.placement.validateBuildingPlacement(buildingId, t.tileX, t.tileY, world)),
-      stoneCost: (def?.cost.stone ?? 0) * count,
-      woodCost: (def?.cost.wood ?? 0) * count,
-    };
+    const tiles=[...this.queuedFoundations,...this.wallTiles.map(t=>({...t,buildingId}))];
+    if (!this.wallTiles.length && this.lastMouse && this.pick.ground) {
+      const hover=this.placementHit(this.lastMouse);
+      tiles.push({buildingId,tileX:hitTileX(hover),tileY:hitTileY(hover)});
+    }
+    const total:Record<string,number>={};
+    const planned:QueuedFoundation[]=[];
+    const valid=tiles.map(t=>{
+      if(this.problem(t,planned,world)) return false;
+      planned.push(t);
+      const cost=this.registry.buildingsById.get(t.buildingId)?.cost;
+      if(!cost)return false;
+      for(const [key,n] of Object.entries(cost)) total[key]=(total[key]??0)+n;
+      return true;
+    });
+    if(!planned.length) Object.assign(total,this.registry.buildingsById.get(buildingId)?.cost);
+    return {buildingId,tiles,valid,total,stoneCost:total.stone??0,woodCost:total.wood??0};
   }
 
   private activateCommandSlot(index: number): void {
@@ -936,7 +1294,7 @@ export class InputController {
       const building = world.buildings.find((b) => b.slot === this.selectedBuildings[0]);
       if (building === undefined) return;
       const trainable = this.registry.units.filter(
-        (u) => u.building_id === building.typeId && u.age <= world.age,
+        (u) => u.building_id === building.typeId && u.age <= world.age && !(world.sovereign && u.upgrade_line==="hero_warrior"),
       );
       const unit = trainable[index];
       if (unit !== undefined) {
@@ -951,19 +1309,49 @@ export class InputController {
       return;
     }
     if (selectedCivilians(this.registry, world, this.selectedUnits).length > 0) {
-      const buildable = this.registry.buildings.filter((b) => b.age <= world.age && b.id !== "home_base");
+      const hasHearth=world.buildings.some(b=>b.owner===this.playerId && b.alive && b.typeId==="home_base");
+      const buildable = this.registry.buildings.filter((b) => b.age <= world.age && (!hasHearth || b.id !== "home_base"));
       const building = buildable[index];
       if (building !== undefined) this.beginPlacement(building.id);
     }
+  }
+
+  private issueDelivery(only?:number):void {
+    const world=this.getWorld();
+    const selected=new Set(selectedCivilians(this.registry,world,this.selectedUnits));
+    const trips=new Map<number,number[]>();
+    for(const u of world.entities) {
+      if(!selected.has(u.slot) || (u.carryAmount??0)<1)continue;
+      const resource=this.registry.resources.types[u.carryResource??-1]?.id;
+      let best=Infinity,chosen=-1;
+      for(const b of world.buildings){
+        if(!b.alive || b.owner!==this.playerId || (only!==undefined && b.slot!==only) ||
+          world.report?.workshops[b.slot]?.ready===false)continue;
+        if(b.typeId!=="home_base" && b.typeId!=="supply_outpost" &&
+           !(resource==="food" && b.typeId==="granary_silo") &&
+           !(resource==="wood" && b.typeId==="timber_yard"))continue;
+        const def=this.registry.buildingsById.get(b.typeId);
+        const size=def?.footprint.split("x").map(Number);
+        const d=Math.hypot(u.x-b.tileX-(size?.[0]??2)/2,u.y-b.tileY-(size?.[1]??2)/2);
+        if(d<best){ best=d;chosen=b.slot; }
+      }
+      if(chosen<0)continue;
+      const group=trips.get(chosen)??[];
+      group.push(u.slot);
+      trips.set(chosen,group);
+    }
+    for(const [buildingSlot,entityIds] of trips)this.emit({
+      type:"deliver",tick:world.tick,playerId:this.playerId,buildingSlot,entityIds,
+    });
   }
 
   private issuePopulateSelected(): void {
     const world = this.getWorld();
     const civilians = selectedCivilians(this.registry, world, this.selectedUnits);
     if (civilians.length === 0) return;
-    const target = world.buildings.find(
-      (b) => b.alive && b.owner === this.playerId && isPopulateBuilding(this.registry, b.typeId),
-    );
+    const eligible=world.buildings.filter(b=>b.alive && b.owner===this.playerId &&
+      isPopulateBuilding(this.registry,b.typeId) && world.report?.workshops[b.slot]?.ready!==false);
+    const target=eligible.find(b=>b.typeId==="home_base")??eligible[0];
     if (target === undefined) return;
     this.emitPopulate(civilians, target.slot);
   }
@@ -1089,9 +1477,10 @@ export class InputController {
   }
 
   private emitAgeUp(): void {
-    const slot = this.selectedBuildings[0];
-    if (slot === undefined) return;
     const world = this.getWorld();
+    if (world.age >= (world.endAge??18)) return;
+    const slot = world.buildings.find(b=>b.typeId==="home_base" && b.alive && b.owner===this.playerId)?.slot;
+    if (slot === undefined) return;
     this.emit({
       type: "ageUp",
       tick: world.tick,
@@ -1122,6 +1511,9 @@ export class InputController {
     if (a === undefined || b === undefined) return;
     this.pinchStartDist = Math.max(distanceSafe(a, b), 1);
     this.pinchStartZoom = this.camera.getZoomTiles();
+    this.pinchAngle=Math.atan2(b.y-a.y,b.x-a.x);
+    this.twisting=false;
+    this.queuedRotation=0;
     this.twoFingerMid = midpoint(a, b);
   }
 
@@ -1140,6 +1532,16 @@ export class InputController {
     }
     this.twoFingerMid = mid;
     const dist = Math.max(distanceSafe(a, b), 1);
+    // A dead zone keeps ordinary two-finger panning and pinching level.
+    // Normalize across the +/- pi boundary, including near-vertical drags.
+    const angle=Math.atan2(b.y-a.y,b.x-a.x);
+    const delta=Math.atan2(Math.sin(angle-this.pinchAngle),Math.cos(angle-this.pinchAngle));
+    if(dist<72 || this.pinchStartDist<72) this.pinchAngle=angle;
+    else if(this.twisting || Math.abs(delta)>.29){
+      if(this.twisting)this.camera.rotateBy(delta);
+      this.twisting=true;
+      this.pinchAngle=angle;
+    }
     const next = clampZoomTiles(this.pinchStartZoom * (this.pinchStartDist / dist), this.config);
     this.camera.setZoomTiles(next);
     this.cameraIntents.push({ type: "zoom", tiles: next });
@@ -1153,16 +1555,18 @@ export class InputController {
     return pts;
   }
 
-  private applyEdgeScroll(): void {
-    if (this.lastPointer === null) return;
+  private applyEdgeScroll(elapsedMs:number):void {
+    if(!this.lastPointer && !this.keysDown.size) return;
     const view = this.pick.viewport();
-    const edge = Math.max(1, Math.round(view.width / this.config.zoomMaxTiles));
-    let dx = 0;
-    let dy = 0;
-    if (this.lastPointer.x <= edge) dx = edge;
-    if (this.lastPointer.x >= view.width - edge) dx = -edge;
-    if (this.lastPointer.y <= edge) dy = edge;
-    if (this.lastPointer.y >= view.height - edge) dy = -edge;
+    const edge=view.width*.56*Math.min(50,elapsedMs)/1000;
+    let dx=0,dy=0;
+    const p=this.lastPointer;
+    if(p){
+      if(p.x<=8) dx=edge;
+      if(p.x>=view.width-8) dx=-edge;
+      if(p.y<=8) dy=edge;
+      if(p.y>=view.height-8) dy=-edge;
+    }
     const panKeys = this.keysDown;
     if (panKeys.has("w") || panKeys.has("arrowup")) dy = edge;
     if (panKeys.has("s") && this.selectedUnits.length === 0) dy = -edge;
@@ -1255,4 +1659,24 @@ function hitWorldY(hit: PickHit): number {
 
 function distanceSafe(a: ScreenPoint, b: ScreenPoint): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+export function cycleFood<T extends {siteKind?:number}>(nearby:T[]):T[]{
+  const groups=new Map<number,T[]>();
+  for(const entry of nearby){
+    const type=entry.siteKind===13?11:entry.siteKind??0;
+    let group=groups.get(type);
+    if(!group) groups.set(type,group=[]);
+    group.push(entry);
+  }
+  const sources:T[]=[];
+  const priority=[6,10,11,8];
+  const order=[...priority,...[...groups.keys()].filter(kind=>!priority.includes(kind))];
+  for(let i=0;sources.length<nearby.length;i++){
+    for(const kind of order){
+      const site=groups.get(kind)?.[i];
+      if(site) sources.push(site);
+    }
+  }
+  return sources;
 }

@@ -5,7 +5,7 @@
 
 import * as THREE from "three";
 
-export type ParticleKind = "fire" | "smoke" | "dust" | "spark" | "blood" | "ember";
+export type ParticleKind = "fire" | "smoke" | "dust" | "spark" | "blood" | "ember" | "heal" | "splinter";
 
 interface Particle {
   alive: boolean;
@@ -32,6 +32,8 @@ const STYLE: Record<ParticleKind, ParticleStyle> = {
   dust: { color: [0.31, 0.21, 0.115], opacity: 0.21, size: 0.28, life: 0.36 },
   spark: { color: [1.5, 0.86, 0.32], opacity: 1, size: 0.125, life: 0.24 },
   blood: { color: [0.27, 0.045, 0.02], opacity: 0.5, size: 0.105, life: 0.24 },
+  heal: { color:[.32,1,.48], opacity:.88,size:.115,life:.84 },
+  splinter: {color:[.69,.363,.16], opacity:.87,size:.105,life:.38},
   ember: { color: [1, 0.62, 0.18], opacity: 0.9, size: 0.18, life: 0.7 },
 };
 
@@ -122,7 +124,10 @@ export class ParticlePool {
         p.vx *= 0.4;
         p.vz *= 0.4;
         p.vy = 0.12;
-      } else if (kind === "spark") {
+      } else if (kind === "heal") {
+        p.vy=.80+Math.random()*.38;
+        p.vx*=.37; p.vz*=.37;
+      } else if (kind === "spark" || kind==="splinter") {
         p.vx *= 2.8;
         p.vz *= 2.8;
         p.vy *= 2;
@@ -147,7 +152,7 @@ export class ParticlePool {
       p.y += p.vy * clamped;
       p.z += p.vz * clamped;
       if (p.kind === "smoke") p.vy += 0.08 * clamped;
-      else p.vy -= 0.35 * clamped;
+      else p.vy -= (p.kind==="splinter"?4.9:0.35) * clamped;
       const style = STYLE[p.kind];
       const fade = p.life / style.life;
       const size = style.size * (p.kind === "smoke" ? 1.4 - fade * 0.4 : 0.45 + fade * 0.55);

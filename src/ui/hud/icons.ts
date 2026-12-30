@@ -42,7 +42,28 @@ export function createAgeEmblem(doc: Document): SVGSVGElement {
   ]);
 }
 
-export function createPortrait(doc: Document, typeId: string, title: string): SVGSVGElement {
+const likenesses: Record<string, string> = {
+  civilian: "civilian", civilian_f: "civilian_f", clubman: "clubman", trail_scout: "scout",
+  rock_slinger: "slinger", hearth_shaman: "shaman", hero_a1: "scorpion", spiked_ram_cart: "spiked_ram_cart",
+  dwelling: "dwelling", supply_outpost: "supply_outpost", home_base: "home_base",
+  granary_silo: "granary_silo", farm_plot: "farm_plot", palisade_wall: "palisade_wall",
+  sling_grounds: "sling_grounds", war_camp: "war_camp", cartwright_pit: "cartwright_pit",
+  timber_yard: "timber_yard", sanctuary: "sanctuary",
+};
+
+function likeness(doc: Document, file: string): SVGElement {
+  return svgEl(doc, "image", {
+    x: "0", y: "0", width: "64", height: "64",
+    href: import.meta.env.BASE_URL + "assets/age1/portraits/" + file + ".webp",
+  });
+}
+
+export function createPortrait(doc: Document, typeId: string, title: string, slot?: number): SVGSVGElement {
+  const file = likenesses[typeId === "civilian" && ((slot ?? 0) & 1) ? "civilian_f" : typeId];
+  if (file) return wrap(doc, title, 72, [
+    svgEl(doc, "rect", { x: "1", y: "1", width: "62", height: "62", rx: "5", fill: "#21190e", stroke: "#bf9757", "stroke-width": "1.5" }),
+    likeness(doc,file),
+  ]);
   const military = /club|spear|sling|bow|scout|hunter|ram|hero|shaman/i.test(typeId);
   const fur = military ? "#6a4a32" : "#8a6a42";
   const band = military ? "#8a3b22" : "#2f6bff";
@@ -71,9 +92,37 @@ export function createPortrait(doc: Document, typeId: string, title: string): SV
 type DrawFn = (doc: Document) => SVGElement[];
 
 const COMMAND_DRAW: Record<string, DrawFn> = {
+  tech_a1_util: (doc) => [
+    svgEl(doc, "path", { d:"M24 7H40V19C57 24 55 42 43 56H21C9 42 7 24 24 19Z", fill:"#c76f44",stroke:"#ffd692","stroke-width":"3" }),
+    svgEl(doc, "path", { d:"M14 30L23 38 32 30 41 38 50 30M19 11H45M19 46H45", stroke:"#f9d99e","stroke-width":"4",fill:"none" }),
+  ],
+  tech_a1_mil: (doc) => [
+    ...[5, 23, 41].map((x,i)=>svgEl(doc, "path", { d:"M0 50V16L8 0 16 16V50L8 54Z", transform:"translate("+x+" "+(i===1?2:8)+")",fill:"#b37642",stroke:"#ebc88e","stroke-width":"2" })),
+    svgEl(doc,"path",{d:"M4 35L58 29M5 42L59 36",stroke:"#5f3921","stroke-width":"5"}),
+  ],
+  tech_a1_eco: (doc) => [
+    svgEl(doc, "path", { d:"M7 56L42 15",stroke:"#c28c54","stroke-width":"9" }),
+    svgEl(doc, "path", { d:"M20 17L54 6 46 37 37 27 30 29Z",fill:"#aab6bd",stroke:"#fff2d6","stroke-width":"2" }),
+    svgEl(doc, "path", { d:"M56 34Q38 31 44 47Q28 39 35 56Q54 59 56 34",fill:"#d69135",stroke:"#ffe780","stroke-width":"2" }),
+  ],
+  tech_timber_axes: (doc) => [
+    svgEl(doc,"path",{d:"M14 57L39 7",stroke:"#ce8652","stroke-width":"8"}),
+    svgEl(doc,"path",{d:"M21 5L57 15 54 30 44 39 16 17Z",fill:"#94a4ae",stroke:"#ffe6bd","stroke-width":"2"}),
+    svgEl(doc,"path",{d:"M57 15Q52 32 44 39",stroke:"#fff2df","stroke-width":"5",fill:"none"}),
+    svgEl(doc,"path",{d:"M23 27L34 31M26 21L37 25",stroke:"#ecc17b","stroke-width":"3"}),
+  ],
+  cancelLast: (doc) => [
+    svgEl(doc, "circle", {cx:"32",cy:"32",r:"24",fill:"#713326",stroke:"#d29a65","stroke-width":"3"}),
+    svgEl(doc, "path", {d:"M21 21l22 22m0-22L21 43",stroke:"#ffe5bf","stroke-width":"7","stroke-linecap":"round"}),
+  ],
   stop: (doc) => [
     svgEl(doc, "rect", { x: "16", y: "16", width: "32", height: "32", rx: "3", fill: "#c94a38" }),
     svgEl(doc, "rect", { x: "20", y: "20", width: "24", height: "24", rx: "2", fill: "#8a2a22" }),
+  ],
+  guard: (doc) => [
+    svgEl(doc,"path",{d:"M9 10L32 5l23 5v22Q53 49 32 59 11 49 9 32Z",fill:"#2d538a",stroke:"#e6c381","stroke-width":"4"}),
+    svgEl(doc,"path",{d:"M32 9v46M12 27h39",stroke:"#e6c381","stroke-width":"4"}),
+    svgEl(doc,"circle",{cx:"32",cy:"27",r:"7",stroke:"#63361a","stroke-width":"2",fill:"#fcd38b"}),
   ],
   hold: (doc) => [
     svgEl(doc, "path", { d: "M32 10 L50 18 V34 C50 46 32 54 32 54 C32 54 14 46 14 34 V18 Z", fill: "#c4a46a" }),
@@ -184,6 +233,8 @@ function fallback(doc: Document): SVGElement[] {
 }
 
 export function createCommandIcon(doc: Document, id: string, title: string): SVGSVGElement {
+  const file = likenesses[id];
+  if (file) return wrap(doc, title, 32, [likeness(doc,file)]);
   const draw = COMMAND_DRAW[id] ?? fallback;
   return wrap(doc, title, 28, draw(doc));
 }

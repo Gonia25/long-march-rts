@@ -25,6 +25,7 @@ import type { AIDifficulty } from "./ai/types";
 import { enqueueCommand, type SimWorld } from "./worldState";
 import { stepPathing } from "./pathing/index";
 import { stepAttackMove } from "./systems/attackMove";
+import { discardDestroyedQueues } from "./systems/casualties";
 import { stepCombat } from "./systems/combat";
 import { stepStealthAndFog } from "./systems/stealth";
 import { stepGather } from "./systems/gather";
@@ -38,7 +39,7 @@ import { stepWonders } from "./systems/wonders";
 import { processTributeCommands, stepLobbyMatchRules } from "./serialization/matchRules";
 import { stepFutureEra } from "./systems/futureTech";
 import { syncSessionQueuesToMatch, type EconomySession } from "./world/session";
-import { attachAntiquity, markEconomyAttached, stepMorale, syncResearchedFromSets } from "./systems/morale";
+import { attachAntiquity, markEconomyAttached, stepMorale } from "./systems/morale";
 import { stepHeroes } from "./systems/heroes";
 import { stepMercenaries } from "./systems/mercenaries";
 import { tryGetCombatPathing } from "./pathing/session";
@@ -85,19 +86,20 @@ export function issueAiCommands(
 export function stepMatch(session: EconomySession, options: StepMatchOptions): void {
   if (tryGetCombatPathing(session.world) !== undefined) {
     attachAntiquity(session.world, session.registry);
-    markEconomyAttached(session.world);
+    markEconomyAttached(session.world, session.researched);
   }
   issueAiCommands(session.world, options.aiMode, options.difficulty ?? "normal");
   processTributeCommands(session);
   stepGather(session);
-  stepProduction(session);
+  // Standalone systems persist their own queues. In a combined step we
+  // serialize once after all production, research and casualty updates.
+  stepProduction(session, false);
   if (tryGetCombatPathing(session.world) !== undefined) stepMercenaries(session.world);
-  stepTech(session);
-  stepAgeUp(session);
+  stepTech(session, false);
+  stepAgeUp(session, false);
   bindModernSim(session);
   stepPowerGrid(session);
   if (tryGetCombatPathing(session.world) !== undefined) {
-    syncResearchedFromSets(session.world, session.researched);
     stepMorale(session.world);
   }
   stepAttackMove(session.world);
@@ -113,6 +115,7 @@ export function stepMatch(session: EconomySession, options: StepMatchOptions): v
     stepHeroes(session.world);
     stepMercenaries(session.world);
   }
+  discardDestroyedQueues(session);
   stepVictory(session);
   stepLobbyMatchRules(session);
   syncSessionQueuesToMatch(session);

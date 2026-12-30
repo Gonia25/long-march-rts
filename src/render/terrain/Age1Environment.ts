@@ -9,6 +9,7 @@ import type { GraphicsQualityPreset, LodConfig, LodTier, RenderCatalog, RenderSn
 import { buildAge1PropLayout, type Age1PropLayout, type PropBuilding } from "../age1/props/layout";
 import { CanopyCover, canopyKit, canopyMaterials, loadCanopyAtlas } from "./canopy";
 import { paintUndergrowth, plantKit, plantMaterial, type GroundPlant } from "./undergrowth";
+import { FellingLayer } from "./felling";
 import { ScatterWindow } from "./scatterWindow";
 import { buildAge1EnvironmentLayout } from "./envLayout";
 import {
@@ -28,6 +29,7 @@ import {
 } from "./foliage";
 import { loadLeafyTreeKit, loadOakTreeKit, loadPineTreeKit, loadStumpKit, buildStumpKit } from "./gltfFoliage";
 import { bakeGroundContact } from "./groundContact";
+import { lightGround } from "./lightGround";
 import { buildSplatMaps } from "./splatMap";
 import { bindSplatTextures, createTerrainMaterial, type TerrainMaterialHandles } from "./terrainMaterial";
 import { disposeTextureSet, loadTerrainTextures, makeDataTexture, type TerrainTextureSet } from "./textures";
@@ -54,6 +56,8 @@ function envLod(tier: LodTier, zoomTiles: number, lod: LodConfig): EnvLod {
 
 export class Age1Environment {
   readonly group = new THREE.Group();
+  private readonly felling=new FellingLayer(this.group);
+  onTimberImpact?: (x:number,z:number)=>void;
 
   private mapWidth: number;
   private mapHeight: number;
@@ -66,6 +70,14 @@ export class Age1Environment {
   private splat1: THREE.DataTexture | null = null;
   private heightTex: THREE.DataTexture | null = null;
   private mapView: TerrainMapView | null = null;
+  private propLayout?:Age1PropLayout;
+
+  setPropLayout(layout?:Age1PropLayout):void {
+    if(!layout || layout===this.propLayout)return;
+    this.propLayout=layout;
+    if(this.ground)this.ground.props=layout;
+    this.markWorldDirty(false);
+  }
   private rebuildPending = false;
   private ground: { maps: SplatMaps; ambient: Uint8Array; props: Age1PropLayout } | null = null;
   private buildings: Structure[] = [];
@@ -107,6 +119,7 @@ export class Age1Environment {
   }
 
   setMapView(view: TerrainMapView): void {
+    this.depleted=[];
     this.mapView = {
       width: view.width,
       height: view.height,
@@ -117,6 +130,28 @@ export class Age1Environment {
     this.mapWidth = view.width;
     this.mapHeight = view.height;
     this.markWorldDirty(true);
+  }
+
+  updateTiles(changes: readonly number[],known?:Uint8Array): void {
+    const view=this.mapView;
+    if (!view) return;
+    let chopped=false;
+    for (let k=0;k<changes.length;k+=3) {
+      const i=changes[k]!;
+      if (view.tiles[i]===3 && changes[k+1]!==3) {
+        const tileX=i%view.width,tileY=Math.floor(i/view.width);
+        if(known?.[i]===2 && this.canopy) {
+          for(const batch of this.batches) {
+            if(batch.itemsKey.endsWith("Trees") && this.felling.start(batch.mesh,tileX,tileY))break;
+          }
+        }
+        this.depleted.push({tileX,tileY});
+        chopped=true;
+      }
+      view.tiles[i]=changes[k+1]!;
+      view.occupied[i]=changes[k+2]!;
+    }
+    if (chopped) this.markWorldDirty(false);
   }
 
   setDressingStamps(stamps: readonly BuildingStamp[]): void {
@@ -148,13 +183,6 @@ export class Age1Environment {
         footprintH: def?.footprintH ?? 1,
       });
     }
-    const nextDepleted: DepletedWoodSite[] = [];
-    for (const site of snapshot.resources) {
-      const resource = catalog.resources[site.resourceIndex];
-      if (resource?.id === "wood" && site.remaining <= 0) {
-        nextDepleted.push({ tileX: site.tileX, tileY: site.tileY });
-      }
-    }
     const buildingsChanged =
       next.length !== this.buildings.length ||
       next.some((stamp, i) => {
@@ -162,15 +190,8 @@ export class Age1Environment {
         return !prev || prev.id !== stamp.id || prev.owner !== stamp.owner || prev.tileX !== stamp.tileX || prev.tileY !== stamp.tileY ||
           prev.yaw !== stamp.yaw || prev.footprintW !== stamp.footprintW || prev.footprintH !== stamp.footprintH;
       });
-    const depletedChanged =
-      nextDepleted.length !== this.depleted.length ||
-      nextDepleted.some((site, i) => {
-        const prev = this.depleted[i];
-        return prev === undefined || prev.tileX !== site.tileX || prev.tileY !== site.tileY;
-      });
     this.buildings = next;
-    this.depleted = nextDepleted;
-    if (buildingsChanged || depletedChanged) this.markWorldDirty(buildingsChanged);
+    if (buildingsChanged) this.markWorldDirty(true);
   }
 
   update(timeSec: number, zoomTiles: number, lodTier: LodTier, lod: LodConfig, yawDeg: number, camera?: THREE.Camera, actors?: Iterable<{ x: number; z: number }>): void {
@@ -183,6 +204,7 @@ export class Age1Environment {
     }
     const dt = Math.max(0, timeSec - this.coverTime);
     this.coverTime = timeSec;
+    this.felling.step(dt,this.onTimberImpact);
     this.cover.reset(THREE.MathUtils.degToRad(yawDeg));
     if (actors) for (const actor of actors) this.cover.add(actor.x, actor.z);
     for (const batch of this.batches) {
@@ -190,7 +212,7 @@ export class Age1Environment {
       const right = batch.material.userData.right as { value: THREE.Vector3 } | undefined;
       const yaw = THREE.MathUtils.degToRad(yawDeg);
       right?.value.set(Math.cos(yaw), 0, -Math.sin(yaw));
-      if (!camera || this.quality === "low") continue;
+      if (!camera) continue;
       const tree = batch.itemsKey.endsWith("Trees");
       const items = batch.window.update(camera, tree ? 2.45 : 1.15, tree ? 3.3 : 1, batch.mesh.castShadow);
       if (items) fillInstances(batch.mesh, items, this.dummy);
@@ -212,6 +234,7 @@ export class Age1Environment {
     this.terrainMesh?.geometry.dispose();
     this.terrainHandles?.material.dispose();
     this.water?.dispose();
+    this.felling.dispose();
     this.canopy?.dispose();
     this.plants?.dispose();
     this.splat0?.dispose();
@@ -231,7 +254,7 @@ export class Age1Environment {
     const light = this.quality === "low";
     const [textures, canopy, stump] = await Promise.all([
       loadTerrainTextures(),
-      light ? undefined : loadCanopyAtlas(),
+      loadCanopyAtlas(),
       light ? buildStumpKit() : loadStumpKit(),
     ]);
     this.canopy = canopy;
@@ -367,7 +390,12 @@ export class Age1Environment {
     this.rebuildPending = false;
     if (this.terrainMesh === null) this.rebuildTerrainMesh();
     if (this.quality === "low") {
-      for (const batch of this.batches) fillInstances(batch.mesh, [], this.dummy);
+      const layout = buildAge1EnvironmentLayout(this.mapView,this.buildings,this.depleted);
+      for (const batch of this.batches) {
+        const show=batch.itemsKey.endsWith("Trees") || batch.itemsKey==="stumps";
+        batch.window.set(show ? layout[batch.itemsKey] : []);
+      }
+      this.updateLightTerrain(layout);
       return;
     }
     const wearStamps = [...this.buildings, ...this.dressing];
@@ -377,7 +405,7 @@ export class Age1Environment {
       for (let i = 0; i < ambient.length; i++) ambient[i] = maps.splat1[i * 4 + 3]!;
       // Use the same deterministic prop placement as the settlement layer.
       // Cache it here for shadow updates even when a prop is off camera.
-      const props = buildAge1PropLayout(this.mapView, this.buildings);
+      const props = this.propLayout??buildAge1PropLayout(this.mapView, this.buildings);
       this.ground = { maps, ambient, props };
       this.splat0?.dispose();
       this.splat1?.dispose();
@@ -403,6 +431,44 @@ export class Age1Environment {
       fillInstances(batch.mesh, layout[batch.itemsKey], this.dummy);
     }
     this.applyLod();
+  }
+
+  /** Low quality still needs to show impassable rivers, crossings and forests. */
+  private updateLightTerrain(layout:ReturnType<typeof buildAge1EnvironmentLayout>): void {
+    const view=this.mapView;
+    const material=this.terrainMesh?.material;
+    if (!view || !(material instanceof THREE.MeshLambertMaterial)) return;
+    const {width,height,rgba}=lightGround(view,[...this.buildings,...this.dressing],layout,
+      this.propLayout??buildAge1PropLayout(view,this.buildings));
+    if(this.splat1?.image.data && this.splat1.image.width===width && this.splat1.image.height===height
+        && material.userData.ground===this.splat1) {
+      this.splat1.image.data.set(rgba);
+      this.splat1.needsUpdate=true;
+      return;
+    }
+    this.splat1?.dispose();
+    this.splat1=makeDataTexture(rgba,width,height,4);
+    const mask=this.splat1;
+    material.userData.ground=mask;
+    material.onBeforeCompile=(shader)=>{
+      shader.uniforms["uGround"]={value:mask};
+      shader.uniforms["uMeters"]={value:new THREE.Vector2(1/(view.width*.35),1/(view.height*.35))};
+      shader.fragmentShader="uniform sampler2D uGround; uniform vec2 uMeters;\n"+shader.fragmentShader.replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+        vec2 st = vMapUv*uMeters;
+        vec4 ground=texture2D(uGround, vec2(st.x,1.0-st.y));
+        float detail=clamp(diffuseColor.g*5.2,.36,1.58);
+        vec3 grass=diffuseColor.rgb * vec3(1.45,1.04,1.5) * (0.25+ground.r);
+        vec3 earth=vec3(.39,.21,.103) * detail;
+        vec3 stream=mix(vec3(.21,.32,.31),vec3(.037,.087,.113),smoothstep(.46,.79,ground.b));
+        stream*=.49+ground.r;
+        stream+=vec3(.31,.38,.45)*smoothstep(.819,.962,ground.r);
+        vec3 land=mix(grass,earth,ground.g);
+        diffuseColor.rgb=mix(land,stream*(.78+.22*detail),smoothstep(.18,.405,ground.b)) * ground.a;
+        `);
+    };
+    material.needsUpdate=true;
   }
 
   private applyLod(): void {

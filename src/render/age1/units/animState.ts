@@ -23,7 +23,7 @@ export function packEntityAnimWord(world: SimWorld, slot: number): number {
   const workResRaw = carryResRaw >= 0 ? carryResRaw : lastResRaw;
   const carryResource = workResRaw < 0 ? 255 : Math.min(254, workResRaw);
   const carryAmount = Math.max(0, Math.min(255, world.match.carryAmount[slot] ?? 0));
-  let animBits = 0;
+  let animBits = ((world.entities.stance[slot]??0)&3)<<3;
   if ((world.match.movedThisTick[slot] ?? 0) !== 0) animBits |= ANIM_BIT_MOVING;
   if ((world.entities.cooldown[slot] ?? 0) > 0) animBits |= ANIM_BIT_ATTACKING;
   const hp = world.entities.hp[slot] ?? 0;

@@ -151,7 +151,15 @@ export function roundhouse(detail: Age1Detail, hall: boolean): Age1Part[] {
 
   if(!hall) {
     add(box(.686,.823,.109,0,.446,.966),T.Char);
-    add(box(.558,.735,.087,0,.419,.992),T.Daub);
+    if(close) {
+      // Split-plank door, two rough rails and a hide latch.
+      for(let i=-2;i<=2;i++){
+        const h=.71+.023*cos(i*2.7);
+        add(box(.108,h,.087,i*.113,.411,.996,0,.013*i,.007*sin(i)),T.Timber,i%2?0xcdaf90:0x9b775a);
+      }
+      for(const y of [.205,.619])add(box(.556,.052,.04,0,y,1.049,.017,0,.029),T.Timber,0x917456);
+      add(box(.053,.151,.078,.164,.48,1.07),T.Rope,0xad8759);
+    } else add(box(.558,.735,.087,0,.419,.992),T.Timber);
     add(box(.698,.077,.23,0,.08,1.09),T.Stone);
     for(const s of [-1,1]) {
       beam([.335*s,.04,1.076],[.283*s,.866,1.025],.057,.05,T.Timber,0xb4a790,true);
@@ -188,15 +196,16 @@ export function roundhouse(detail: Age1Detail, hall: boolean): Age1Part[] {
       beam([x,y,2.476],[x-.015*s,y+.139,2.473],.124,.122,T.Rope);
     }
     // Deep blue forked standards on either side of the fire.
-    const x=1.19*s, z=2.30, top=s<0?1.57:1.28;
+    const x=1.26*s, z=2.31, top=s<0?1.83:1.53;
     beam([x,.07,z],[x,top+.176,z],.037,.031,T.Timber,0xe7d9bb,true);
-    beam([x-.20,top,z],[x+.22,top,z],.025,.028,T.Logs);
-    const flag=new THREE.PlaneGeometry(.386,.707,6,9),p=flag.getAttribute("position");
+    beam([x-.26,top,z],[x+.27,top,z],.025,.028,T.Logs);
+    if(close)beam([x,top+.033,z],[x,top+.141,z],.054,.05,T.Rope);
+    const flag=new THREE.PlaneGeometry(.466,.884,6,9),p=flag.getAttribute("position");
     for(let i=0;i<p.count;i++){
       const a=p.getX(i),b=p.getY(i);
-      p.setXYZ(i,a+.037*(.354-b),b+Math.max(0,.14-Math.abs(a))*(b<-.34?1:0),.044*cos(a*16+b*.85));
+      p.setXYZ(i,a+.067*(.442-b),b+Math.max(0,.146-Math.abs(a))*(b<-.43?1:0),.054*cos(a*16+b*.85));
     }
-    flag.computeVertexNormals();flag.translate(x,top-.39,z+.067);add(flag,T.Banner,0xffffff,true);
+    flag.computeVertexNormals();flag.translate(x,top-.46,z+.067);add(flag,T.Banner,0xffffff,true);
   }
   add(box(1.62,.22,.11,0,1.564,2.384),T.Timber,0xa39380);
   for(let i=-4;i<=4;i++) {

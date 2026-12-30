@@ -4,6 +4,7 @@
  * rectangle/lasso queries, and iPad perf telemetry.
  */
 
+import { isHerdSite } from "../sim/world/siteDisplay";
 import * as THREE from "three";
 import { SCALE } from "../sim/math/fixed";
 import { EntityFlag } from "../sim/worldState";
@@ -16,7 +17,8 @@ import {
   geometryTriangleCount,
   type MeshKit,
 } from "./meshes";
-import { nextDynamicDpr, clampDpr } from "./perfBudget";
+import { Shroud } from "./terrain/shroud";
+import { ResolutionGovernor, clampDpr } from "./perfBudget";
 import { age1IdleSpread } from "./age1/units/spread";
 import { unitsInLasso, unitsInScreenRect, type ProjectedUnit } from "./projection";
 import { budgetForQuality, detectDefaultQuality } from "./renderConfig";
@@ -110,6 +112,8 @@ export class IsometricRenderer {
   private elapsedSec = 0;
   private readonly unitBatches = new Map<string, Batch>();
   private readonly buildingBatches = new Map<string, Batch>();
+  private groundMap?:TerrainMapView;
+  private surveyed:Uint8Array|undefined;
   private readonly resourceBatches = new Map<string, Batch>();
   private readonly opaqueMaterial: THREE.ShaderMaterial;
   private readonly stealthMaterial: THREE.ShaderMaterial;
@@ -131,6 +135,11 @@ export class IsometricRenderer {
   private readonly vfx: VfxLayer;
   private readonly age1Units: Age1UnitLayer;
 
+  private readonly shroud=new Shroud();
+  private readonly governor=new ResolutionGovernor();
+  private appliedTier:LodTier|undefined;
+  private staticTick=-1;
+
   constructor(options: IsometricRendererOptions) {
     this.canvas = options.canvas;
     this.catalog = options.catalog;
@@ -147,6 +156,7 @@ export class IsometricRenderer {
     this.dpr = clampDpr(typeof window === "undefined" ? 1 : window.devicePixelRatio, this.budget.dprCap);
 
     this.scene = new THREE.Scene();
+    this.scene.add(this.shroud.mesh);
     this.vfx = new VfxLayer(this.quality === "low" || this.quality === "auto_ipad");
     this.vfx.setCatalog(this.catalog);
     if (this.registry !== undefined) {
@@ -171,8 +181,9 @@ export class IsometricRenderer {
       shadowMapSize: this.budget.shadowMapSize,
     });
     this.environment = new Age1Environment(this.mapWidthTiles, this.mapHeightTiles, this.quality);
+    this.environment.onTimberImpact=(x,z)=>this.vfx.timberImpact(x,z);
     this.scene.add(this.environment.group);
-    void this.environment.startLoad();
+    void this.environment.startLoad().catch(()=>{ /* The procedural fallback stays playable. */ });
     this.age1Props = new Age1PropsLayer(this.quality, this.age1Material);
     this.scene.add(this.age1Props.group);
     this.villageDressing = new VillageDressingLayer(this.age1Material, this.quality);
@@ -180,15 +191,28 @@ export class IsometricRenderer {
     this.hearthFire = new HearthFireLayer(this.quality);
     this.scene.add(this.hearthFire.group);
     this.colorGrade = this.quality === "low" || this.renderer === null ? null : new ColorGrade(this.width, this.height);
+    this.colorGrade?.setSize(this.width,this.height,this.dpr);
     this.age1Units = new Age1UnitLayer(this.scene, (clip, x, z) => this.vfx.workImpact(clip, x, z), this.quality);
     this.ensureCatalogBatches();
     this.cameraController.jumpToWorld(this.mapWidthTiles * 0.5, this.mapHeightTiles * 0.5);
   }
 
-  applySnapshot(input: ArrayBuffer | RenderSnapshot): void {
+  async prepareOpening():Promise<void> {
+    await Promise.allSettled([this.age1Units.loaded,this.environment.startLoad()]);
+  }
+
+  /** Ingest every simulation tick even if multiple packets precede a draw. */
+  observeTick(snapshot:RenderSnapshot,fog?:Uint8Array):void {
+    if(fog && (snapshot.tick<3 || snapshot.tick%3===0)) this.shroud.observe(fog,this.mapWidthTiles,this.mapHeightTiles);
+    // Tile changes arrive every fourth tick, before the next visibility sample.
+    if(snapshot.tick%4===0)this.surveyed=fog;
+    this.vfx.ingest(snapshot,false);
+  }
+
+  applySnapshot(input: ArrayBuffer | RenderSnapshot, deferred = false): void {
     // Keep local visibility metadata on already decoded, interpolated frames.
     this.snapshot = input instanceof ArrayBuffer ? decodeRenderSnapshot(input) : input;
-    this.rebuildInstances();
+    this.rebuildInstances(deferred);
     if (this.snapshot !== null) this.vfx.ingest(this.snapshot);
   }
 
@@ -204,15 +228,28 @@ export class IsometricRenderer {
     this.mapWidthTiles = Math.max(1, widthTiles);
     this.mapHeightTiles = Math.max(1, heightTiles);
     this.environment.setMapSize(this.mapWidthTiles, this.mapHeightTiles);
+    this.cameraController.setBounds(this.mapWidthTiles, this.mapHeightTiles);
   }
 
   setWorldTerrain(view: TerrainMapView): void {
     this.mapWidthTiles = Math.max(1, view.width);
     this.mapHeightTiles = Math.max(1, view.height);
+    this.groundMap=view;
     this.environment.setMapView(view);
     this.age1Props.setMapView(view);
     this.villageDressing.setMapView(view);
     this.age1Units.pasture.setTerrain(view);
+  }
+
+  villageHuts() { return this.villageDressing.huts(); }
+
+  animalPositions(): readonly {slot:number; x:number; z:number}[] {
+    return this.age1Units.animalPositions();
+  }
+
+  updateTiles(changes: readonly number[]): void {
+    this.environment.updateTiles(changes,this.surveyed);
+    this.age1Props.updateTiles(changes);
   }
 
   pickWorldTile(ndc: NdcPoint): WorldTile | null {
@@ -258,9 +295,13 @@ export class IsometricRenderer {
     this.lastFrameTimeMs = frameTimeMs;
     this.elapsedSec += Math.max(0, frameTimeMs) / 1000;
     const deviceDpr = typeof window === "undefined" ? 1 : window.devicePixelRatio;
-    this.dpr = nextDynamicDpr(this.dpr, frameTimeMs, this.budget, deviceDpr);
+    const lastDpr=this.dpr;
+    this.dpr = this.governor.sample(this.dpr,frameTimeMs,this.budget,deviceDpr);
     this.lodTier = lodTierForZoom(this.cameraController.getZoomTiles(), this.catalog.lod);
-    this.applyLodGeometry();
+    if(this.lodTier!==this.appliedTier) {
+      this.applyLodGeometry();
+      this.appliedTier=this.lodTier;
+    }
     this.orientImpostors();
     this.vfx.update(frameTimeMs, this.cameraController.camera);
     this.age1Units.tick(frameTimeMs / 1000);
@@ -294,9 +335,11 @@ export class IsometricRenderer {
     this.age1Material.uniforms.uTime!.value = this.elapsedSec;
     this.hearthFire.update(Math.max(0, frameTimeMs) / 1000);
     if (this.renderer === null) return;
-    this.renderer.setPixelRatio(this.dpr);
-    this.renderer.setSize(this.width, this.height, false);
-    this.colorGrade?.setSize(this.width, this.height, this.dpr);
+    this.shroud.project(this.cameraController.groundCorners());
+    if(lastDpr!==this.dpr){
+      this.renderer.setPixelRatio(this.dpr);
+      this.colorGrade?.setSize(this.width,this.height,this.dpr);
+    }
     if (this.colorGrade !== null) {
       this.colorGrade.render(this.renderer, this.scene, this.cameraController.camera);
     } else {
@@ -305,6 +348,7 @@ export class IsometricRenderer {
   }
 
   dispose(): void {
+    this.shroud.dispose();
     this.renderer?.dispose();
     this.opaqueMaterial.dispose();
     this.stealthMaterial.dispose();
@@ -404,6 +448,9 @@ export class IsometricRenderer {
       }
     }
     for (const resource of this.catalog.resources) {
+      if(resource.id==="water"){
+        this.resourceBatches.set("river_access",this.createBatch("res:river_access",supplyKit("river_access")!,this.age1Material));
+      }
       const site = supplyKit(resource.id);
       this.resourceBatches.set(resource.id, this.createBatch(`res:${resource.id}`, site ?? buildResourceMesh(resource.id, resource.colorHex), site ? this.age1Material : this.opaqueMaterial));
     }
@@ -537,39 +584,43 @@ export class IsometricRenderer {
     }
   }
 
-  private rebuildInstances(): void {
+  private rebuildInstances(deferred=false): void {
+    const snap = this.snapshot;
+    if (snap === null) return;
+    if(!deferred) {
+      this.age1Units.setView(this.cameraController.getZoomTiles(),this.cameraController.getYawDeg(),this.catalog.lod,this.cameraController.camera);
+      this.age1Units.applySnapshot(snap,this.catalog);
+    }
+    // Interpolated frames move units only. Update buildings and terrain
+    // once for the completed simulation tick, even on a 120 Hz display.
+    const sceneryChanged=!deferred || this.staticTick!==snap.tick;
+    this.staticTick=snap.tick;
     for (const batch of this.unitBatches.values()) {
       batch.opaque.count = 0;
       batch.stealth.count = 0;
       batch.opaque.visible = false;
       batch.stealth.visible = false;
     }
-    for (const batch of this.buildingBatches.values()) {
-      batch.opaque.count = 0;
-      batch.stealth.count = 0;
-      batch.opaque.visible = false;
-      batch.stealth.visible = false;
+    if (sceneryChanged) {
+      for (const batch of this.buildingBatches.values()) {
+        batch.opaque.count = 0;
+        batch.stealth.count = 0;
+        batch.opaque.visible = false;
+        batch.stealth.visible = false;
+      }
+      for (const batch of this.resourceBatches.values()) {
+        batch.opaque.count = 0;
+        batch.opaque.visible = false;
+        batch.stealth.visible = false;
+      }
+      this.environment.applySnapshot(snap, this.catalog);
+      this.age1Props.applySnapshot(snap, this.catalog);
+      this.environment.setPropLayout(this.age1Props.bakedLayout());
+      this.villageDressing.applySnapshot(snap, this.catalog);
+      this.age1Units.shelter.setRoofs(snap, this.catalog, this.villageDressing.huts());
+      this.environment.setDressingStamps(villageHutStamps(this.villageDressing.huts()));
+      this.hearthFire.applySnapshot(snap, this.catalog);
     }
-    for (const batch of this.resourceBatches.values()) {
-      batch.opaque.count = 0;
-      batch.opaque.visible = false;
-      batch.stealth.visible = false;
-    }
-    const snap = this.snapshot;
-    if (snap === null) return;
-    this.age1Units.setView(
-      this.cameraController.getZoomTiles(),
-      this.cameraController.getYawDeg(),
-      this.catalog.lod,
-      this.cameraController.camera,
-    );
-    this.age1Units.applySnapshot(snap, this.catalog);
-    this.environment.applySnapshot(snap, this.catalog);
-    this.age1Props.applySnapshot(snap, this.catalog);
-    this.villageDressing.applySnapshot(snap, this.catalog);
-    this.environment.setDressingStamps(villageHutStamps(this.villageDressing.huts()));
-    this.hearthFire.applySnapshot(snap, this.catalog);
-
     const unitOpaqueOwners = new Map<string, number[]>();
     const unitStealthOwners = new Map<string, number[]>();
     for (const entity of snap.entities) {
@@ -609,6 +660,7 @@ export class IsometricRenderer {
       batch.stealth.visible = batch.stealth.count > 0;
     }
 
+    if (!sceneryChanged) return;
     const buildingOwners = new Map<string, number[]>();
     for (const building of snap.buildings) {
       const buildingId =
@@ -653,17 +705,20 @@ export class IsometricRenderer {
     for (const site of snap.resources) {
       const resource = this.catalog.resources[site.resourceIndex];
       if (resource === undefined) continue;
-      if (resource.id === "wood") continue;
-      const batch = this.resourceBatches.get(resource.id);
+      if (resource.id === "wood" || isHerdSite(site.siteKind) || site.siteKind === 8 || site.siteKind === 9) continue;
+      const resourceKey=site.siteKind===1?"river_access":resource.id;
+      const batch = this.resourceBatches.get(resourceKey);
       if (batch === undefined) continue;
       this.dummy.position.set(site.tileX + 0.5, 0, site.tileY + 0.5);
-      this.dummy.rotation.set(0, (site.tileX * 1.73 + site.tileY * 2.37) % (2 * Math.PI), 0);
+      let rotation=(site.tileX*1.73+site.tileY*2.37)%(2*Math.PI);
+      if(resourceKey==="river_access" && this.groundMap) rotation=shoreAngle(this.groundMap,site.tileX,site.tileY);
+      this.dummy.rotation.set(0,rotation,0);
       this.dummy.scale.setScalar(1);
       this.dummy.updateMatrix();
       batch.opaque.setMatrixAt(batch.opaque.count, this.dummy.matrix);
-      const owners = resourceOwners.get(resource.id) ?? [];
+      const owners = resourceOwners.get(resourceKey) ?? [];
       owners.push(0);
-      resourceOwners.set(resource.id, owners);
+      resourceOwners.set(resourceKey, owners);
       batch.opaque.count += 1;
     }
     for (const [id, owners] of resourceOwners) {
@@ -738,4 +793,19 @@ export class IsometricRenderer {
     const atlasBytes = sheets * Math.ceil(1024 * 1024 * 4 * 4 / 3);
     return (shadowBytes + atlasBytes + this.age1Units.textureBytes) / (1024 * 1024);
   }
+}
+
+/** The planks run from dry ground into the prevailing river channel. */
+export function shoreAngle(terrain:TerrainMapView,x:number,y:number):number{
+  let sx=0,sz=0;
+  for(let dz=-2;dz<=2;dz++)for(let dx=-2;dx<=2;dx++){
+    const tx=x+dx,tz=y+dz;
+    if(tx<0||tz<0||tx>=terrain.width||tz>=terrain.height||(!dx&&!dz))continue;
+    const type=terrain.tiles[tz*terrain.width+tx];
+    if(type!==1 && type!==2)continue;
+    const force=1/(dx*dx+dz*dz);
+    sx+=dx*force;
+    sz+=dz*force;
+  }
+  return Math.atan2(sx,sz);
 }

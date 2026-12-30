@@ -28,23 +28,59 @@ export class PauseMenuScreen implements ScreenMount {
     title.className = "lm-display";
     title.textContent = "Paused";
     card.append(title);
+    if(this.events.details) {
+      const details=this.doc.createElement("div");
+      details.dataset.testid="pause-map";
+      details.style.cssText="font-size:.92em;line-height:1.55;text-align:center;margin:0 0 .45rem";
+      details.textContent=this.events.details;
+      card.append(details);
+    }
     const items: Array<{ label: string; testId: string; run: () => void; danger?: boolean }> = [
       { label: "Resume", testId: "pause-resume", run: () => this.events.onResume() },
       { label: "Options", testId: "pause-options", run: () => this.events.onOptions() },
       { label: "Save", testId: "pause-save", run: () => this.events.onSave() },
       { label: "Load", testId: "pause-load", run: () => this.events.onLoad() },
       { label: "Surrender", testId: "pause-surrender", run: () => this.events.onSurrender(), danger: true },
-      { label: "Quit to Menu", testId: "pause-quit", run: () => this.events.onQuit() },
+      { label: "Save & quit to menu", testId: "pause-quit", run: () => this.events.onQuit() },
     ];
+    if (this.events.onRestart) {
+      items.splice(4,0,{label:"Restart Match",testId:"pause-restart",run:this.events.onRestart});
+    }
+    if(this.events.onManual){
+      items.splice(1,0,{label:"Hearth field guide",testId:"pause-guide",run:this.events.onManual});
+    }
+    let pending:HTMLButtonElement|undefined;
+    let reset:number|undefined;
+    const disarm=()=>{
+      if(reset!==undefined)window.clearTimeout(reset);
+      if(pending) pending.textContent=pending.dataset.label??"";
+      pending=undefined;
+    };
     for (const item of items) {
       const btn = createButton(this.doc, item.label, {
         testId: item.testId,
         primary: item.testId === "pause-resume",
         danger: item.danger === true,
       });
-      btn.addEventListener("click", item.run);
+      btn.dataset.label=item.label;
+      btn.addEventListener("click",()=>{
+        const wasArmed=pending===btn;
+        disarm();
+        if(!wasArmed && (item.testId==="pause-restart" || item.testId==="pause-surrender")){
+          pending=btn;
+          btn.textContent=item.testId==="pause-restart"?"Confirm restart":"Confirm surrender";
+          reset=window.setTimeout(disarm,4200);
+          return;
+        }
+        item.run();
+      });
       card.append(btn);
     }
+    const status = this.doc.createElement("div");
+    status.dataset.testid = "save-status";
+    status.setAttribute("role","status");
+    status.style.cssText = "min-height:1.5em;text-align:center;font-size:.95em";
+    card.append(status);
     screen.append(card);
     host.append(screen);
     this.root = screen;

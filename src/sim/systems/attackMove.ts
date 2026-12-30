@@ -4,7 +4,9 @@
 
 import { fxDistSq, fxFromInt, type Fixed } from "../math/fixed";
 import type { PlayerCommand } from "../types";
-import type { SimWorld } from "../worldState";
+import { EntityFlag, type SimWorld } from "../worldState";
+import { formRanks } from "../pathing/formation";
+import { buildingBox, nearestWall } from "../pathing/perimeter";
 import { arePlayersHostile } from "../serialization/matchRules";
 import {
   ORDER_ATTACK,
@@ -14,7 +16,9 @@ import {
   ORDER_NONE,
   ORDER_PERSIST_MOVE,
   STANCE_AGGRESSIVE,
+  STANCE_DEFENSIVE,
   STANCE_HOLD,
+  STANCE_STAND_GROUND,
   TARGET_BUILDING,
   TARGET_NONE,
   TARGET_UNIT,
@@ -49,28 +53,115 @@ function distSqToCorridor(
 }
 
 function visibleEnemy(session: CombatPathingSession, observer: number, enemy: number): boolean {
-  if (!isStealthed(session, enemy)) return true;
-  const owner = session.world.entities.owner[observer] ?? 0;
-  const tx = (session.world.entities.posX[enemy] ?? 0) >> 16;
-  const ty = (session.world.entities.posY[enemy] ?? 0) >> 16;
-  return (session.detectors[owner]?.[session.grid.index(tx, ty)] ?? 0) !== 0;
+  const e = session.world.entities;
+  const owner = e.owner[observer] ?? 0;
+  const x = e.posX[enemy] ?? 0, y = e.posY[enemy] ?? 0;
+  const tile = session.grid.index(x >> 16, y >> 16);
+  if (isStealthed(session, enemy) && !session.detectors[owner]?.[tile]) return false;
+  if (session.fog[owner]?.[tile] === 2) return true;
+  // A freshly spawned unit can see nearby objects before its first fog pass.
+  const sight = session.statsForSlot(observer)?.visionFx ?? 0;
+  return (x - (e.posX[observer] ?? 0)) ** 2 + (y - (e.posY[observer] ?? 0)) ** 2 <= sight * sight;
 }
 
-function nearestEnemyInAggro(session: CombatPathingSession, slot: number): number {
-  const e = session.world.entities;
-  const aggro = session.rules.attackMove.aggroRadiusFx;
-  const aggroSq = BigInt(aggro) * BigInt(aggro);
-  let best = -1;
-  let bestSq = aggroSq + 1n;
-  for (let other = 0; other < e.count; other++) {
-    if (other === slot || e.alive[other] !== 1) continue;
-    if (!arePlayersHostile(session.world, e.owner[slot] ?? 0, e.owner[other] ?? 0)) continue;
-    if (!visibleEnemy(session, slot, other)) continue;
-    const dSq = fxDistSq(e.posX[slot] ?? 0, e.posY[slot] ?? 0, e.posX[other] ?? 0, e.posY[other] ?? 0);
-    if (dSq <= aggroSq && (dSq < bestSq || (dSq === bestSq && other < best))) {
-      best = other;
-      bestSq = dSq;
+interface Alarm { owner: number; x: Fixed; y: Fixed }
+
+/**
+ * Idle soldiers answer a nearby worker's call for help, even when the fight
+ * is just outside their own acquisition radius. Send them to the attacked
+ * ally rather than tracking an attacker through the fog.
+ */
+function alarms(session: CombatPathingSession): Alarm[] {
+  const { entities: e, buildings: b, tick } = session.world;
+  const calls: Alarm[] = [];
+  if (tick <= 0) return calls;
+  for (let i = 0; i < e.count; i++) {
+    if (!e.alive[i] || session.lastCombatTick[i] !== tick - 1 || !e.cooldown[i]) continue;
+    const target = e.orderTarget[i] ?? -1;
+    if (target < 0) continue;
+    const kind = session.targetKind[i];
+    if (kind === TARGET_UNIT && e.alive[target] && session.statsForSlot(target)?.id === "civilian") {
+      calls.push({ owner: e.owner[target] ?? 0, x: e.posX[target] ?? 0, y: e.posY[target] ?? 0 });
+    } else if (kind === TARGET_BUILDING && b.alive[target]) {
+      calls.push({ owner: b.owner[target] ?? 0, x: fxFromInt(b.tileX[target] ?? 0), y: fxFromInt(b.tileY[target] ?? 0) });
     }
+  }
+  return calls;
+}
+
+function defendNearby(session: CombatPathingSession, slot: number, calls: readonly Alarm[]): void {
+  const e = session.world.entities;
+  const x = e.posX[slot] ?? 0, y = e.posY[slot] ?? 0;
+  let best = (2 * session.rules.attackMove.aggroRadiusFx) ** 2 + 1;
+  let help: Alarm | undefined;
+  for (const call of calls) {
+    if (call.owner !== e.owner[slot]) continue;
+    const d = (call.x - x) ** 2 + (call.y - y) ** 2;
+    if (d >= best) continue;
+    help = call;
+    best = d;
+  }
+  if (!help) return;
+  e.orderType[slot] = ORDER_ATTACK_MOVE;
+  e.orderX[slot] = help.x;
+  e.orderY[slot] = help.y;
+  session.world.match.formationCell[slot] = -1;
+  session.corridorX[slot] = x;
+  session.corridorY[slot] = y;
+  e.stateFlags[slot] = (e.stateFlags[slot] ?? 0) & ~EntityFlag.Idle;
+}
+
+/** Do not reacquire a target outside the chase corridor every other tick.
+ * A bow can still fire across the boundary from an in-bounds position. */
+function reachableFromMarch(session: CombatPathingSession, slot: number, x: Fixed, y: Fixed): boolean {
+  const e = session.world.entities;
+  if (e.orderType[slot] !== ORDER_ATTACK_MOVE) return true;
+  const reach = session.rules.attackMove.corridorMaxFx + (session.statsForSlot(slot)?.rangeFx ?? 0);
+  return distSqToCorridor(x, y, session.corridorX[slot] ?? 0, session.corridorY[slot] ?? 0,
+    e.orderX[slot] ?? 0, e.orderY[slot] ?? 0) <= BigInt(reach) ** 2n;
+}
+
+function nearestEnemyInAggro(
+  session: CombatPathingSession, slot: number, radius: Fixed, claims?: Uint16Array,
+): number {
+  const e = session.world.entities;
+  const px = e.posX[slot] ?? 0, py = e.posY[slot] ?? 0;
+  let best = -1;
+  const radiusSq = radius * radius;
+  const civilianPenalty = fxFromInt(3) ** 2;
+  let bestSq = Infinity;
+  for (let other = 0; other < e.count; other++) {
+    if (other === slot || e.alive[other] !== 1 || e.owner[other] === e.owner[slot]) continue;
+    const dx = (e.posX[other] ?? 0) - px, dy = (e.posY[other] ?? 0) - py;
+    if (Math.abs(dx) > radius || Math.abs(dy) > radius) continue;
+    const dSq = dx * dx + dy * dy;
+    if (dSq > radiusSq || dSq >= bestSq || !arePlayersHostile(session.world, e.owner[slot] ?? 0, e.owner[other] ?? 0)) continue;
+    if (!visibleEnemy(session, slot, other)) continue;
+    // A nearby guard takes priority over an equally close worker.
+    const congestion = claims && dSq > fxFromInt(1) ** 2 ? Math.min(4, claims[other] ?? 0) : 0;
+    const score = dSq + (session.statsForSlot(other)?.id === "civilian" ? civilianPenalty : 0) +
+      (congestion * fxFromInt(2)) ** 2;
+    if (score >= bestSq || !reachableFromMarch(session, slot, e.posX[other] ?? 0, e.posY[other] ?? 0)) continue;
+    best = other;
+    bestSq = score;
+  }
+  return best;
+}
+
+function nearestEnemyBuilding(session: CombatPathingSession, slot: number, radius: Fixed): number {
+  const { entities: e, buildings: b } = session.world;
+  const x = e.posX[slot] ?? 0, y = e.posY[slot] ?? 0;
+  let best = -1, bestSq = radius * radius + 1;
+  for (let i = 0; i < b.count; i++) {
+    if (b.alive[i] !== 1 || b.owner[i] === e.owner[slot]) continue;
+    if (!arePlayersHostile(session.world, e.owner[slot] ?? 0, b.owner[i] ?? 0)) continue;
+    const def = session.buildingStats(i);
+    if (!def) continue;
+    const wall = nearestWall(buildingBox(session.world, i, def.footprintW, def.footprintH), x, y);
+    const dist = (wall.x - x) ** 2 + (wall.y - y) ** 2;
+    if (dist >= bestSq || !reachableFromMarch(session, slot, wall.x, wall.y)) continue;
+    bestSq = dist;
+    best = i;
   }
   return best;
 }
@@ -88,14 +179,20 @@ function rememberTarget(session: CombatPathingSession, slot: number, target: num
   }
 }
 
-function beginPersist(session: CombatPathingSession, slot: number): void {
+function beginPersist(session: CombatPathingSession, slot: number, groups: Map<string, number[]>, lostSight = false): void {
   const e = session.world.entities;
   e.orderType[slot] = ORDER_PERSIST_MOVE;
   e.orderX[slot] = session.lastTargetX[slot] ?? 0;
   e.orderY[slot] = session.lastTargetY[slot] ?? 0;
-  e.orderTarget[slot] = -1;
-  session.targetKind[slot] = TARGET_NONE;
+  if (!lostSight) {
+    e.orderTarget[slot] = -1;
+    session.targetKind[slot] = TARGET_NONE;
+  }
   session.persistHold[slot] = 0;
+  const key = e.owner[slot] + "/" + e.orderX[slot] + "/" + e.orderY[slot];
+  const group = groups.get(key);
+  if (group) group.push(slot);
+  else groups.set(key, [slot]);
 }
 
 function leashBroken(session: CombatPathingSession, slot: number): boolean {
@@ -122,43 +219,50 @@ function leashBroken(session: CombatPathingSession, slot: number): boolean {
 
 function applyCommand(session: CombatPathingSession, command: PlayerCommand): void {
   const e = session.world.entities;
+  const owns = (id: number) => e.alive[id] === 1 && e.owner[id] === command.playerId;
+  const resume = (id: number) => {
+    if (e.stance[id] === STANCE_HOLD || e.stance[id] === STANCE_STAND_GROUND) e.stance[id] = STANCE_AGGRESSIVE;
+    session.persistHold[id] = 0;
+    e.stateFlags[id] = (e.stateFlags[id] ?? 0) & ~EntityFlag.Idle;
+  };
   switch (command.type) {
     case "move":
-      for (const id of command.entityIds) {
-        if (e.alive[id] !== 1 || (e.owner[id] ?? 0) !== command.playerId) continue;
-        e.orderType[id] = ORDER_MOVE;
-        e.orderX[id] = command.x;
-        e.orderY[id] = command.y;
-        e.orderTarget[id] = -1;
-        session.targetKind[id] = TARGET_NONE;
-        session.persistHold[id] = 0;
-      }
-      break;
-    case "attack":
-      for (const id of command.entityIds) {
-        if (e.alive[id] !== 1 || (e.owner[id] ?? 0) !== command.playerId) continue;
-        e.orderType[id] = ORDER_ATTACK;
-        rememberTarget(session, id, command.targetId, command.targetKind === "building" ? TARGET_BUILDING : TARGET_UNIT);
-        session.engageX[id] = e.posX[id] ?? 0;
-        session.engageY[id] = e.posY[id] ?? 0;
-      }
-      break;
-    case "attackMove":
-      for (const id of command.entityIds) {
-        if (e.alive[id] !== 1 || (e.owner[id] ?? 0) !== command.playerId) continue;
-        e.orderType[id] = ORDER_ATTACK_MOVE;
+    case "attackMove": {
+      const owned = Array.from(new Set(command.entityIds.filter(owns)));
+      formRanks(session, owned, command.playerId, command.x, command.y);
+      for (const id of owned) {
+        resume(id);
+        e.orderType[id] = command.type === "move" ? ORDER_MOVE : ORDER_ATTACK_MOVE;
         e.orderX[id] = command.x;
         e.orderY[id] = command.y;
         e.orderTarget[id] = -1;
         session.targetKind[id] = TARGET_NONE;
         session.corridorX[id] = e.posX[id] ?? 0;
         session.corridorY[id] = e.posY[id] ?? 0;
-        session.persistHold[id] = 0;
       }
       break;
+    }
+    case "attack": {
+      const targets = command.targetKind === "building" ? session.world.buildings : e;
+      if (!targets.alive[command.targetId] ||
+          !arePlayersHostile(session.world, command.playerId, targets.owner[command.targetId] ?? 0)) break;
+      for (const id of command.entityIds) {
+        if (!owns(id)) continue;
+        if (command.targetKind === "unit" && isStealthed(session, command.targetId) &&
+            !visibleEnemy(session, id, command.targetId)) continue;
+        resume(id);
+        e.orderType[id] = ORDER_ATTACK;
+        rememberTarget(session, id, command.targetId, command.targetKind === "building" ? TARGET_BUILDING : TARGET_UNIT);
+        session.engageX[id] = e.posX[id] ?? 0;
+        session.engageY[id] = e.posY[id] ?? 0;
+      }
+      break;
+    }
     case "stop":
       for (const id of command.entityIds) {
-        if (e.alive[id] !== 1) continue;
+        if (!owns(id)) continue;
+        resume(id);
+        e.stateFlags[id] = (e.stateFlags[id] ?? 0) | EntityFlag.Idle;
         e.orderType[id] = ORDER_NONE;
         e.orderTarget[id] = -1;
         session.targetKind[id] = TARGET_NONE;
@@ -166,7 +270,9 @@ function applyCommand(session: CombatPathingSession, command: PlayerCommand): vo
       break;
     case "holdPosition":
       for (const id of command.entityIds) {
-        if (e.alive[id] !== 1) continue;
+        if (!owns(id)) continue;
+        session.targetKind[id] = TARGET_NONE;
+        session.persistHold[id] = 0;
         e.orderType[id] = ORDER_HOLD;
         e.stance[id] = STANCE_HOLD;
         e.orderTarget[id] = -1;
@@ -174,8 +280,16 @@ function applyCommand(session: CombatPathingSession, command: PlayerCommand): vo
       break;
     case "stance":
       for (const id of command.entityIds) {
-        if (e.alive[id] !== 1) continue;
-        e.stance[id] = stanceFromName(command.stance);
+        if (!owns(id)) continue;
+        const stance = stanceFromName(command.stance);
+        if (e.orderType[id] === ORDER_HOLD && (stance === STANCE_AGGRESSIVE || stance === STANCE_DEFENSIVE)) {
+          e.orderType[id] = ORDER_NONE;
+          e.orderTarget[id] = -1;
+          session.targetKind[id] = TARGET_NONE;
+          session.persistHold[id] = 0;
+          e.stateFlags[id] = (e.stateFlags[id] ?? 0) | EntityFlag.Idle;
+        }
+        e.stance[id] = stance;
       }
       break;
     default:
@@ -196,8 +310,11 @@ export function applyQueuedCommands(world: SimWorld): void {
 function targetAlive(session: CombatPathingSession, slot: number): boolean {
   const kind = session.targetKind[slot] ?? 0;
   const target = session.world.entities.orderTarget[slot] ?? -1;
-  if (kind === TARGET_UNIT) return target >= 0 && session.world.entities.alive[target] === 1;
-  if (kind === TARGET_BUILDING) return target >= 0 && session.world.buildings.alive[target] === 1;
+  const owner = session.world.entities.owner[slot] ?? 0;
+  if (kind === TARGET_UNIT) return target >= 0 && session.world.entities.alive[target] === 1 &&
+    arePlayersHostile(session.world, owner, session.world.entities.owner[target] ?? 0);
+  if (kind === TARGET_BUILDING) return target >= 0 && session.world.buildings.alive[target] === 1 &&
+    arePlayersHostile(session.world, owner, session.world.buildings.owner[target] ?? 0);
   return false;
 }
 
@@ -205,64 +322,126 @@ function targetAlive(session: CombatPathingSession, slot: number): boolean {
 export function stepAttackMove(world: SimWorld): void {
   const session = getCombatPathing(world);
   applyQueuedCommands(world);
+  const calls = alarms(session);
+  const regroup = new Map<string, number[]>();
   const e = world.entities;
+  const claims = new Uint16Array(e.count);
+  for (let i = 0; i < e.count; i++) {
+    if (!e.alive[i] || session.targetKind[i] !== TARGET_UNIT) continue;
+    const target = e.orderTarget[i] ?? -1;
+    if (target >= 0) claims[target] = (claims[target] ?? 0) + 1;
+  }
 
   for (let slot = 0; slot < e.count; slot++) {
     if (e.alive[slot] !== 1) continue;
+    let order = e.orderType[slot] ?? ORDER_NONE;
+    if (order >= 10) {
+      // Gather and repair also use orderTarget, but as site/building indices.
+      session.targetKind[slot] = TARGET_NONE;
+      continue;
+    }
+    if (order === ORDER_MOVE) continue;
+    if (order === ORDER_PERSIST_MOVE) {
+      // An enemy crossing fog may be seen again before the soldiers
+      // reach its last known position. Resume the original attack then.
+      if (session.targetKind[slot] !== TARGET_UNIT || !targetAlive(session, slot) ||
+          !visibleEnemy(session, slot, e.orderTarget[slot] ?? -1)) continue;
+      order = e.orderType[slot] = ORDER_ATTACK;
+      world.match.formationCell[slot] = -1;
+    }
     const stats = session.statsForSlot(slot);
-    if (stats === undefined) continue;
-    const order = e.orderType[slot] ?? ORDER_NONE;
+    // A selected healer accompanies a focus order, even before conversion
+    // unlocks. It must release that target on death like the rest of the squad.
+    if (!stats || (stats.attack <= 0 && !(order === ORDER_ATTACK && stats.id === "hearth_shaman"))) continue;
     const stance = e.stance[slot] ?? STANCE_AGGRESSIVE;
 
     if (order === ORDER_ATTACK) {
       if (targetAlive(session, slot)) {
         const target = e.orderTarget[slot] ?? -1;
         if ((session.targetKind[slot] ?? 0) === TARGET_UNIT) {
+          if (!visibleEnemy(session, slot, target)) {
+            beginPersist(session, slot, regroup, true);
+            continue;
+          }
           session.lastTargetX[slot] = e.posX[target] ?? 0;
           session.lastTargetY[slot] = e.posY[target] ?? 0;
         }
-      } else if ((session.lastTargetX[slot] ?? 0) !== 0 || (session.lastTargetY[slot] ?? 0) !== 0) {
-        beginPersist(session, slot);
-      }
-      continue;
-    }
-
-    if (order === ORDER_PERSIST_MOVE) {
-      continue;
-    }
-
-    if ((session.persistHold[slot] ?? 0) === 1 || order === ORDER_HOLD || stance === STANCE_AGGRESSIVE) {
-      const enemy = nearestEnemyInAggro(session, slot);
-      if (enemy >= 0 && (order === ORDER_HOLD || (session.persistHold[slot] ?? 0) === 1 || order === ORDER_NONE)) {
-        e.orderType[slot] = ORDER_ATTACK;
-        rememberTarget(session, slot, enemy, TARGET_UNIT);
-        session.engageX[slot] = e.posX[slot] ?? 0;
-        session.engageY[slot] = e.posY[slot] ?? 0;
-        continue;
-      }
-    }
-
-    if (order === ORDER_ATTACK_MOVE) {
-      const current = e.orderTarget[slot] ?? -1;
-      if (current >= 0 && e.alive[current] === 1 && (session.targetKind[slot] ?? 0) === TARGET_UNIT) {
-        session.lastTargetX[slot] = e.posX[current] ?? 0;
-        session.lastTargetY[slot] = e.posY[current] ?? 0;
-        if (leashBroken(session, slot)) {
-          e.orderTarget[slot] = -1;
-          session.targetKind[slot] = TARGET_NONE;
-        }
-        continue;
-      }
-      if (current >= 0 && e.alive[current] !== 1) {
+      } else if (stats.id === "civilian" || stats.attack <= 0 ||
+          (!session.lastTargetX[slot] && !session.lastTargetY[slot])) {
+        e.orderType[slot] = ORDER_NONE;
         e.orderTarget[slot] = -1;
         session.targetKind[slot] = TARGET_NONE;
+        e.stateFlags[slot] = (e.stateFlags[slot] ?? 0) | EntityFlag.Idle;
+      } else {
+        beginPersist(session, slot, regroup);
       }
-      const enemy = nearestEnemyInAggro(session, slot);
-      if (enemy >= 0) {
-        rememberTarget(session, slot, enemy, TARGET_UNIT);
-        session.engageX[slot] = e.posX[slot] ?? 0;
-        session.engageY[slot] = e.posY[slot] ?? 0;
-      }
+      continue;
     }
+
+    if (stats.id === "civilian" && order !== ORDER_ATTACK_MOVE && order !== ORDER_HOLD) continue;
+    const anchored = (order === ORDER_HOLD && !session.persistHold[slot]) ||
+      stance === STANCE_HOLD || stance === STANCE_STAND_GROUND;
+    const aggro = session.rules.attackMove.aggroRadiusFx;
+    const radius = anchored ? stats.rangeFx : stance === STANCE_DEFENSIVE ? Math.max(stats.rangeFx, aggro >> 1) : aggro;
+    const currentKind = session.targetKind[slot];
+    const current = e.orderTarget[slot] ?? -1;
+    if (order === ORDER_ATTACK_MOVE && targetAlive(session, slot) && currentKind === TARGET_UNIT) {
+      if (leashBroken(session, slot) || !visibleEnemy(session, slot, current)) {
+        e.orderTarget[slot] = -1;
+        session.targetKind[slot] = TARGET_NONE;
+      } else {
+        // A soldier blocked by the enemy line should strike the opponent
+        // in front instead of pushing through to reach an earlier target.
+        if (stats.rangeFx < fxFromInt(2) && (world.tick + slot) % 4 === 0) {
+          const d = ((e.posX[current] ?? 0) - (e.posX[slot] ?? 0)) ** 2 +
+            ((e.posY[current] ?? 0) - (e.posY[slot] ?? 0)) ** 2;
+          if (d > stats.rangeFx ** 2) {
+            const close = nearestEnemyInAggro(session, slot, fxFromInt(4));
+            const delta = ((e.posX[close] ?? 0) - (e.posX[slot] ?? 0)) ** 2 +
+              ((e.posY[close] ?? 0) - (e.posY[slot] ?? 0)) ** 2;
+            if (close >= 0 && close !== current && (delta <= stats.rangeFx ** 2 || delta * 4 < d * 3)) {
+              claims[close] = (claims[close] ?? 0) + 1;
+              rememberTarget(session, slot, close, TARGET_UNIT);
+              continue;
+            }
+          }
+        }
+        session.lastTargetX[slot] = e.posX[current] ?? 0;
+        session.lastTargetY[slot] = e.posY[current] ?? 0;
+      }
+      continue;
+    }
+
+    // Marchers protect themselves from defenders before demolishing the next
+    // structure. Siege sticks to walls while escorts handle mobile threats.
+    const buildingEngaged = order === ORDER_ATTACK_MOVE && currentKind === TARGET_BUILDING && targetAlive(session, slot);
+    if (buildingEngaged && stats.ramCharge) continue;
+    const balance = order === ORDER_ATTACK_MOVE && stats.rangeFx < fxFromInt(2) ? claims : undefined;
+    let target = nearestEnemyInAggro(session, slot, radius, balance);
+    if (target >= 0) claims[target] = (claims[target] ?? 0) + 1;
+    let kind = TARGET_UNIT;
+    if (target < 0 && buildingEngaged) continue;
+    if (target < 0 && (order === ORDER_ATTACK_MOVE || anchored || session.persistHold[slot])) {
+      target = nearestEnemyBuilding(session, slot, Math.min(radius, stats.visionFx));
+      kind = TARGET_BUILDING;
+    }
+    if (target < 0) {
+      e.orderTarget[slot] = -1;
+      session.targetKind[slot] = TARGET_NONE;
+      if (calls.length && order === ORDER_NONE && stance === STANCE_AGGRESSIVE &&
+          stats.armorClass !== "air_unit" && stats.armorClass !== "naval_hull") {
+        defendNearby(session, slot, calls);
+      }
+      continue;
+    }
+    if (order !== ORDER_ATTACK_MOVE && !anchored) e.orderType[slot] = ORDER_ATTACK;
+    e.stateFlags[slot] = (e.stateFlags[slot] ?? 0) & ~EntityFlag.Idle;
+    rememberTarget(session, slot, target, kind);
+    session.engageX[slot] = e.posX[slot] ?? 0;
+    session.engageY[slot] = e.posY[slot] ?? 0;
+  }
+  for (const group of regroup.values()) {
+    const id = group[0]!;
+    formRanks(session, group, e.owner[id] ?? 0, e.orderX[id] ?? 0, e.orderY[id] ?? 0);
   }
 }

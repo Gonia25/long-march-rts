@@ -34,6 +34,10 @@ export class MainMenuScreen implements ScreenMount {
     const screen = this.doc.createElement("section");
     screen.className = "lm-screen";
     screen.dataset.testid = "screen-main-menu";
+    if(this.events.onHearth) {
+      screen.classList.add("lm-valley");
+      screen.style.setProperty("--lm-valley", 'url("' + import.meta.env.BASE_URL + 'assets/age1/valley.webp")');
+    }
     const inner = this.doc.createElement("div");
     inner.className = "lm-screen-inner lm-menu";
 
@@ -47,16 +51,44 @@ export class MainMenuScreen implements ScreenMount {
     rule.className = "lm-logo-rule";
     const sub = this.doc.createElement("p");
     sub.className = "lm-logo-sub";
-    sub.textContent = "Eighteen ages. One river. A civilization that refuses to stand still.";
+    sub.textContent = this.events.onHearth ? "Eighteen ages. One river." : "Eighteen ages. One river. A civilization that refuses to stand still.";
     const nav = this.doc.createElement("nav");
     nav.className = "lm-menu-nav";
     nav.dataset.testid = "menu-nav";
+    if (this.events.onRecover) {
+      const button=createButton(this.doc,this.events.recoveryLabel??"Resume autosave",{testId:"menu-recover"});
+      button.addEventListener("click", this.events.onRecover);
+      nav.append(button);
+    }
+    if (this.events.onContinue) {
+      const button = createButton(this.doc,this.events.resumeLabel ?? "Continue", { testId: "menu-continue" });
+      button.addEventListener("click", this.events.onContinue);
+      nav.append(button);
+    }
+    if (this.events.onHearth) {
+      const button = createButton(this.doc,"Play Hearth Age", { primary:true, testId:"menu-hearth" });
+      button.title = "Age 1 only · River Valley · Conquest against one opponent";
+      button.addEventListener("click", this.events.onHearth);
+      nav.append(button);
+    }
     for (const action of ACTIONS) {
       const btn = createButton(this.doc, action.label, {
-        primary: action.id === "skirmish",
+        primary: !this.events.onHearth && action.id === "skirmish",
         testId: `menu-${action.id}`,
       });
-      btn.addEventListener("click", () => this.events.onAction(action.id));
+      if (this.events.onHearth && action.id==="multiplayer") {
+        // Only offer modes which can be entered from this build.
+        continue;
+      }
+      if (this.events.onHearth && action.id==="tutorial") {
+        btn.textContent="Learn to play";
+        btn.title="Two guided Hearth Age lessons without enemy raids";
+      }
+      if (this.events.onHearth && action.id==="credits") {
+        btn.addEventListener("click",()=>this.showCredits(screen));
+      } else {
+        btn.addEventListener("click", () => this.events.onAction(action.id));
+      }
       nav.append(btn);
     }
     brand.append(logo, rule, sub, nav);
@@ -64,21 +96,56 @@ export class MainMenuScreen implements ScreenMount {
     const stage = this.doc.createElement("div");
     stage.className = "lm-menu-stage lm-panel";
     stage.dataset.era = this.era;
-    this.backdrop = createMenuBackdrop(this.doc, this.era);
-    this.chip = this.doc.createElement("div");
-    this.chip.className = "lm-era-chip";
-    this.chip.dataset.testid = "menu-era-chip";
-    this.chip.textContent = this.era;
-    this.backdrop.canvas.addEventListener("lm-era", ((ev: CustomEvent<ThemeEraId>) => {
-      this.setEra(ev.detail);
-    }) as EventListener);
-    stage.append(this.backdrop.canvas, this.chip);
+    if (this.events.onHearth) {
+      stage.className="lm-valley-scene";
+      const eyebrow=this.doc.createElement("span");
+      eyebrow.className="lm-display";
+      eyebrow.dataset.testid="menu-era-chip";
+      eyebrow.textContent="I  ·  Hearth Age";
+      const title=this.doc.createElement("h2");
+      title.textContent="River Valley";
+      const summary=this.doc.createElement("p");
+      summary.textContent="1 vs 1    ·    Conquest    ·    Single age";
+      stage.append(eyebrow,title,summary);
+    } else {
+      this.backdrop = createMenuBackdrop(this.doc, this.era);
+      this.chip = this.doc.createElement("div");
+      this.chip.className = "lm-era-chip";
+      this.chip.dataset.testid = "menu-era-chip";
+      this.chip.textContent = this.era;
+      this.backdrop.canvas.addEventListener("lm-era", ((ev: CustomEvent<ThemeEraId>) => {
+        this.setEra(ev.detail);
+      }) as EventListener);
+      stage.append(this.backdrop.canvas, this.chip);
+    }
 
     inner.append(brand, stage);
     screen.append(inner);
     host.append(screen);
     this.root = screen;
-    this.backdrop.start();
+    this.backdrop?.start();
+  }
+
+  private showCredits(screen:HTMLElement):void {
+    const box=this.doc.createElement("dialog");
+    box.className="lm-credits lm-panel";
+    box.setAttribute("aria-label","Credits");
+    const title=this.doc.createElement("h2");
+    title.textContent="Long March";
+    title.className="lm-display";
+    const text=this.doc.createElement("p");
+    text.textContent="The Hearth Age · An original strategy game built with Three.js. The village on the title screen is a view from the game.";
+    const source=this.doc.createElement("a");
+    source.href="https://github.com/Gonia25/long-march-rts/blob/main/docs/ASSETS_LICENSE.md";
+    source.textContent="Artists, sound and asset licenses";
+    source.target="_blank";
+    source.rel="noopener noreferrer";
+    const back=createButton(this.doc,"Back",{testId:"credits-back"});
+    back.addEventListener("click",()=>box.close());
+    box.addEventListener("close",()=>box.remove());
+    box.append(title,text,source,back);
+    screen.append(box);
+    box.showModal();
   }
 
   unmount(): void {

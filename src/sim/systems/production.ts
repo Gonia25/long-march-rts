@@ -3,7 +3,9 @@
  */
 
 import {
+  FX_HALF,
   fxAdd,
+  fxAtan2,
   fxDistSq,
   fxDistSqLessOrEqual,
   fxDiv,
@@ -11,9 +13,9 @@ import {
   fxFromInt,
   type Fixed,
 } from "../math/fixed";
-import { EntityFlag, spawnEntity } from "../worldState";
+import { EntityFlag, getPlayerStock, RESOURCE_CHANNEL_COUNT, setPlayerStock, spawnEntity } from "../worldState";
 import { SIM_TICK_HZ } from "../world/clock";
-import { autoContinueRadiusFx, parseFootprint, unitDefAt, unitTypeIndex } from "../world/dataAccess";
+import { autoContinueRadiusFx, costAmount, parseFootprint, unitDefAt, unitTypeIndex } from "../world/dataAccess";
 import {
   completeBuilding,
   nearestFootprintTile,
@@ -23,6 +25,7 @@ import {
 } from "../world/placement";
 import {
   OrderKind,
+  SiteKind,
   canAfford,
   deductCost,
   isCivilian,
@@ -31,6 +34,13 @@ import {
   type QueueItem,
 } from "../world/session";
 import { tryGetCombatPathing } from "../pathing/session";
+import { QUEUE_SLOT_CAP } from "../world/matchState";
+import { getLobbyMatch } from "../serialization/matchRules";
+import { buildingBox, nearestWall, perimeterPoint, type Footprint } from "../pathing/perimeter";
+import { workPoint } from "./workPositions";
+import { assignGather, releaseSite } from "./gather";
+import { isHerdSite } from "../world/siteDisplay";
+import type { CancelLastCommand } from "../types";
 import { attachAntiquity } from "./morale";
 
 function ticksPerSecondFx(): Fixed {
@@ -41,10 +51,10 @@ function moveToward(session: EconomySession, entitySlot: number, targetX: Fixed,
   const e = session.world.entities;
   const x = e.posX[entitySlot] ?? 0;
   const y = e.posY[entitySlot] ?? 0;
-  const arrive = fxFromInt(1);
+  const arrive = fxFromInt(1) >> 2;
   if (fxDistSqLessOrEqual(fxDistSq(x, y, targetX, targetY), arrive)) {
-    e.posX[entitySlot] = targetX;
-    e.posY[entitySlot] = targetY;
+    e.orderX[entitySlot] = x;
+    e.orderY[entitySlot] = y;
     return true;
   }
   if (tryGetCombatPathing(session.world) !== undefined) {
@@ -71,14 +81,33 @@ function unfinishedFriendly(session: EconomySession, playerId: number, slot: num
   return session.buildingComplete[slot] !== 1;
 }
 
+function workRemaining(session: EconomySession, playerId: number, slot: number): boolean {
+  const b = session.world.buildings;
+  return b.alive[slot] === 1 && b.owner[slot] === playerId &&
+    (session.buildingComplete[slot] !== 1 || (b.hp[slot] ?? 0) < (b.hpMax[slot] ?? 0));
+}
+
+function footprint(session: EconomySession, slot: number): Footprint {
+  const def = session.registry.buildings[session.world.buildings.typeIndex[slot] ?? 0];
+  const { w, h } = parseFootprint(def?.footprint ?? "1x1");
+  return buildingBox(session.world, slot, w, h);
+}
+
 export function assignBuild(session: EconomySession, entitySlot: number, buildingSlot: number): boolean {
-  if (!isCivilian(session, entitySlot)) return false;
-  if (!unfinishedFriendly(session, session.world.entities.owner[entitySlot] ?? 0, buildingSlot)) return false;
+  const e = session.world.entities;
+  if (e.alive[entitySlot] !== 1 || !isCivilian(session, entitySlot)) return false;
+  if (!workRemaining(session, e.owner[entitySlot] ?? 0, buildingSlot)) return false;
+  const approach = workPoint(session.world, entitySlot, footprint(session, buildingSlot), false);
+  if (!approach) return false;
+  releaseSite(session, entitySlot);
   session.buildTarget[entitySlot] = buildingSlot;
-  session.world.entities.orderType[entitySlot] = OrderKind.Build;
-  session.world.entities.orderTarget[entitySlot] = buildingSlot;
-  session.world.entities.stateFlags[entitySlot] =
-    (session.world.entities.stateFlags[entitySlot] ?? 0) & ~EntityFlag.Idle;
+  e.orderX[entitySlot] = approach.x;
+  e.orderY[entitySlot] = approach.y;
+  e.orderType[entitySlot] = OrderKind.Build;
+  e.orderTarget[entitySlot] = buildingSlot;
+  e.stance[entitySlot] = 0;
+  session.world.match.targetKind[entitySlot] = 0;
+  e.stateFlags[entitySlot] = (e.stateFlags[entitySlot] ?? 0) & ~EntityFlag.Idle;
   return true;
 }
 
@@ -108,30 +137,80 @@ function findNearestUnfinished(
   return best;
 }
 
+function atWall(session: EconomySession, slot: number, box: Footprint): boolean {
+  const e = session.world.entities;
+  const x = e.posX[slot] ?? 0, y = e.posY[slot] ?? 0;
+  const wall = nearestWall(box, x, y);
+  return fxDistSqLessOrEqual(fxDistSq(x, y, wall.x, wall.y), fxFromInt(1));
+}
+
 function buildersOn(session: EconomySession, buildingSlot: number): number {
   let count = 0;
   const e = session.world.entities;
+  const box = footprint(session, buildingSlot);
   for (let i = 0; i < e.count; i++) {
-    if (e.alive[i] !== 1) continue;
-    if ((e.orderType[i] ?? 0) !== OrderKind.Build) continue;
-    if ((session.buildTarget[i] ?? -1) !== buildingSlot) continue;
-    const nearest = nearestFootprintTile(session, buildingSlot, fxFloorToInt(e.posX[i] ?? 0), fxFloorToInt(e.posY[i] ?? 0));
-    if (
-      fxDistSqLessOrEqual(
-        fxDistSq(e.posX[i] ?? 0, e.posY[i] ?? 0, fxFromInt(nearest.x), fxFromInt(nearest.y)),
-        fxFromInt(1),
-      )
-    ) {
-      count += 1;
-    }
+    if (e.alive[i] !== 1 || e.orderType[i] !== OrderKind.Build || session.buildTarget[i] !== buildingSlot) continue;
+    if (atWall(session, i, box)) count++;
   }
   return count;
+}
+
+/** Only cancel the item the player could see at the back of their queue.
+ * A duplicated tap or completed order changes its length. Neither may
+ * remove another item or create a second refund. */
+function cancelLast(session: EconomySession, command: CancelLastCommand): void {
+  const { buildingSlot, playerId, expectedLength } = command;
+  const { world, registry } = session;
+  const b = world.buildings;
+  const queue = session.queues[buildingSlot];
+  if (!queue || !b.alive[buildingSlot] || b.owner[buildingSlot] !== playerId ||
+      !session.buildingComplete[buildingSlot] || queue.length !== expectedLength ||
+      b.queueCount[buildingSlot] !== expectedLength) return;
+  const item = queue[expectedLength - 1];
+  if (!item || item.kind === "age") return;
+  const def = item.kind === "unit" ? registry.unitsById.get(item.id) : registry.technologiesById.get(item.id);
+  if (!def || def.age !== 1) return;
+  queue.pop();
+  b.queueCount[buildingSlot] = queue.length;
+  // Reverse the original catalog price. A refund is not gathered income.
+  for (let r = 0; r < RESOURCE_CHANNEL_COUNT; r++) {
+    const id = registry.resources.types[r]?.id;
+    if (id === undefined) continue;
+    const amount = costAmount(def.cost, id);
+    if (amount) setPlayerStock(world, playerId, r, getPlayerStock(world, playerId, r) + amount);
+  }
 }
 
 function processBuildCommands(session: EconomySession): void {
   const kept = [];
   for (const command of session.world.commandQueue.commands) {
+    if (command.tick > session.world.tick) {
+      kept.push(command);
+      continue;
+    }
+    if (command.type === "cancelLast") {
+      cancelLast(session, command);
+      continue;
+    }
+    if (command.type === "rally") {
+      const { buildingSlot, x, y } = command;
+      const { buildings, match } = session.world;
+      if (buildings.alive[buildingSlot] === 1 && buildings.owner[buildingSlot] === command.playerId &&
+          x >= 0 && y >= 0 && x < fxFromInt(session.map.width) && y < fxFromInt(session.map.height)) {
+        match.rallyX[buildingSlot] = x;
+        match.rallyY[buildingSlot] = y;
+      }
+      continue;
+    }
+    if (command.type === "repair") {
+      for (const id of command.entityIds) {
+        if (session.world.entities.owner[id] === command.playerId) assignBuild(session, id, command.buildingSlot);
+      }
+      continue;
+    }
     if (command.type === "build") {
+      if (!command.entityIds.some((id) => session.world.entities.alive[id] === 1 &&
+          session.world.entities.owner[id] === command.playerId && isCivilian(session, id))) continue;
       const tileX = fxFloorToInt(command.x);
       const tileY = fxFloorToInt(command.y);
       if (command.buildingId === "stone_wall" && command.entityIds.length > 0) {
@@ -166,10 +245,12 @@ export function enqueueTrain(
   buildingSlot: number,
   unitId: string,
 ): { ok: boolean; reason?: string } {
+  if(session.world.players.defeated[playerId]===1) return {ok:false,reason:"defeated"};
   const b = session.world.buildings;
   if (b.alive[buildingSlot] !== 1) return { ok: false, reason: "missing building" };
   if ((b.owner[buildingSlot] ?? 0) !== playerId) return { ok: false, reason: "not owner" };
   if (session.buildingComplete[buildingSlot] !== 1) return { ok: false, reason: "incomplete" };
+  if ((b.queueCount[buildingSlot] ?? 0) >= QUEUE_SLOT_CAP) return { ok: false, reason: "queue full" };
   const building = session.registry.buildings[b.typeIndex[buildingSlot] ?? 0];
   const unit = session.registry.unitsById.get(unitId);
   if (building === undefined && unit === undefined) return { ok: false, reason: "unknown content" };
@@ -193,6 +274,11 @@ export function enqueueTrain(
   }
   if (building === undefined || unit === undefined) return { ok: false, reason: "unknown content" };
   if (unit.building_id !== building.id) return { ok: false, reason: "wrong building" };
+  if (unit.upgrade_line === "hero_warrior" && getLobbyMatch(session.world)?.config.gameModeId === "sovereign_hero") {
+    // The one starting sovereign is the victory objective. A spare ruler
+    // would keep a player alive when that sovereign is killed.
+    return {ok:false,reason:"unique sovereign"};
+  }
   if (unit.age > (session.world.players.age[playerId] ?? 0)) return { ok: false, reason: "age too low" };
   const pop = session.world.players.pop[playerId] ?? 0;
   const cap = session.world.players.popCap[playerId] ?? 0;
@@ -207,10 +293,38 @@ export function enqueueTrain(
   return { ok: true };
 }
 
-function spawnTrainedUnit(session: EconomySession, buildingSlot: number, unitId: string): void {
+function applyRally(session: EconomySession, buildingSlot: number, slot: number): void {
+  const { match, entities: e } = session.world;
+  const x = match.rallyX[buildingSlot] ?? -1, y = match.rallyY[buildingSlot] ?? -1;
+  if (x < 0 || y < 0) return;
+  // A resource tap snaps to its exact cell center. Other points keep
+  // ordinary movement semantics even if they land near a deposit.
+  if (isCivilian(session, slot) && x % fxFromInt(1) === FX_HALF && y % fxFromInt(1) === FX_HALF) {
+    const sites = session.world.resourceSites;
+    const tx = fxFloorToInt(x), ty = fxFloorToInt(y);
+    for (let i = 0; i < sites.count; i++) {
+      if (!sites.alive[i] || sites.tileX[i] !== tx || sites.tileY[i] !== ty ||
+          session.siteKind[i] === SiteKind.Aquifer || isHerdSite(session.siteKind[i])) continue;
+      // assignGather checks site capacity, ownership, depletion and reachability.
+      if (assignGather(session, slot, i).ok) return;
+    }
+  }
+  e.orderType[slot] = OrderKind.Move;
+  e.orderX[slot] = x;
+  e.orderY[slot] = y;
+  e.stateFlags[slot] = (e.stateFlags[slot] ?? 0) & ~EntityFlag.Idle;
+}
+
+function spawnTrainedUnit(session: EconomySession, buildingSlot: number, unitId: string): boolean {
+  const ownerId = session.world.buildings.owner[buildingSlot] ?? 0;
+  const def = session.registry.unitsById.get(unitId) ?? session.registry.mercenariesById.get(unitId);
+  if (!def || (session.world.players.pop[ownerId] ?? 0) + def.pop > (session.world.players.popCap[ownerId] ?? 0)) return false;
+  const box = footprint(session, buildingSlot);
+  const exit = perimeterPoint(session.world, box, fxFromInt(box.x), fxFromInt(box.y + box.h), true);
+  if (!exit) return false;
   const merc = session.registry.mercenariesById.get(unitId);
   if (merc !== undefined) {
-    if (tryGetCombatPathing(session.world) === undefined) return;
+    if (tryGetCombatPathing(session.world) === undefined) return false;
     attachAntiquity(session.world, session.registry);
     const owner = session.world.buildings.owner[buildingSlot] ?? 0;
     const mercIndex = session.registry.mercenaries.findIndex((entry) => entry.id === unitId);
@@ -218,12 +332,13 @@ function spawnTrainedUnit(session: EconomySession, buildingSlot: number, unitId:
       owner,
       typeIndex: session.registry.units.length + mercIndex,
       kind: 1,
-      x: fxFromInt(session.world.buildings.tileX[buildingSlot] ?? 0),
-      y: fxFromInt((session.world.buildings.tileY[buildingSlot] ?? 0) + 3),
+      x: exit.x,
+      y: exit.y,
       facing: 0,
       hp: merc.hp,
     });
     if (slot >= 0) {
+      applyRally(session, buildingSlot, slot);
       session.world.players.pop[owner] = (session.world.players.pop[owner] ?? 0) + merc.pop;
       const combat = tryGetCombatPathing(session.world);
       if (combat !== undefined) combat.entityContentId[slot] = unitId;
@@ -232,31 +347,30 @@ function spawnTrainedUnit(session: EconomySession, buildingSlot: number, unitId:
           (session.world.entities.stateFlags[slot] ?? 0) | EntityFlag.Stealthed;
       }
     }
-    return;
+    return slot >= 0;
   }
   const unit = session.registry.unitsById.get(unitId);
-  if (unit === undefined) return;
+  if (unit === undefined) return false;
   const owner = session.world.buildings.owner[buildingSlot] ?? 0;
-  const nearest = nearestFootprintTile(
-    session,
-    buildingSlot,
-    session.world.buildings.tileX[buildingSlot] ?? 0,
-    (session.world.buildings.tileY[buildingSlot] ?? 0) + parseFootprint(
-      session.registry.buildings[session.world.buildings.typeIndex[buildingSlot] ?? 0]?.footprint ?? "1x1",
-    ).h,
-  );
   const slot = spawnEntity(session.world, {
     owner,
     typeIndex: unitTypeIndex(session.registry, unitId),
     kind: 0,
-    x: fxFromInt(nearest.x),
-    y: fxFromInt(nearest.y + 1),
+    x: exit.x,
+    y: exit.y,
     facing: 0,
     hp: unit.hp,
   });
   if (slot >= 0) {
+    applyRally(session, buildingSlot, slot);
     session.world.players.pop[owner] = (session.world.players.pop[owner] ?? 0) + unit.pop;
+    const combat = tryGetCombatPathing(session.world);
+    if (combat) {
+      combat.entityContentId[slot] = unitId;
+      combat.firstHitReady[slot] = combat.statsForSlot(slot)?.ramCharge ? 1 : 0;
+    }
   }
+  return slot >= 0;
 }
 
 function stepConstruction(session: EconomySession): void {
@@ -266,46 +380,69 @@ function stepConstruction(session: EconomySession): void {
     if (!isCivilian(session, i)) continue;
     if ((e.orderType[i] ?? 0) !== OrderKind.Build) continue;
     const target = session.buildTarget[i] ?? -1;
-    if (target < 0 || !unfinishedFriendly(session, e.owner[i] ?? 0, target)) {
+    if (target < 0 || !workRemaining(session, e.owner[i] ?? 0, target)) {
       const next = findNearestUnfinished(session, i, target);
       if (next >= 0) {
         assignBuild(session, i, next);
       } else {
         e.orderType[i] = OrderKind.None;
+        e.orderTarget[i] = -1;
         e.stateFlags[i] = (e.stateFlags[i] ?? 0) | EntityFlag.Idle;
         session.buildTarget[i] = -1;
       }
       continue;
     }
-    const nearest = nearestFootprintTile(
-      session,
-      target,
-      fxFloorToInt(e.posX[i] ?? 0),
-      fxFloorToInt(e.posY[i] ?? 0),
-    );
-    moveToward(session, i, fxFromInt(nearest.x), fxFromInt(nearest.y));
+    const box = footprint(session, target);
+    const x = e.posX[i] ?? 0, y = e.posY[i] ?? 0;
+    const inside = x >= fxFromInt(box.x) && x < fxFromInt(box.x + box.w) &&
+      y >= fxFromInt(box.y) && y < fxFromInt(box.y + box.h);
+    if (!inside && atWall(session, i, box)) {
+      e.orderX[i] = x;
+      e.orderY[i] = y;
+      const wall = nearestWall(box, x, y);
+      e.facing[i] = fxAtan2(wall.y - y, wall.x - x);
+      continue;
+    }
+    const point = workPoint(session.world, i, box);
+    if (point) moveToward(session, i, point.x, point.y);
   }
 
   const b = session.world.buildings;
   for (let slot = 0; slot < b.count; slot++) {
     if (b.alive[slot] !== 1) continue;
-    if (session.buildingComplete[slot] === 1) continue;
+    if (session.buildingComplete[slot] === 1) {
+      // Repairs consume civilian time. One worker restores 1% of the structure per second.
+      if ((b.hp[slot] ?? 0) < (b.hpMax[slot] ?? 0) && session.world.tick % SIM_TICK_HZ === 0) {
+        const n = buildersOn(session, slot);
+        const max = b.hpMax[slot] ?? 0;
+        if (n > 0) b.hp[slot] = Math.min(max, (b.hp[slot] ?? 0) + Math.max(1, Math.trunc(max / 100)) * n);
+      }
+      continue;
+    }
     const builders = buildersOn(session, slot);
     if (builders <= 0) continue;
     const def = session.registry.buildings[b.typeIndex[slot] ?? 0];
     if (def === undefined) continue;
     const totalTicks = def.build_time_s * SIM_TICK_HZ;
     const progressPerTick = fxDiv(fxFromInt(builders), fxFromInt(totalTicks));
-    b.buildProgress[slot] = fxAdd(b.buildProgress[slot] ?? 0, progressPerTick);
+    const old = b.buildProgress[slot] ?? 0;
+    const progress = Math.min(fxFromInt(1), fxAdd(old, progressPerTick));
+    b.buildProgress[slot] = progress;
+    const gained = Math.trunc(progress * def.hp / fxFromInt(1)) - Math.trunc(old * def.hp / fxFromInt(1));
+    b.hp[slot] = Math.min(def.hp, (b.hp[slot] ?? 0) + gained);
     if ((b.buildProgress[slot] ?? 0) >= fxFromInt(1)) {
+      const remainingHp = b.hp[slot] ?? 0;
       completeBuilding(session, slot);
+      // Finishing a foundation must not erase damage suffered during construction.
+      b.hp[slot] = remainingHp;
       for (let i = 0; i < e.count; i++) {
         if (e.alive[i] !== 1) continue;
-        if ((session.buildTarget[i] ?? -1) !== slot) continue;
+        if (e.orderType[i] !== OrderKind.Build || session.buildTarget[i] !== slot) continue;
         const next = findNearestUnfinished(session, i, slot);
         if (next >= 0) assignBuild(session, i, next);
         else {
           e.orderType[i] = OrderKind.None;
+          e.orderTarget[i] = -1;
           e.stateFlags[i] = (e.stateFlags[i] ?? 0) | EntityFlag.Idle;
           session.buildTarget[i] = -1;
         }
@@ -324,18 +461,17 @@ function stepQueues(session: EconomySession): void {
     if (queue === undefined || queue.length === 0) continue;
     const head = queue[0];
     if (head === undefined || head.kind !== "unit") continue;
-    head.remainingFx = head.remainingFx - dt;
-    if (head.remainingFx <= 0) {
+    head.remainingFx = Math.max(0, head.remainingFx - dt);
+    if (head.remainingFx === 0 && spawnTrainedUnit(session, slot, head.id)) {
       queue.shift();
       b.queueCount[slot] = queue.length;
-      spawnTrainedUnit(session, slot, head.id);
     }
   }
 }
 
-export function stepProduction(session: EconomySession): void {
+export function stepProduction(session: EconomySession, persist = true): void {
   processBuildCommands(session);
   stepConstruction(session);
   stepQueues(session);
-  syncSessionQueuesToMatch(session);
+  if (persist) syncSessionQueuesToMatch(session);
 }

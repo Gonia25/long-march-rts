@@ -1,3 +1,5 @@
+import { playerSettings } from "../playerSettings";
+import { detectDefaultQuality } from "../../render/renderConfig";
 import { loadMixerLevels } from "../../audio/mixerSettings";
 import { applyTheme } from "../theme/applyTheme";
 import { createButton, createPanel } from "../theme/widgets";
@@ -17,7 +19,8 @@ export class OptionsScreen implements ScreenMount {
     this.events = events;
     this.era = era;
     this.doc = documentRef ?? document;
-    const firstPreset = Object.keys(data.controls.graphicsPresets)[0] ?? "";
+    const preferences=playerSettings();
+    const firstPreset=preferences.quality??detectDefaultQuality();
     const mixer = loadMixerLevels();
     this.values = {
       graphicsPreset: firstPreset,
@@ -25,8 +28,8 @@ export class OptionsScreen implements ScreenMount {
       musicVolume: mixer.music,
       sfxVolume: mixer.sfx,
       voiceVolume: mixer.voice,
-      leftHandedHud: false,
-      lassoDefault: false,
+      leftHandedHud: preferences.leftHanded,
+      lassoDefault: preferences.lasso,
     };
   }
 
@@ -50,23 +53,30 @@ export class OptionsScreen implements ScreenMount {
     const gfx = this.doc.createElement("div");
     gfx.className = "lm-field";
     const gfxLabel = this.doc.createElement("label");
-    gfxLabel.textContent = "Graphics quality";
+    gfxLabel.textContent = "Graphics quality · applies on next game or load";
     const gfxSelect = this.doc.createElement("select");
     gfxSelect.dataset.testid = "options-graphics";
+    gfxSelect.setAttribute("aria-label","Graphics quality");
+    const descriptions:Record<string,string>={
+      auto_ipad:"Adapts the resolution to keep motion smooth, with detailed terrain and shadows. Recommended on iPad.",
+      high:"Higher resolution and larger shadows for devices with graphics performance to spare.",
+      medium:"Detailed terrain with a lower resolution ceiling and smaller shadows.",
+      low:"Simpler terrain and lighting, with dynamic shadows disabled.",
+    };
     for (const [id, detail] of Object.entries(this.data.controls.graphicsPresets)) {
       const opt = this.doc.createElement("option");
       opt.value = id;
-      opt.textContent = id.replaceAll("_", " ");
-      opt.title = detail;
+      opt.textContent = id==="auto_ipad" ? "Adaptive · iPad" : id[0]!.toUpperCase()+id.slice(1);
+      opt.title = descriptions[id]??detail;
       if (id === this.values.graphicsPreset) opt.selected = true;
       gfxSelect.append(opt);
     }
     const gfxDetail = this.doc.createElement("p");
     gfxDetail.dataset.testid = "options-graphics-detail";
-    gfxDetail.textContent = this.data.controls.graphicsPresets[this.values.graphicsPreset] ?? "";
+    gfxDetail.textContent = descriptions[this.values.graphicsPreset] ?? this.data.controls.graphicsPresets[this.values.graphicsPreset] ?? "";
     gfxSelect.addEventListener("change", () => {
       this.values.graphicsPreset = gfxSelect.value;
-      gfxDetail.textContent = this.data.controls.graphicsPresets[gfxSelect.value] ?? "";
+      gfxDetail.textContent = descriptions[gfxSelect.value] ?? this.data.controls.graphicsPresets[gfxSelect.value] ?? "";
       this.events.onChange({ ...this.values });
     });
     gfx.append(gfxLabel, gfxSelect, gfxDetail);
@@ -124,6 +134,7 @@ export class OptionsScreen implements ScreenMount {
     lab.textContent = label;
     const input = this.doc.createElement("input");
     input.type = "range";
+    input.setAttribute("aria-label",label);
     input.min = "0";
     input.max = "1";
     input.step = "0.05";
@@ -143,10 +154,12 @@ export class OptionsScreen implements ScreenMount {
     btn.className = "lm-toggle";
     btn.dataset.testid = testId;
     btn.dataset.on = on ? "true" : "false";
+    btn.setAttribute("aria-pressed",String(on));
     btn.textContent = label;
     btn.addEventListener("click", () => {
       const next = btn.dataset.on !== "true";
       btn.dataset.on = next ? "true" : "false";
+      btn.setAttribute("aria-pressed",String(next));
       onChange(next);
       this.events.onChange({ ...this.values });
     });

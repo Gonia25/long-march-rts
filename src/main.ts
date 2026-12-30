@@ -3,6 +3,7 @@
  */
 
 import { AudioEngine } from "./audio/index";
+import { Exploration } from "./input/exploration";
 import { InputController } from "./input/InputController";
 import { MapPlacementValidator, type MapPlacementView } from "./input/placement";
 import type { CameraAdapter, InputWorldView, PickAdapter, PickHit } from "./input/types";
@@ -13,11 +14,20 @@ import { mountPowerSiloHud } from "./ui/powerSiloHud";
 import { detectDefaultQuality } from "./render/renderConfig";
 import { decodeRenderSnapshot } from "./render/snapshot";
 import { applyFogToSnapshot, interpolateSnapshots } from "./render/visibleSnapshot";
-import type { RenderSnapshot } from "./render/types";
+import { hash2 } from "./render/terrain/noise";
+import { TerrainId } from "./render/terrain/types";
+import { isHerdSite } from "./sim/world/siteDisplay";
+import type { RenderCatalog, RenderSnapshot, SlingRelease } from "./render/types";
 import { DataRegistry } from "./sim/data/registry";
 import { SCALE } from "./sim/math/fixed";
 import { SIM_TICK_MS, type HudPayload } from "./sim/simWorker";
 import type { PlayerCommand } from "./sim/types";
+import { compactLobby } from "./sim/serialization/lobbySettings";
+import { canRecover, clearRecovery, consumeLaunch, lastMatch, matchClock, reloadGame, saveMatch, type LocalMatch } from "./ui/singlePlayer";
+import { openManual } from "./ui/hearthManual";
+import { HearthGuide, newTraining, type Lesson, type TrainingState } from "./ui/hearthGuide";
+import { playerSettings, storePlayerSettings } from "./ui/playerSettings";
+import { FieldCues } from "./ui/fieldCues";
 import { GameHUD } from "./ui/GameHUD";
 import {
   CampaignSelectScreen,
@@ -28,7 +38,7 @@ import {
   StatsScreen,
   type StatsScreenData,
 } from "./ui/screens/index";
-import { LobbyScreen, defaultSkirmishLobbyConfig, type SkirmishLobbyConfig } from "./ui/lobby";
+import { LobbyScreen, defaultSkirmishLobbyConfig, newMapSeed, type SkirmishLobbyConfig } from "./ui/lobby";
 import { ScenarioEditorScreen } from "./ui/scenarioEditor";
 import { mountMatchDiplomacy } from "./ui/matchDiplomacy";
 import { applyTheme, createEndScreen, setThemeEra, themeEraFromAge } from "./ui/theme/index";
@@ -37,7 +47,6 @@ import * as THREE from "three";
 
 const TITLE = "LONG MARCH";
 const UNIT_PICK_PX = 22;
-const BUILDING_PICK_PX = 28;
 
 interface GameApi {
   bootReady: boolean;
@@ -58,6 +67,13 @@ interface GameApi {
   winner: number;
   trainedCount: number;
   spawnArmy?: (count?: number) => void;
+  inspect?: () => {
+    camera:{x:number;y:number;zoom:number}; width:number; height:number;
+    sites:Array<{x:number;y:number;slot:number;kind:number;workers:number;remaining:number}>;
+    buildings:Array<{x:number;y:number;slot:number;type:string;owner:number}>;
+    report:InputWorldView["report"]; stocks:InputWorldView["stocks"]; paused:boolean;
+    stats:ReturnType<IsometricRenderer["getPerfStats"]>;
+  };
   audioLoaded: boolean;
   lastAudioCue: string;
 }
@@ -77,6 +93,8 @@ interface SkirmishOptions {
   playerCount: number;
   lobby: SkirmishLobbyConfig;
   scenarioJson?: string;
+  restore?: LocalMatch;
+  training?: TrainingState;
 }
 
 async function fetchJson(fileName: string): Promise<unknown> {
@@ -117,7 +135,8 @@ class RendererPickAdapter implements PickAdapter {
     private readonly canvas: HTMLCanvasElement,
     private readonly renderer: IsometricRenderer,
     private readonly getSnapshot: () => RenderSnapshot | undefined,
-    private readonly unitIdByTypeIndex: readonly string[],
+    private readonly catalog: RenderCatalog,
+    private readonly getTerrain: () => MapPlacementView | undefined,
   ) {}
 
   private toCanvas(clientX: number, clientY: number): { x: number; y: number } {
@@ -135,51 +154,78 @@ class RendererPickAdapter implements PickAdapter {
     };
   }
 
+  ground(screenX:number,screenY:number): PickHit {
+    const p=this.renderer.cameraController.pickWorld(this.toNdc(screenX,screenY));
+    return {kind:"ground", x:p?.x??-1, y:p?.z??-1, tileX:p?.tileX??-1, tileY:p?.tileY??-1};
+  }
+
   pick(screenX: number, screenY: number): PickHit {
     const snapshot = this.getSnapshot();
+    const hit = this.renderer.cameraController.pickWorld(this.toNdc(screenX,screenY));
     if (snapshot !== undefined) {
-      let best: { hit: PickHit; dist: number } | undefined;
-      const consider = (hit: PickHit, dist: number, radius: number): void => {
-        if (dist <= radius && (best === undefined || dist < best.dist)) best = { hit, dist };
+      // Work in CSS pixels. A vertical capsule catches both the crown of a tree
+      // and its trunk, and a moving unit's head as well as its selection ring.
+      const rect=this.canvas.getBoundingClientRect();
+      const camera=this.renderer.cameraController;
+      const view=camera.getViewSize();
+      const px=rect.width / camera.getZoomTiles();
+      const anchor=camera.worldToScreen(0,0,0), up=camera.worldToScreen(0,1,0);
+      const vertical=(anchor.y-up.y)*rect.height/view.height;
+      let best: { hit:PickHit; score:number } | undefined;
+      const consider=(kind:"unit"|"building"|"resource",slot:number,x:number,y:number,
+        height:number,radius:number,priority:number):void=>{
+        const pt=camera.worldToScreen(x,0,y);
+        const dx=pt.x*rect.width/view.width+rect.left-screenX;
+        if(Math.abs(dx)>radius) return;
+        const dy=pt.y*rect.height/view.height+rect.top-screenY;
+        const dist=Math.hypot(dx,Math.max(-dy,dy-height*vertical,0));
+        const score=priority + dist/radius + .045*Math.abs(dy-height*vertical*.37)/Math.max(1,px);
+        if(dist<=radius && (!best || score<best.score)) best={hit:{kind,slot,x,y},score};
       };
       for (const entity of snapshot.entities) {
-        const unitId = this.unitIdByTypeIndex[entity.typeIndex] ?? "";
+        const unitId = this.catalog.unitIdByTypeIndex[entity.typeIndex] ?? "";
         const spread = age1IdleSpread(unitId, entity.slot, entity.orderType ?? 0, entity.animBits ?? 0);
-        const worldX = fxToTiles(entity.posX) + spread.dx;
-        const worldY = fxToTiles(entity.posY) + spread.dz;
-        const screen = this.project(worldX, worldY);
-        consider(
-          { kind: "unit", slot: entity.slot, x: worldX, y: worldY },
-          Math.hypot(screen.x - screenX, screen.y - screenY),
-          UNIT_PICK_PX,
-        );
+        const x=fxToTiles(entity.posX)+spread.dx, y=fxToTiles(entity.posY)+spread.dz;
+        consider("unit",entity.slot,x,y,1.08,Math.max(UNIT_PICK_PX,px*.4),-.22);
       }
-      for (const building of snapshot.buildings) {
-        const worldX = building.tileX + 0.5;
-        const worldY = building.tileY + 0.5;
-        const screen = this.project(worldX, worldY);
-        consider(
-          { kind: "building", slot: building.slot, x: worldX, y: worldY },
-          Math.hypot(screen.x - screenX, screen.y - screenY),
-          BUILDING_PICK_PX,
-        );
-      }
-      if (best !== undefined) return best.hit;
-      let bestResource: { slot: number; x: number; y: number; dist: number } | undefined;
+      const map=this.getTerrain();
+      const animals=this.renderer.animalPositions();
       for (const site of snapshot.resources) {
-        const worldX = site.tileX + 0.5;
-        const worldY = site.tileY + 0.5;
-        const screen = this.project(worldX, worldY);
-        const dist = Math.hypot(screen.x - screenX, screen.y - screenY);
-        if (dist <= UNIT_PICK_PX && (bestResource === undefined || dist < bestResource.dist)) {
-          bestResource = { slot: site.slot, x: worldX, y: worldY, dist };
+        if (site.remaining<=0 || site.siteKind===8 || site.siteKind===9) continue;
+        const key=this.catalog.resources[site.resourceIndex]?.id;
+        if (key==="wood" && map) {
+          const left=site.tileX&~3, top=site.tileY&~3;
+          for(let y=top;y<top+4 && y<map.mapHeight;y++) for(let x=left;x<left+4 && x<map.mapWidth;x++) {
+            if (map.tiles[y*map.mapWidth+x]!==TerrainId.Forest) continue;
+            const tx=x+.5+(hash2(x,y,5)-.5)*.72,tz=y+.5+(hash2(x,y,8)-.5)*.72;
+            const scale=.73+hash2(x,y,17)*.38;
+            consider("resource",site.slot,tx,tz,2.52*scale,Math.max(17,px*.69*scale),.31);
+          }
+          continue;
         }
+        const herd=isHerdSite(site.siteKind);
+        const animal=herd ? animals.find(a=>a.slot===site.slot) : undefined;
+        consider("resource",site.slot,animal?.x??site.tileX+.5,animal?.z??site.tileY+.5,
+          herd?.74:.53,Math.max(20,px*(herd?.49:key==="food"?1.05:.79)),herd?-.03:.08);
       }
-      if (bestResource !== undefined) {
-        return { kind: "resource", slot: bestResource.slot, x: bestResource.x, y: bestResource.y };
+      for(const b of snapshot.buildings) {
+        const def=this.catalog.buildings[b.typeIndex];
+        const w=def?.footprintW??1,h=def?.footprintH??1;
+        const inside=hit && hit.x>=b.tileX && hit.x<b.tileX+w && hit.z>=b.tileY && hit.z<b.tileY+h;
+        const x=b.tileX+w*.5,y=b.tileY+h*.5;
+        consider("building",b.slot,x,y,Math.min(w,h)*.60,Math.max(22,Math.min(w,h)*px*.59),.15);
+        if (inside && (!best || best.score>.72)) best={hit:{kind:"building",slot:b.slot,x,y},score:.72};
       }
+      // The starting huts belong to the village. Tapping one opens its
+      // Hearth, while a real Dwelling always gets its own building slot.
+      if(!best) for(const hut of this.renderer.villageHuts()) {
+        const home=snapshot.buildings.find(b=>b.owner===hut.owner &&
+          this.catalog.buildings[b.typeIndex]?.id==="home_base");
+        if(home && home.owner===0) consider("building",home.slot,hut.tileX+1,hut.tileY+1,
+          1.21*hut.scale,Math.max(16,px*.77*hut.scale),.5);
+      }
+      if(best) return best.hit;
     }
-    const hit = this.renderer.cameraController.pickWorld(this.toNdc(screenX, screenY));
     if (hit === null) {
       return { kind: "ground", x: 0, y: 0, tileX: 0, tileY: 0 };
     }
@@ -207,10 +253,10 @@ class RendererPickAdapter implements PickAdapter {
 }
 
 class RendererCameraAdapter implements CameraAdapter {
-  constructor(private readonly renderer: IsometricRenderer) {}
+  constructor(private readonly renderer: IsometricRenderer, private readonly scale = 1) {}
 
   panByScreen(dx: number, dy: number): void {
-    this.renderer.cameraController.panScreen(dx, dy);
+    this.renderer.cameraController.panScreen(dx * this.scale, dy * this.scale);
   }
 
   setZoomTiles(tiles: number): void {
@@ -261,6 +307,10 @@ function buildWorldView(
         y: fxToTiles(entity.posY) + spread.dz,
         hp: entity.hp,
         hpMax: entity.hpMax,
+        carryResource: entity.carryResource??-1,
+        carryAmount: entity.carryAmount??0,
+        orderType: entity.orderType??0,
+        stance:((entity.animBits??0)>>3)&3,
         idle: (entity.flags & 8) !== 0,
         alive: true,
       };
@@ -274,12 +324,15 @@ function buildWorldView(
       tileY: building.tileY,
       hp: building.hp,
       hpMax: building.hpMax,
+      progress: building.buildProgress / SCALE,
       alive: true,
     })) ?? [];
   const resources =
     snapshot?.resources.map((site) => ({
       slot: site.slot,
       resourceId: registry.resources.types[site.resourceIndex]?.id ?? "food",
+      siteKind: site.siteKind ?? 0,
+      workers: site.workers ?? 0,
       tileX: site.tileX,
       tileY: site.tileY,
       remaining: site.remaining,
@@ -300,14 +353,18 @@ function buildWorldView(
     entities,
     buildings,
     resources,
+    playerCivs:snapshot?.playerCivIndex??[],
     lastAlert: null,
   };
 }
 
 function registerPwa(): void {
   if (!("serviceWorker" in navigator)) return;
-  const swUrl = `${import.meta.env.BASE_URL}sw.js`;
-  void navigator.serviceWorker.register(swUrl, { scope: import.meta.env.BASE_URL }).catch(() => {
+  // An immediate revisit after a deploy may still have the v3 controller.
+  // Change the script URL with the shell version so the browser installs the
+  // new portrait and module cache before the next offline session.
+  const swUrl = `${import.meta.env.BASE_URL}sw.js?v=4`;
+  void navigator.serviceWorker.register(swUrl, { scope: import.meta.env.BASE_URL, updateViaCache:"none" }).catch(() => {
     // Offline cache is best-effort during first boot / private browsing.
   });
 }
@@ -319,14 +376,21 @@ function installStyles(): void {
   style.textContent = `
     html, body, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #1b1612; }
     #game-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
-    #hud-host { position: absolute; inset: 0; pointer-events: none; }
-    #perf-overlay { position: absolute; top: 2.2rem; right: 0.5rem; z-index: 6; font: 12px monospace; color: #9dcc8a; background: rgba(0,0,0,0.45); padding: 0.25rem 0.4rem; }
+    #hud-host { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+    #app > .lm-screen { z-index: 20; }
+    #perf-overlay { pointer-events:none; position: absolute; top: 2.2rem; right: 0.5rem; z-index: 6; font: 12px monospace; color: #9dcc8a; background: rgba(0,0,0,0.45); padding: 0.25rem 0.4rem; }
     [data-testid="boot-ready"], [data-testid="game-title"], [data-testid="selection-count"] {
       position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
     }
     #victory-screen { position: absolute; inset: 0; z-index: 8; }
   `;
   document.head.append(style);
+}
+
+// The camera stores horizontal tiles. A wide desktop view fills a portrait
+// tablet with black margins unless the opening uses a narrower horizontal span.
+function openingSpan(width:number,height:number):number{
+  return Math.max(18,Math.min(27,Math.round(27*Math.sqrt(width/Math.max(1,height)/1.22))));
 }
 
 function difficultyId(label: string): string {
@@ -338,6 +402,7 @@ function difficultyId(label: string): string {
 }
 
 function optionsFromLobby(settings: SkirmishLobbyConfig): SkirmishOptions {
+  settings=compactLobby(settings);
   const ai = settings.slots.find((slot) => slot.kind === "ai");
   const occupied = settings.slots.filter((slot) => slot.occupied && slot.kind !== "closed");
   return {
@@ -352,6 +417,20 @@ function optionsFromLobby(settings: SkirmishLobbyConfig): SkirmishOptions {
 }
 
 async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: DataRegistry): Promise<SkirmishOptions> {
+  const queued = consumeLaunch();
+  const [saved,checkpoint] = await Promise.all([
+    lastMatch().catch(()=>null),lastMatch("recovery").catch(()=>null)
+  ]);
+  const resume = (state: LocalMatch): SkirmishOptions => ({
+    ...optionsFromLobby(state.lobby),
+    ...(state.scenarioJson !== undefined ? {scenarioJson: state.scenarioJson} : {}),
+    restore: state,
+    ...(state.training ? {training:state.training}:{}),
+  });
+  if (queued?.resume && saved) return resume(saved);
+  if (queued && !queued.resume) {
+    return { ...optionsFromLobby(queued.lobby), ...(queued.lesson ? {training:newTraining(queued.lesson)}:{}), ...(queued.scenarioJson ? {scenarioJson:queued.scenarioJson} : {}) };
+  }
   const data = await loadUiData(import.meta.env.BASE_URL);
   return new Promise((resolve) => {
     let menu: MainMenuScreen | undefined;
@@ -373,10 +452,32 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: Dat
       editor = undefined;
     };
 
+    const startHearth = (lesson?:Lesson):void => {
+      const settings = defaultSkirmishLobbyConfig(registry);
+      settings.mapTypeId = "river_valley";
+      settings.mapSizeId = "tiny";
+      settings.startAge = settings.endAge = 1;
+      settings.gameModeId = "standard";
+      // Quick play is a duel. Full diplomacy and tribute remain available in Skirmish.
+      settings.tribute = settings.diplomacy = false;
+      clearScreens();
+      resolve({...optionsFromLobby(settings),...(lesson?{training:newTraining(lesson)}:{})});
+    };
+
+    const lessonName=(state:LocalMatch):string=>state.training?.lesson==="tut_1"
+      ?"Hearth & Harvest":state.training?.lesson==="tut_2"?"Siege training":"";
     const showMenuScreen = (): void => {
       clearScreens();
       menu = new MainMenuScreen({
+        ...(canRecover(saved,checkpoint) ? {
+          recoveryLabel:(lessonName(checkpoint)?"Resume "+lessonName(checkpoint):"Resume autosave")+" · "+matchClock(checkpoint.tick),
+          onRecover(){clearScreens();resolve(resume(checkpoint));}
+        }:{}),
+        ...(saved ? { resumeLabel: "Continue · " + (lessonName(saved) || registry.agesById.get(saved.age)?.name || "Skirmish") + " · " + matchClock(saved.tick),
+          onContinue() { clearScreens(); resolve(resume(saved)); } } : {}),
+        onHearth() { startHearth(); },
         onAction(action) {
+          if (action === "tutorial") { startHearth("tut_1"); return; }
           if (action === "skirmish") {
             showLobby();
             return;
@@ -393,9 +494,9 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: Dat
             showEditor();
             return;
           }
-          showNotice(root, `${action} is not available in this First Playable build.`);
+          showNotice(root, "This mode is unavailable.");
         },
-      });
+      }, "ancient");
       menu.mount(root);
     };
 
@@ -420,8 +521,11 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: Dat
         onBack() {
           showMenuScreen();
         },
-        onStartMission() {
-          showNotice(root, "Campaign missions unlock after First Playable.");
+        onStartMission({campaign,missionId}) {
+          if(campaign==="tutorial" && (missionId==="tut_1" || missionId==="tut_2")) {
+            startHearth(missionId); return;
+          }
+          showNotice(root, "The first two Hearth Age tutorials are open for practice.");
         },
       });
       campaign.mount(root);
@@ -449,6 +553,7 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: Dat
           showMenuScreen();
         },
         onChange(values) {
+          storePlayerSettings(values);
           audio.setLevels({
             master: values.masterVolume,
             music: values.musicVolume,
@@ -474,15 +579,16 @@ function showNotice(root: HTMLElement, text: string): void {
   root.append(notice);
 }
 
-function showVictory(root: HTMLElement, winner: number, era: ThemeEraId, stats?: StatsScreenData): void {
+function showVictory(root: HTMLElement, winner: number, era: ThemeEraId, onRematch:()=>void,
+  stats?: StatsScreenData, onNewMap?:()=>void, leave:()=>void=()=>window.location.reload()): void {
   if (root.querySelector("#victory-screen") !== null || root.querySelector("[data-testid='screen-stats']") !== null) return;
   if (stats !== undefined) {
     const screen = new StatsScreen(
       stats,
       {
-        onContinue() {
-          window.location.reload();
-        },
+        onRematch,
+        ...(onNewMap?{onNewMap}:{}),
+        onContinue:leave,
       },
       era,
     );
@@ -500,6 +606,11 @@ function showVictory(root: HTMLElement, winner: number, era: ThemeEraId, stats?:
   overlay.dataset.testid = "victory-screen";
   const heading = overlay.querySelector("h1");
   if (heading !== null) heading.dataset.testid = winner === 0 ? "victory-title" : "defeat-title";
+  const action=document.createElement("button");
+  action.className="lm-btn lm-btn-primary";
+  action.textContent="Main menu";
+  action.addEventListener("click",leave);
+  overlay.append(action);
   root.append(overlay);
 }
 
@@ -524,6 +635,7 @@ async function boot(): Promise<void> {
   hudHost.id = "hud-host";
   const overlay = document.createElement("div");
   overlay.id = "perf-overlay";
+  overlay.hidden = !new URLSearchParams(location.search).has("perf");
   overlay.dataset.testid = "perf-overlay";
   overlay.textContent = "FPS --  DC --";
   const ready = document.createElement("p");
@@ -562,6 +674,20 @@ async function boot(): Promise<void> {
   document.documentElement.dataset.menuReady = "true";
 
   const options = await showFrontEnd(root, audio, registry);
+  const loading=document.createElement("section");
+  loading.className="lm-loading";
+  loading.setAttribute("role","status");
+  const heading=document.createElement("strong");
+  heading.textContent=registry.agesById.get(options.lobby.startAge)?.name??TITLE;
+  const step=document.createElement("span");
+  step.textContent=options.restore?"Restoring your settlement…":"Preparing the map…";
+  const progress=document.createElement("progress");
+  progress.max=4;
+  progress.value=1;
+  loading.append(heading,progress,step);
+  root.append(loading);
+  // Paint before creating geometry on the main thread.
+  await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
 
   stabilizeRendererSize();
   const width = Math.max(1, canvas.clientWidth || window.innerWidth);
@@ -575,12 +701,17 @@ async function boot(): Promise<void> {
     catalog,
     width: Math.max(1, Math.floor(width * renderScale)),
     height: Math.max(1, Math.floor(height * renderScale)),
-    quality: qualityFromQuery() ?? (navigator.webdriver ? "low" : detectDefaultQuality()),
+    quality: qualityFromQuery() ?? playerSettings().quality ?? (navigator.webdriver ? "low" : detectDefaultQuality()),
     mapWidthTiles: sizeDef.width_tiles,
     mapHeightTiles: sizeDef.height_tiles,
     registry,
   });
   api.webgl = canvas.getContext("webgl2") !== null;
+  if(!api.webgl) throw new Error("WebGL 2 could not start. Close other graphics-heavy tabs and try again.");
+  progress.value=2;
+  const assets=Promise.race([
+    renderer.prepareOpening(),new Promise<void>(resolve=>setTimeout(resolve,3800)),
+  ]);
 
   audio.setCatalog({
     unitIdByTypeIndex: catalog.unitIdByTypeIndex,
@@ -598,10 +729,27 @@ async function boot(): Promise<void> {
   let homeTileY = 8;
   let fog: Uint8Array | undefined;
   let mapView: MapPlacementView | undefined;
-  const worldView = (): InputWorldView => buildWorldView(registry, snapshot, hud, mapWidth, mapHeight);
+  let exploration: Exploration | undefined;
+  let worldSource: RenderSnapshot | undefined;
+  let cachedWorld: InputWorldView | undefined;
+  const worldView = (): InputWorldView => {
+    if (!cachedWorld || snapshot !== worldSource) {
+      cachedWorld = buildWorldView(registry, snapshot, hud, mapWidth, mapHeight);
+      worldSource = snapshot;
+      if (hud?.report) cachedWorld.report = hud.report;
+      cachedWorld.endAge = options.lobby.endAge;
+      cachedWorld.sovereign=options.lobby.gameModeId==="sovereign_hero";
+      if (exploration) {
+        cachedWorld.exploration = exploration;
+        cachedWorld.lastAlert = exploration.alert;
+      }
+    }
+    cachedWorld.viewport = renderer.cameraController.groundCorners();
+    return cachedWorld;
+  };
 
-  const pick = new RendererPickAdapter(canvas, renderer, () => snapshot, catalog.unitIdByTypeIndex);
-  const camera = new RendererCameraAdapter(renderer);
+  const pick = new RendererPickAdapter(canvas, renderer, () => snapshot, catalog, () => mapView);
+  const camera = new RendererCameraAdapter(renderer, renderScale);
   const input = new InputController({
     registry,
     playerId: 0,
@@ -609,9 +757,19 @@ async function boot(): Promise<void> {
     pick,
     camera,
     placement: new MapPlacementValidator(registry, () => mapView),
+    requestSettlement:()=>hudHost.querySelector<HTMLButtonElement>("[data-testid='cmd-populate']")?.click(),
   });
-  input.bindDom(window);
+  const positionHud=():void=>{
+    const settings=playerSettings();
+    hudHost.classList.toggle("lm-left-handed",settings.leftHanded);
+    if(input.getState().lassoMode!==settings.lasso) input.hudAction({type:"toggleLasso"});
+  };
+  positionHud();
+  input.bindDom(canvas);
+  window.addEventListener("blur",()=>input.cancelGesture());
+  canvas.addEventListener("contextmenu",e=>e.preventDefault());
 
+  const fieldCues = new FieldCues(hudHost,registry,pick);
   const gameHud = new GameHUD({
     registry,
     controller: input,
@@ -619,12 +777,92 @@ async function boot(): Promise<void> {
   });
   gameHud.mount(hudHost);
   audio.bindHud(hudHost);
+  const guide=options.training ? new HearthGuide(hudHost,options.training,lesson=>{
+    reloadGame(options.lobby,undefined,false,lesson??undefined);
+  }) : undefined;
   const powerHud = mountPowerSiloHud(hudHost, registry);
 
   const worker = new Worker(new URL("./sim/simWorker.ts", import.meta.url), { type: "module" });
+  const run=options.restore?.run ?? Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);
+  let ended = false;
+  let writing = false;
+  let exitSave = false;
+  let failedExitTick = -1;
+  let checkpointPending = false;
+  let checkpointTick = options.restore?.tick??0;
+  let savingCheckpoint:Promise<void>|undefined;
+  const checkpointMatch=(background=false):void=>{
+    const tick=hud?.tick??0;
+    if(ended || writing || checkpointPending || tick-checkpointTick<(background?100:1800)) return;
+    checkpointPending=true;
+    checkpointTick=tick;
+    worker.postMessage({type:"save",recovery:true});
+  };
+  let clockPaused = false;
+  const syncClock = (paused:boolean):void => {
+    if (paused===clockPaused) return;
+    clockPaused=paused;
+    worker.postMessage({type: paused ? "pause" : "resume"});
+    audio.setPaused(paused);
+  };
+  document.addEventListener("visibilitychange",()=>{
+    if (!api.bootReady || !document.hidden || ended) return;
+    if (!input.getState().pausedMenu) input.hudAction({type:"pauseMenu"});
+    syncClock(true);
+    checkpointMatch(true);
+  });
+  // WebKit can reclaim a background GPU context. Freeze play and keep the last
+  // position recoverable even if the browser discards the tab entirely.
+  canvas.addEventListener("webglcontextlost",event=>{
+    event.preventDefault();
+    if(ended || !api.bootReady) return;
+    if(!input.getState().pausedMenu) input.hudAction({type:"pauseMenu"});
+    syncClock(true);
+    checkpointMatch(true);
+  });
+  canvas.addEventListener("webglcontextrestored",()=>{
+    if(!ended && api.bootReady && curr){
+      renderer.applySnapshot(curr,true);
+      renderer.render(0);
+    }
+  });
+  const endMatch = (winner:number,stats?:StatsScreenData):void=>{
+    if (ended) return;
+    ended=true;
+    const cleanup=Promise.resolve(savingCheckpoint).then(()=>clearRecovery(run)).catch(()=>{});
+    let departing=false;
+    const afterCleanup=(go:()=>void)=>()=>{
+      if(departing)return;
+      departing=true;
+      const buttons=root.querySelectorAll<HTMLButtonElement>(".lm-stats button, #victory-screen button");
+      for(const button of buttons)button.disabled=true;
+      // Give a pending autosave and the matching deletion time to commit
+      // before navigation closes the database, even after an instant rematch.
+      const timeout=new Promise<void>(resolve=>window.setTimeout(resolve,4500));
+      void Promise.race([cleanup,timeout]).then(go);
+    };
+    api.winner=winner;
+    input.cancelGesture();
+    input.unbindDom();
+    gameHud.unmount();
+    guide?.unmount();
+    pauseScreen?.unmount();
+    optionsScreen?.unmount();
+    pauseScreen=undefined;
+    optionsScreen=undefined;
+    worker.terminate();
+    audio.setPaused(false);
+    audio.endMatch(stats?.outcome==="draw"?"draw":winner===0);
+    showVictory(root,winner,themeEraFromAge(hud?.age ?? 1,registry.ages),
+      afterCleanup(()=>reloadGame(options.lobby,options.scenarioJson,false,options.training?.lesson)),stats,
+      options.training || options.scenarioJson ? undefined :
+        afterCleanup(()=>reloadGame({...options.lobby,seed:newMapSeed(options.seed)},undefined,false)),
+      afterCleanup(()=>window.location.reload()));
+  };
   let prev: RenderSnapshot | undefined;
   let curr: RenderSnapshot | undefined;
   let snapshotAt = performance.now();
+  let tickInterval:number=SIM_TICK_MS;
   let resolveFirstSnapshot: (() => void) | undefined;
   let rejectFirstSnapshot: ((error: Error) => void) | undefined;
   const firstSnapshot = new Promise<void>((resolve, reject) => {
@@ -651,6 +889,8 @@ async function boot(): Promise<void> {
       const elevation =
         message["elevation"] instanceof ArrayBuffer ? new Uint8Array(message["elevation"]) : undefined;
       if (tiles !== undefined && occupied !== undefined) {
+        exploration = new Exploration(mapWidth, mapHeight, tiles, elevation);
+        for (const site of options.restore?.deposits ?? []) exploration.deposits.set(site.slot,site);
         mapView = {
           mapWidth,
           mapHeight,
@@ -678,7 +918,13 @@ async function boot(): Promise<void> {
       // Look south of the lodge so the start village and the dwelling tile
       // sit above the carved command dock instead of under it.
       renderer.cameraController.jumpToWorld(homeX + 2.74, homeY + 2.74);
-      renderer.cameraController.setZoomTiles(27);
+      renderer.cameraController.setZoomTiles(openingSpan(canvas.clientWidth,canvas.clientHeight));
+      const savedView = options.restore?.camera;
+      if (savedView) {
+        renderer.cameraController.jumpToWorld(savedView.x,savedView.z);
+        renderer.cameraController.setZoomTiles(savedView.zoom);
+        renderer.cameraController.setYawDeg(savedView.yaw);
+      }
       return;
     }
     if (message["type"] === "error") {
@@ -687,12 +933,36 @@ async function boot(): Promise<void> {
       console.error(error);
       return;
     }
-    if (message["type"] !== "snapshot") return;
+    if(message["type"]==="stanceResult" || message["type"]==="tributeResult"){
+      const status=document.querySelector<HTMLElement>("[data-testid='diplomacy-result']");
+      if(status) status.textContent=message["type"]==="tributeResult"
+        ? (message["ok"]?"Tribute sent":"Select a neutral or allied player and check your stock")
+        : (message["ok"]?"Player "+(Number(message["playerId"])+1)+" · "+String(message["stance"]):"Teams are locked");
+      return;
+    }
+    if(message["type"]==="resigned"){
+      endMatch(1,message["stats"] as StatsScreenData);
+      return;
+    }
+    if (ended || message["type"] !== "snapshot") return;
     const buffer = message["snapshot"] as ArrayBuffer;
     const events = new Uint8Array(message["events"] as ArrayBuffer);
     if (message["fog"] instanceof ArrayBuffer) fog = new Uint8Array(message["fog"]);
+    const changes=message["tileChanges"];
+    if (mapView && Array.isArray(changes) && changes.length) {
+      renderer.updateTiles(changes);
+      for (let k=0;k<changes.length;k+=3) {
+        mapView.tiles[changes[k]]=changes[k+1];
+        mapView.occupied[changes[k]]=changes[k+2];
+      }
+    }
     prev = curr;
-    curr = applyFogToSnapshot(decodeRenderSnapshot(buffer), fog, mapWidth, 0, prev);
+    if (typeof message["tickInterval"]==="number" && message["tickInterval"]>0) tickInterval=message["tickInterval"];
+    const frame=decodeRenderSnapshot(buffer);
+    frame.slingReleases=(message["slingReleases"] as SlingRelease[] | undefined)??[];
+    curr = applyFogToSnapshot(frame, fog, mapWidth, 0, prev);
+    renderer.observeTick(curr,fog);
+    exploration?.update(curr, prev, fog);
     snapshot = curr;
     hud = message["hud"] as HudPayload;
     powerHud.update({
@@ -702,27 +972,55 @@ async function boot(): Promise<void> {
       siloWarningRemainingS: null,
     });
     snapshotAt = performance.now();
-    renderer.applySnapshot(curr);
     audio.playEventCodes(events);
     audio.observeSnapshot(curr, 0);
     audio.startMatchAudio();
     api.buildingCount = curr.buildings.length;
     api.snapshotTick = curr.tick;
-    api.trainedCount = curr.entities.length;
+    const results=message["stats"] as StatsScreenData | undefined;
+    if(api.bootReady && hud.winner<0 && !results) checkpointMatch();
+    api.trainedCount = curr.entities.reduce((n,e)=>n+(e.owner===0?1:0),0);
     api.winner = hud.winner;
     setThemeEra(document.documentElement, themeEraFromAge(hud.age, registry.ages));
-    if (hud.winner >= 0) {
-      showVictory(
-        root,
-        hud.winner,
-        themeEraFromAge(hud.age, registry.ages),
-        message["stats"] as StatsScreenData | undefined,
-      );
+    if (hud.winner >= 0 || results) {
+      endMatch(hud.winner,results);
     }
     window.clearTimeout(snapshotTimeout);
     resolveFirstSnapshot?.();
   };
 
+  // Only expose the local player's view. Browser tests exercise the real
+  // projections and pointer controls without issuing commands via this API.
+  // Projecting every friendly unit requires a canvas bounds read and a
+  // matrix transform. Only pay for the inspection API when it is queried.
+  Object.defineProperties(api,{
+    friendlyScreens:{enumerable:true,get:()=>(snapshot?.entities ?? [])
+      .filter((entity) => entity.owner === 0)
+      .map((entity) => {
+        const unitId = catalog.unitIdByTypeIndex[entity.typeIndex] ?? "";
+        const spread = age1IdleSpread(unitId, entity.slot, entity.orderType ?? 0, entity.animBits ?? 0);
+        const screen = pick.project(fxToTiles(entity.posX) + spread.dx, fxToTiles(entity.posY) + spread.dz);
+        return { slot: entity.slot, x: screen.x, y: screen.y };
+      })},
+    placeScreen:{enumerable:true,get:()=>pick.project(placeTileX+.5,placeTileY+.5)},
+    homeScreen:{enumerable:true,get:()=>pick.project(homeTileX+2,homeTileY+2)},
+  });
+  api.inspect=()=>{
+    const world=worldView();
+    const animals=renderer.animalPositions();
+    return {
+      camera:{...camera.getLookAt(),zoom:camera.getZoomTiles()},width:mapWidth,height:mapHeight,
+      sites:world.resources.map(r=>{
+        const a=animals.find(a=>a.slot===r.slot);
+        return {...pick.project(a?.x??r.tileX+.5,a?.z??r.tileY+.5),slot:r.slot,kind:r.siteKind??0,workers:r.workers??0,remaining:r.remaining};
+      }),
+      buildings:world.buildings.map(b=>{
+        const fp=registry.buildingsById.get(b.typeId)?.footprint.split("x");
+        return {...pick.project(b.tileX+Number(fp?.[0]??1)/2,b.tileY+Number(fp?.[1]??1)/2),slot:b.slot,type:b.typeId,owner:b.owner};
+      }),
+      report:world.report,stocks:world.stocks,paused:clockPaused,stats:renderer.getPerfStats(),
+    };
+  };
   api.spawnArmy = (count = 40) => {
     worker.postMessage({ type: "debugSpawn", count, unitId: "clubman" });
   };
@@ -737,25 +1035,78 @@ async function boot(): Promise<void> {
     popCap: options.popCap,
     difficulty: options.difficulty,
     lobby: options.lobby,
+    practice:!!guide,
+    waitForDisplay:true,
+    ...(options.restore ? {save:options.restore.binary,history:options.restore.history} : {}),
     ...(options.scenarioJson !== undefined ? { scenarioJson: options.scenarioJson } : {}),
   });
 
+  const saveStatus = (text:string) => {
+    const label=root.querySelector<HTMLElement>("[data-testid='save-status']");
+    if (label) label.textContent=text;
+  };
   worker.addEventListener("message", (event: MessageEvent<Record<string, unknown>>) => {
-    if (event.data["type"] === "saved" && event.data["save"] instanceof ArrayBuffer) {
-      const bytes = new Uint8Array(event.data["save"]);
-      let binary = "";
-      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i] ?? 0);
-      localStorage.setItem("long-march-save", btoa(binary));
+    if (ended || event.data["type"] !== "saved" || !(event.data["save"] instanceof ArrayBuffer)) return;
+    const c=renderer.cameraController;
+    const tick=Number(event.data["tick"]);
+    const recovery=event.data["recovery"]===true;
+    const save:LocalMatch={
+      version:1, run, savedAt:Date.now(), groups:input.getState().controlGroups, tick, age:hud?.age??1, lobby:options.lobby,
+      ...(guide?{training:guide.save()}:{}),
+      ...(options.scenarioJson ? {scenarioJson:options.scenarioJson} : {}),
+      ...(event.data["history"] ? {history:event.data["history"] as NonNullable<LocalMatch["history"]>} : {}),
+      binary:event.data["save"], camera:{...c.getTarget(),yaw:c.getYawDeg(),zoom:c.getZoomTiles()},
+      deposits:[...exploration?.deposits.values()??[]],
+    };
+    if(recovery) {
+      savingCheckpoint=saveMatch(save,"recovery").catch(()=>{}).finally(()=>{checkpointPending=false;});
+      return;
     }
+    if(exitSave){
+      exitSave=false;
+      // Returning to the menu preserves the explicit manual save. A prior
+      // automatic write may still be under way on a slow IndexedDB backend.
+      void Promise.resolve(savingCheckpoint).then(()=>saveMatch(save,"recovery")).then(()=>{
+        checkpointTick=tick;
+        if(input.getState().pausedMenu && !ended) window.location.reload();
+      },()=>{
+        failedExitTick=tick;
+        saveStatus("Autosave failed. Tap Quit again to leave without saving.");
+        const quit=root.querySelector<HTMLButtonElement>("[data-testid='pause-quit']");
+        if(quit) quit.textContent=quit.dataset.label="Quit without saving";
+      }).finally(()=>{writing=false;});
+      return;
+    }
+    void saveMatch(save).then(()=>saveStatus("Saved on this device · " + matchClock(tick)),
+      ()=>saveStatus("Save failed. Check available browser storage.")).finally(()=>{writing=false;});
   });
 
-  mountMatchDiplomacy(root, registry, options.lobby, {
+  const diplomacy=compactLobby(options.lobby);
+  const stances=options.restore?.history?.rules?.stances;
+  diplomacy.slots.forEach((slot,index)=>{slot.stance=stances?.[index]??slot.stance;});
+  mountMatchDiplomacy(root, registry, diplomacy, {
     post(message) {
       worker.postMessage(message);
     },
   });
 
   await firstSnapshot;
+  if(options.restore?.groups) input.restoreGroups(options.restore.groups);
+  progress.value=3;
+  step.textContent="Preparing the village…";
+  await assets;
+  if(curr) {
+    renderer.applySnapshot(curr,true);
+    renderer.render(0);
+  }
+  progress.value=4;
+  await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+  loading.remove();
+  // The worker is waiting at tick one until the map can accept orders.
+  clockPaused=true;
+  if(document.hidden && !input.getState().pausedMenu) input.hudAction({type:"pauseMenu"});
+  if(!ended) syncClock(input.getState().pausedMenu);
+  snapshotAt=performance.now();
 
   let frames = 0;
   let fpsWindow = performance.now();
@@ -769,28 +1120,47 @@ async function boot(): Promise<void> {
       frames = 0;
       fpsWindow = now;
     }
-    const frameMs = now - lastFrame;
+    if (ended) return;
+    const liveState = input.getState();
+    syncClock(liveState.pausedMenu);
+    const frameMs = clockPaused ? 0 : Math.min(125,now-lastFrame);
+    input.advanceTime(now,frameMs);
     tickAge1Spread(frameMs / 1000);
     lastFrame = now;
     const nextWidth = Math.max(1, Math.floor(canvas.clientWidth * renderScale));
     const nextHeight = Math.max(1, Math.floor(canvas.clientHeight * renderScale));
+    // Keep an already painted paused scene still. The menu remains interactive,
+    // and rotating the tablet still recomputes the viewport behind it.
+    if (clockPaused && pauseScreen && nextWidth===lastWidth && nextHeight===lastHeight) {
+      input.drainCommands();
+      input.drainCameraIntents();
+      requestAnimationFrame(loop);
+      return;
+    }
     if (nextWidth !== lastWidth || nextHeight !== lastHeight) {
+      const automatic=renderer.cameraController.getZoomTiles()===openingSpan(lastWidth,lastHeight);
       lastWidth = nextWidth;
       lastHeight = nextHeight;
       renderer.resize(nextWidth, nextHeight);
+      if(automatic)renderer.cameraController.setZoomTiles(openingSpan(nextWidth,nextHeight));
+      gameHud.setLayout(gameHud.detectLayout(canvas.clientWidth,canvas.clientHeight));
     }
 
-    const alpha = Math.max(0, Math.min(1, (now - snapshotAt) / SIM_TICK_MS));
-    const liveState = input.getState();
-    renderer.setSelection({ units: liveState.selectedUnits, buildings: liveState.selectedBuildings });
+    const alpha = Math.max(0, Math.min(1, (now - snapshotAt) / tickInterval));
+    const observed=liveState.observed;
+    renderer.setSelection({
+      units:observed?.kind==="unit"?[observed.slot]:liveState.selectedUnits,
+      buildings:observed?.kind==="building"?[observed.slot]:liveState.selectedBuildings,
+    });
     if (curr !== undefined) {
       snapshot = interpolateSnapshots(prev, curr, alpha);
-      renderer.applySnapshot(snapshot);
+      renderer.applySnapshot(snapshot,true);
     }
     renderer.render(frameMs);
 
     const commands = input.drainCommands();
-    if (commands.length > 0) {
+    fieldCues.draw(frameMs/1000,worldView(),liveState,commands,renderer.animalPositions());
+    if (!clockPaused && commands.length > 0) {
       const last = commands[commands.length - 1];
       api.lastCommandType = last?.type ?? api.lastCommandType;
       for (const command of commands) {
@@ -807,16 +1177,21 @@ async function boot(): Promise<void> {
       audio.observeCommands(commands, unitTypeBySlot);
       worker.postMessage({ type: "commands", commands } satisfies { type: string; commands: PlayerCommand[] });
     }
-    for (const intent of input.drainCameraIntents()) {
-      if (intent.type === "jump") camera.jumpToWorld(intent.x, intent.y);
-      else if (intent.type === "pan") camera.panByScreen(intent.dx, intent.dy);
-      else if (intent.type === "zoom") camera.setZoomTiles(intent.tiles);
-      else if (intent.type === "resetNorth") camera.resetNorth();
-    }
+    // InputController has applied each gesture immediately, including pinch pans.
+    // These records are for observers only.
+    input.drainCameraIntents();
 
-    const state = input.getState();
+    const state = liveState;
     if (state.pausedMenu && pauseScreen === undefined) {
       pauseScreen = new PauseMenuScreen({
+        details:options.training?"Training  ·  "+matchClock(worldView().tick):
+          options.scenarioJson?"Scenario  ·  "+matchClock(worldView().tick):
+          (registry.maps.types.find(t=>t.id===options.mapType)?.name??options.mapType)+
+            "  ·  Seed "+options.seed+"  ·  "+matchClock(worldView().tick),
+        ...(worldView().age===1 ? {onManual(){
+          const screen=root.querySelector<HTMLElement>("[data-testid='screen-pause']");
+          if(screen) openManual(screen,registry,worldView());
+        }}:{}),
         onResume() {
           input.hudAction({ type: "pauseMenu" });
           pauseScreen?.unmount();
@@ -825,12 +1200,17 @@ async function boot(): Promise<void> {
         onOptions() {
           if (optionsScreen !== undefined) return;
           void loadUiData(import.meta.env.BASE_URL).then((data) => {
+            if (ended || !pauseScreen || optionsScreen) return;
             optionsScreen = new OptionsScreen(data, {
               onBack() {
                 optionsScreen?.unmount();
                 optionsScreen = undefined;
               },
               onChange(values) {
+                const previous=playerSettings();
+                const current=storePlayerSettings(values);
+                if(previous.lasso!==current.lasso) positionHud();
+                else hudHost.classList.toggle("lm-left-handed",current.leftHanded);
                 audio.setLevels({
                   master: values.masterVolume,
                   music: values.musicVolume,
@@ -843,58 +1223,64 @@ async function boot(): Promise<void> {
           });
         },
         onSave() {
+          if (writing) return;
+          writing = true;
+          saveStatus("Saving…");
           worker.postMessage({ type: "save" });
         },
         onLoad() {
-          const encoded = localStorage.getItem("long-march-save");
-          if (encoded === null) return;
-          const binary = atob(encoded);
-          const bytes = new Uint8Array(binary.length);
-          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-          worker.postMessage({ type: "load", save: bytes.buffer }, [bytes.buffer]);
+          if (writing) { saveStatus("Saving…"); return; }
+          void lastMatch().then(saved=>{
+            if (!saved) { saveStatus("No saved skirmish on this device"); return; }
+            reloadGame(saved.lobby,saved.scenarioJson,true);
+          }).catch(()=>saveStatus("Could not open this save"));
+        },
+        onRestart() {
+          if(writing){saveStatus("Finishing your save…");return;}
+          reloadGame(options.lobby,options.scenarioJson,false,options.training?.lesson);
         },
         onSurrender() {
-          showVictory(root, 1, themeEraFromAge(hud?.age ?? 1, registry.ages));
-          pauseScreen?.unmount();
-          pauseScreen = undefined;
+          if(writing){saveStatus("Finishing your save…");return;}
+          worker.postMessage({type:"surrender"});
         },
         onQuit() {
-          window.location.reload();
+          if(writing){saveStatus("Finishing your save…");return;}
+          if(failedExitTick===hud?.tick){window.location.reload();return;}
+          writing=exitSave=true;
+          saveStatus("Saving your position…");
+          worker.postMessage({type:"save"});
         },
       });
       pauseScreen.mount(root);
     } else if (!state.pausedMenu && pauseScreen !== undefined) {
+      optionsScreen?.unmount();
+      optionsScreen = undefined;
       pauseScreen.unmount();
       pauseScreen = undefined;
     }
     api.selectedIds = [...state.selectedUnits];
-    const selectedTypes = state.selectedUnits.map((slot) => {
-      const entity = snapshot?.entities.find((item) => item.slot === slot);
-      return entity === undefined ? "civilian" : (catalog.unitIdByTypeIndex[entity.typeIndex] ?? "civilian");
+    const selection = state.selectedUnits;
+    const many=selection.length>6 ? new Map(snapshot?.entities.map(u=>[u.slot,u.typeIndex])) : undefined;
+    const selectedTypes = selection.map(slot=>{
+      const index=many?many.get(slot):snapshot?.entities.find(u=>u.slot===slot)?.typeIndex;
+      return catalog.unitIdByTypeIndex[index??-1]??"civilian";
     });
-    audio.observeSelection(selectedTypes);
+    audio.observeSelection(selectedTypes,state.selectedUnits);
     const look = camera.getLookAt();
-    audio.updateAmbience(look.x, look.y, camera.getZoomTiles(), snapshot);
+    guide?.sync(worldView(),state,{...look,zoom:camera.getZoomTiles()},commands);
+    audio.updateAmbience(look.x, look.y, camera.getZoomTiles(), snapshot,renderer.cameraController.getYawDeg());
     audio.startMatchAudio();
-    api.friendlyScreens = (snapshot?.entities ?? [])
-      .filter((entity) => entity.owner === 0)
-      .map((entity) => {
-        const unitId = catalog.unitIdByTypeIndex[entity.typeIndex] ?? "";
-        const spread = age1IdleSpread(unitId, entity.slot, entity.orderType ?? 0, entity.animBits ?? 0);
-        const screen = pick.project(fxToTiles(entity.posX) + spread.dx, fxToTiles(entity.posY) + spread.dz);
-        return { slot: entity.slot, x: screen.x, y: screen.y };
-      });
-    api.placeScreen = pick.project(placeTileX + 0.5, placeTileY + 0.5);
-    api.homeScreen = pick.project(homeTileX + 0.4, homeTileY + 0.4);
     api.attackMoveArmed = state.attackMoveArmed;
     api.placementBuildingId = state.placement?.buildingId ?? null;
     api.audioUnlocked = audio.isUnlocked;
     api.audioLoaded = audio.isLoaded;
     api.lastAudioCue = audio.lastCue;
-    selectionLabel.textContent = `Selected ${state.selectedUnits.length}`;
+    const selectionLabelText="Selected "+state.selectedUnits.length;
+    if(selectionLabel.textContent!==selectionLabelText)selectionLabel.textContent=selectionLabelText;
     const stats = renderer.getPerfStats();
     api.drawCalls = stats.drawCalls;
-    overlay.textContent = `FPS ${api.fps}  DC ${api.drawCalls}`;
+    const overlayText="FPS "+api.fps+"  DC "+api.drawCalls;
+    if(overlay.textContent!==overlayText)overlay.textContent=overlayText;
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
@@ -911,7 +1297,11 @@ void boot().catch((error: unknown) => {
     const message = document.createElement("pre");
     message.dataset.testid = "boot-error";
     message.textContent = error instanceof Error ? error.message : String(error);
-    root.append(message);
+    const back=document.createElement("button");
+    back.textContent="Back to menu";
+    back.className="lm-btn";
+    back.addEventListener("click",()=>location.reload());
+    root.append(message,back);
   }
   throw error;
 });

@@ -378,19 +378,19 @@ function buildComplete(id: string, footprintW: number, footprintH: number, detai
 }
 
 function charred(parts: Age1Part[]): Age1Part[] {
-  return parts.map((part) => {
+  return parts.map((part,index) => {
     if (part.tile === T.Thatch || part.tile === T.Hide || part.tile === T.Daub || part.tile === T.StretchedHide) {
-      return { ...part, tile: T.Char, color: 0xc8b8a8 };
+      return index%5===1 ? { ...part, tile:T.Char, color:0xf2d6bc } : { ...part, color:0xc38f66 };
     }
     if (part.tile === T.Timber || part.tile === T.Logs) {
-      return { ...part, tile: T.Char };
+      return index%3===0 ? { ...part, tile: T.Char } : { ...part, color:0xb3856a };
     }
     return part;
   });
 }
 
 function buildDamaged(id: string, footprintW: number, footprintH: number, detail: Age1Detail): Age1Part[] {
-  const parts = charred(buildComplete(id, footprintW, footprintH, detail));
+  const parts = charred(workshop(id,detail) ?? buildComplete(id, footprintW, footprintH, detail));
   parts.push(...firePit(detail, id === "home_base" ? 1.1 : 0.7));
   if (detail === "close") {
     parts.push({ geometry: box(0.35, 0.08, 0.18, footprintW * 0.18, 0.12, footprintH * 0.2, 0.2, 0.4, 0.1), tile: T.Char });
@@ -471,8 +471,6 @@ export function buildAge1BuildingKit(
   if (state === "damaged") {
     return kitFromBuilders((detail) => buildDamaged(buildingId, footprintW, footprintH, detail), size.w, size.h, T.Char);
   }
-  // Only completed utility buildings use the new workshop geometry.
-  // The damage path above still chars its original frame and debris layout.
   return kitFromBuilders(
     (detail) => workshop(buildingId, detail) ?? buildComplete(buildingId, footprintW, footprintH, detail),
     size.w, size.h, size.tile,

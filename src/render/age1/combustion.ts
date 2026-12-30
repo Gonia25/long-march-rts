@@ -72,20 +72,20 @@ void main(){
   vec2 flow=vec2(x*4.7,y*5.-t*1.78);
   float n=noise2(flow);
   float density=.51*n+.3*noise2(flow*2.19+n)+.19*noise2(flow*4.37);
-  float width=.065+.377*y;
+  float width=.072+.42*y;
   float lateral=(x-wind-(n-.5)*width*1.2)/width;
   float mask=exp(-lateral*lateral*1.9);
   mask*=smoothstep(.0,.125,y)*(1.-smoothstep(.39,1.,y));
   mask*=smoothstep(0.,.17,min(vLocal.x,1.-vLocal.x));
   vec3 rgb=mix(vec3(.24,.219,.19),vec3(.87,.864,.85),density);
-  gl_FragColor=vec4(rgb,mask*(.31+.46*density)*smoothstep(.14,.55,density));
+  gl_FragColor=vec4(rgb,mask*(.36+.55*density)*smoothstep(.12,.53,density));
   #include <colorspace_fragment>
 }
 `;
 
 export function hearthEffect(smoke:boolean, capacity:number) {
-  const geo = smoke ? new THREE.PlaneGeometry(3.12,2.77) : new THREE.PlaneGeometry(1.83,1.52);
-  geo.translate(0, smoke ? 1.36 : .32,0);
+  const geo = smoke ? new THREE.PlaneGeometry(3.19,3.01) : new THREE.PlaneGeometry(1.83,1.52);
+  geo.translate(0, smoke ? 1.47 : .32,0);
   const material = new THREE.ShaderMaterial({
     uniforms:{uTime:{value:0}},vertexShader,fragmentShader:smoke ? plume : flame,
     transparent:true,depthWrite:false,blending:smoke?THREE.NormalBlending:THREE.AdditiveBlending,

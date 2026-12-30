@@ -5,6 +5,9 @@
  * Staggered director ticks: one director per 4 sim ticks (GDD §12).
  */
 
+import { SIM_TICK_HZ } from "../world/clock";
+import { leadHearth } from "./hearthTactics";
+import { staffHearth, buildHearth, trainHearth } from "./hearthEconomy";
 import type { PlayerCommand } from "../types";
 import type { SimWorld } from "../worldState";
 import { runAntiquityTactics } from "./antiquityTactics";
@@ -47,6 +50,8 @@ export function stepAIOpponent(
   if (playerId < 0 || playerId >= world.players.count) return [];
   if ((world.players.defeated[playerId] ?? 0) !== 0) return [];
 
+  const opening = (world.players.age[playerId] ?? 1) <= 3;
+  if (opening && world.tick % SIM_TICK_HZ >= DIRECTOR_STAGGER_TICKS) return [];
   const resolved = difficultyFromUnknown(difficulty);
   const perception = perceiveWorld(world, playerId);
   const commands: PlayerCommand[] = [];
@@ -60,6 +65,11 @@ export function stepAIOpponent(
   };
 
   const slot = world.tick % DIRECTOR_STAGGER_TICKS;
+  if (opening) {
+    const openingDirector = [staffHearth, buildHearth, trainHearth, leadHearth][world.tick % SIM_TICK_HZ];
+    openingDirector?.(ctx);
+    return resolved === "easy" ? commands.slice(0, 1) : commands;
+  }
   const director = DIRECTORS[slot];
   if (director !== undefined) director(ctx);
 

@@ -20,6 +20,7 @@ import {
   projectileArc,
 } from "./detect";
 import { Age1Clip } from "../age1/units/clips";
+import { BuildingDebris } from "./debris";
 import { ParticlePool } from "./particles";
 import { isAge1RenderedUnit } from "../age1/units/meshes";
 import { age1IdleSpread } from "../age1/units/spread";
@@ -53,6 +54,7 @@ interface Shot {
   stone: boolean;
   sling: boolean;
   releaseSlot: number | undefined;
+  flight: import("../types").SlingRelease | undefined;
 }
 
 interface Ghost {
@@ -74,9 +76,13 @@ function ringGeometry(): THREE.BufferGeometry {
 export class VfxLayer {
   readonly group = new THREE.Group();
   private readonly particles: ParticlePool;
+  private readonly debris: BuildingDebris;
   private readonly rings: THREE.InstancedMesh;
   private readonly bars: THREE.InstancedMesh;
   private readonly barFill: THREE.InstancedMesh;
+  private readonly heals: THREE.InstancedMesh;
+  private readonly healed = new Map<number,number>();
+  private readonly healBars = new Map<number,number>();
   private readonly markers: THREE.InstancedMesh;
   private readonly scaffold: THREE.InstancedMesh;
   private readonly shots: THREE.InstancedMesh;
@@ -100,7 +106,8 @@ export class VfxLayer {
   constructor(qualityLow: boolean) {
     this.lowQuality = qualityLow;
     this.particles = new ParticlePool(qualityLow ? 384 : 1024);
-    this.group.add(this.particles.mesh);
+    this.debris=new BuildingDebris(qualityLow?64:160);
+    this.group.add(this.particles.mesh,this.debris.mesh);
 
     this.rings = new THREE.InstancedMesh(
       ringGeometry(),
@@ -130,6 +137,19 @@ export class VfxLayer {
     this.barFill.count = 0;
     this.bars.renderOrder = 5;
     this.barFill.renderOrder = 6;
+    // One small green plus per active recovery. The bar supplies the depth
+    // and camera-facing transform, even if the player rotates the view.
+    const cross=new THREE.Shape();
+    cross.moveTo(-.5,-.17);
+    for(const [x,y] of [[-.17,-.17],[-.17,-.5],[.17,-.5],[.17,-.17],[.5,-.17],[.5,.17],
+      [.17,.17],[.17,.5],[-.17,.5],[-.17,.17],[-.5,.17]] as const) cross.lineTo(x,y);
+    cross.closePath();
+    this.heals=new THREE.InstancedMesh(new THREE.ShapeGeometry(cross),
+      new THREE.MeshBasicMaterial({color:0x79ffad,depthWrite:false,transparent:true,opacity:.94}),32);
+    this.heals.name="Shaman care";
+    this.heals.frustumCulled=false;
+    this.heals.count=0;
+    this.heals.renderOrder=7;
 
     this.markers = new THREE.InstancedMesh(
       ringGeometry(),
@@ -165,7 +185,7 @@ export class VfxLayer {
     this.ghosts.frustumCulled = false;
     this.ghosts.count = 0;
 
-    this.group.add(this.rings, this.bars, this.barFill, this.markers, this.scaffold, this.shots, this.ghosts);
+    this.group.add(this.rings, this.bars, this.barFill, this.heals, this.markers, this.scaffold, this.shots, this.ghosts);
 
     this.shotPool = Array.from({ length: MAX_SHOTS }, () => ({
       alive: false,
@@ -178,6 +198,7 @@ export class VfxLayer {
       stone: false,
       sling: false,
       releaseSlot: undefined,
+      flight:undefined,
     }));
     this.ghostPool = Array.from({ length: MAX_GHOSTS }, () => ({
       alive: false,
@@ -207,7 +228,7 @@ export class VfxLayer {
     this.pendingMarkers.push(marker);
   }
 
-  ingest(snapshot: RenderSnapshot): void {
+  ingest(snapshot: RenderSnapshot,draw=true): void {
     const catalog = this.catalog;
     const ranges =
       this.unitRanges.length > 0
@@ -218,16 +239,17 @@ export class VfxLayer {
 
     const tickChanged = this.prev === null || this.prev.tick !== snapshot.tick;
     if (tickChanged) {
+      if (this.previousTick && snapshot.tick>this.previousTick.tick) this.buildingWork(this.previousTick,snapshot);
       const slingTargets = new Set<number>();
       const offset = (e: SnapshotEntity) => age1IdleSpread(catalog?.unitIdByTypeIndex[e.typeIndex] ?? "",
         e.slot, e.orderType ?? 0, e.animBits ?? 0);
-      for (const shot of detectSlingShots(this.previousTick, snapshot, this.slingerIndex)) {
+      for (const shot of detectSlingShots(this.previousTick, snapshot, this.slingerIndex,catalog?.buildings)) {
         const shift = offset(shot.from);
         const destination = shot.victim ? offset(shot.victim) : undefined;
         const origin = slingOrigin(shot.from.posX / SCALE + shift.dx,
           shot.from.posY / SCALE + shift.dz, shot.from.facing / SCALE);
-        this.spawnShot(origin.x, origin.z, shot.x + (destination?.dx ?? 0), shot.z + (destination?.dz ?? 0), true, shot.from.slot);
-        if (shot.victim) slingTargets.add(shot.victim.slot);
+        this.spawnShot(origin.x, origin.z, shot.x + (destination?.dx ?? 0), shot.z + (destination?.dz ?? 0), true, shot.from.slot,shot.flight);
+        if (!shot.flight && shot.victim) slingTargets.add(shot.victim.slot);
       }
       for (const hit of detectHits(this.previousTick, snapshot, ranges)) {
         if (slingTargets.has(hit.target.slot)) continue;
@@ -255,7 +277,7 @@ export class VfxLayer {
     }
 
     this.prev = snapshot;
-    this.rebuildOverlays(snapshot);
+    if(draw) this.rebuildOverlays(snapshot);
   }
 
   update(dtMs: number, camera: THREE.Camera): void {
@@ -268,6 +290,7 @@ export class VfxLayer {
     }
     this.stepShots(dt);
     this.particles.step(dt);
+    this.debris.step(dt);
     this.stepGhosts(dt);
     this.stepMarkers(dt);
     this.faceBars(camera);
@@ -275,7 +298,8 @@ export class VfxLayer {
 
   dispose(): void {
     this.particles.dispose();
-    for (const mesh of [this.rings, this.bars, this.barFill, this.markers, this.scaffold, this.shots, this.ghosts]) {
+    this.debris.dispose();
+    for (const mesh of [this.rings, this.bars, this.barFill, this.heals, this.markers, this.scaffold, this.shots, this.ghosts]) {
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();
     }
@@ -285,24 +309,80 @@ export class VfxLayer {
     return this.particles.liveCount();
   }
 
+  private buildingWork(before:RenderSnapshot,now:RenderSnapshot):void{
+    const catalog=this.catalog;
+    if(!catalog) return;
+    const buildings=new Map(now.buildings.map(b=>[b.slot,b]));
+    for(const old of before.buildings) {
+      const current=buildings.get(old.slot);
+      const destroyed=!current && now.destroyedBuildings?.has(old.slot);
+      if(!destroyed && (!current || (current.hp===old.hp && old.buildProgress===current.buildProgress)))continue;
+      const def=catalog.buildings[old.typeIndex];
+      const width=def?.footprintW??2,depth=def?.footprintH??2;
+      const {x,z}=buildingCenter(old,width,depth);
+      const r=.5*Math.max(width,depth);
+      if(destroyed){
+        const seed=now.tick+old.slot*37;
+        this.debris.collapse(x,z,r,seed);
+        for(let i=0;i<6;i++) {
+          const a=i*Math.PI/3,px=x+Math.sin(a)*r*.58,pz=z+Math.cos(a)*r*.58;
+          this.particles.spawn("dust",px,.07,pz,3,r);
+          this.particles.spawn("smoke",px,.24,pz,2,.61);
+          this.particles.spawn("splinter",px,.47,pz,2,.7);
+          if(!this.lowQuality)this.particles.spawn("ember",px,.37,pz,1,.48);
+        }
+      } else if(current) {
+        const a=old.slot*.8+now.tick*1.41;
+        const px=x+Math.sin(a)*width*.46,pz=z+Math.cos(a)*depth*.46;
+        if(current.hp<old.hp) {
+          this.particles.spawn("splinter",px,.72,pz,4,.34);
+          this.particles.spawn("dust",px,.18,pz,2,.48);
+        }
+        if(isConstructing(old) && current.buildProgress>old.buildProgress) {
+          if(!isConstructing(current)) {
+            this.particles.spawn("dust",x,.09,z,12,r*2.15);
+          } else if((now.tick+old.slot)%(this.lowQuality?6:3)===0) {
+            this.particles.spawn("dust",px,.10,pz,2,.45);
+            this.particles.spawn("splinter",px,.30,pz,1,.24);
+          }
+        }
+      }
+    }
+    // HP recovery is authoritative. A nearby shaman provides context, a
+    // friendly unit merely standing beside a priest does not light up.
+    for(const [slot,tick] of this.healed) if(now.tick-tick>14)this.healed.delete(slot);
+    const healers=now.entities.filter(e=>catalog.unitIdByTypeIndex[e.typeIndex]==="hearth_shaman");
+    if(!healers.length)return;
+    const allied=new Map(before.entities.map(e=>[e.slot,e]));
+    for(const e of now.entities) {
+      const old=allied.get(e.slot);
+      if(!old || old.typeIndex!==e.typeIndex || old.owner!==e.owner || e.hp<=old.hp) continue;
+      const p=entityTile(e);
+      if(healers.some(h=>h.slot!==e.slot && h.owner===e.owner && (h.posX-e.posX)**2+(h.posY-e.posY)**2<=(SCALE*6.1)**2)) {
+        const last=this.healed.get(e.slot);
+        if(last===undefined || now.tick-last>=8) {
+          this.healed.set(e.slot,now.tick);
+          this.particles.spawn("heal",p.x,1.1,p.z,this.lowQuality?1:3,.52);
+        }
+      }
+    }
+  }
+
   private emitAmbient(snapshot: RenderSnapshot): void {
     const catalog = this.catalog;
     for (const building of snapshot.buildings) {
       const id = catalog?.buildingIdByTypeIndex[building.typeIndex] ?? catalog?.buildings[building.typeIndex]?.id;
       const def = catalog?.buildings.find((b) => b.id === id);
       const pose = buildingCenter(building, def?.footprintW ?? 2, def?.footprintH ?? 2);
-      if (id === "home_base") {
-        this.particles.spawn("fire", pose.x, 0.85, pose.z, this.lowQuality ? 4 : 7, 0.32);
-        this.particles.spawn("ember", pose.x, 1.05, pose.z, 2, 0.18);
-        this.particles.spawn("smoke", pose.x, 1.7, pose.z, this.lowQuality ? 2 : 4, 0.24);
-      }
+      // The Hearth already has a vent plume and doorway fire. Save the
+      // particle budget for the construction perimeter and actual damage.
       const ratio = building.hpMax <= 0 ? 1 : building.hp / building.hpMax;
-      if (ratio < 0.45) {
-        this.particles.spawn("fire", pose.x, 0.8, pose.z, 2, 0.5);
-        this.particles.spawn("smoke", pose.x, 1.4, pose.z, 2, 0.35);
-      }
-      if (isConstructing(building)) {
-        this.particles.spawn("dust", pose.x, 0.2, pose.z, 2, 0.7);
+      if (ratio < .45 && !isConstructing(building)) {
+        const extent=Math.max(1,def?.footprintW??1);
+        const x=pose.x+extent*.21, z=pose.z-extent*.10;
+        this.particles.spawn("fire",x,.56+extent*.29,z,2,.48);
+        this.particles.spawn("smoke",x,.87+extent*.37,z,2,.35);
+        if(!this.lowQuality)this.particles.spawn("ember",x,.83+extent*.36,z,1,.64);
       }
     }
   }
@@ -312,6 +392,7 @@ export class VfxLayer {
     const selectedBuildings = new Set(this.selection.buildings);
     let ringN = 0;
     let barN = 0;
+    this.healBars.clear();
     const catalog = this.catalog;
 
     for (const entity of snapshot.entities) {
@@ -330,7 +411,9 @@ export class VfxLayer {
         this.rings.setColorAt(ringN, this.color);
         ringN += 1;
       }
-      if ((selected || entity.hp < entity.hpMax) && barN < MAX_BARS) {
+      const healed=this.healed.get(entity.slot);
+      if ((selected || entity.hp < entity.hpMax || healed!==undefined) && barN < MAX_BARS) {
+        if(healed!==undefined)this.healBars.set(barN,Math.max(0,snapshot.tick-healed));
         const height = unitId === "spiked_ram_cart" ? 1.5 : isAge1RenderedUnit(unitId) ? 1.96 : 1.15;
         this.writeBar(barN, pose.x + spread.dx, height, pose.z + spread.dz, entity.hp, entity.hpMax);
         barN += 1;
@@ -413,6 +496,7 @@ export class VfxLayer {
   }
 
   private faceBars(camera: THREE.Camera): void {
+    this.heals.count=0;
     // Local right must remain parallel to the screen, even during map yaw.
     for (let i = 0; i < this.bars.count; i++) {
       this.barFill.getMatrixAt(i, this.dummy.matrix);
@@ -423,13 +507,25 @@ export class VfxLayer {
       this.dummy.scale.setScalar(1);
       this.dummy.updateMatrix();
       this.bars.setMatrixAt(i, this.dummy.matrix);
+      const age=this.healBars.get(i);
+      if(age!==undefined && this.heals.count<32) {
+        this.dummy.translateX(.59);
+        this.dummy.translateY(age*.009);
+        this.dummy.scale.setScalar(.28-.005*age);
+        this.dummy.updateMatrix();
+        this.heals.setMatrixAt(this.heals.count++,this.dummy.matrix);
+        this.bars.getMatrixAt(i,this.dummy.matrix);
+        this.dummy.position.setFromMatrixPosition(this.dummy.matrix);
+        this.dummy.scale.setScalar(1);
+      }
       this.dummy.translateX(-.43 * (1 - ratio));
       this.dummy.translateZ(.012);
       this.dummy.scale.x = ratio;
       this.dummy.updateMatrix();
       this.barFill.setMatrixAt(i, this.dummy.matrix);
     }
-    for (const mesh of [this.bars, this.barFill]) {
+    this.heals.visible=this.heals.count>0;
+    for (const mesh of [this.bars, this.barFill, this.heals]) {
       if (!mesh.count) continue;
       mesh.instanceMatrix.clearUpdateRanges();
       mesh.instanceMatrix.addUpdateRange(0, mesh.count * 16);
@@ -437,20 +533,27 @@ export class VfxLayer {
     }
   }
 
+  timberImpact(x:number,z:number):void {
+    this.particles.spawn("dust",x,.075,z,this.lowQuality?3:9,.95);
+    this.particles.spawn("splinter",x,.36,z,this.lowQuality?2:6,.65);
+  }
+
   workImpact(clip: Age1Clip, x: number, z: number): void {
     if (clip === Age1Clip.Gather) return;
+    if (clip === Age1Clip.Chop) this.particles.spawn("splinter",x,.59,z,this.lowQuality?1:3,.12);
     if (clip === Age1Clip.Mine) this.particles.spawn("spark", x, .38, z, this.lowQuality ? 1 : 3, .11);
     this.particles.spawn("dust", x, .11, z, this.lowQuality ? 1 : 2, .14);
   }
 
-  private spawnShot(fromX: number, fromZ: number, toX: number, toZ: number, stone: boolean, releaseSlot?: number): void {
+  private spawnShot(fromX: number, fromZ: number, toX: number, toZ: number, stone: boolean, releaseSlot?: number, flight?:import("../types").SlingRelease): void {
     const slot = this.shotPool.find((shot) => !shot.alive) ?? this.shotPool[0];
     if (slot === undefined) return;
     slot.alive = true;
     slot.t = 0;
     const distance = Math.hypot(toX - fromX, toZ - fromZ);
     slot.sling = releaseSlot !== undefined;
-    slot.duration = slot.sling ? .075 + .027 * distance : .38 + .04 * distance;
+    slot.flight=flight;
+    slot.duration = flight ? (flight.due-flight.tick)/20 : slot.sling ? .075 + .027 * distance : .38 + .04 * distance;
     slot.releaseSlot = releaseSlot;
     slot.fromX = fromX;
     slot.fromZ = fromZ;
@@ -475,10 +578,25 @@ export class VfxLayer {
         }
         shot.releaseSlot = undefined;
       } else shot.t += dt / shot.duration;
+      const flight=shot.flight;
+      if (flight && this.prev) {
+        const ticks=flight.due-flight.tick;
+        const age=this.prev.tick-flight.tick;
+        // Interpolate up to the next tick. Pause, fast game speed and late
+        // frames all converge on the authoritative impact, never before it.
+        shot.t=Math.max(age/ticks,Math.min(shot.t,(age+.999)/ticks));
+        const victim=!flight.building && this.prev.entities.find(e=>e.slot===flight.target);
+        if(victim) {
+          const shift=age1IdleSpread(this.catalog?.unitIdByTypeIndex[victim.typeIndex]??"",victim.slot,
+             victim.orderType??0,victim.animBits??0);
+          shot.toX=victim.posX/SCALE+shift.dx;
+          shot.toZ=victim.posY/SCALE+shift.dz;
+        }
+      }
       if (shot.t >= 1) {
         shot.alive = false;
         this.particles.spawn("dust", shot.toX, 0.2, shot.toZ, 3, 0.25);
-        if (shot.sling) this.particles.spawn("spark", shot.toX, .75, shot.toZ, this.lowQuality ? 2 : 4, .18);
+        if (shot.sling && (!flight || flight.building)) this.particles.spawn("spark", shot.toX, .75, shot.toZ, this.lowQuality ? 2 : 4, .18);
         continue;
       }
       const pose = projectileArc(shot.t, shot.fromX, shot.fromZ, shot.toX, shot.toZ, shot.sling ? .33 : shot.stone ? 1.4 : 0.9);

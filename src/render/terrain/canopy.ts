@@ -59,6 +59,10 @@ export function canopyMaterials(atlas: THREE.Texture, kind: string, wind: number
             float top = smoothstep(.19,.89, vCrownLight.y + .26 * (vCrownLight.x - .5));
             float sun = clamp(.13 + top * .49 + .19 * vCrownLight.z + diffuseColor.g*.64, .19, 1.33);
             vec3 leaf = diffuseColor.rgb * mix(vec3(.83,.88,.94),vec3(1.09,1.,.92),top) * sun;
+            // The same grove ranges from cool, shaded olive to warm green.
+            // Vary the leaves, leaving the bark and fruit untouched.
+            float chlorophyll = smoothstep(.01,.085,diffuseColor.g - diffuseColor.b) * (vCrownLight.z - .4);
+            leaf *= 1. + chlorophyll * vec3(.55,.14,-.27);
             diffuseColor.rgb = ${berries ? "mix(leaf, diffuseColor.rgb, smoothstep(.1,.34, diffuseColor.r - diffuseColor.g))" : "leaf"};
           `);
       }
@@ -86,7 +90,9 @@ export function canopyMaterials(atlas: THREE.Texture, kind: string, wind: number
         #include <begin_vertex>
         float sway = sin(uTime * 1.15 + root.x*.35 + root.z*.27) * ${wind.toFixed(4)};
         float crown = smoothstep(${berries ? ".1,.52" : ".5,3.2"},position.y);
-        vec3 axis = normalize(uRight * mat3(instanceMatrix));
+        vec3 axis = uRight * mat3(instanceMatrix);
+        // Keep the crown cross-section perpendicular to a tipping trunk.
+        axis = normalize(vec3(axis.x, 0., axis.z));
         float height = ${berries ? "position.y * .78 + .19" : "position.y"};
         transformed = vec3(0., height, 0.) + axis * (position.x + crown*sway);
       `);

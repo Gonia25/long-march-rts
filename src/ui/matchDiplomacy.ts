@@ -46,6 +46,9 @@ export function mountMatchDiplomacy(
     target.append(option);
   }
 
+  if(!target.childElementCount) return undefined;
+  panel.append(target);
+  target.setAttribute("aria-label","Other player");
   if (lobby.diplomacy) {
     const stance = document.createElement("select");
     stance.dataset.testid = "diplomacy-stance";
@@ -55,11 +58,19 @@ export function mountMatchDiplomacy(
       option.textContent = label;
       stance.append(option);
     }
+    const selectedSlot=()=>lobby.slots.find(s=>s.slot===Number(target.value));
+    const refresh=()=>{stance.value=selectedSlot()?.stance??"Enemy";};
+    target.addEventListener("change",refresh);
+    refresh();
+    stance.setAttribute("aria-label","Diplomatic stance");
     const apply = document.createElement("button");
     apply.type = "button";
     apply.dataset.testid = "diplomacy-apply";
-    apply.textContent = "Set stance";
+    apply.textContent = lobby.lockTeams?"Teams locked":"Set stance";
+    apply.disabled=stance.disabled=lobby.lockTeams;
     apply.addEventListener("click", () => {
+      const current=selectedSlot();
+      if(current && !lobby.lockTeams) current.stance=stance.value;
       host.post({
         type: "stance",
         stance: { playerId: Number(target.value || "1"), stance: stance.value },
@@ -69,14 +80,13 @@ export function mountMatchDiplomacy(
   }
 
   if (lobby.tribute) {
-    panel.append(target);
     for (let r = 0; r < registry.resources.types.length; r++) {
       const res = registry.resources.types[r];
       if (res === undefined) continue;
       const btn = document.createElement("button");
       btn.type = "button";
       btn.dataset.testid = `tribute-${res.id}`;
-      btn.textContent = `Tribute ${res.name}`;
+      btn.textContent = "Give "+registry.resources.carry_load_base+" "+res.name;
       btn.addEventListener("click", () => {
         host.post({
           type: "tribute",
@@ -92,6 +102,11 @@ export function mountMatchDiplomacy(
     }
   }
 
+  const result=document.createElement("span");
+  result.dataset.testid="diplomacy-result";
+  result.setAttribute("role","status");
+  result.style.cssText="flex-basis:100%;text-align:right;color:#ffe4b2";
+  panel.append(result);
   bar.append(panel);
   root.append(bar);
   return bar;

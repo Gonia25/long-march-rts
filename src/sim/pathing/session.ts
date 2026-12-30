@@ -53,6 +53,9 @@ export interface AttachCombatPathingOptions {
 }
 
 export class CombatPathingSession {
+  onLoss?: (owner: number, building: boolean) => void;
+  /** Optional presentation hook. Pending impacts remain authoritative in match tables. */
+  onSlingRelease?: (from: number, target: number, building: boolean, due: number) => void;
   readonly world: SimWorld;
   readonly registry: DataRegistry;
   readonly rules: CombatPathingRules;

@@ -2,7 +2,7 @@
  * Per-player fog of war (Unexplored / Shroud / Visible) and detector auras.
  */
 
-import { fxDistSq, fxFloorToInt, fxFromInt, fxAdd, FX_HALF, type Fixed } from "../math/fixed";
+import { fxFloorToInt, fxFromInt, fxAdd, FX_HALF, FX_ONE, type Fixed } from "../math/fixed";
 import type { SimWorld } from "../worldState";
 import {
   FOG_SHROUD,
@@ -24,25 +24,24 @@ function stampCircle(
   mode: "fog" | "detect",
 ): void {
   if (radiusFx <= 0) return;
-  const rTiles = (radiusFx >> 16) + 1;
-  const ctx = fxFloorToInt(cx);
-  const cty = fxFloorToInt(cy);
-  const rSq = BigInt(radiusFx) * BigInt(radiusFx);
-  for (let ty = cty - rTiles; ty <= cty + rTiles; ty++) {
-    for (let tx = ctx - rTiles; tx <= ctx + rTiles; tx++) {
-      if (!session.grid.inBounds(tx, ty)) continue;
-      const observerElev = session.grid.elevationAt(ctx, cty);
-      const tileElev = session.grid.elevationAt(tx, ty);
-      if (tileElev > observerElev + 1) continue;
-      const tileCx = fxAdd(fxFromInt(tx), FX_HALF);
-      const tileCy = fxAdd(fxFromInt(ty), FX_HALF);
-      if (fxDistSq(cx, cy, tileCx, tileCy) > rSq) continue;
-      const idx = session.grid.index(tx, ty);
-      if (mode === "fog") {
-        grid[idx] = value;
-      } else if (value > (grid[idx] ?? 0)) {
-        grid[idx] = value;
-      }
+  // Clip the circle to candidate tile centers once. World bounds keep
+  // every squared offset within the exact integer range of Number.
+  const { width, height, elevation } = session.grid;
+  const left = Math.max(0, (cx - radiusFx - FX_HALF + FX_ONE - 1) >> 16);
+  const right = Math.min(width - 1, (cx + radiusFx - FX_HALF) >> 16);
+  const top = Math.max(0, (cy - radiusFx - FX_HALF + FX_ONE - 1) >> 16);
+  const bottom = Math.min(height - 1, (cy + radiusFx - FX_HALF) >> 16);
+  const maxElev = session.grid.elevationAt(cx >> 16, cy >> 16) + 1;
+  const rSq = radiusFx * radiusFx;
+  const startDx = (left << 16) + FX_HALF - cx;
+  const isFog = mode === "fog";
+  for (let ty = top; ty <= bottom; ty++) {
+    const dy = (ty << 16) + FX_HALF - cy;
+    const rowSq = rSq - dy * dy;
+    let idx = ty * width + left, dx = startDx;
+    for (let tx = left; tx <= right; tx++, idx++, dx += FX_ONE) {
+      if (dx * dx > rowSq || elevation[idx]! > maxElev) continue;
+      if (isFog || grid[idx]! < value) grid[idx] = value;
     }
   }
 }
@@ -69,8 +68,8 @@ export function stepFog(world: SimWorld): void {
     if (fog === undefined || det === undefined) continue;
     for (let i = 0; i < tiles; i++) {
       if ((fog[i] ?? FOG_UNEXPLORED) === FOG_VISIBLE) fog[i] = FOG_SHROUD;
-      det[i] = 0;
     }
+    det.fill(0);
   }
 
   const e = world.entities;
@@ -107,7 +106,10 @@ export function stepFog(world: SimWorld): void {
     const det = session.detectors[owner];
     if (fog === undefined || det === undefined) continue;
     const center = buildingCenter(session, slot);
-    const vision = stats.visionFx > 0 ? stats.visionFx : stats.detectionFx;
+    // The Hearth surveys its own starting resources. This raises daylight
+    // visibility only and leaves the separate stealth detector aura alone.
+    const vision = stats.id === "home_base" ? fxFromInt(15)
+      : stats.visionFx > 0 ? stats.visionFx : stats.detectionFx;
     if (vision > 0) stampCircle(session, fog, center.x, center.y, vision, FOG_VISIBLE, "fog");
     let detect = stats.detectionFx;
     const radarRadius = radarDetectRadiusFx(world, owner, stats.id);

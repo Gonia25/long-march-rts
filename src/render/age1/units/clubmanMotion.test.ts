@@ -149,7 +149,7 @@ describe("Hearth character motion", () => {
     expect(decodeRenderSnapshot(legacy).entities[index]).toEqual({ ...decoded.entities[index], cooldownTicks: 0 });
   });
 
-  it("locks the sling release pose and projectile to each real damage tick", () => {
+  it("launches at the sling release pose, four simulation ticks before the real impact", () => {
     const { runtime, attacker, target } = duel(true);
     const { world } = runtime;
     const motion = new ClubmanMotion();
@@ -163,6 +163,7 @@ describe("Hearth character motion", () => {
     for (let i = 1; i <= 49; i++) {
       stepDawnRuntime(runtime, "none");
       const snap = decodeRenderSnapshot(encodeLmr1Snapshot(world));
+      snap.slingReleases=runtime.slingReleases;
       const unit = snap.entities.find(e => e.slot === attacker)!;
       const pose = motion.sample(unit, snap.tick, snap.tick / 20, "rock_slinger");
       if (pose.clip === Age1Clip.AttackThrow && pose.phase === SLING_RELEASE) releases.push(snap.tick);
@@ -175,8 +176,8 @@ describe("Hearth character motion", () => {
       last = snap;
     }
     expect(damage.length).toBeGreaterThanOrEqual(2);
-    expect(releases).toEqual(damage);
-    expect(arcs).toEqual(damage);
+    expect(arcs).toEqual(releases);
+    expect(releases.map(t=>t+4).filter(t=>t<=49)).toEqual(damage);
   });
 
   it("matches the real worker's damage ticks, including consecutive attacks with no zero timer frame", () => {

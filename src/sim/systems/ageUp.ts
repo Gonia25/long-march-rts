@@ -3,6 +3,7 @@
  */
 
 import { fxDiv, fxFromInt, type Fixed } from "../math/fixed";
+import { QUEUE_SLOT_CAP } from "../world/matchState";
 import { SIM_TICK_HZ } from "../world/clock";
 import { endAgeReached } from "../serialization/matchRules";
 import { canAfford, deductCost, syncSessionQueuesToMatch, type EconomySession, type QueueItem } from "../world/session";
@@ -40,7 +41,8 @@ export function canAgeUp(session: EconomySession, playerId: number, buildingSlot
   }
   if (!canAfford(session, playerId, next.cost)) return { ok: false, reason: "cannot afford" };
   const queue = session.queues[buildingSlot];
-  if (queue !== undefined && queue.some((item) => item.kind === "age")) {
+  if (!queue || queue.length >= QUEUE_SLOT_CAP) return { ok: false, reason: "queue full" };
+  if ((session.ageUpBuilding[playerId] ?? -1) >= 0 || queue.some((item) => item.kind === "age")) {
     return { ok: false, reason: "already aging" };
   }
   return { ok: true };
@@ -73,6 +75,10 @@ export function beginAgeUp(
 function processAgeCommands(session: EconomySession): void {
   const kept = [];
   for (const command of session.world.commandQueue.commands) {
+    if (command.tick > session.world.tick) {
+      kept.push(command);
+      continue;
+    }
     if (command.type === "ageUp") {
       beginAgeUp(session, command.playerId, command.buildingSlot);
       continue;
@@ -83,7 +89,7 @@ function processAgeCommands(session: EconomySession): void {
   session.world.commandQueue.count = kept.length;
 }
 
-export function stepAgeUp(session: EconomySession): void {
+export function stepAgeUp(session: EconomySession, persist = true): void {
   processAgeCommands(session);
   const dt = fxDiv(fxFromInt(1), ticksPerSecondFx());
   const b = session.world.buildings;
@@ -102,5 +108,5 @@ export function stepAgeUp(session: EconomySession): void {
     session.world.players.age[owner] = nextAge;
     session.ageUpBuilding[owner] = -1;
   }
-  syncSessionQueuesToMatch(session);
+  if (persist) syncSessionQueuesToMatch(session);
 }

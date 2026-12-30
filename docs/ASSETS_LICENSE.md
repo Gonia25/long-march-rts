@@ -1,6 +1,6 @@
 # Asset licenses
 
-All visual and audio assets in this repository are original procedural work or third-party libraries under permissive licenses. No ripped, extracted, or proprietary game art is used. Gameplay numbers live only in `/data/*.json`.
+All visual and audio assets in this repository include original procedural work, generated audio, and third-party assets under the licenses below. No ripped, extracted, or proprietary game art is used. Gameplay numbers live only in `/data/*.json`.
 
 This file covers every asset present on `main` plus the Era V–VI procedural kits in `src/render/era5_6/`. Later waves that add CC0/MIT textures or glTF files must append rows here before merge.
 
@@ -17,6 +17,7 @@ This file covers every asset present on `main` plus the Era V–VI procedural ki
 | Terrain plane and hemisphere/sun lighting | `src/render/IsometricRenderer.ts` | Original runtime Three.js scene setup | Original work, project license |
 | Age 1 splat terrain, water, scatter, and lighting | `src/render/terrain/`, `src/render/lighting/` | Original shaders, layout, and procedural tree/rock/fern/reed meshes | Original work, project license |
 | Age 1 trees and stumps | `public/assets/age1/env/nature/` | Quaternius Ultimate Nature Pack (`CommonTree_3`, `PineTree_1`, `TreeStump`), restyled at runtime | CC0 1.0 |
+| Hearth soundtrack, dialogue, ambience, and foley | `public/assets/age1/audio/hearth/*.mp3` | Original material generated for Long March and mixed with selected existing project recordings | See Audio below |
 | Procedural foley fallback | `src/audio/foley.ts`, `src/audio/audioEngine.ts` | Original Web Audio synthesis used when a sample fails to decode | Original work, project license |
 | Age 1 SFX, ambience, and music | `public/assets/age1/audio/sfx/`, `ambience/`, `music/` | Original procedural synthesis (`scripts/generate_age1_audio.py`) | Original work, project license |
 | Age 1 unit voices | `public/assets/age1/audio/voice/` | Original lines spoken with espeak-ng 1.51, then pitched/filtered locally | espeak-ng GPL-3.0-or-later tool; rendered clips original work, project license |
@@ -101,16 +102,16 @@ Do not import textures whose license is unknown, NC, or ripped from commercial g
 
 ## Audio
 
-Age 1 ships original `.ogg` (Opus) samples with `.m4a` (AAC) fallbacks under `public/assets/age1/audio/`. Sources:
+The current Age 1 mix loads eight self-hosted MP3 files in `public/assets/age1/audio/hearth/`. Long March generated the new material with OpenAI Sound, then edited, trimmed, leveled and encoded it locally. No commercial game recordings, third-party songs or external playback services are used.
 
-| filename | source URL | author | license | notes |
-|---|---|---|---|---|
-| `sfx/*.ogg`, `sfx/*.m4a` | generated in-repo | Long March | Original work, project license | UI wood clicks, gather, build, combat, death, horn, fanfare |
-| `ambience/*.ogg`, `ambience/*.m4a` | generated in-repo | Long March | Original work, project license | Birds, wind, stream beds; camera-weighted at runtime |
-| `music/hearth_*.ogg`, `music/hearth_*.m4a` | generated in-repo | Long March | Original work, project license | Three Hearth Age loops: drums, flute, chant |
-| `voice/*.ogg`, `voice/*.m4a` | espeak-ng + local SoX processing | Long March | Original work, project license; espeak-ng is GPL-3.0-or-later and is not redistributed | 4 select + 4 command lines for civilian, clubman, slinger, hunter, scout, shaman, ram, hero |
+| Files | Content and origin |
+|---|---|
+| `river.mp3`, `journey.mp3`, `woods.mp3`, `war.mp3`, `signals.mp3` | Original generated instrumental score, combat loop, victory and defeat cues |
+| `voices.mp3` | Original English lines. Six generated performances cover two civilians, clubman, slinger, shaman and hero. Scout and ram crew use edits of the existing project recordings listed below. |
+| `effects.mp3` | Original generated movement, work, animal, structure and combat sounds, plus fifteen civilization signals. Also includes the project’s existing procedural interface clicks and a short impact. |
+| `landscape.mp3` | Generated wind, forest birds, running water and fire loops |
 
-Runtime mixer, voice anti-spam, and snapshot observers live in `src/audio/`. Procedural Web Audio remains the decode fallback.
+The pre-existing folders remain in `public/assets/age1/audio/`. The project created `sfx/`, `ambience/` and `music/` with `scripts/generate_age1_audio.py` and rendered original `voice/` lines using eSpeak NG 1.51 and SoX. The GPL-3.0-or-later eSpeak NG executable is not redistributed. The original project recordings retain their existing project license. For mixer behavior and asset maintenance, see [Hearth audio](HEARTH_AUDIO.md).
 
 ## Fonts and icons
 
@@ -146,6 +147,14 @@ The UI kit in `src/ui/theme/` and `src/ui/screens/` uses original CSS/SVG/canvas
 | Reed, timber, hide, stone and cloth atlas | `public/assets/age1/buildings/craft.webp` | Original Blender reed geometry and procedural material sheets made for this project. |
 | Hall, huts, utility buildings, supplies, ram and effects | `src/render/age1/` | Original runtime geometry and shaders. |
 | Animal refinements | `src/render/age1/units/fauna.ts` | Runtime changes to the existing project wildlife assets described above. |
+
+## Hearth Age interface and wildlife
+
+| Asset | Origin |
+| --- | --- |
+| `public/assets/age1/portraits/*.webp` | Renders of this project's characters, structures, animals and supplies. The seven human portraits come from Blender via `tools/portraits.py`. The other 20 cards come from the game renderer via `tools/hearth-cards.mjs`. They retain the underlying models’ asset terms. |
+| `public/assets/age1/valley.webp` and `docs/hearth/` | Captures from this project, including its WebGL scenery, units and optional browser interface. |
+| Sheep, supplies, debris and ground effects | Original geometry and shaders in the project source. |
 
 ## Third-party code
 

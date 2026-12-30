@@ -269,6 +269,18 @@ export function spawnEntity(world: SimWorld, params: SpawnEntityParams): number 
   const slot = findFreeSlot(world.entities.alive, world.entities.count, world.entities.capacity);
   if (slot < 0) return -1;
   const e = world.entities;
+  if (slot < e.count) {
+    // Slots are reused after deaths. A recruit must not inherit a former
+    // worker's cargo, military orders, cooldown modifiers or stun.
+    const m = world.match;
+    m.carryResource[slot] = m.lastResource[slot] = m.assignedSite[slot] = -1;
+    m.formationCell[slot] = m.dropoffSlot[slot] = m.buildTarget[slot] = m.lastCombatTick[slot] = -1;
+    for (const a of [m.carryAmount, m.gatherProgressFx, m.lastSiteX, m.lastSiteY, m.oocTicks,
+      m.escapeTicks, m.stunTicks, m.firstHitReady, m.revealed, m.engageX, m.engageY,
+      m.corridorX, m.corridorY, m.lastTargetX, m.lastTargetY, m.targetKind, m.persistHold,
+      m.movedThisTick, ...supportTables(m)]) a[slot] = 0;
+    for (const shot of m.slingImpacts) if (!shot.building && shot.target === slot) shot.target = -1;
+  }
   e.alive[slot] = 1;
   e.owner[slot] = params.owner;
   e.typeIndex[slot] = params.typeIndex;
@@ -317,6 +329,8 @@ export function spawnBuilding(world: SimWorld, params: SpawnBuildingParams): num
   b.buildProgress[slot] = 0;
   b.stateFlags[slot] = EntityFlag.Alive;
   b.queueCount[slot] = 0;
+  world.match.rallyX[slot] = -1;
+  world.match.rallyY[slot] = -1;
   if (slot + 1 > b.count) b.count = slot + 1;
   return slot;
 }
@@ -363,6 +377,7 @@ export function getPlayerStock(world: SimWorld, playerId: number, resourceIndex:
 
 /** Enqueue a player command for later lockstep execution. */
 export function enqueueCommand(world: SimWorld, command: PlayerCommand): CommandEnqueueResult {
+  if(world.players.defeated[command.playerId]===1) return {ok:false,reason:"defeated"};
   if (world.commandQueue.count >= world.commandQueue.capacity) {
     return { ok: false, reason: "command queue full" };
   }
@@ -401,6 +416,7 @@ function hashCommand(hasher: ReturnType<typeof createFnv1a64>, command: PlayerCo
       hasher.hashI32(command.entityIds.length);
       for (const id of command.entityIds) hasher.hashI32(id);
       break;
+    case "deliver":
     case "repair":
     case "populate":
       hasher.hashI32(command.buildingSlot);
@@ -427,6 +443,10 @@ function hashCommand(hasher: ReturnType<typeof createFnv1a64>, command: PlayerCo
       hasher.hashI32(command.buildingSlot);
       hasher.hashI32(command.x);
       hasher.hashI32(command.y);
+      break;
+    case "cancelLast":
+      hasher.hashI32(command.buildingSlot);
+      hasher.hashI32(command.expectedLength);
       break;
     case "stance":
       hasher.hashBytes(Array.from(command.stance).map((c) => c.charCodeAt(0)));
@@ -563,19 +583,39 @@ function hashMatchTables(
   hashUint8Array(hasher, match.fog);
   hashUint8Array(hasher, match.detectors);
   hashUint8Array(hasher, match.gateOpen);
+  hashInt32Array(hasher, match.rallyX);
+  hashInt32Array(hasher, match.rallyY);
+  hashInt32Array(hasher, match.formationCell);
+  hasher.hashI32(match.slingImpacts.length);
+  for (const shot of match.slingImpacts) {
+    hasher.hashI32(shot.due);
+    hasher.hashI32(shot.owner);
+    hasher.hashI32(shot.target);
+    hasher.hashI32(shot.building ? 1 : 0);
+    hasher.hashI32(shot.damage);
+  }
+  for (const array of supportTables(match)) {
+    if (array instanceof Uint8Array) hashUint8Array(hasher, array);
+    else hashInt32Array(hasher, array);
+  }
+}
+
+/** Combat modifiers have to survive save/load even halfway through a combo. */
+function supportTables(m: MatchTables): Array<Uint8Array | Int32Array> {
+  return [m.healFracFx, m.heroHitCount, m.heroFirstStrike, m.heroShieldHp, m.armorCrackTicks, m.hpBonusApplied];
 }
 
 const SAVE_MAGIC = 0x4c4d5331; // 'LMS1'
 
 function writeTyped(view: DataView, offset: number, bytes: ArrayBufferView): number {
   const src = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  for (let i = 0; i < src.length; i++) view.setUint8(offset + i, src[i] ?? 0);
+  new Uint8Array(view.buffer, view.byteOffset + offset, src.byteLength).set(src);
   return offset + src.length;
 }
 
 function readTyped(view: DataView, offset: number, dest: ArrayBufferView): number {
   const out = new Uint8Array(dest.buffer, dest.byteOffset, dest.byteLength);
-  for (let i = 0; i < out.length; i++) out[i] = view.getUint8(offset + i);
+  out.set(new Uint8Array(view.buffer, view.byteOffset + offset, out.byteLength));
   return offset + out.length;
 }
 
@@ -587,8 +627,9 @@ export function serializeSimWorld(world: SimWorld): ArrayBuffer {
   const typeBytes = new TextEncoder().encode(`${match.mapTypeId}\0${match.mapSizeId}`);
   const typedBytes = (arrays: ArrayBufferView[]): number =>
     arrays.reduce((sum, arr) => sum + arr.byteLength, 0);
+  const headerBytes = 13 * 4; // Through the map type string length.
   const bytes =
-    64 +
+    headerBytes +
     typeBytes.byteLength +
     typedBytes([
       world.entities.alive,
@@ -674,7 +715,9 @@ export function serializeSimWorld(world: SimWorld): ArrayBuffer {
       match.gateOpen,
     ]) +
     4 +
-    commandBytes.byteLength;
+    commandBytes.byteLength +
+    typedBytes([match.rallyX, match.rallyY, match.formationCell, ...supportTables(match)]) +
+    4 + 20 * match.slingImpacts.length;
   const buffer = new ArrayBuffer(bytes);
   const view = new DataView(buffer);
   let o = 0;
@@ -804,7 +847,21 @@ export function serializeSimWorld(world: SimWorld): ArrayBuffer {
   view.setUint32(o, commandBytes.byteLength, true);
   o += 4;
   o = writeTyped(view, o, commandBytes);
-  return buffer.slice(0, o);
+  // Extend the LMS1 payload after its length-prefixed command queue so older saves load unchanged.
+  o = writeTyped(view, o, match.rallyX);
+  o = writeTyped(view, o, match.rallyY);
+  o = writeTyped(view, o, match.formationCell);
+  view.setUint32(o, match.slingImpacts.length, true);
+  o += 4;
+  for (const shot of match.slingImpacts) {
+    for (const value of [shot.due, shot.owner, shot.target, shot.building ? 1 : 0, shot.damage]) {
+      view.setInt32(o, value, true);
+      o += 4;
+    }
+  }
+  for (const a of supportTables(match)) o = writeTyped(view, o, a);
+  if (o !== buffer.byteLength) throw new Error("Invalid SimWorld save length");
+  return buffer;
 }
 
 export function deserializeSimWorld(buffer: ArrayBuffer, world: SimWorld): void {
@@ -837,6 +894,7 @@ export function deserializeSimWorld(buffer: ArrayBuffer, world: SimWorld): void 
   o += 4;
   const typeLen = view.getUint32(o, true);
   o += 4;
+  if (typeLen > view.byteLength - o) throw new Error("Truncated SimWorld map type");
   const typeBytes = new Uint8Array(typeLen);
   o = readTyped(view, o, typeBytes);
   const typeText = new TextDecoder().decode(typeBytes);
@@ -951,8 +1009,32 @@ export function deserializeSimWorld(buffer: ArrayBuffer, world: SimWorld): void 
   for (const arr of matchArrays) o = readTyped(view, o, arr);
   const commandLen = view.getUint32(o, true);
   o += 4;
+  if (commandLen > view.byteLength - o) throw new Error("Truncated SimWorld command queue");
   const commandBytes = new Uint8Array(commandLen);
   o = readTyped(view, o, commandBytes);
   world.commandQueue.commands = JSON.parse(new TextDecoder().decode(commandBytes)) as PlayerCommand[];
   world.commandQueue.count = world.commandQueue.commands.length;
+  match.rallyX.fill(-1);
+  match.rallyY.fill(-1);
+  match.formationCell.fill(-1);
+  match.slingImpacts.length = 0;
+  if (o < view.byteLength) {
+    o = readTyped(view, o, match.rallyX);
+    o = readTyped(view, o, match.rallyY);
+    o = readTyped(view, o, match.formationCell);
+    const count = view.getUint32(o, true);
+    o += 4;
+    if (count * 20 > view.byteLength - o) throw new Error("Truncated SimWorld projectiles");
+    for (let i = 0; i < count; i++, o += 20) {
+      match.slingImpacts.push({
+        due: view.getInt32(o, true), owner: view.getInt32(o + 4, true),
+        target: view.getInt32(o + 8, true), building: view.getInt32(o + 12, true) !== 0,
+        damage: view.getInt32(o + 16, true),
+      });
+    }
+  }
+  for (const a of supportTables(match)) {
+    if (o < view.byteLength) o = readTyped(view, o, a);
+    else a.fill(0);
+  }
 }

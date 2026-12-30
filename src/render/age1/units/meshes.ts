@@ -5,6 +5,7 @@
 
 import * as THREE from "three";
 import { Age1Bone, type RigKind } from "./rig";
+import { sheepGeometry } from "./sheep";
 
 export interface Age1MeshKit {
   id: string;
@@ -310,6 +311,7 @@ export const AGE1_UNIT_IDS = [
   "hunter",
   "spear_thrower",
   "deer",
+  "sheep",
   "boar",
   "wolf",
 ] as const;
@@ -376,6 +378,11 @@ export function buildAge1UnitKit(unitId: string): Age1MeshKit {
       return kit("hunter", "humanoid", humanoid({ weapon: "spear", fur: 0x5a4a30, hide: 0x6a5038 }), 0.74, 1.24, 0x5a4a30);
     case "spear_thrower":
       return kit("spear_thrower", "humanoid", humanoid({ weapon: "spear", fur: 0x6e7f9a, hide: 0x7a6848 }), 0.74, 1.4, 0x6e7f9a);
+    case "sheep": {
+      const close = sheepGeometry();
+      return { id: unitId, rig: "quadruped", close, combat: close,
+        strategic: sheepGeometry(true), impostorW: 1.18, impostorH: .82 };
+    }
     case "deer":
       return kit("deer", "quadruped", quadruped("deer"), 1.05, 0.95, 0xa07848);
     case "boar":

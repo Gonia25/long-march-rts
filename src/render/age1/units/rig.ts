@@ -133,27 +133,38 @@ export function evaluateClipPose(kind: RigKind, clip: Age1Clip, frame: number): 
   }
 
   if (kind === "quadruped") {
+    // The local forward direction is +X. Swing legs in the sagittal
+    // plane and lower the muzzle from the withers as well as the poll.
     if (clip === Age1Clip.Idle) {
-      setRot(poses, Age1Bone.Head, s * 0.08, s * 0.12, 0);
-      setRot(poses, Age1Bone.Carry, 0, s * 0.25, 0);
+      setRot(poses, Age1Bone.Head, .035 * s, .16 * s, .07 * c);
+      setRot(poses, Age1Bone.Carry, 0, .24 * s, 0);
+      setPos(poses, Age1Bone.Pelvis, 0, .008 * c, 0);
     } else if (clip === Age1Clip.Walk || clip === Age1Clip.Run || clip === Age1Clip.Carry) {
-      const amp = clip === Age1Clip.Run ? 0.7 : 0.45;
-      setRot(poses, Age1Bone.ArmL, s * amp, 0, 0);
-      setRot(poses, Age1Bone.ArmR, -s * amp, 0, 0);
-      setRot(poses, Age1Bone.LegL, -s * amp, 0, 0);
-      setRot(poses, Age1Bone.LegR, s * amp, 0, 0);
-      setPos(poses, Age1Bone.Pelvis, 0, Math.abs(s) * 0.04, 0);
+      const amp = clip === Age1Clip.Run ? .65 : .41;
+      setRot(poses, Age1Bone.ArmL, 0, 0, s * amp);
+      setRot(poses, Age1Bone.ArmR, 0, 0, -s * amp);
+      setRot(poses, Age1Bone.LegL, 0, 0, -s * amp);
+      setRot(poses, Age1Bone.LegR, 0, 0, s * amp);
+      setPos(poses, Age1Bone.Pelvis, 0, Math.abs(s) * .022, 0);
+      setRot(poses, Age1Bone.Head, 0, 0, .05 * c);
     } else if (clip === Age1Clip.Gather || clip === Age1Clip.Chop) {
-      setRot(poses, Age1Bone.Head, 0.45 + s * 0.1, 0, 0);
+      const down = .94 - .73 * Math.max(0, c) ** 3;
+      setRot(poses, Age1Bone.Spine, 0, .09 * s, -.66 * down);
+      setRot(poses, Age1Bone.Head, .05 * s, .15 * s, -.62 * down + .055 * c);
+      setRot(poses, Age1Bone.Carry, 0, .28 * Math.sin(t * Math.PI * 4), 0);
     } else if (clip === Age1Clip.AttackMelee) {
-      setRot(poses, Age1Bone.Head, -0.3 + s * 0.5, 0, 0);
-      setRot(poses, Age1Bone.Spine, s * 0.2, 0, 0);
+      setRot(poses, Age1Bone.Head, 0, 0, -.3 + s * .5);
+      setRot(poses, Age1Bone.Spine, 0, 0, s * .2);
     } else if (clip === Age1Clip.Hit) {
-      setRot(poses, Age1Bone.Spine, -0.25, 0, 0.1);
+      setRot(poses, Age1Bone.Spine, -.25, 0, .1);
     } else if (clip === Age1Clip.Death) {
-      const fall = Math.min(1, t * 1.4);
-      setRot(poses, Age1Bone.Root, 0, 0, fall * 1.35);
-      setPos(poses, Age1Bone.Root, 0, -fall * 0.12, 0);
+      const fall = Math.min(1, t * 1.42);
+      const roll = fall * 1.48;
+      setRot(poses, Age1Bone.Root, roll, 0, 0);
+      setPos(poses, Age1Bone.Root, 0, .235 * fall - .128 * Math.sin(Math.PI * fall), -.46 * Math.sin(roll));
+      setRot(poses, Age1Bone.Head, 0, -.23 * fall, -.36 * fall);
+      setRot(poses, Age1Bone.ArmL, 0, 0, .56 * fall);
+      setRot(poses, Age1Bone.LegL, 0, 0, -.28 * fall);
     }
     return poses;
   }

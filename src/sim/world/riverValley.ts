@@ -4,6 +4,7 @@
  */
 
 import type { DataRegistry } from "../data/registry";
+import { establishOpenings } from "./maps/openings";
 import { DeterministicRng } from "../math/rng";
 import { foragePatchRange, resourceIndexOf } from "./dataAccess";
 import {
@@ -22,7 +23,7 @@ export interface GeneratedSite {
   tileX: number;
   tileY: number;
   remaining: number;
-  kind: "riverbank_water" | "aquifer" | "stone" | "gold" | "copper" | "forage" | "wood";
+  kind: "riverbank_water" | "aquifer" | "stone" | "gold" | "copper" | "forage" | "wood" | "sheep" | "deer" | "spring";
 }
 
 export interface GeneratedStart {
@@ -185,9 +186,8 @@ export function generateRiverValleyMap(
   const stoneDef = registry.resources.types.find((t) => t.id === "stone");
   const goldDef = registry.resources.types.find((t) => t.id === "gold");
   const copperDef = registry.resources.types.find((t) => t.id === "copper");
-  const woodDef = registry.resources.types.find((t) => t.id === "wood");
   const foodDef = registry.resources.types.find((t) => t.id === "food");
-  if (!waterDef || !stoneDef || !goldDef || !copperDef || !woodDef || !foodDef) {
+  if (!waterDef || !stoneDef || !goldDef || !copperDef || !foodDef) {
     throw new Error("resources.json missing a required type");
   }
   const forageRange = foragePatchRange(registry);
@@ -279,35 +279,6 @@ export function generateRiverValleyMap(
     }
   }
 
-  const woodPerTree = woodDef.site_capacity;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      if (terrainAt(map, x, y) !== Terrain.Forest) continue;
-      woodRemaining[tileIndex(map, x, y)] = woodPerTree;
-    }
-  }
-  const cluster = 4;
-  for (let cy = 0; cy < height; cy += cluster) {
-    for (let cx = 0; cx < width; cx += cluster) {
-      let remaining = 0;
-      let siteX = -1;
-      let siteY = -1;
-      for (let y = cy; y < Math.min(height, cy + cluster); y++) {
-        for (let x = cx; x < Math.min(width, cx + cluster); x++) {
-          const wood = woodRemaining[tileIndex(map, x, y)] ?? 0;
-          if (wood <= 0) continue;
-          remaining += wood;
-          if (siteX < 0 && (map.occupied[tileIndex(map, x, y)] ?? 0) === 0) {
-            siteX = x;
-            siteY = y;
-          }
-        }
-      }
-      if (remaining <= 0 || siteX < 0) continue;
-      addSite("wood", siteX, siteY, remaining, "wood");
-    }
-  }
-
   const starts: GeneratedStart[] = [];
   for (let p = 0; p < playerCount; p++) {
     const side = p % 2 === 0 ? -1 : 1;
@@ -318,7 +289,7 @@ export function generateRiverValleyMap(
     starts.push({ playerId: p, tileX: x, tileY: y });
   }
 
-  return {
+  return establishOpenings({
     seed: seed >>> 0,
     sizeId: size.id,
     typeId: mapType.id,
@@ -330,5 +301,5 @@ export function generateRiverValleyMap(
     aquiferNodes,
     starts,
     fordTiles,
-  };
+  }, registry);
 }

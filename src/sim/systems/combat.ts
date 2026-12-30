@@ -16,13 +16,16 @@ import {
   fxSub,
   type Fixed,
 } from "../math/fixed";
-import { despawnEntity, type SimWorld } from "../worldState";
+import { buildingBox, nearestWall } from "../pathing/perimeter";
+import { killUnit, killBuilding } from "./casualties";
+import { type SimWorld } from "../worldState";
 import { arePlayersHostile } from "../serialization/matchRules";
 import { fxRoundToInt, secondsFxToTicks } from "../pathing/fxUtil";
 import {
   TARGET_BUILDING,
   TARGET_UNIT,
   getCombatPathing,
+  ORDER_PERSIST_MOVE,
   isStealthed,
   markCombat,
   playerAge,
@@ -30,7 +33,7 @@ import {
 } from "../pathing/session";
 import type { ContentCombatStats } from "../pathing/rules";
 import { breakStealth } from "./stealth";
-import { applyMoraleToDamage } from "./morale";
+import { applyMoraleToDamage, playerHasTech, tryGetAntiquity } from "./morale";
 import {
   antiquityAttackFactorFx,
   antiquityIncomingFactorFx,
@@ -134,6 +137,9 @@ export function computeDamage(
 
   if (atk.ramCharge && (session.firstHitReady[attacker] ?? 0) === 1) {
     dmg = fxMul(dmg, fxAdd(fxFromInt(1), session.rules.ramCharge.firstHitBonusFx));
+    if (atk.id === "spiked_ram_cart" && playerHasTech(session.world, session.world.entities.owner[attacker] ?? 0, "tech_a1_mil")) {
+      dmg = fxMul(dmg, fxDiv(fxFromInt(120), fxFromInt(100)));
+    }
   }
 
   dmg = fxMul(dmg, antiquityAttackFactorFx(session.world, attacker, target, targetIsBuilding));
@@ -171,16 +177,50 @@ function applyKnockback(session: CombatPathingSession, attacker: number, target:
       })(),
     );
     if (len > 0) {
-      e.posX[target] = fxAdd(e.posX[target] ?? 0, fxDiv(fxMul(ax, push), len));
-      e.posY[target] = fxAdd(e.posY[target] ?? 0, fxDiv(fxMul(ay, push), len));
+      const x = fxAdd(e.posX[target] ?? 0, fxDiv(fxMul(ax, push), len));
+      const y = fxAdd(e.posY[target] ?? 0, fxDiv(fxMul(ay, push), len));
+      if (session.grid.isWalkable(x >> 16, y >> 16, e.owner[target] ?? 0)) {
+        e.posX[target] = x;
+        e.posY[target] = y;
+      }
     }
   }
   session.stunTicks[target] = secondsFxToTicks(session.rules.ramCharge.knockbackSecondsFx, session.rules.ticksPerSecond);
 }
 
-function killUnit(session: CombatPathingSession, slot: number): void {
-  session.world.entities.hp[slot] = 0;
-  despawnEntity(session.world, slot);
+/** Match the renderer's 200 ms stone flight at 20 Hz. A shot is committed on release. */
+export const SLING_FLIGHT_TICKS = 4;
+
+function releaseStone(session: CombatPathingSession, attacker: number, target: number, building: boolean, damage: number): void {
+  const { world } = session;
+  const due = world.tick + SLING_FLIGHT_TICKS;
+  world.match.slingImpacts.push({
+    due, owner: world.entities.owner[attacker] ?? 0, target, building, damage,
+  });
+  session.onSlingRelease?.(attacker, target, building, due);
+}
+
+function resolveStones(session: CombatPathingSession): void {
+  const { world } = session;
+  const shots = world.match.slingImpacts;
+  let keep = 0;
+  for (const shot of shots) {
+    if (shot.target < 0) continue;
+    if (shot.due > world.tick) {
+      shots[keep++] = shot;
+      continue;
+    }
+    const { target, building } = shot;
+    const table = building ? world.buildings : world.entities;
+    if (!table.alive[target] || !arePlayersHostile(world, shot.owner, table.owner[target] ?? 0)) continue;
+    table.hp[target] = (table.hp[target] ?? 0) - shot.damage;
+    if (!building) markCombat(session, target);
+    if ((table.hp[target] ?? 0) <= 0) {
+      if (building) killBuilding(session, target);
+      else killUnit(session, target);
+    }
+  }
+  shots.length = keep;
 }
 
 function applyTwinStrike(session: CombatPathingSession, attacker: number, primary: number): void {
@@ -232,9 +272,14 @@ function fireAtUnit(session: CombatPathingSession, attacker: number, target: num
     return;
   }
   const dmg = computeDamage(session, attacker, target, false);
-  e.hp[target] = (e.hp[target] ?? 0) - dmg;
   e.facing[attacker] = fxAtan2(fxSub(e.posY[target] ?? 0, e.posY[attacker] ?? 0), fxSub(e.posX[target] ?? 0, e.posX[attacker] ?? 0));
   markCombat(session, attacker);
+  if (stats.id === "rock_slinger") {
+    releaseStone(session, attacker, target, false, dmg);
+    e.cooldown[attacker] = cooldownTicks(session, stats);
+    return;
+  }
+  e.hp[target] = (e.hp[target] ?? 0) - dmg;
   markCombat(session, target);
   if (stats.stealthCapable) breakStealth(session, attacker);
   if (stats.ramCharge && (session.firstHitReady[attacker] ?? 0) === 1) {
@@ -247,7 +292,7 @@ function fireAtUnit(session: CombatPathingSession, attacker: number, target: num
     killUnit(session, target);
     if (stats.damageClass === "assassin_blade") applyTwinStrike(session, attacker, target);
   }
-  noteHeroStrike(session.world, attacker, target, killed);
+  if (noteHeroStrike(session.world, attacker, target, killed)) applyKnockback(session, attacker, target);
 }
 
 function fireAtBuilding(session: CombatPathingSession, attacker: number, target: number): void {
@@ -259,15 +304,19 @@ function fireAtBuilding(session: CombatPathingSession, attacker: number, target:
   }
   const dmg = computeDamage(session, attacker, target, true);
   const b = session.world.buildings;
-  b.hp[target] = (b.hp[target] ?? 0) - dmg;
   markCombat(session, attacker);
+  if (stats.id === "rock_slinger") {
+    releaseStone(session, attacker, target, true, dmg);
+    session.world.entities.cooldown[attacker] = cooldownTicks(session, stats);
+    return;
+  }
+  b.hp[target] = (b.hp[target] ?? 0) - dmg;
   if (stats.stealthCapable) breakStealth(session, attacker);
   if (stats.ramCharge) session.firstHitReady[attacker] = 0;
   session.world.entities.cooldown[attacker] = cooldownTicks(session, stats);
   if ((b.hp[target] ?? 0) <= 0) {
-    b.alive[target] = 0;
+    killBuilding(session, target);
   }
-  noteHeroStrike(session.world, attacker, target, (b.hp[target] ?? 0) <= 0);
 }
 
 /** Resolve attacks, cooldowns, deaths, ram charges, and stealth breaks. */
@@ -275,26 +324,25 @@ export function stepCombat(world: SimWorld): void {
   const session = getCombatPathing(world);
   const e = world.entities;
 
-  for (let slot = 0; slot < e.count; slot++) {
-    if (e.alive[slot] !== 1) continue;
-    if ((e.cooldown[slot] ?? 0) > 0) e.cooldown[slot] = (e.cooldown[slot] ?? 0) - 1;
-  }
+  resolveStones(session);
 
   for (let slot = 0; slot < e.count; slot++) {
     if (e.alive[slot] !== 1) continue;
-    if ((session.stunTicks[slot] ?? 0) > 0) continue;
-    if ((e.cooldown[slot] ?? 0) > 0) continue;
     const stats = session.statsForSlot(slot);
     if (stats === undefined || stats.attack <= 0) continue;
     // Air attack runs, AA infantry vs air, and powered-turret fire are resolved
     // in stepAirUnits / stepPowerGrid so sortie, Low Power, and AA rules apply.
     if (stats.armorClass === "air_unit") continue;
     if (stats.damageClass === "anti_air" && stats.armorClass !== "naval_hull") continue;
+    if ((e.cooldown[slot] ?? 0) > 0) e.cooldown[slot] = (e.cooldown[slot] ?? 0) - 1;
+    if ((session.stunTicks[slot] ?? 0) > 0 || (e.cooldown[slot] ?? 0) > 0) continue;
+    if ((e.orderType[slot] ?? 0) >= 10 || e.orderType[slot] === ORDER_PERSIST_MOVE) continue;
 
     const kind = session.targetKind[slot] ?? 0;
     const target = e.orderTarget[slot] ?? -1;
 
     if (kind === TARGET_UNIT && target >= 0 && e.alive[target] === 1) {
+      if (!arePlayersHostile(world, e.owner[slot] ?? 0, e.owner[target] ?? 0)) continue;
       if (!canSeeTarget(session, slot, target)) continue;
       const range = attackRange(session, slot, elevationOfUnit(session, target));
       const dSq = fxDistSq(e.posX[slot] ?? 0, e.posY[slot] ?? 0, e.posX[target] ?? 0, e.posY[target] ?? 0);
@@ -306,11 +354,15 @@ export function stepCombat(world: SimWorld): void {
 
     if (kind === TARGET_BUILDING && target >= 0 && world.buildings.alive[target] === 1) {
       const b = world.buildings;
-      const bx = fxFromInt(b.tileX[target] ?? 0);
-      const by = fxFromInt(b.tileY[target] ?? 0);
-      const range = stats.rangeFx;
-      const dSq = fxDistSq(e.posX[slot] ?? 0, e.posY[slot] ?? 0, bx, by);
-      if (dSq <= BigInt(range) * BigInt(range)) {
+      if (!arePlayersHostile(world, e.owner[slot] ?? 0, b.owner[target] ?? 0)) continue;
+      const def = session.buildingStats(target);
+      const box = buildingBox(world, target, def?.footprintW ?? 1, def?.footprintH ?? 1);
+      const x = e.posX[slot] ?? 0, y = e.posY[slot] ?? 0;
+      const wall = nearestWall(box, x, y);
+      const dx = wall.x - x, dy = wall.y - y;
+      const range = attackRange(session, slot, session.grid.elevationAt(box.x, box.y));
+      if (dx * dx + dy * dy <= range * range) {
+        e.facing[slot] = fxAtan2(dy, dx);
         fireAtBuilding(session, slot, target);
       }
     }
@@ -321,11 +373,14 @@ export function stepCombat(world: SimWorld): void {
     if (b.alive[slot] !== 1) continue;
     const stats = session.buildingStats(slot);
     if (stats === undefined || stats.buildingAttack <= 0) continue;
+    if (tryGetAntiquity(world)?.economyAttached && !world.match.buildingComplete[slot]) continue;
+    // Towers have a one-second reload, like the building combat definition.
+    if ((world.tick + slot) % cooldownTicks(session, stats) !== 0) continue;
     // Towers auto-fire at the nearest visible enemy unit in range.
     let best = -1;
     let bestSq = BigInt(stats.buildingRangeFx) * BigInt(stats.buildingRangeFx) + 1n;
-    const cx = fxFromInt(b.tileX[slot] ?? 0);
-    const cy = fxFromInt(b.tileY[slot] ?? 0);
+    const cx = fxFromInt(b.tileX[slot] ?? 0) + (fxFromInt(stats.footprintW) >> 1);
+    const cy = fxFromInt(b.tileY[slot] ?? 0) + (fxFromInt(stats.footprintH) >> 1);
     for (let u = 0; u < e.count; u++) {
       if (e.alive[u] !== 1) continue;
       if (!arePlayersHostile(world, b.owner[slot] ?? 0, e.owner[u] ?? 0)) continue;

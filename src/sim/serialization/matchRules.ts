@@ -8,12 +8,16 @@ import {
   costAmount,
   firstInt,
   intsInText,
+  parseFootprint,
   resourceIndexOf,
   startingCivilianCount,
   unitTypeIndex,
 } from "../world/dataAccess";
+import { refreshHutBlockers } from "../world/hutBlockers";
+import { openingArmy } from "../world/maps/approaches";
+import { markOccupiedRect } from "../world/tileMap";
 import { SIM_TICK_HZ } from "../world/clock";
-import { fxFromInt } from "../math/fixed";
+import { FX_HALF, fxFloorToInt, fxFromInt } from "../math/fixed";
 import {
   RESOURCE_CHANNEL_COUNT,
   despawnEntity,
@@ -148,6 +152,8 @@ export function applyLobbyMatchSetup(session: EconomySession, config: SkirmishLo
   const mode = registry.modes.game_modes.find((entry) => entry.id === config.gameModeId) ?? registry.modes.game_modes[0];
   if (mode === undefined) throw new Error("No game modes in modes.json");
   const start = startingUnitsSpec(registry, config.startingUnits);
+  // A handicapped Nomad still needs to afford a first drop-off point.
+  const foundation = start.homeBase ? undefined : registry.buildingsById.get("home_base")?.cost;
   const handicapDenom = parseLobbySettings(registry).handicap.default;
 
   for (let p = 0; p < world.players.count; p++) {
@@ -161,7 +167,8 @@ export function applyLobbyMatchSetup(session: EconomySession, config: SkirmishLo
       const id = registry.resources.types[r]?.id;
       if (id === undefined) continue;
       const base = costAmount(mode.starting_resources, id);
-      setPlayerStock(world, p, r, Math.floor((base * handicap) / Math.max(1, handicapDenom)));
+      const minimum = foundation ? costAmount(foundation, id) : 0;
+      setPlayerStock(world, p, r, Math.max(minimum, Math.floor((base * handicap) / Math.max(1, handicapDenom))));
     }
   }
 
@@ -169,55 +176,50 @@ export function applyLobbyMatchSetup(session: EconomySession, config: SkirmishLo
     const homeIndex = registry.buildings.findIndex((b) => b.id === "home_base");
     for (let i = 0; i < world.buildings.count; i++) {
       if (world.buildings.alive[i] === 1 && (world.buildings.typeIndex[i] ?? 0) === homeIndex) {
+        const owner = world.buildings.owner[i]!;
         world.buildings.alive[i] = 0;
+        session.buildingComplete[i] = 0;
+        world.players.popCap[owner] = 0;
+        const fp = parseFootprint(registry.buildings[homeIndex]!.footprint);
+        markOccupiedRect(session.map, world.buildings.tileX[i]!, world.buildings.tileY[i]!, fp.w, fp.h, 0);
       }
     }
+    refreshHutBlockers(world, registry);
   }
 
   const generated = session.generated;
-  if (generated !== undefined && start.soldiers > 0) {
-    const unitId = soldierUnitId(registry, config.startAge);
-    const unit = registry.unitsById.get(unitId);
-    if (unit !== undefined) {
-      const typeIndex = unitTypeIndex(registry, unit.id);
-      for (let p = 0; p < world.players.count; p++) {
-        const origin = generated.starts[p];
-        if (origin === undefined) continue;
-        for (let i = 0; i < start.soldiers; i++) {
-          spawnEntity(world, {
-            owner: p,
-            typeIndex,
-            kind: 0,
-            x: fxFromInt(origin.tileX + 6 + (i % 4)),
-            y: fxFromInt(origin.tileY + 6 + Math.floor(i / 4)),
-            facing: 0,
-            hp: unit.hp,
-          });
-          world.players.pop[p] = (world.players.pop[p] ?? 0) + unit.pop;
-        }
+  if (!generated || (!start.soldiers && config.gameModeId !== "sovereign_hero")) return;
+  const soldier = registry.unitsById.get(soldierUnitId(registry, config.startAge));
+  const hero = config.gameModeId === "sovereign_hero"
+    ? registry.unitsById.get(`hero_a${config.startAge}`) ?? registry.units.find(u => u.upgrade_line === "hero_warrior")
+    : undefined;
+  const count = soldier ? start.soldiers : 0;
+  const e = world.entities;
+  for (let p = 0; p < world.players.count; p++) {
+    const origin = generated.starts[p];
+    if (!origin) continue;
+    const occupied = [];
+    for (let i = 0; i < e.count; i++) {
+      if (e.alive[i] && e.owner[i] === p) {
+        occupied.push({ x: fxFloorToInt(e.posX[i]!), y: fxFloorToInt(e.posY[i]!) });
       }
     }
-  }
-
-  if (config.gameModeId === "sovereign_hero" && generated !== undefined) {
-    const heroId = `hero_a${config.startAge}`;
-    const hero = registry.unitsById.get(heroId) ?? registry.units.find((unit) => unit.upgrade_line === "hero_warrior");
-    if (hero !== undefined) {
-      const typeIndex = unitTypeIndex(registry, hero.id);
-      for (let p = 0; p < world.players.count; p++) {
-        const origin = generated.starts[p];
-        if (origin === undefined) continue;
-        spawnEntity(world, {
-          owner: p,
-          typeIndex,
-          kind: 0,
-          x: fxFromInt(origin.tileX + 5),
-          y: fxFromInt(origin.tileY + 5),
-          facing: 0,
-          hp: hero.hp,
-        });
-        world.players.pop[p] = (world.players.pop[p] ?? 0) + hero.pop;
-      }
+    const center = { x: origin.tileX + 2, y: origin.tileY + 2 };
+    const mirror = generated.typeId === "tournament" && p % 2 === 1;
+    const army = openingArmy(session.map, center, count, mirror, occupied, !!hero);
+    for (const [i, point] of army.entries()) {
+      const unit = i < count ? soldier : hero;
+      if (!unit) continue;
+      const slot = spawnEntity(world, {
+        owner: p,
+        typeIndex: unitTypeIndex(registry, unit.id),
+        kind: 0,
+        x: fxFromInt(point.x) + FX_HALF,
+        y: fxFromInt(point.y) + FX_HALF,
+        facing: 0,
+        hp: unit.hp,
+      });
+      if (slot >= 0) world.players.pop[p] = (world.players.pop[p] ?? 0) + unit.pop;
     }
   }
 }
@@ -473,7 +475,8 @@ export function stepLobbyMatchRules(session: EconomySession): void {
   if (alive.length === 1 && session.world.players.count > 1) {
     const last = alive[0];
     if (last !== undefined) declareWinner(session, last);
-  } else if (alive.length > 1) {
+  } else if (alive.length > 1 && alive.length < session.world.players.count) {
+    // Switching the sole opponent to Ally is a truce, not a conquest.
     const first = alive[0];
     if (first !== undefined && alive.every((p) => arePlayersAllied(session.world, p, first))) {
       declareWinner(session, first);

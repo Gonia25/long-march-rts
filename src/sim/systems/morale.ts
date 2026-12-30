@@ -118,13 +118,13 @@ export function parseMoraleRules(registry: DataRegistry): MoraleRules {
   };
 }
 
-function createRuntime(registry: DataRegistry): AntiquityRuntime {
+function createRuntime(world: SimWorld, registry: DataRegistry): AntiquityRuntime {
   const cap = SIM_WORLD_CAPACITY;
   return {
     registry,
     rules: parseMoraleRules(registry),
     morale: new Uint8Array(cap),
-    healFracFx: new Int32Array(cap),
+    healFracFx: world.match.healFracFx,
     poisonStacks: new Uint8Array(cap),
     poisonRemainDmg: new Int32Array(cap),
     poisonTicksLeft: new Int32Array(cap),
@@ -142,13 +142,13 @@ function createRuntime(registry: DataRegistry): AntiquityRuntime {
     fuseTarget: new Int32Array(cap).fill(-1),
     fuseIsBuilding: new Uint8Array(cap),
     fuseDamage: new Int32Array(cap),
-    heroHitCount: new Uint8Array(cap),
-    heroFirstStrike: new Uint8Array(cap),
-    heroShieldHp: new Int32Array(cap),
-    armorCrackTicks: new Int32Array(cap),
+    heroHitCount: world.match.heroHitCount,
+    heroFirstStrike: world.match.heroFirstStrike,
+    heroShieldHp: world.match.heroShieldHp,
+    armorCrackTicks: world.match.armorCrackTicks,
     civBonusIds: Array.from({ length: 8 }, () => []),
     researched: Array.from({ length: 8 }, () => new Set<string>()),
-    hpBonusApplied: new Uint8Array(cap),
+    hpBonusApplied: world.match.hpBonusApplied,
     lastHp: new Int32Array(cap),
     lastAlive: new Uint8Array(cap),
     economyAttached: false,
@@ -159,7 +159,7 @@ function createRuntime(registry: DataRegistry): AntiquityRuntime {
 export function attachAntiquity(world: SimWorld, registry: DataRegistry): AntiquityRuntime {
   const existing = runtimes.get(world);
   if (existing !== undefined) return existing;
-  const runtime = createRuntime(registry);
+  const runtime = createRuntime(world, registry);
   runtimes.set(world, runtime);
   (world as SimWorld & { antiquityRuntime?: AntiquityRuntime }).antiquityRuntime = runtime;
   return runtime;
@@ -179,8 +179,12 @@ export function getAntiquity(world: SimWorld): AntiquityRuntime {
   return attachAntiquity(world, combat.registry);
 }
 
-export function markEconomyAttached(world: SimWorld): void {
-  getAntiquity(world).economyAttached = true;
+export function markEconomyAttached(world: SimWorld, researched: Set<string>[]): void {
+  const runtime = getAntiquity(world);
+  runtime.economyAttached = true;
+  // Share the authoritative research sets. An additive mirror retained
+  // upgrades earned *after* a quicksave when rewinding the same runtime.
+  runtime.researched = researched;
 }
 
 export function playerHasTech(world: SimWorld, playerId: number, techId: string): boolean {
@@ -205,17 +209,6 @@ export function grantTech(world: SimWorld, playerId: number, techId: string): vo
 
 export function setPlayerCivBonuses(world: SimWorld, playerId: number, bonusIds: readonly string[]): void {
   getAntiquity(world).civBonusIds[playerId] = [...bonusIds];
-}
-
-export function syncResearchedFromSets(world: SimWorld, researched: ReadonlyArray<ReadonlySet<string>>): void {
-  const runtime = getAntiquity(world);
-  for (let p = 0; p < researched.length; p++) {
-    const set = researched[p];
-    if (set === undefined) continue;
-    const dest = runtime.researched[p];
-    if (dest === undefined) continue;
-    for (const techId of set) dest.add(techId);
-  }
 }
 
 function buildingReady(world: SimWorld, slot: number): boolean {

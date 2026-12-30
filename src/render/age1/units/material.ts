@@ -18,9 +18,14 @@ uniform sampler2D uVat;
 uniform sampler2D uVatNrm;
 uniform vec2 uVatSize;
 uniform float uRowsPerFrame;
-#ifdef HEARTH
+#if defined(HEARTH) || defined(FAUNA)
   attribute vec2 instancePoseMix;
+#endif
+#ifdef HEARTH
   varying vec2 vHearthUv;
+#endif
+#ifdef FAUNA
+  varying vec3 vCoat;
 #endif
 varying vec3 vWorldNormal;
 varying vec3 vWorldPos;
@@ -30,6 +35,9 @@ varying float vOpacity;
 void main() {
   #ifdef HEARTH
     vHearthUv = uv;
+  #endif
+  #ifdef FAUNA
+    vCoat = position;
   #endif
   vTeamMask = teamMask;
   vTeamColor = instanceTeamColor;
@@ -49,15 +57,18 @@ void main() {
   vec3 n0 = texture2D(uVatNrm, uv0).xyz;
   vec3 n1 = texture2D(uVatNrm, uv1).xyz;
   vec3 transformed = mix(p0, p1, blend);
-  vec3 objectNormal = normalize(mix(n0, n1, blend));
-  #ifdef HEARTH
-    vec3 n = mix(n0, n1, blend);
+  vec3 n = mix(n0, n1, blend);
+  #if defined(HEARTH) || defined(FAUNA)
     if (instancePoseMix.y > .001) {
       vec2 oldUv = (texel + vec2(0., instancePoseMix.x * uRowsPerFrame)) / uVatSize;
       transformed = mix(transformed, texture2D(uVat, oldUv).xyz, instancePoseMix.y);
       n = mix(n, texture2D(uVatNrm, oldUv).xyz, instancePoseMix.y);
     }
-    objectNormal = normalize(n * 2.0 - 1.0);
+  #endif
+  #ifdef HEARTH
+    vec3 objectNormal = normalize(n * 2.0 - 1.0);
+  #else
+    vec3 objectNormal = normalize(n);
   #endif
   #include <project_vertex>
   vec4 worldPos = vec4(transformed, 1.0);
@@ -85,6 +96,9 @@ uniform vec3 uAmbient;
 uniform float uOpacity;
 uniform float uRimPower;
 uniform float uOutlineWidth;
+#ifdef FAUNA
+  varying vec3 vCoat;
+#endif
 varying vec3 vWorldNormal;
 varying vec3 vWorldPos;
 varying vec3 vTeamColor;
@@ -117,6 +131,26 @@ void main() {
     if (alpha < .04) discard;
     gl_FragColor = vec4(lit, alpha);
     #include <colorspace_fragment>
+  #elif defined(FAUNA)
+    // Keep fine coat markings attached to the skin during animation.
+    // Fade their contrast as they shrink below one pixel.
+    vec3 fiber = vCoat * vec3(21., 32., 25.);
+    float detail = 1. - smoothstep(.58, 1.48, length(fwidth(fiber)));
+    vec3 p = fract(floor(fiber) * vec3(.1031,.11369,.13787));
+    p += dot(p,p.yzx+19.19);
+    float fleck = fract((p.x+p.y)*p.z) - .5;
+    float up = clamp(N.y * .5 + .5, 0., 1.);
+    float sun = max(dot(N, normalize(vec3(-.44,.81,.40))), 0.);
+    float edge = pow(1.0 - abs(dot(N,V)), 3.);
+    vec3 sky = mix(vec3(.29,.25,.19), vec3(.76,.80,.88), up);
+    vec3 lit = max(albedo, vec3(0.)) * (sky + vec3(1.,.89,.71) * sun) * (1. + (.4 * fleck) * detail);
+    lit += vec3(1.,.79,.52) * (.02+.13*up) * edge;
+    lit *= mix(.58,1.,smoothstep(.06,.54,vWorldPos.y));
+    // Keep black stockings legible in shade and avoid white clipping on fleece.
+    lit = mix(lit, vec3(dot(lit, vec3(.21,.72,.07))), .10) + vec3(.006,.004,.003);
+    lit /= 1. + max(lit.r - .48, 0.) * .62;
+    gl_FragColor = vec4(lit, uOpacity * vOpacity);
+    #include <colorspace_fragment>
   #else
   vec3 lit = pow(albedo,vec3(1.28)) * (.49*uAmbient + uSunColor * (ndotl*.79+.12));
   float rim = pow(1.0 - max(dot(N, V), 0.0), uRimPower);
@@ -131,9 +165,9 @@ void main() {
 }
 `;
 
-export function createAge1VatMaterial(vat: THREE.DataTexture, vatNrm: THREE.DataTexture, width: number, height: number, stealth: boolean, atlas?: THREE.Texture, layers = 1): THREE.ShaderMaterial {
+export function createAge1VatMaterial(vat: THREE.DataTexture, vatNrm: THREE.DataTexture, width: number, height: number, stealth: boolean, atlas?: THREE.Texture, layers = 1, fauna = false): THREE.ShaderMaterial {
   const material = new THREE.ShaderMaterial({
-    defines: atlas ? { HEARTH: 1 } : {},
+    defines: atlas ? { HEARTH: 1 } : fauna ? { FAUNA: 1 } : {},
     uniforms: {
       uHearthAtlas: { value: atlas ?? null },
       uSunDir: { value: new THREE.Vector3(0.45, 0.82, 0.35).normalize() },
@@ -159,8 +193,9 @@ export function createAge1VatMaterial(vat: THREE.DataTexture, vatNrm: THREE.Data
   return material;
 }
 
-export function createAge1ImpostorMaterial(stealth: boolean): THREE.ShaderMaterial {
+export function createAge1ImpostorMaterial(stealth: boolean, fauna = false): THREE.ShaderMaterial {
   const material = new THREE.ShaderMaterial({
+    defines: fauna ? { FAUNA: 1 } : {},
     uniforms: {
       uSunDir: { value: new THREE.Vector3(0.45, 0.82, 0.35).normalize() },
       uSunColor: { value: new THREE.Color(1.05, 1.0, 0.9) },
@@ -175,12 +210,18 @@ export function createAge1ImpostorMaterial(stealth: boolean): THREE.ShaderMateri
       attribute float teamMask;
       attribute vec3 instanceTeamColor;
       attribute vec4 instanceAnim;
+      #ifdef FAUNA
+        varying vec3 vCoat;
+      #endif
       varying vec3 vWorldNormal;
       varying vec3 vWorldPos;
       varying vec3 vTeamColor;
       varying float vTeamMask;
       varying float vOpacity;
       void main() {
+        #ifdef FAUNA
+          vCoat = position;
+        #endif
         vTeamMask = teamMask;
         vTeamColor = instanceTeamColor;
         vOpacity = instanceAnim.z;

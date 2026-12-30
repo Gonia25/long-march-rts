@@ -60,6 +60,8 @@ export const CommandTypeCode = {
   ageUp: 12,
   rally: 13,
   stance: 14,
+  cancelLast: 15,
+  deliver: 16,
 } as const;
 
 export const EntityKindCode = {

@@ -147,6 +147,8 @@ export interface SnapshotBuilding {
 }
 
 export interface SnapshotResource {
+  siteKind?: number;
+  workers?: number;
   slot: number;
   resourceIndex: number;
   tileX: number;
@@ -154,10 +156,21 @@ export interface SnapshotResource {
   remaining: number;
 }
 
+export interface SlingRelease {
+  from:number;
+  target:number;
+  building:boolean;
+  /** Both times use completed snapshot ticks, independent of display FPS. */
+  tick:number;
+  due:number;
+}
+
 export interface RenderSnapshot {
+  slingReleases?: readonly SlingRelease[];
   tick: number;
   /** Local to a fog-filtered view. Omitted on full worker snapshots. */
   confirmedDeaths?: ReadonlySet<number>;
+  destroyedBuildings?: ReadonlySet<number>;
   entities: SnapshotEntity[];
   buildings: SnapshotBuilding[];
   resources: SnapshotResource[];

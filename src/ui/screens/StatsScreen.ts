@@ -30,16 +30,37 @@ export class StatsScreen implements ScreenMount {
     title.dataset.testid = "stats-title";
     title.textContent = this.data.title;
     const sub = this.doc.createElement("p");
-    sub.textContent = `${this.data.outcome === "victory" ? "Victory" : "Defeat"} · ${this.data.durationLabel}`;
-    inner.append(title, sub);
-
+    const match=this.events.onRematch!==undefined;
+    sub.textContent = match
+      ? [this.data.conclusion,"Match time  " + this.data.durationLabel].filter(Boolean).join("  ·  ")
+      : this.data.durationLabel;
+    inner.append(title,sub);
+    const actions = this.doc.createElement("div");
+    actions.className = "lm-screen-actions";
+    const cont=createButton(this.doc,match?"Main menu":"Continue",{primary:!match,testId:"stats-continue"});
+    cont.addEventListener("click", () => this.events.onContinue());
+    actions.append(cont);
+    if(match){
+      const again=createButton(this.doc,"Rematch",{primary:true,testId:"stats-rematch"});
+      again.addEventListener("click",()=>this.events.onRematch?.());
+      actions.append(again);
+      if(this.events.onNewMap){
+        const fresh=createButton(this.doc,"New map",{testId:"stats-new-map"});
+        fresh.title="Keep these match settings and generate a different map";
+        fresh.addEventListener("click",this.events.onNewMap);
+        actions.append(fresh);
+      }
+    }
+    inner.append(actions);
     const sparkHost = createPanel(this.doc, this.era);
     const canvas = this.doc.createElement("canvas");
     canvas.className = "lm-spark";
     canvas.dataset.testid = "stats-timeline";
     canvas.width = 640;
     canvas.height = 88;
-    sparkHost.append(canvas);
+    const caption=this.doc.createElement("div");
+    caption.textContent=match ? "Total population over time" : "Timeline";
+    sparkHost.append(caption,canvas);
     inner.append(sparkHost);
     drawSpark(canvas, this.data.timeline);
 
@@ -47,18 +68,12 @@ export class StatsScreen implements ScreenMount {
     grid.className = "lm-stats-grid";
     grid.append(
       this.table("Military", this.data.military),
-      this.table("Economy", this.data.economy),
+      this.table(match?"Stockpile":"Economy", this.data.economy),
       this.table("Technology", this.data.tech),
-      this.table("Score", this.data.score),
+      this.table(match?"Resources delivered":"Score", this.data.score),
     );
     inner.append(grid);
 
-    const actions = this.doc.createElement("div");
-    actions.className = "lm-screen-actions";
-    const cont = createButton(this.doc, "Continue", { primary: true, testId: "stats-continue" });
-    cont.addEventListener("click", () => this.events.onContinue());
-    actions.append(cont);
-    inner.append(actions);
     screen.append(inner);
     host.append(screen);
     this.root = screen;
@@ -79,9 +94,11 @@ export class StatsScreen implements ScreenMount {
     const corner = this.doc.createElement("th");
     corner.textContent = "";
     head.append(corner);
-    for (const player of this.data.players) {
+    for (const [index,player] of this.data.players.entries()) {
       const th = this.doc.createElement("th");
-      th.textContent = player;
+      th.textContent = !this.events.onRematch ? player : index===0 ? "You" : player;
+      th.title=player;
+      if(index===0) th.className="lm-local-player";
       head.append(th);
     }
     table.append(head);

@@ -35,12 +35,14 @@ export type PlayerCommand =
   | BuildCommand
   | RepairCommand
   | PopulateCommand
+  | DeliverCommand
   | StopCommand
   | HoldPositionCommand
   | TrainCommand
   | ResearchCommand
   | AgeUpCommand
   | RallyCommand
+  | CancelLastCommand
   | StanceCommand;
 
 interface CommandBase {
@@ -97,6 +99,13 @@ export interface PopulateCommand extends CommandBase {
   buildingSlot: number;
 }
 
+/** Bank the selected carriers' current loads at a particular drop-off. */
+export interface DeliverCommand extends CommandBase {
+  type: "deliver";
+  entityIds: readonly number[];
+  buildingSlot: number;
+}
+
 export interface StopCommand extends CommandBase {
   type: "stop";
   entityIds: readonly number[];
@@ -129,6 +138,13 @@ export interface RallyCommand extends CommandBase {
   buildingSlot: number;
   x: Fixed;
   y: Fixed;
+}
+
+export interface CancelLastCommand extends CommandBase {
+  type: "cancelLast";
+  buildingSlot: number;
+  /** Ignore a stale tap if production has advanced since the last snapshot. */
+  expectedLength: number;
 }
 
 export interface StanceCommand extends CommandBase {

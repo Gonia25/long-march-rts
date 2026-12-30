@@ -6,12 +6,15 @@
 
 import type { DataRegistry } from "../sim/data/registry";
 import type { InputController } from "../input/InputController";
-import { powerUnlockAge, selectedCivilians } from "../input/classify";
-import type { InputWorldView, SelectionFilter } from "../input/types";
+import { idleCivilians, powerUnlockAge, selectedCivilians } from "../input/classify";
+import { ageRequirement, blocked, clockText, costLine, orderName, shortName, siteName, siteStock } from "./hearth";
+import type { InputHudState, InputWorldView, SelectionFilter } from "../input/types";
+import { manualEntries,paintEntry,type ManualSection } from "./hearthManual";
 import { HUD_CSS, HUD_STYLE_ID } from "./hudStyles";
 import { drawMinimap, minimapNormFromEvent } from "./minimap";
+import { openVillage } from "./village";
 import { applyTheme, setThemeEra, themeEraFromAge } from "./theme";
-import { createResourceIcon } from "./theme/icons";
+const resourceCard=(id:string)=>import.meta.env.BASE_URL+"assets/age1/portraits/"+id+".webp";
 import { createAgeEmblem, createCommandIcon, createPopIcon, createPortrait } from "./hud/icons";
 import { ensureCarvedPanelStyles } from "./carvedPanel";
 
@@ -32,13 +35,30 @@ export class GameHUD {
   private root: HTMLElement | null = null;
   private layout: HudLayoutKind = "ipad_landscape";
   private expandRates = false;
-  private minimapDragging = false;
+  private minimapPointer: number | null = null;
   private raf = 0;
+  private mapSurface?:HTMLCanvasElement;
+  private mapRect:InputWorldView["viewport"];
+  private mapTick=-1;
+  private village: ((world:InputWorldView)=>boolean)|undefined;
   private commandSignature = "";
   private topSignature = "";
   private portraitSignature = "";
-  private lastHp = new Map<string, number>();
+  private lastAttack = -1;
   private toastUntil = 0;
+  private help="";
+  private lastDelivery=-1;
+  private pressedUntil=0;
+  private confirmedSite="";
+  private peek:HTMLElement|null=null;
+  private peekTimer:number|undefined;
+  private pendingClock=0;
+  private previousOrders = new Map<number,string>();
+  private previousUnits = new Map<number,string>();
+  private previousResearch = new Set<string>();
+  private lastTick=-1;
+  private selectedInfo="";
+  private statusSignature="";
 
   constructor(options: GameHUDOptions) {
     this.registry = options.registry;
@@ -46,6 +66,18 @@ export class GameHUD {
     this.getWorld = options.getWorld;
     this.doc = options.document ?? document;
   }
+
+  private readonly villageKeys=(event:KeyboardEvent):void=>{
+    if(!this.village)return;
+    const modal=this.root?.querySelector(".lm-village-shade");
+    if(!modal)return;
+    event.stopPropagation();
+    if(event.key==="Escape"){
+      event.preventDefault();
+      modal.remove();
+      this.root?.querySelector<HTMLButtonElement>("[data-testid='hud-pop']")?.focus({preventScroll:true});
+    }
+  };
 
   mount(host: HTMLElement): void {
     this.unmount();
@@ -58,27 +90,36 @@ export class GameHUD {
     root.dataset.testid = "game-hud";
     host.append(root);
     this.root = root;
+    this.doc.defaultView?.addEventListener("keydown",this.villageKeys,true);
     const stop = (ev: Event): void => {
       ev.stopPropagation();
     };
     root.addEventListener("pointerdown", stop);
     root.addEventListener("pointerup", stop);
     root.addEventListener("pointermove", stop);
+    root.addEventListener("pointercancel", stop);
+    root.addEventListener("wheel", stop);
     this.render();
     this.tick();
   }
 
   unmount(): void {
+    this.doc.defaultView?.removeEventListener("keydown",this.villageKeys,true);
+    this.village=undefined;
+    this.clearPeek();
     if (this.raf !== 0) {
       cancelAnimationFrame(this.raf);
       this.raf = 0;
     }
+    this.minimapPointer = null;
     this.root?.remove();
     this.root = null;
   }
 
   setLayout(layout: HudLayoutKind): void {
+    if (layout===this.layout) return;
     this.layout = layout;
+    this.commandSignature=this.topSignature=this.portraitSignature=this.statusSignature=this.selectedInfo="";
     this.render();
   }
 
@@ -93,7 +134,12 @@ export class GameHUD {
   }
 
   private tick = (): void => {
-    this.sync();
+    const state=this.controller.getState();
+    if (!state.pausedMenu) this.sync(state);
+    else if(this.village){
+      this.root?.querySelector(".lm-village-shade")?.remove();
+      this.village=undefined;
+    }
     this.raf = requestAnimationFrame(this.tick);
   };
 
@@ -113,6 +159,7 @@ export class GameHUD {
     const cfg = this.controller.config;
     const phone = this.layout === "phone_landscape";
     root.className = phone ? "lm-hud lm-phone" : "lm-hud";
+    const village=root.querySelector(".lm-village-shade");
     root.replaceChildren();
 
     const top = this.doc.createElement("div");
@@ -137,8 +184,11 @@ export class GameHUD {
     canvas.className = "lm-minimap";
     canvas.dataset.testid = "minimap";
     const size = phone ? cfg.phoneMinimapPx : Math.max(168, cfg.phoneMinimapPx + cfg.zoomMinTiles);
-    canvas.width = size;
-    canvas.height = size;
+    const density = Math.min(2, this.doc.defaultView?.devicePixelRatio ?? 1);
+    canvas.width = Math.round(size * density);
+    canvas.height = Math.round(size * density);
+    canvas.setAttribute("aria-label", "Map · tap or drag to move the camera");
+    canvas.title = "Tap or drag to move the camera";
     canvas.style.width = `${size}px`;
     canvas.style.height = `${size}px`;
     wrap.append(canvas);
@@ -182,10 +232,14 @@ export class GameHUD {
       const btn = this.doc.createElement("button");
       btn.type = "button";
       btn.dataset.group = String(slot);
-      btn.dataset.testid = `group-${slot}`;
+      btn.dataset.testid = "group-"+slot;
+      btn.title="Hold to save selection · tap to select · double tap to center";
       btn.textContent = String(slot);
+      btn.addEventListener("pointercancel",()=>this.controller.hudAction({type:"cancelGroupPress"}));
+      btn.addEventListener("contextmenu",event=>event.preventDefault());
       btn.addEventListener("pointerdown", (ev) => {
         ev.preventDefault();
+        if(ev.isTrusted) btn.setPointerCapture(ev.pointerId);
         this.controller.hudAction({ type: "groupDown", slot, timeMs: ev.timeStamp });
       });
       btn.addEventListener("pointerup", (ev) => {
@@ -224,6 +278,7 @@ export class GameHUD {
     check.type = "button";
     check.dataset.testid = "multi-build-confirm";
     check.textContent = "✓";
+    check.setAttribute("aria-label","Confirm building plan");
     check.addEventListener("click", () => this.controller.hudAction({ type: "confirmMultiBuild" }));
     const cancelPlace = this.doc.createElement("button");
     cancelPlace.type = "button";
@@ -243,6 +298,43 @@ export class GameHUD {
     toasts.dataset.testid = "hud-toasts";
     root.append(toasts);
 
+    const site=this.doc.createElement("aside");
+    site.dataset.testid="site-card";
+    site.className="lm-site lm-hidden";
+    const text=this.doc.createElement("span");
+    text.dataset.testid="site-label";
+    const assign=this.doc.createElement("button");
+    assign.type="button";
+    assign.dataset.testid="site-assign";
+    assign.addEventListener("click",()=>{
+      const slot=this.controller.getState().selectedSite;
+      if(slot!=null) this.controller.hudAction({type:"assignIdle",siteId:slot});
+    });
+    const close=this.doc.createElement("button");
+    close.type="button";
+    close.textContent="×";
+    close.setAttribute("aria-label","Close resource details");
+    close.addEventListener("click",()=>this.controller.hudAction({type:"dismissSite"}));
+    const art=this.doc.createElement("img");
+    art.alt="";
+    art.draggable=false;
+    art.className="lm-site-art";
+    site.append(art,text,assign,close);
+    root.append(site);
+    const scout=this.doc.createElement("aside");
+    scout.dataset.testid="observed-card";
+    scout.className="lm-site lm-observed lm-hidden";
+    const details=this.doc.createElement("span");
+    details.dataset.testid="observed-details";
+    const dismiss=this.doc.createElement("button");
+    dismiss.type="button";
+    dismiss.textContent="×";
+    dismiss.setAttribute("aria-label","Close inspection");
+    dismiss.addEventListener("click",()=>this.controller.hudAction({type:"dismissSite"}));
+    scout.append(details,dismiss);
+    root.append(scout);
+    if(village)root.append(village);
+
     this.sync();
   }
 
@@ -256,14 +348,10 @@ export class GameHUD {
       btn.dataset.testid = def.id;
       btn.textContent = def.label;
       btn.title = def.action;
-      const positions = [
-        { left: "-2.6rem", top: "0.2rem" },
-        { left: "-2.6rem", bottom: "0.2rem" },
-        { right: "-2.6rem", bottom: "0.2rem" },
-        { right: "-2.6rem", top: "0.2rem" },
-      ];
-      const pos = positions[i] ?? positions[0];
-      if (pos !== undefined) Object.assign(btn.style, pos);
+      btn.style.left = "calc(100% + 6px)";
+      btn.style.top = "calc(" + (100 * i / wanted.length) + "% + 1px)";
+      btn.style.height = "calc(" + (100 / wanted.length) + "% - 3px)";
+      btn.setAttribute("aria-label", def.action);
       btn.addEventListener("click", () => this.onBorder(def.id));
       wrap.append(btn);
 
@@ -290,28 +378,35 @@ export class GameHUD {
       this.controller.hudAction(drag ? { type: "minimapDrag", nx: n.x, ny: n.y } : { type: "minimapTap", nx: n.x, ny: n.y });
     };
     canvas.addEventListener("pointerdown", (ev) => {
-      this.minimapDragging = true;
-      canvas.setPointerCapture(ev.pointerId);
+      if (this.minimapPointer !== null || ev.button !== 0) return;
+      ev.preventDefault();
+      this.minimapPointer = ev.pointerId;
+      if (canvas.hasPointerCapture(ev.pointerId) || ev.isTrusted) canvas.setPointerCapture(ev.pointerId);
       jump(ev, false);
     });
     canvas.addEventListener("pointermove", (ev) => {
-      if (!this.minimapDragging) return;
+      if (ev.pointerId !== this.minimapPointer) return;
       jump(ev, true);
     });
-    canvas.addEventListener("pointerup", () => {
-      this.minimapDragging = false;
-    });
+    const end = (ev: PointerEvent): void => {
+      if (ev.pointerId === this.minimapPointer) this.minimapPointer = null;
+    };
+    canvas.addEventListener("pointerup", end);
+    canvas.addEventListener("pointercancel", end);
+    canvas.addEventListener("lostpointercapture", end);
   }
 
-  private sync(): void {
+  private sync(state=this.controller.getState()): void {
     const root = this.root;
     if (root === null) return;
     const world = this.getWorld();
-    const state = this.controller.getState();
     setThemeEra(this.doc.documentElement, themeEraFromAge(world.age, this.registry.ages));
     this.syncTop(root, world);
+    if(this.village && !this.village(world)) this.village=undefined;
     this.syncFilter(root, state.filter);
     this.syncIdle(root, state.idleCivilianCount, state.idleMilitaryCount);
+    const alert=root.querySelector<HTMLElement>("[data-testid='btn_alert_jump']");
+    if (alert) alert.dataset.alert=String(!!world.exploration?.alert && world.tick-world.exploration.alert.tick<200);
     const cancel = root.querySelector<HTMLElement>("[data-testid='cancel-deselect']");
     cancel?.classList.toggle(
       "lm-hidden",
@@ -319,22 +414,37 @@ export class GameHUD {
     );
     const place = root.querySelector<HTMLElement>("[data-testid='multi-build-actions']");
     place?.classList.toggle("lm-hidden", !(state.multiBuild || state.placement !== null));
+    const confirm=place?.querySelector<HTMLButtonElement>("[data-testid='multi-build-confirm']");
+    if(confirm) {
+      confirm.hidden=!state.multiBuild;
+      confirm.disabled=!state.queuedFoundations.length;
+    }
     const attack = root.querySelector<HTMLElement>("[data-testid='btn_attack_move']");
     if (attack !== null) attack.dataset.armed = state.attackMoveArmed ? "true" : "false";
-    this.syncCommandPanel(root, world, state.commandPanelVisible);
-    this.syncPortrait(root, world);
+    this.syncCommandPanel(root,world,state);
+    this.syncPortrait(root,world,state);
+    this.syncActivity(root,world,state);
     this.syncToasts(root, world);
     const canvas = root.querySelector<HTMLCanvasElement>("[data-testid='minimap']");
-    if (canvas !== null) {
+    // Keep camera gestures at display rate. Stationary cameras need new
+    // terrain and blips only when the simulation advances.
+    if (canvas && (this.mapSurface!==canvas || this.mapTick!==world.tick || this.mapRect!==world.viewport)) {
       const ctx = canvas.getContext("2d");
       if (ctx !== null) {
+        this.mapSurface=canvas;
+        this.mapTick=world.tick;
+        this.mapRect=world.viewport;
         drawMinimap(ctx, canvas.width, canvas.height, world, this.registry);
       }
     }
     for (const slot of this.controller.config.controlGroupSlots) {
       const btn = root.querySelector<HTMLElement>(`[data-testid='group-${slot}']`);
       const group = state.controlGroups[slot - 1] ?? [];
-      if (btn !== null) btn.dataset.active = group.length > 0 ? "true" : "false";
+      if(btn && btn.dataset.count!==String(group.length)){
+        btn.dataset.active=String(group.length>0);
+        btn.dataset.count=String(group.length);
+        btn.setAttribute("aria-label","Control group "+slot+" · "+group.length+" units");
+      }
     }
     const multi = root.querySelector<HTMLElement>("[data-testid='multi-select-idle']");
     if (multi !== null) multi.dataset.active = state.multiSelectIdle ? "true" : "false";
@@ -350,13 +460,45 @@ export class GameHUD {
       .join(",")}`;
     if (signature === this.topSignature && top.childElementCount > 0) return;
     this.topSignature = signature;
+    // Retain button identity while cargo arrives, including between pointerdown
+    // and pointerup. Replacing buttons during income ticks used to lose taps.
+    if(top.childElementCount>0 && top.dataset.age===String(world.age)){
+      for(const res of this.registry.resources.types){
+        const cell=top.querySelector<HTMLButtonElement>("[data-testid='res-"+res.id+"']");
+        if(!cell) continue;
+        const stock=String(world.stocks[res.id]??0),rate="+"+(world.incomePerMin[res.id]??0)+"/min";
+        const amount=cell.querySelector("b")!,income=cell.querySelector("small")!;
+        if(amount.textContent!==stock) amount.textContent=stock;
+        if(income.textContent!==rate) income.textContent=rate;
+      }
+      const pop=top.querySelector<HTMLElement>(".lm-pop-chip span");
+      if(pop){
+        pop.textContent=world.pop+"/"+world.popCap;
+        if(pop.parentElement)pop.parentElement.dataset.full=String(world.pop>=world.popCap);
+      }
+      const fill=top.querySelector<HTMLElement>(".lm-power span");
+      if(fill) fill.style.width=Math.min(100,world.powerUsed/Math.max(1,world.powerGenerated)*100)+"%";
+      return;
+    }
+    top.dataset.age=String(world.age);
     top.replaceChildren();
     for (const res of this.registry.resources.types) {
-      const cell = this.doc.createElement("div");
+      const cell = this.doc.createElement("button");
+      cell.type="button";
       cell.className = "lm-res";
       cell.dataset.testid = `res-${res.id}`;
-      cell.title = res.name;
-      cell.append(createResourceIcon(this.doc, { id: res.id, name: res.name, colorHex: res.color_hex }));
+      cell.title = "Find "+res.name+" · tap again to cycle";
+      cell.addEventListener("click",event=>{
+        event.stopPropagation();
+        this.controller.hudAction({type:"locate",resourceId:res.id});
+        if(this.controller.getState().selectedSite===null) this.notice("No "+res.name.toLowerCase()+" in sight · scout further");
+      });
+      const deposit=this.doc.createElement("img");
+      deposit.src=resourceCard(res.id);
+      deposit.alt=res.name;
+      deposit.draggable=false;
+      deposit.className="lm-icon";
+      cell.append(deposit);
       const label = this.doc.createElement("span");
       label.className = "lm-res-name";
       label.textContent = res.name;
@@ -371,7 +513,10 @@ export class GameHUD {
     }
 
     const ageDef = this.registry.agesById.get(world.age);
-    const age = this.doc.createElement("div");
+    const age = this.doc.createElement("button");
+    age.type="button";
+    age.title="Find your Hearth or a surviving builder";
+    age.addEventListener("click",()=>this.controller.hudAction({type:"home"}));
     age.className = "lm-age-chip";
     age.dataset.testid = "hud-age";
     age.append(createAgeEmblem(this.doc));
@@ -380,7 +525,15 @@ export class GameHUD {
     age.append(ageLabel);
     top.append(age);
 
-    const pop = this.doc.createElement("div");
+    const pop = this.doc.createElement("button");
+    pop.type="button";
+    pop.title="Village workforce, housing and deliveries";
+    pop.dataset.full=String(world.pop>=world.popCap);
+    pop.addEventListener("click",()=>{
+      if(!root.querySelector(".lm-village-shade")){
+        this.village=openVillage(root,this.registry,this.controller,this.getWorld);
+      }
+    });
     pop.className = "lm-pop-chip";
     pop.dataset.testid = "hud-pop";
     pop.append(createPopIcon(this.doc));
@@ -394,8 +547,21 @@ export class GameHUD {
     ageUp.className = "lm-age-up";
     ageUp.dataset.testid = "hud-age-up";
     ageUp.textContent = "Age-Up";
-    ageUp.addEventListener("click", () => this.controller.hudAction({ type: "ageUp" }));
-    top.append(ageUp);
+    const next=this.registry.agesById.get(world.age+1);
+    if (world.age < (world.endAge??18) && next) {
+      ageUp.title=next.name+" · "+costLine(next.cost);
+      ageUp.addEventListener("click", () => {
+        const warning=ageRequirement(this.registry,this.getWorld());
+        if(warning) this.notice(warning);
+        else this.controller.hudAction({type:"ageUp"});
+      });
+      top.append(ageUp);
+    }
+    const timer=this.doc.createElement("time");
+    timer.className="lm-clock";
+    timer.dataset.testid="match-clock";
+    timer.textContent=clockText(world.tick);
+    top.append(timer);
 
     if (world.age >= powerUnlockAge(this.registry)) {
       const bar = this.doc.createElement("div");
@@ -410,7 +576,7 @@ export class GameHUD {
 
     const menu = this.doc.createElement("button");
     menu.type = "button";
-    menu.className = "lm-menu";
+    menu.className = "lm-match-menu";
     menu.dataset.testid = "hud-menu";
     menu.textContent = "Menu";
     menu.addEventListener("click", () => this.controller.hudAction({ type: "pauseMenu" }));
@@ -426,89 +592,372 @@ export class GameHUD {
 
   private syncIdle(root: HTMLElement, civ: number, mil: number): void {
     const civBadge = root.querySelector<HTMLElement>("[data-testid='idle-civ-count']");
-    if (civBadge !== null) civBadge.textContent = String(civ);
+    if (civBadge && civBadge.textContent!==String(civ)) civBadge.textContent = String(civ);
     const milBadge = root.querySelector<HTMLElement>("[data-testid='idle-mil-count']");
-    if (milBadge !== null) milBadge.textContent = String(mil);
+    if (milBadge && milBadge.textContent!==String(mil)) milBadge.textContent = String(mil);
   }
 
-  private iconButton(testId: string, iconId: string, title: string, onClick: () => void): HTMLButtonElement {
-    const btn = this.doc.createElement("button");
-    btn.type = "button";
-    btn.dataset.testid = testId;
-    btn.title = title;
-    btn.setAttribute("aria-label", title);
-    btn.append(createCommandIcon(this.doc, iconId, title));
-    btn.addEventListener("click", onClick);
+  private notice(text:string):void {
+    const host=this.root?.querySelector<HTMLElement>("[data-testid='hud-toasts']");
+    if(!host) return;
+    host.querySelector(".lm-feedback")?.remove();
+    const toast=this.doc.createElement("div");
+    toast.className="lm-toast lm-feedback";
+    toast.dataset.testid="order-feedback";
+    toast.setAttribute("role","status");
+    toast.textContent=text;
+    host.append(toast);
+    window.setTimeout(()=>toast.remove(),3100);
+  }
+
+  private clearPeek():void {
+    if(this.peekTimer!==undefined) window.clearTimeout(this.peekTimer);
+    this.peekTimer=undefined;
+    this.peek?.remove();
+    this.peek=null;
+  }
+
+  private iconButton(testId:string,iconId:string,title:string,onClick:()=>void,detail="",caption?:string):HTMLButtonElement {
+    const btn=this.doc.createElement("button");
+    btn.type="button";
+    btn.dataset.testid=testId;
+    btn.title=title+(detail?" · "+detail:"");
+    btn.setAttribute("aria-label",title);
+    const label=this.doc.createElement("span");
+    label.textContent=caption??shortName(iconId,title);
+    btn.append(createCommandIcon(this.doc,iconId,title),label);
+    const show=()=>{this.help=btn.title;};
+    const clear=()=>{if(this.help===btn.title)this.help="";};
+    btn.addEventListener("pointerenter",show);
+    btn.addEventListener("pointerleave",clear);
+    btn.addEventListener("pointercancel",clear);
+    btn.addEventListener("focus",show);
+    btn.addEventListener("blur",clear);
+    const section:ManualSection|undefined=testId.startsWith("train-")?"Units":
+      testId.startsWith("build-")?"Buildings":testId.startsWith("research-")?"Research":undefined;
+    let inspected=false;
+    if(section){
+      const cancel=()=>{this.clearPeek();clear();};
+      btn.addEventListener("contextmenu",event=>event.preventDefault());
+      btn.addEventListener("pointerdown",event=>{
+        if(event.button!==0) return;
+        this.clearPeek();
+        inspected=false;
+        this.peekTimer=window.setTimeout(()=>{
+          if(!btn.isConnected || !this.root || this.getWorld().age!==1) return;
+          const entry=manualEntries(this.registry,section,this.getWorld()).find(r=>r.icon===iconId);
+          if(!entry) return;
+          inspected=true;
+          this.peek=this.doc.createElement("aside");
+          this.peek.dataset.testid="command-info";
+          this.peek.className="lm-inspect";
+          const dock=btn.closest<HTMLElement>(".lm-command-dock");
+          if(dock) this.peek.style.bottom=(window.innerHeight-dock.getBoundingClientRect().top+9)+"px";
+          paintEntry(this.peek,entry);
+          this.root.append(this.peek);
+        },390);
+      });
+      btn.addEventListener("pointercancel",cancel);
+      btn.addEventListener("pointerleave",cancel);
+      btn.addEventListener("pointerup",cancel);
+      btn.addEventListener("lostpointercapture",cancel);
+    }
+    btn.addEventListener("click",event=>{
+      this.clearPeek();
+      clear();
+      if(inspected && event.detail!==0){inspected=false;return;}
+      onClick();
+    });
     return btn;
   }
 
-  private syncCommandPanel(root: HTMLElement, world: InputWorldView, visible: boolean): void {
-    const panel = root.querySelector<HTMLElement>("[data-testid='hud-command-panel']");
-    const dock = root.querySelector<HTMLElement>("[data-testid='hud-command-dock']");
-    if (panel === null) return;
-    const state = this.controller.getState();
-    const signature = [
-      visible ? "1" : "0",
-      world.age,
-      state.selectedUnits.join(","),
-      state.selectedBuildings.join(","),
-      state.multiBuild ? "1" : "0",
-      this.layout,
+  private syncCommandPanel(root:HTMLElement,world:InputWorldView,state:InputHudState):void {
+    const visible=state.commandPanelVisible;
+    const panel=root.querySelector<HTMLElement>("[data-testid='hud-command-panel']");
+    const dock=root.querySelector<HTMLElement>("[data-testid='hud-command-dock']");
+    if (!panel) return;
+    const slot=state.selectedBuildings[0];
+    const building=world.buildings.find(b=>b.slot===slot);
+    const workshop=slot===undefined?undefined:world.report?.workshops[slot];
+    const home=world.buildings.find(b=>b.owner===world.playerId && b.alive && b.typeId==="home_base");
+    const ids=new Set(state.selectedUnits);
+    const defending=ids.size>0 && !world.entities.some(u=>ids.has(u.slot) && u.stance!==1);
+    const signature=[
+      defending,home?.slot,visible,world.age,state.selectedUnits.join(","),state.selectedBuildings.join(","),
+      state.multiBuild,this.layout,workshop?.ready,world.report?.learned.join(","),
+      workshop?.queue.map(q=>q.kind+":"+q.id).join(","),
     ].join("|");
-    dock?.classList.toggle("lm-hidden", !visible);
-    if (signature === this.commandSignature) return;
-    this.commandSignature = signature;
+    dock?.classList.toggle("lm-hidden",!visible);
+    if(signature===this.commandSignature) return;
+    this.commandSignature=signature;
+    this.statusSignature=this.help="";
+    this.confirmedSite="";
+    this.clearPeek();
     panel.replaceChildren();
-    if (!visible) return;
-    const grid = this.doc.createElement("div");
-    grid.className = "lm-cmd";
-    const civilians = selectedCivilians(this.registry, world, state.selectedUnits);
-    if (civilians.length > 0) {
-      const multi = this.iconButton("multi-build-toggle", "multi", "Multi-build", () =>
-        this.controller.hudAction({ type: "toggleMultiBuild" }),
-      );
-      multi.dataset.active = state.multiBuild ? "true" : "false";
-      grid.append(multi);
-      const buildable = this.registry.buildings.filter((b) => b.age <= world.age && b.id !== "home_base");
-      const limit = this.layout === "phone_landscape" ? 7 : 11;
-      for (const building of buildable.slice(0, limit)) {
-        grid.append(
-          this.iconButton(`build-${building.id}`, building.id, building.name, () =>
-            this.controller.hudAction({ type: "beginPlace", buildingId: building.id }),
-          ),
-        );
+    if(!visible) return;
+    const grid=this.doc.createElement("div");
+    grid.className="lm-cmd";
+    const civilians=selectedCivilians(this.registry,world,state.selectedUnits);
+    const mixed=civilians.length>0 && civilians.length<state.selectedUnits.length;
+    this.pressedUntil=0;
+    if(civilians.length>0 && !mixed){
+      grid.dataset.mode="build";
+      for(const b of this.registry.buildings.filter(b=>b.age<=world.age && (!home || b.id!=="home_base"))){
+        grid.append(this.iconButton("build-"+b.id,b.id,b.name,()=>{
+          const now=this.getWorld();
+          if(b.id==="farm_plot" && !now.buildings.some(x=>x.typeId==="granary_silo" &&
+            x.owner===now.playerId && x.alive && now.report?.workshops[x.slot]?.ready)) {
+            return this.notice("Build a Granary before planting a Farm");
+          }
+          const missing=blocked(now,undefined,b.cost);
+          if(missing) return this.notice(missing);
+          this.controller.hudAction({type:"beginPlace",buildingId:b.id});
+        },costLine(b.cost)+" · "+b.build_time_s+"s"));
       }
-    } else if (state.selectedBuildings.length > 0) {
-      const building = world.buildings.find((b) => b.slot === state.selectedBuildings[0]);
-      if (building !== undefined) {
-        const trainable = this.registry.units.filter((u) => u.building_id === building.typeId && u.age <= world.age);
-        for (const unit of trainable) {
-          grid.append(
-            this.iconButton(`train-${unit.id}`, unit.id, unit.name, () =>
-              this.controller.hudAction({ type: "train", unitId: unit.id }),
-            ),
-          );
+      const multi=this.iconButton("multi-build-toggle","multi","Multi-build",()=>this.controller.hudAction({type:"toggleMultiBuild"}),"Place several foundations, then confirm","Multi");
+      multi.dataset.active=String(state.multiBuild);
+      const settle=this.iconButton("cmd-populate","home_base","Populate",()=>{
+        if(this.confirmedSite!=="hearth" || performance.now()>this.pressedUntil){
+          this.confirmedSite="hearth";
+          this.pressedUntil=performance.now()+3600;
+          this.notice("Tap Populate again to permanently settle "+civilians.length+" at the Hearth");
+          return;
+        }
+        this.pressedUntil=0;
+        this.controller.hudAction({type:"populate"});
+      },"Permanently settle the selected workers at the Hearth","Populate");
+      grid.append(multi);
+      if(home) grid.append(settle);
+    } else if (building && slot!==undefined) {
+      grid.dataset.mode="produce";
+      if(workshop?.ready!==false){
+        for(const u of this.registry.units.filter(u=>u.building_id===building.typeId && u.age<=world.age && !(world.sovereign && u.upgrade_line==="hero_warrior"))){
+          grid.append(this.iconButton("train-"+u.id,u.id,"Train "+u.name,()=>{
+            const warning=blocked(this.getWorld(),slot,u.cost,u.pop);
+            if(warning) return this.notice(warning);
+            this.controller.hudAction({type:"train",unitId:u.id});
+          },costLine(u.cost)+" · "+u.train_time_s+"s",shortName(u.id,u.name)));
+        }
+        for(const t of this.registry.technologies.filter(t=>t.building_id===building.typeId && t.age<=world.age)){
+          const known=world.report?.learned.includes(t.id);
+          const pending=workshop?.queue.some(q=>q.id===t.id);
+          const btn=this.iconButton("research-"+t.id,t.id,"Research "+t.name,()=>{
+            const warning=blocked(this.getWorld(),slot,t.cost,0,t.id);
+            if(warning) return this.notice(warning);
+            this.controller.hudAction({type:"research",techId:t.id});
+          },t.effect+" · "+costLine(t.cost)+" · "+t.research_time_s+"s",shortName(t.id,t.name));
+          btn.dataset.study=known?"learned":pending?"pending":"available";
+          btn.setAttribute("aria-disabled", String(!!(known||pending)));
+          grid.append(btn);
+        }
+        if(workshop?.capacity){
+          const c=workshop.capacity;
+          const purpose=building.typeId==="home_base" ? "Each resident improves deliveries" :
+            "Fill all "+c+" places to improve deliveries";
+          grid.append(this.iconButton("staff-idle","civilian","Settle a worker",()=>{
+            const world=this.getWorld();
+            const w=world.report?.workshops[slot];
+            if(!w?.ready || w.occupants>=c)return this.notice("No free places");
+            const distance=(x:number,y:number)=>(x-building.tileX-1)**2+(y-building.tileY-1)**2;
+            const nearest=idleCivilians(this.registry,world).sort((a,b)=>distance(a.x,a.y)-distance(b.x,b.y))[0];
+            if(!nearest)return this.notice("No idle workers");
+            const key=slot+"-"+nearest.slot;
+            if(this.confirmedSite!==key || performance.now()>this.pressedUntil){
+              this.confirmedSite=key;
+              this.pressedUntil=performance.now()+3600;
+              return this.notice("Tap Settle again · one idle worker will stay here permanently");
+            }
+            this.confirmedSite="";
+            this.controller.hudAction({type:"staff",buildingSlot:slot,entitySlot:nearest.slot});
+          },purpose,"Settle +1"));
+        }
+        const tail=workshop?.queue.at(-1);
+        if(workshop && tail && (tail.kind==="unit" || tail.kind==="tech")){
+          const order=tail.kind==="unit"?this.registry.unitsById.get(tail.id):this.registry.technologiesById.get(tail.id);
+          const expectedLength=workshop.queue.length;
+          if(order) grid.append(this.iconButton("queue-cancel","cancelLast","Cancel "+order.name,()=>{
+            this.controller.hudAction({type:"cancelLast",expectedLength});
+          },"Cancel "+order.name+" · Refund "+costLine(order.cost),"Refund"));
         }
       }
-    } else if (state.selectedUnits.length > 0) {
+      if (!grid.childElementCount) {
+        const summary=this.doc.createElement("p");
+        summary.className="lm-workshop";
+        summary.textContent=workshop?.ready===false?"Under construction":this.registry.buildingsById.get(building.typeId)?.function.split(".")[0]??"";
+        grid.append(summary);
+      }
+    } else if(state.selectedUnits.length>0){
+      grid.dataset.mode="orders";
+      if(mixed) {
+        grid.append(
+          this.iconButton("cmd-military","clubman","Select soldiers",()=>this.controller.hudAction({type:"keepSelection",filter:"Military"}),"Keep only the selected soldiers","Soldiers · "+(state.selectedUnits.length-civilians.length)),
+          this.iconButton("cmd-workers","civilian","Select workers",()=>this.controller.hudAction({type:"keepSelection",filter:"Civilians"}),"Keep only the selected workers","Workers · "+civilians.length),
+        );
+      }
       grid.append(
-        this.iconButton("cmd-stop", "stop", "Stop", () => this.controller.hudAction({ type: "stop" })),
-        this.iconButton("cmd-hold", "hold", "Hold", () => this.controller.hudAction({ type: "hold" })),
-        this.iconButton("cmd-attack-move", "attack-move", "Attack-move", () =>
-          this.controller.hudAction({ type: "attackMove" }),
-        ),
+        this.iconButton("cmd-stop","stop","Stop",()=>this.controller.hudAction({type:"stop"})),
+        this.iconButton("cmd-hold","hold","Hold",()=>this.controller.hudAction({type:"hold"})),
+        this.iconButton("cmd-attack-move","attack-move","Attack-move",()=>this.controller.hudAction({type:"attackMove"}),"Tap ground to advance and engage"),
       );
+      if(!mixed){
+        const guard=this.iconButton("cmd-guard","guard","Guard",()=>{
+          this.controller.hudAction({type:"stance",stance:defending?"aggressive":"defensive"});
+          this.notice(defending?"Pursue enemies at full distance":"Guard · engage only nearby threats");
+        },defending?"Resume full pursuit":"Only engage close enemies",defending?"Guarding":"Guard");
+        guard.setAttribute("aria-pressed",String(defending));
+        grid.append(guard);
+      }
     }
-    panel.append(grid);
+    const status=this.doc.createElement("div");
+    status.className="lm-activity";
+    status.dataset.testid="work-status";
+    panel.append(grid,status);
   }
 
-  private syncPortrait(root: HTMLElement, world: InputWorldView): void {
+  private syncActivity(root:HTMLElement,world:InputWorldView,state:InputHudState):void {
+    if (this.pendingClock !== Math.floor(world.tick/20)) {
+      this.pendingClock=Math.floor(world.tick/20);
+      const clock=root.querySelector("[data-testid='match-clock']");
+      if(clock) clock.textContent=clockText(world.tick);
+    }
+    const marker=state.observed;
+    const card=root.querySelector<HTMLElement>("[data-testid='observed-card']");
+    if(card){
+      const target=marker && (marker.kind==="unit"?world.entities:world.buildings).find(x=>x.slot===marker.slot);
+      card.classList.toggle("lm-hidden",!target);
+      if(marker && target) {
+        const unit=marker.kind==="unit"?this.registry.unitsById.get(marker.typeId):undefined;
+        const def=unit??this.registry.buildingsById.get(marker.typeId);
+        const label=def?.name??marker.typeId;
+        const civ=this.registry.civilizations[world.playerCivs?.[marker.owner]??-1]?.name??"Player "+(marker.owner+1);
+        const identity=[marker.kind,marker.slot,marker.typeId,marker.owner].join("/");
+        if(card.dataset.identity!==identity){
+          card.dataset.identity=identity;
+          card.querySelector("svg")?.remove();
+          card.prepend(createPortrait(this.doc,marker.typeId,label,marker.slot));
+        }
+        const status=card.querySelector<HTMLElement>("[data-testid='observed-details']")!;
+        const text=civ+" · "+label+" · "+target.hp+" / "+target.hpMax+" HP"+
+          (unit && unit.range_tiles>1?" · Range "+unit.range_tiles:"");
+        if(status.textContent!==text)status.textContent=text;
+      }
+    }
+    const site=world.resources.find(r=>r.slot===state.selectedSite);
+    const siteInfo=site?[site.slot,site.workers,site.remaining,state.idleCivilianCount].join("|"):"";
+    if(siteInfo!==this.selectedInfo){
+      this.selectedInfo=siteInfo;
+      const card=root.querySelector<HTMLElement>("[data-testid='site-card']");
+      card?.classList.toggle("lm-hidden",!site);
+      if(card && site) {
+        const picture=card.querySelector<HTMLImageElement>(".lm-site-art")!;
+        const icon=resourceCard(site.siteKind===10?"sheep":site.siteKind===11||site.siteKind===13?"deer":site.resourceId);
+        if(picture.getAttribute("src")!==icon) picture.src=icon;
+        const info=card.querySelector<HTMLElement>("[data-testid='site-label']")!;
+        info.textContent=siteName(site)+" · "+siteStock(site)+" · "+(site.workers??0)+((site.workers??0)===1?" worker":" workers");
+        const assign=card.querySelector<HTMLButtonElement>("[data-testid='site-assign']")!;
+        assign.disabled=state.idleCivilianCount===0;
+        assign.textContent=assign.disabled?"No idle workers":"+ Idle worker";
+      }
+    }
+    if(this.lastTick!==world.tick){
+      const delivery=world.report?.lastDelivery;
+      if(delivery && delivery.tick>this.lastDelivery) {
+        this.lastDelivery=delivery.tick;
+        const id=this.registry.resources.types[delivery.index]?.id;
+        if(id && world.tick-delivery.tick<6){
+          const cell=root.querySelector<HTMLElement>("[data-testid='res-"+id+"']");
+          cell?.animate?.([{boxShadow:"inset 0 0 14px #eaba67"},{boxShadow:"inset 0 0 0 transparent"}],{duration:750});
+        }
+      }
+      if(world.report){
+        for(const id of world.report.learned){
+          if(this.lastTick>=0 && !this.previousResearch.has(id)) this.notice("Researched · "+(this.registry.technologiesById.get(id)?.name??id));
+        }
+        this.previousResearch=new Set(world.report.learned);
+        for(const [key,w] of Object.entries(world.report.workshops)){
+          const slot=Number(key),prev=this.previousOrders.get(slot);
+          const now=w.ready?w.queue[0]?.id??"":"building";
+          if(prev==="building" && w.ready){
+            const b=world.buildings.find(b=>b.slot===slot);
+            if(b) this.notice((this.registry.buildingsById.get(b.typeId)?.name??"Structure")+" complete");
+          }
+          this.previousOrders.set(slot,now);
+        }
+        // A shorter queue can also be a refund. Only announce actual arrivals.
+        const current=new Map<number,string>();
+        for(const u of world.entities) {
+          if(!u.alive || u.owner!==world.playerId) continue;
+          if(this.lastTick>=0 && this.previousUnits.get(u.slot)!==u.typeId){
+            const name=this.registry.unitsById.get(u.typeId)?.name;
+            if(name) this.notice(name+" ready");
+          }
+          current.set(u.slot,u.typeId);
+        }
+        this.previousUnits=current;
+      }
+      this.lastTick=world.tick;
+    }
+    if(!state.commandPanelVisible) return;
+    const slot=state.selectedBuildings[0];
+    const b=world.buildings.find(b=>b.slot===slot);
+    const w=slot===undefined?undefined:world.report?.workshops[slot];
+    const head=w?.queue[0];
+    let status="",progress=0;
+    if(state.placement){
+      const def=this.registry.buildingsById.get(state.placement.buildingId);
+      const n=state.placement.valid.filter(Boolean).length;
+      const label=state.multiBuild
+        ? state.queuedFoundations.length+" planned"
+        : (n>1?n+" × ":"")+(def?.name??"Build");
+      status=state.placementError||(label+" · "+costLine(state.placement.total??def?.cost??{}));
+    }else if(this.help) status=this.help;
+    else if(state.attackMoveArmed) status="Advance · choose a destination";
+    else if(b && w && !w.ready) {
+      progress=b.progress??0;
+      status="Building · "+Math.floor(100*progress)+"%";
+    }else if(w && head){
+      progress=1-head.left/Math.max(1,head.seconds);
+      const waiting=w.queue.slice(1).map(q=>orderName(this.registry,q));
+      status=orderName(this.registry,head)+" · "+(head.left>0?Math.ceil(head.left)+"s":"Waiting for space")+
+        (waiting.length?" · Next "+waiting.slice(0,2).join(", ")+(waiting.length>2?" +"+(waiting.length-2):""):"");
+    }else if(b){
+      const detail=b.hp+" / "+b.hpMax+" HP";
+      const train=this.registry.units.some(u=>u.age<=world.age && u.building_id===b.typeId);
+      const site=w?.rally && b.typeId==="home_base" ? world.resources.find(r=>r.alive &&
+        r.tileX+.5===w.rally!.x && r.tileY+.5===w.rally!.y):undefined;
+      const rally=site ? " · New workers → "+siteName(site) : w?.rally ? " · Rally set"
+        : b.typeId==="home_base"?" · Rally on ground or a resource":" · Tap ground to rally";
+      const residents=w?.capacity && (w.occupants || !train)
+        ? " · "+w.occupants+"/"+w.capacity+" settled"+(w.bonus?" · +"+w.bonus+"%":""):"";
+      status=detail+residents+(train?rally:"");
+    }else if(state.selectedUnits.length===1){
+      const unit=world.entities.find(u=>u.slot===state.selectedUnits[0]);
+      const cargo=unit?.carryAmount??0;
+      const verb=({10:"Gathering",11:"Building",12:"Delivering",13:"Settling",1:"Moving",2:"Attacking",3:"Advancing",4:"Holding"} as Record<number,string>)[unit?.orderType??0];
+      if(unit)status=unit.hp+" / "+unit.hpMax+" HP · "+(verb??(unit.idle?"Idle":"Active"))+
+        (cargo?" · "+cargo+" "+(this.registry.resources.types[unit.carryResource??-1]?.name??""):"");
+    }else status=state.selectedUnits.length+" selected";
+    const signature=status+"|"+Math.floor(progress*100);
+    if(signature!==this.statusSignature){
+      this.statusSignature=signature;
+      const strip=root.querySelector<HTMLElement>("[data-testid='work-status']");
+      if(strip){
+        strip.textContent=status;
+        strip.style.setProperty("--done",Math.max(0,Math.min(100,Math.floor(progress*100)))+"%");
+      }
+    }
+  }
+
+  private syncPortrait(root: HTMLElement, world: InputWorldView,state:InputHudState): void {
     const portrait = root.querySelector<HTMLElement>("[data-testid='hud-portrait']");
     if (portrait === null) return;
-    const state = this.controller.getState();
-    const units = world.entities.filter((entity) => state.selectedUnits.includes(entity.slot));
+    const selected=new Set(state.selectedUnits);
+    const units = world.entities.filter((entity) => selected.has(entity.slot));
     const building = world.buildings.find((b) => b.slot === state.selectedBuildings[0]);
-    const signature = `${units.map((u) => `${u.slot}:${u.hp}:${u.hpMax}`).join(",")}|${building?.slot ?? ""}:${building?.hp ?? 0}`;
+    const canDeliver = units.length===1 && units[0]?.typeId==="civilian" &&
+      (units[0]?.carryAmount??0)>0 && units[0]?.orderType!==12;
+    const signature=units.length>1 ? units.map(u=>u.slot+":"+u.typeId).join(",")
+      : [canDeliver,units[0]?.slot,units[0]?.typeId,units[0]?.hp,units[0]?.hpMax,building?.slot,building?.typeId,building?.hp].join("|");
     if (signature === this.portraitSignature && portrait.childElementCount > 0) return;
     this.portraitSignature = signature;
     portrait.replaceChildren();
@@ -516,9 +965,25 @@ export class GameHUD {
       const grid = this.doc.createElement("div");
       grid.className = "lm-multi-portraits";
       grid.dataset.testid = "hud-multi-portraits";
-      for (const unit of units.slice(0, 12)) {
-        const def = this.registry.units.find((u) => u.id === unit.typeId);
-        grid.append(createPortrait(this.doc, unit.typeId, def?.name ?? unit.typeId));
+      const roster=new Map<string,{first:number; count:number}>();
+      for(const unit of units){
+        const row=roster.get(unit.typeId);
+        if(row)row.count++;
+        else roster.set(unit.typeId,{first:unit.slot,count:1});
+      }
+      grid.dataset.single=String(roster.size===1);
+      for(const [typeId,{first,count}] of roster){
+        const name=this.registry.unitsById.get(typeId)?.name??typeId;
+        const btn=this.doc.createElement("button");
+        btn.type="button";
+        btn.dataset.testid="pick-"+typeId;
+        btn.title=(roster.size===1?"Center":"Select")+" · "+count+" × "+name;
+        btn.setAttribute("aria-label",btn.title);
+        const amount=this.doc.createElement("span");
+        amount.textContent=String(count);
+        btn.append(createPortrait(this.doc,typeId,name,first),amount);
+        btn.addEventListener("click",()=>this.controller.hudAction({type:"selectType",typeId}));
+        grid.append(btn);
       }
       portrait.append(grid);
       return;
@@ -527,7 +992,7 @@ export class GameHUD {
       const unit = units[0];
       if (unit === undefined) return;
       const def = this.registry.units.find((u) => u.id === unit.typeId);
-      portrait.append(createPortrait(this.doc, unit.typeId, def?.name ?? unit.typeId));
+      portrait.append(createPortrait(this.doc, unit.typeId, def?.name ?? unit.typeId, unit.slot));
       const name = this.doc.createElement("div");
       name.className = "lm-portrait-name";
       name.textContent = def?.name ?? unit.typeId;
@@ -538,7 +1003,16 @@ export class GameHUD {
       const ratio = unit.hpMax <= 0 ? 0 : Math.max(0, Math.min(1, unit.hp / unit.hpMax));
       fill.style.width = `${ratio * 100}%`;
       hp.append(fill);
-      portrait.append(name, hp);
+      if(canDeliver) {
+        const deliver=this.doc.createElement("button");
+        deliver.type="button";
+        deliver.className="lm-deliver";
+        deliver.dataset.testid="cmd-deliver";
+        deliver.textContent="Deliver";
+        deliver.title="Deliver this load now, then resume gathering";
+        deliver.addEventListener("click",()=>this.controller.hudAction({type:"deliver"}));
+        portrait.append(deliver,hp);
+      }else portrait.append(name, hp);
       return;
     }
     if (building !== undefined) {
@@ -560,32 +1034,25 @@ export class GameHUD {
   private syncToasts(root: HTMLElement, world: InputWorldView): void {
     const host = root.querySelector<HTMLElement>("[data-testid='hud-toasts']");
     if (host === null) return;
-    let damaged = false;
-    const next = new Map<string, number>();
-    for (const entity of world.entities) {
-      if (entity.owner !== world.playerId) continue;
-      const key = `u${entity.slot}`;
-      next.set(key, entity.hp);
-      const before = this.lastHp.get(key);
-      if (before !== undefined && entity.hp < before) damaged = true;
-    }
-    for (const building of world.buildings) {
-      if (building.owner !== world.playerId) continue;
-      const key = `b${building.slot}`;
-      next.set(key, building.hp);
-      const before = this.lastHp.get(key);
-      if (before !== undefined && building.hp < before) damaged = true;
-    }
-    this.lastHp = next;
+    const attack = world.exploration?.alert;
+    if (!attack || attack.tick === this.lastAttack || world.tick - attack.tick > 20) return;
+    this.lastAttack = attack.tick;
     const now = typeof performance === "undefined" ? Date.now() : performance.now();
-    if (damaged && now > this.toastUntil) {
-      this.toastUntil = now + 4500;
-      const toast = this.doc.createElement("div");
-      toast.className = "lm-toast";
-      toast.dataset.testid = "hud-toast";
-      toast.textContent = "Your village is under attack";
-      host.append(toast);
-      window.setTimeout(() => toast.remove(), 4200);
-    }
+    const priority = attack.target === "building";
+    const old = host.querySelector<HTMLElement>(".lm-alarm");
+    if (now < this.toastUntil && !(priority && old?.dataset.target === "unit")) return;
+    this.toastUntil = now + 6500;
+    old?.remove();
+    const toast = this.doc.createElement("button");
+    toast.className = "lm-toast lm-alarm";
+    toast.dataset.testid = "hud-toast";
+    toast.dataset.target = attack.target;
+    toast.textContent = (priority ? "Village under attack" : "Forces under attack") + "  ·  View";
+    toast.addEventListener("click", () => {
+      this.controller.hudAction({ type: "alert" });
+      toast.remove();
+    });
+    host.append(toast);
+    window.setTimeout(() => toast.remove(), 3950);
   }
 }

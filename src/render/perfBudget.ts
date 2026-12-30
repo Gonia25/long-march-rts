@@ -17,6 +17,33 @@ export function clampDpr(devicePixelRatio: number, cap: number): number {
   return Math.min(dpr, cap);
 }
 
+/** Reallocating both colour and depth targets on every alternating fast
+ * and slow frame is expensive on a tablet. Shed resolution immediately,
+ * then require sustained headroom before trying another step. */
+export class ResolutionGovernor {
+  private headroom=0;
+  private hold=0;
+
+  sample(current:number,ms:number,budget:PerfBudgetConfig,device:number):number{
+    const cap=clampDpr(device,budget.dprCap);
+    if(current>cap) return cap;
+    if(ms<=0 || !Number.isFinite(ms)) return current;
+    if(ms>budget.frameTimeThrottleMs){
+      this.headroom=0;
+      this.hold=900;
+      return Math.min(cap,budget.dprFloor);
+    }
+    if(this.hold>0) {
+      this.hold-=ms;
+      return current;
+    }
+    this.headroom+=ms;
+    if(this.headroom<1600) return current;
+    this.headroom=0;
+    return nextDynamicDpr(current,ms,budget,device);
+  }
+}
+
 /**
  * Dynamic resolution scaler: if the last frame exceeded 18 ms, drop DPR to 1.0.
  * Otherwise restore toward the quality cap.
