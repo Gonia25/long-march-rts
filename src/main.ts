@@ -721,7 +721,9 @@ async function boot(): Promise<void> {
         Math.max(1, Math.floor(canvas.clientWidth * renderScale)),
         Math.max(1, Math.floor(canvas.clientHeight * renderScale)),
       );
-      renderer.cameraController.jumpToWorld(homeX + 1.2, homeY + 2.4);
+      // Look south of the lodge so the start village and the dwelling tile
+      // sit above the carved command dock instead of under it.
+      renderer.cameraController.jumpToWorld(homeX + 1.2, homeY + 6.2);
       renderer.cameraController.setZoomTiles(30);
       return;
     }
