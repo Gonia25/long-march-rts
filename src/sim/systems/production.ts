@@ -26,9 +26,11 @@ import {
   canAfford,
   deductCost,
   isCivilian,
+  syncSessionQueuesToMatch,
   type EconomySession,
   type QueueItem,
 } from "../world/session";
+import { tryGetCombatPathing } from "../pathing/session";
 
 function ticksPerSecondFx(): Fixed {
   return fxFromInt(SIM_TICK_HZ);
@@ -43,6 +45,11 @@ function moveToward(session: EconomySession, entitySlot: number, targetX: Fixed,
     e.posX[entitySlot] = targetX;
     e.posY[entitySlot] = targetY;
     return true;
+  }
+  if (tryGetCombatPathing(session.world) !== undefined) {
+    e.orderX[entitySlot] = targetX;
+    e.orderY[entitySlot] = targetY;
+    return false;
   }
   const def = unitDefAt(session.registry, e.typeIndex[entitySlot] ?? 0);
   const step = fxDiv(def.speedTilesFx, ticksPerSecondFx());
@@ -284,4 +291,5 @@ export function stepProduction(session: EconomySession): void {
   processBuildCommands(session);
   stepConstruction(session);
   stepQueues(session);
+  syncSessionQueuesToMatch(session);
 }

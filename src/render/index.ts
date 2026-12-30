@@ -22,6 +22,7 @@ export {
 } from "./perfBudget";
 export {
   encodeRenderSnapshot,
+  encodeDecodedSnapshot,
   decodeRenderSnapshot,
   SNAPSHOT_MAGIC,
   SNAPSHOT_VERSION,

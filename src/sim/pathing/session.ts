@@ -88,40 +88,60 @@ export class CombatPathingSession {
     const cap = SIM_WORLD_CAPACITY;
     this.entityContentId = Array.from({ length: cap }, () => "");
     this.buildingContentId = Array.from({ length: cap }, () => "");
-    this.lastCombatTick = new Int32Array(cap);
-    this.oocTicks = new Int32Array(cap);
-    this.escapeTicks = new Int32Array(cap);
-    this.stunTicks = new Int32Array(cap);
-    this.firstHitReady = new Uint8Array(cap);
-    this.revealed = new Uint8Array(cap);
-    this.engageX = new Int32Array(cap);
-    this.engageY = new Int32Array(cap);
-    this.corridorX = new Int32Array(cap);
-    this.corridorY = new Int32Array(cap);
-    this.lastTargetX = new Int32Array(cap);
-    this.lastTargetY = new Int32Array(cap);
-    this.targetKind = new Uint8Array(cap);
-    this.persistHold = new Uint8Array(cap);
-    this.movedThisTick = new Uint8Array(cap);
-    this.twinStrike = new Uint8Array(world.players.capacity);
+    const match = world.match;
+    this.lastCombatTick = match.lastCombatTick;
+    this.oocTicks = match.oocTicks;
+    this.escapeTicks = match.escapeTicks;
+    this.stunTicks = match.stunTicks;
+    this.firstHitReady = match.firstHitReady;
+    this.revealed = match.revealed;
+    this.engageX = match.engageX;
+    this.engageY = match.engageY;
+    this.corridorX = match.corridorX;
+    this.corridorY = match.corridorY;
+    this.lastTargetX = match.lastTargetX;
+    this.lastTargetY = match.lastTargetY;
+    this.targetKind = match.targetKind;
+    this.persistHold = match.persistHold;
+    this.movedThisTick = match.movedThisTick;
+    this.twinStrike = match.twinStrike;
     this.fog = [];
     this.detectors = [];
     const tiles = options.width * options.height;
     for (let p = 0; p < world.players.capacity; p++) {
-      this.fog.push(new Uint8Array(tiles));
-      this.detectors.push(new Uint8Array(tiles));
+      this.fog.push(match.fog.subarray(p * tiles, p * tiles + tiles));
+      this.detectors.push(match.detectors.subarray(p * tiles, p * tiles + tiles));
     }
+    this.grid.syncFromTileMap({
+      width: world.match.mapWidth,
+      height: world.match.mapHeight,
+      tiles: world.match.tiles,
+      elevation: world.match.elevation,
+      occupied: world.match.occupied,
+    });
   }
 
   statsForSlot(slot: number): ContentCombatStats | undefined {
-    const id = this.entityContentId[slot];
-    if (id === undefined || id.length === 0) return undefined;
+    let id = this.entityContentId[slot];
+    if (id === undefined || id.length === 0) {
+      const typeIndex = this.world.entities.typeIndex[slot] ?? 0;
+      const unit = this.registry.units[typeIndex];
+      const merc = unit === undefined ? this.registry.mercenaries[typeIndex - this.registry.units.length] : undefined;
+      id = unit?.id ?? merc?.id ?? "";
+      if (id.length > 0) this.entityContentId[slot] = id;
+    }
+    if (id.length === 0) return undefined;
     return lookupStats(this.registry, id);
   }
 
   buildingStats(slot: number): ContentCombatStats | undefined {
-    const id = this.buildingContentId[slot];
-    if (id === undefined || id.length === 0) return undefined;
+    let id = this.buildingContentId[slot];
+    if (id === undefined || id.length === 0) {
+      const typeIndex = this.world.buildings.typeIndex[slot] ?? 0;
+      id = this.registry.buildings[typeIndex]?.id ?? "";
+      if (id.length > 0) this.buildingContentId[slot] = id;
+    }
+    if (id.length === 0) return undefined;
     return lookupStats(this.registry, id);
   }
 }
@@ -133,13 +153,26 @@ export function attachCombatPathing(
   registry: DataRegistry,
   options: AttachCombatPathingOptions,
 ): CombatPathingSession {
+  if (world.match.mapWidth !== options.width || world.match.mapHeight !== options.height) {
+    const tiles = options.width * options.height;
+    world.match.mapWidth = options.width;
+    world.match.mapHeight = options.height;
+    world.match.tiles = new Uint8Array(tiles);
+    world.match.elevation = new Uint8Array(tiles);
+    world.match.occupied = new Uint8Array(tiles);
+    world.match.woodRemaining = new Uint16Array(tiles);
+    world.match.fog = new Uint8Array(world.players.capacity * tiles);
+    world.match.detectors = new Uint8Array(world.players.capacity * tiles);
+  }
   const session = new CombatPathingSession(world, registry, options);
   sessions.set(world, session);
+  (world as SimWorld & { combatSession?: CombatPathingSession }).combatSession = session;
   return session;
 }
 
 export function getCombatPathing(world: SimWorld): CombatPathingSession {
-  const session = sessions.get(world);
+  const attached = (world as SimWorld & { combatSession?: CombatPathingSession }).combatSession;
+  const session = attached ?? sessions.get(world);
   if (session === undefined) {
     throw new Error("CombatPathingSession is not attached to this SimWorld");
   }
@@ -147,7 +180,7 @@ export function getCombatPathing(world: SimWorld): CombatPathingSession {
 }
 
 export function tryGetCombatPathing(world: SimWorld): CombatPathingSession | undefined {
-  return sessions.get(world);
+  return (world as SimWorld & { combatSession?: CombatPathingSession }).combatSession ?? sessions.get(world);
 }
 
 export function spawnCatalogUnit(
@@ -166,6 +199,10 @@ export function spawnCatalogUnit(
   });
   if (slot < 0) return -1;
   session.entityContentId[slot] = params.contentId;
+  const unitIndex = session.registry.units.findIndex((u) => u.id === params.contentId);
+  const mercIndex = session.registry.mercenaries.findIndex((m) => m.id === params.contentId);
+  session.world.entities.typeIndex[slot] =
+    unitIndex >= 0 ? unitIndex : mercIndex >= 0 ? session.registry.units.length + mercIndex : 0;
   session.firstHitReady[slot] = stats.ramCharge ? 1 : 0;
   session.world.entities.stance[slot] = STANCE_AGGRESSIVE;
   if (stats.stealthCapable) {
@@ -189,6 +226,8 @@ export function spawnCatalogBuilding(
   });
   if (slot < 0) return -1;
   session.buildingContentId[slot] = params.contentId;
+  const buildingIndex = session.registry.buildings.findIndex((b) => b.id === params.contentId);
+  if (buildingIndex >= 0) session.world.buildings.typeIndex[slot] = buildingIndex;
   if (params.contentId === "wall_gate") {
     const building = session.registry.buildingsById.get("wall_gate");
     session.grid.addGate(slot, params.owner, params.tileX, params.tileY, building?.footprint ?? "3x1");

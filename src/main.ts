@@ -1,14 +1,14 @@
 /**
- * Wave 1F bootstrap: Worker bridge, snapshot interpolation, audio, PWA, perf overlay.
- * Wires the merged Wave 1 renderer, input controller, and HUD.
+ * Milestone 1 bootstrap: main menu, worker bridge, renderer, input, HUD, audio.
  */
 
 import { AudioEngine } from "./audio/index";
 import { InputController } from "./input/InputController";
+import { MapPlacementValidator, type MapPlacementView } from "./input/placement";
 import type { CameraAdapter, InputWorldView, PickAdapter, PickHit } from "./input/types";
 import { catalogFromRegistry, IsometricRenderer } from "./render/index";
 import { detectDefaultQuality } from "./render/renderConfig";
-import { decodeRenderSnapshot, SNAPSHOT_MAGIC, SNAPSHOT_VERSION } from "./render/snapshot";
+import { decodeRenderSnapshot, encodeDecodedSnapshot } from "./render/snapshot";
 import type { RenderSnapshot, SnapshotEntity } from "./render/types";
 import { DataRegistry } from "./sim/data/registry";
 import { SCALE } from "./sim/math/fixed";
@@ -18,15 +18,13 @@ import { GameHUD } from "./ui/GameHUD";
 import * as THREE from "three";
 
 const TITLE = "LONG MARCH";
-const HEADER_BYTES = 24;
-const ENTITY_BYTES = 32;
-const BUILDING_BYTES = 32;
-const RESOURCE_BYTES = 20;
 const UNIT_PICK_PX = 22;
 const BUILDING_PICK_PX = 28;
+const FOG_VISIBLE = 2;
 
 interface GameApi {
   bootReady: boolean;
+  menuReady: boolean;
   fps: number;
   drawCalls: number;
   selectedIds: number[];
@@ -39,12 +37,21 @@ interface GameApi {
   audioUnlocked: boolean;
   friendlyScreens: Array<{ slot: number; x: number; y: number }>;
   placeScreen: { x: number; y: number } | null;
+  winner: number;
+  trainedCount: number;
 }
 
 declare global {
   interface Window {
     __LONG_MARCH__?: GameApi;
   }
+}
+
+interface SkirmishOptions {
+  mapType: string;
+  mapSize: string;
+  popCap: number;
+  difficulty: string;
 }
 
 async function fetchJson(fileName: string): Promise<unknown> {
@@ -73,141 +80,6 @@ function stabilizeRendererSize(): void {
   };
 }
 
-function encodeSnapshot(snapshot: RenderSnapshot): ArrayBuffer {
-  const playerCount = snapshot.playerCivIndex.length;
-  const bytes =
-    HEADER_BYTES +
-    snapshot.entities.length * ENTITY_BYTES +
-    snapshot.buildings.length * BUILDING_BYTES +
-    snapshot.resources.length * RESOURCE_BYTES +
-    playerCount;
-  const buffer = new ArrayBuffer(bytes);
-  const view = new DataView(buffer);
-  let o = 0;
-  view.setUint32(o, SNAPSHOT_MAGIC, true);
-  o += 4;
-  view.setUint32(o, SNAPSHOT_VERSION, true);
-  o += 4;
-  view.setUint32(o, snapshot.tick, true);
-  o += 4;
-  view.setUint32(o, snapshot.entities.length, true);
-  o += 4;
-  view.setUint32(o, snapshot.buildings.length, true);
-  o += 4;
-  view.setUint32(o, snapshot.resources.length, true);
-  o += 4;
-  for (const e of snapshot.entities) {
-    view.setUint16(o, e.slot, true);
-    o += 2;
-    view.setUint8(o, e.owner);
-    o += 1;
-    view.setUint8(o, 0);
-    o += 1;
-    view.setUint16(o, e.typeIndex, true);
-    o += 2;
-    view.setUint16(o, e.flags & 0xffff, true);
-    o += 2;
-    view.setInt32(o, e.posX, true);
-    o += 4;
-    view.setInt32(o, e.posY, true);
-    o += 4;
-    view.setInt32(o, e.facing, true);
-    o += 4;
-    view.setInt32(o, e.hp, true);
-    o += 4;
-    view.setInt32(o, e.hpMax, true);
-    o += 4;
-    view.setInt32(o, 0, true);
-    o += 4;
-  }
-  for (const b of snapshot.buildings) {
-    view.setUint16(o, b.slot, true);
-    o += 2;
-    view.setUint8(o, b.owner);
-    o += 1;
-    view.setUint8(o, 0);
-    o += 1;
-    view.setUint16(o, b.typeIndex, true);
-    o += 2;
-    view.setUint16(o, b.flags & 0xffff, true);
-    o += 2;
-    view.setInt32(o, b.tileX, true);
-    o += 4;
-    view.setInt32(o, b.tileY, true);
-    o += 4;
-    view.setInt32(o, b.hp, true);
-    o += 4;
-    view.setInt32(o, b.hpMax, true);
-    o += 4;
-    view.setInt32(o, b.buildProgress, true);
-    o += 4;
-    view.setInt32(o, 0, true);
-    o += 4;
-  }
-  for (const r of snapshot.resources) {
-    view.setUint16(o, r.slot, true);
-    o += 2;
-    view.setUint8(o, r.resourceIndex);
-    o += 1;
-    view.setUint8(o, 0);
-    o += 1;
-    view.setInt32(o, r.tileX, true);
-    o += 4;
-    view.setInt32(o, r.tileY, true);
-    o += 4;
-    view.setInt32(o, r.remaining, true);
-    o += 4;
-    view.setInt32(o, 0, true);
-    o += 4;
-  }
-  for (const civ of snapshot.playerCivIndex) {
-    view.setUint8(o, civ);
-    o += 1;
-  }
-  return buffer;
-}
-
-function cullSnapshotForCamera(
-  snapshot: RenderSnapshot,
-  lookX: number,
-  lookY: number,
-  zoomTiles: number,
-  viewWidth: number,
-  viewHeight: number,
-): RenderSnapshot {
-  const aspect = viewHeight / Math.max(1, viewWidth);
-  const radius = zoomTiles * 0.5 * Math.hypot(1, aspect) * 1.2;
-  const r2 = radius * radius;
-  return {
-    ...snapshot,
-    entities: snapshot.entities.filter((entity) => {
-      const dx = entity.posX / SCALE - lookX;
-      const dy = entity.posY / SCALE - lookY;
-      return dx * dx + dy * dy <= r2;
-    }),
-    buildings: snapshot.buildings.filter((building) => {
-      const dx = building.tileX + 0.5 - lookX;
-      const dy = building.tileY + 0.5 - lookY;
-      return dx * dx + dy * dy <= r2;
-    }),
-    resources: snapshot.resources.filter((site) => {
-      const dx = site.tileX + 0.5 - lookX;
-      const dy = site.tileY + 0.5 - lookY;
-      return dx * dx + dy * dy <= r2;
-    }),
-  };
-}
-
-function applyVisibleSnapshot(renderer: IsometricRenderer, snapshot: RenderSnapshot): void {
-  const look = renderer.cameraController.getTarget();
-  const view = renderer.cameraController.getViewSize();
-  renderer.applySnapshot(
-    encodeSnapshot(
-      cullSnapshotForCamera(snapshot, look.x, look.z, renderer.cameraController.getZoomTiles(), view.width, view.height),
-    ),
-  );
-}
-
 function interpolateSnapshots(prev: RenderSnapshot | undefined, curr: RenderSnapshot, alpha: number): RenderSnapshot {
   if (prev === undefined || alpha >= 1) return curr;
   const prevBySlot = new Map<number, SnapshotEntity>();
@@ -227,6 +99,35 @@ function interpolateSnapshots(prev: RenderSnapshot | undefined, curr: RenderSnap
 
 function fxToTiles(fixed: number): number {
   return fixed / SCALE;
+}
+
+function fogAt(fog: Uint8Array | undefined, width: number, tileX: number, tileY: number): number {
+  if (fog === undefined) return FOG_VISIBLE;
+  if (tileX < 0 || tileY < 0 || tileX >= width) return 0;
+  return fog[tileY * width + tileX] ?? 0;
+}
+
+function applyFogToSnapshot(
+  snapshot: RenderSnapshot,
+  fog: Uint8Array | undefined,
+  mapWidth: number,
+  localPlayer: number,
+): RenderSnapshot {
+  if (fog === undefined) return snapshot;
+  return {
+    ...snapshot,
+    entities: snapshot.entities.filter((entity) => {
+      if (entity.owner === localPlayer) return true;
+      const tx = Math.floor(fxToTiles(entity.posX));
+      const ty = Math.floor(fxToTiles(entity.posY));
+      return fogAt(fog, mapWidth, tx, ty) === FOG_VISIBLE;
+    }),
+    buildings: snapshot.buildings.filter((building) => {
+      if (building.owner === localPlayer) return true;
+      return fogAt(fog, mapWidth, building.tileX, building.tileY) === FOG_VISIBLE;
+    }),
+    resources: snapshot.resources.filter((site) => fogAt(fog, mapWidth, site.tileX, site.tileY) === FOG_VISIBLE),
+  };
 }
 
 class RendererPickAdapter implements PickAdapter {
@@ -372,7 +273,7 @@ function buildWorldView(
         y: fxToTiles(entity.posY),
         hp: entity.hp,
         hpMax: entity.hpMax,
-        idle: true,
+        idle: (entity.flags & 8) !== 0,
         alive: true,
       };
     }) ?? [];
@@ -435,8 +336,131 @@ function installStyles(): void {
     [data-testid="boot-ready"], [data-testid="game-title"], [data-testid="selection-count"] {
       position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
     }
+    #main-menu, #victory-screen {
+      position: absolute; inset: 0; z-index: 8; display: flex; align-items: center; justify-content: center;
+      background: rgba(18, 14, 10, 0.88); color: #f3e6d4; font-family: Palatino, serif;
+    }
+    #main-menu form, #victory-screen .lm-victory-card {
+      background: #2a2118; padding: 1.4rem 1.6rem; min-width: min(28rem, 92vw); border: 1px solid #6b5438;
+    }
+    #main-menu h1 { margin: 0 0 0.8rem; }
+    #main-menu label { display: flex; justify-content: space-between; gap: 1rem; margin: 0.45rem 0; }
+    #main-menu select, #main-menu button, #victory-screen button {
+      font: inherit; padding: 0.35rem 0.6rem; background: #3b2d20; color: #f3e6d4; border: 1px solid #8a704c;
+    }
+    #main-menu button { margin-top: 0.8rem; width: 100%; }
   `;
   document.head.append(style);
+}
+
+function difficultyId(label: string): string {
+  const lower = label.toLowerCase();
+  if (lower.startsWith("easy")) return "easy";
+  if (lower.startsWith("hard")) return "hard";
+  if (lower.startsWith("brutal")) return "brutal";
+  return "normal";
+}
+
+function showMenu(root: HTMLElement, registry: DataRegistry): Promise<SkirmishOptions> {
+  return new Promise((resolve) => {
+    const overlay = document.createElement("div");
+    overlay.id = "main-menu";
+    overlay.dataset.testid = "main-menu";
+    const form = document.createElement("form");
+    const title = document.createElement("h1");
+    title.textContent = TITLE;
+    form.append(title);
+
+    const typeLabel = document.createElement("label");
+    typeLabel.textContent = "Map type";
+    const typeSelect = document.createElement("select");
+    typeSelect.dataset.testid = "menu-map-type";
+    for (const type of registry.maps.types) {
+      const option = document.createElement("option");
+      option.value = type.id;
+      option.textContent = type.name;
+      if (type.id === "river_valley") option.selected = true;
+      typeSelect.append(option);
+    }
+    typeLabel.append(typeSelect);
+
+    const sizeLabel = document.createElement("label");
+    sizeLabel.textContent = "Map size";
+    const sizeSelect = document.createElement("select");
+    sizeSelect.dataset.testid = "menu-map-size";
+    for (const size of registry.maps.sizes) {
+      if (size.max_players < 2) continue;
+      const option = document.createElement("option");
+      option.value = size.id;
+      option.textContent = `${size.name} (${size.width_tiles}×${size.height_tiles})`;
+      if (size.id === "tiny") option.selected = true;
+      sizeSelect.append(option);
+    }
+    sizeLabel.append(sizeSelect);
+
+    const popLabel = document.createElement("label");
+    popLabel.textContent = "Population cap";
+    const popSelect = document.createElement("select");
+    popSelect.dataset.testid = "menu-pop-cap";
+    for (const cap of registry.modes.population_per_player_options) {
+      const option = document.createElement("option");
+      option.value = String(cap);
+      option.textContent = String(cap);
+      if (cap === registry.modes.population_per_player_default) option.selected = true;
+      popSelect.append(option);
+    }
+    popLabel.append(popSelect);
+
+    const diffLabel = document.createElement("label");
+    diffLabel.textContent = "AI difficulty";
+    const diffSelect = document.createElement("select");
+    diffSelect.dataset.testid = "menu-ai-difficulty";
+    const difficulties = registry.modes.lobby_settings.ai_difficulties;
+    const labels = Array.isArray(difficulties) ? difficulties.map(String) : ["Normal (1.0x Fair)"];
+    for (const label of labels) {
+      const option = document.createElement("option");
+      option.value = difficultyId(label);
+      option.textContent = label;
+      if (option.value === "normal") option.selected = true;
+      diffSelect.append(option);
+    }
+    diffLabel.append(diffSelect);
+
+    const start = document.createElement("button");
+    start.type = "submit";
+    start.dataset.testid = "menu-new-skirmish";
+    start.textContent = "New Skirmish";
+    form.append(typeLabel, sizeLabel, popLabel, diffLabel, start);
+    overlay.append(form);
+    root.append(overlay);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      overlay.remove();
+      resolve({
+        mapType: typeSelect.value,
+        mapSize: sizeSelect.value,
+        popCap: Number(popSelect.value),
+        difficulty: diffSelect.value,
+      });
+    });
+  });
+}
+
+function showVictory(root: HTMLElement, winner: number): void {
+  if (root.querySelector("#victory-screen") !== null) return;
+  const overlay = document.createElement("div");
+  overlay.id = "victory-screen";
+  overlay.dataset.testid = "victory-screen";
+  const card = document.createElement("div");
+  card.className = "lm-victory-card";
+  const heading = document.createElement("h2");
+  heading.dataset.testid = winner === 0 ? "victory-title" : "defeat-title";
+  heading.textContent = winner === 0 ? "Victory" : "Defeat";
+  const detail = document.createElement("p");
+  detail.textContent = winner === 0 ? "The enemy has no remaining forces." : "Your forces have been eliminated.";
+  card.append(heading, detail);
+  overlay.append(card);
+  root.append(overlay);
 }
 
 async function boot(): Promise<void> {
@@ -469,29 +493,9 @@ async function boot(): Promise<void> {
   selectionLabel.textContent = "Selected 0";
   root.append(canvas, hudHost, overlay, ready, title, selectionLabel);
 
-  stabilizeRendererSize();
-  const width = Math.max(1, canvas.clientWidth || window.innerWidth);
-  const height = Math.max(1, canvas.clientHeight || window.innerHeight);
-  const renderScale = navigator.webdriver ? 0.5 : 1;
-  let twoPlayerMap = registry.maps.sizes[0];
-  if (twoPlayerMap === undefined) throw new Error("maps.json is missing a playable size");
-  for (const size of registry.maps.sizes) {
-    if (size.max_players >= 2 && size.width_tiles < twoPlayerMap.width_tiles) twoPlayerMap = size;
-  }
-  const renderer = new IsometricRenderer({
-    canvas,
-    catalog,
-    width: Math.max(1, Math.floor(width * renderScale)),
-    height: Math.max(1, Math.floor(height * renderScale)),
-    quality: navigator.webdriver ? "low" : detectDefaultQuality(),
-    mapWidthTiles: twoPlayerMap.width_tiles,
-    mapHeightTiles: twoPlayerMap.height_tiles,
-  });
-  const webgl = canvas.getContext("webgl2") !== null;
-
-  const audio = new AudioEngine();
   const api: GameApi = {
     bootReady: false,
+    menuReady: true,
     fps: 0,
     drawCalls: 0,
     selectedIds: [],
@@ -500,19 +504,44 @@ async function boot(): Promise<void> {
     lastCommandType: null,
     buildingCount: 0,
     snapshotTick: 0,
-    webgl,
+    webgl: false,
     audioUnlocked: false,
     friendlyScreens: [],
     placeScreen: null,
+    winner: -1,
+    trainedCount: 0,
   };
   window.__LONG_MARCH__ = api;
+  document.documentElement.dataset.menuReady = "true";
 
+  const options = await showMenu(root, registry);
+
+  stabilizeRendererSize();
+  const width = Math.max(1, canvas.clientWidth || window.innerWidth);
+  const height = Math.max(1, canvas.clientHeight || window.innerHeight);
+  const renderScale = navigator.webdriver ? 0.5 : 1;
+  const sizeDef = registry.maps.sizes.find((s) => s.id === options.mapSize) ?? registry.maps.sizes[0];
+  if (sizeDef === undefined) throw new Error("maps.json is missing a playable size");
+  const renderer = new IsometricRenderer({
+    canvas,
+    catalog,
+    width: Math.max(1, Math.floor(width * renderScale)),
+    height: Math.max(1, Math.floor(height * renderScale)),
+    quality: navigator.webdriver ? "low" : detectDefaultQuality(),
+    mapWidthTiles: sizeDef.width_tiles,
+    mapHeightTiles: sizeDef.height_tiles,
+  });
+  api.webgl = canvas.getContext("webgl2") !== null;
+
+  const audio = new AudioEngine();
   let snapshot: RenderSnapshot | undefined;
   let hud: HudPayload | undefined;
-  let mapWidth = twoPlayerMap.width_tiles;
-  let mapHeight = twoPlayerMap.height_tiles;
+  let mapWidth = sizeDef.width_tiles;
+  let mapHeight = sizeDef.height_tiles;
   let placeTileX = 12;
   let placeTileY = 12;
+  let fog: Uint8Array | undefined;
+  let mapView: MapPlacementView | undefined;
   const worldView = (): InputWorldView => buildWorldView(registry, snapshot, hud, mapWidth, mapHeight);
 
   const pick = new RendererPickAdapter(canvas, renderer, () => snapshot);
@@ -523,6 +552,7 @@ async function boot(): Promise<void> {
     getWorld: worldView,
     pick,
     camera,
+    placement: new MapPlacementValidator(registry, () => mapView),
   });
   input.bindDom(window);
 
@@ -545,7 +575,7 @@ async function boot(): Promise<void> {
   });
   const snapshotTimeout = window.setTimeout(() => {
     rejectFirstSnapshot?.(new Error("Timed out waiting for first sim snapshot"));
-  }, 15_000);
+  }, 20_000);
 
   worker.onmessage = (event: MessageEvent<Record<string, unknown>>) => {
     const message = event.data;
@@ -556,6 +586,20 @@ async function boot(): Promise<void> {
       const homeY = typeof message["homeTileY"] === "number" ? message["homeTileY"] : 8;
       placeTileX = typeof message["placeTileX"] === "number" ? message["placeTileX"] : homeX + 6;
       placeTileY = typeof message["placeTileY"] === "number" ? message["placeTileY"] : homeY + 6;
+      const tiles = message["tiles"] instanceof ArrayBuffer ? new Uint8Array(message["tiles"]) : undefined;
+      const occupied = message["occupied"] instanceof ArrayBuffer ? new Uint8Array(message["occupied"]) : undefined;
+      if (tiles !== undefined && occupied !== undefined) {
+        mapView = {
+          mapWidth,
+          mapHeight,
+          tiles,
+          occupied,
+          aquiferNodes: Array.isArray(message["aquiferNodes"])
+            ? (message["aquiferNodes"] as Array<{ tileX: number; tileY: number }>)
+            : [],
+        };
+      }
+      renderer.setMapSize(mapWidth, mapHeight);
       renderer.resize(
         Math.max(1, Math.floor(canvas.clientWidth * renderScale)),
         Math.max(1, Math.floor(canvas.clientHeight * renderScale)),
@@ -571,15 +615,19 @@ async function boot(): Promise<void> {
     if (message["type"] !== "snapshot") return;
     const buffer = message["snapshot"] as ArrayBuffer;
     const events = new Uint8Array(message["events"] as ArrayBuffer);
+    if (message["fog"] instanceof ArrayBuffer) fog = new Uint8Array(message["fog"]);
     prev = curr;
-    curr = decodeRenderSnapshot(buffer);
+    curr = applyFogToSnapshot(decodeRenderSnapshot(buffer), fog, mapWidth, 0);
     snapshot = curr;
     hud = message["hud"] as HudPayload;
     snapshotAt = performance.now();
-    applyVisibleSnapshot(renderer, curr);
+    renderer.applySnapshot(encodeDecodedSnapshot(curr));
     audio.playEventCodes(events);
     api.buildingCount = curr.buildings.length;
     api.snapshotTick = curr.tick;
+    api.trainedCount = curr.entities.length;
+    api.winner = hud.winner;
+    if (hud.winner >= 0) showVictory(root, hud.winner);
     window.clearTimeout(snapshotTimeout);
     resolveFirstSnapshot?.();
   };
@@ -589,6 +637,10 @@ async function boot(): Promise<void> {
     seed: 1,
     playerCount: 2,
     baseUrl: import.meta.env.BASE_URL,
+    mapType: options.mapType,
+    mapSize: options.mapSize,
+    popCap: options.popCap,
+    difficulty: options.difficulty,
   });
 
   await firstSnapshot;
@@ -618,7 +670,7 @@ async function boot(): Promise<void> {
     const alpha = Math.min(1, (now - snapshotAt) / SIM_TICK_MS);
     if (curr !== undefined) {
       snapshot = interpolateSnapshots(prev, curr, alpha);
-      applyVisibleSnapshot(renderer, snapshot);
+      renderer.applySnapshot(encodeDecodedSnapshot(snapshot));
     }
     renderer.render(frameMs);
 
@@ -657,7 +709,7 @@ async function boot(): Promise<void> {
 
   api.bootReady = true;
   document.documentElement.dataset.bootReady = "true";
-  document.documentElement.dataset.webgl = webgl ? "true" : "false";
+  document.documentElement.dataset.webgl = api.webgl ? "true" : "false";
 }
 
 void boot().catch((error: unknown) => {

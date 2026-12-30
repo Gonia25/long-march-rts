@@ -142,6 +142,16 @@ export class IsometricRenderer {
     this.rebuildInstances();
   }
 
+  setMapSize(widthTiles: number, heightTiles: number): void {
+    this.mapWidthTiles = Math.max(1, widthTiles);
+    this.mapHeightTiles = Math.max(1, heightTiles);
+    if (this.terrain !== null) {
+      this.scene.remove(this.terrain);
+      this.terrain.geometry.dispose();
+    }
+    this.buildTerrain();
+  }
+
   pickWorldTile(ndc: NdcPoint): WorldTile | null {
     return this.cameraController.pickWorldTile(ndc);
   }

@@ -4,7 +4,7 @@
 
 import { fxDiv, fxFromInt, type Fixed } from "../math/fixed";
 import { SIM_TICK_HZ } from "../world/clock";
-import { canAfford, deductCost, type EconomySession, type QueueItem } from "../world/session";
+import { canAfford, deductCost, syncSessionQueuesToMatch, type EconomySession, type QueueItem } from "../world/session";
 
 function ticksPerSecondFx(): Fixed {
   return fxFromInt(SIM_TICK_HZ);
@@ -100,4 +100,5 @@ export function stepAgeUp(session: EconomySession): void {
     session.world.players.age[owner] = nextAge;
     session.ageUpBuilding[owner] = -1;
   }
+  syncSessionQueuesToMatch(session);
 }

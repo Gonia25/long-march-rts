@@ -1,6 +1,7 @@
 /** Wave 1D input surface: touch + PC controller bound to `/data/controls.json`. */
 
 export { InputController } from "./InputController";
+export { MapPlacementValidator } from "./placement";
 export { loadControlsConfig, clampZoomTiles } from "./controlsConfig";
 export type { ControlsConfig } from "./controlsConfig";
 export {

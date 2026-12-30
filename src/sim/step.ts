@@ -1,0 +1,77 @@
+/**
+ * Deterministic 20 Hz simulation step.
+ *
+ * Order (documented in docs/ARCHITECTURE.md):
+ * 1. AI directors enqueue commands
+ * 2. Gather / drop-off / populate commands and civilian economy
+ * 3. Build / train / construction / auto-continue
+ * 4. Technology research
+ * 5. Age-up
+ * 6. Combat orders, attack-move leash, persistent military orders
+ * 7. Flow-field pathing + local avoidance (units and civilians)
+ * 8. Combat resolution
+ * 9. Fog of war + assassin stealth
+ * 10. Conquest victory
+ * 11. Advance tick
+ */
+
+import { stepAIOpponent } from "./ai/stepAIOpponent";
+import type { AIDifficulty } from "./ai/types";
+import { enqueueCommand, type SimWorld } from "./worldState";
+import { stepPathing } from "./pathing/index";
+import { stepAttackMove } from "./systems/attackMove";
+import { stepCombat } from "./systems/combat";
+import { stepStealthAndFog } from "./systems/stealth";
+import { stepGather } from "./systems/gather";
+import { stepProduction } from "./systems/production";
+import { stepAgeUp } from "./systems/ageUp";
+import { stepTech } from "./systems/tech";
+import { stepVictory } from "./systems/victory";
+import { syncSessionQueuesToMatch, type EconomySession } from "./world/session";
+
+export const SIM_STEP_ORDER = [
+  "ai",
+  "gather",
+  "production",
+  "tech",
+  "ageUp",
+  "attackMove",
+  "pathing",
+  "combat",
+  "stealthFog",
+  "victory",
+  "tick",
+] as const;
+
+export interface StepMatchOptions {
+  aiMode: "none" | "opponent" | "all";
+  difficulty?: AIDifficulty | string;
+}
+
+export function issueAiCommands(
+  world: SimWorld,
+  aiMode: StepMatchOptions["aiMode"],
+  difficulty: AIDifficulty | string = "normal",
+): void {
+  if (aiMode === "none") return;
+  const first = aiMode === "all" ? 0 : 1;
+  for (let playerId = first; playerId < world.players.count; playerId++) {
+    const commands = stepAIOpponent(world, playerId, difficulty);
+    for (const command of commands) enqueueCommand(world, command);
+  }
+}
+
+export function stepMatch(session: EconomySession, options: StepMatchOptions): void {
+  issueAiCommands(session.world, options.aiMode, options.difficulty ?? "normal");
+  stepGather(session);
+  stepProduction(session);
+  stepTech(session);
+  stepAgeUp(session);
+  stepAttackMove(session.world);
+  stepPathing(session.world);
+  stepCombat(session.world);
+  stepStealthAndFog(session.world);
+  stepVictory(session);
+  syncSessionQueuesToMatch(session);
+  session.world.tick += 1;
+}

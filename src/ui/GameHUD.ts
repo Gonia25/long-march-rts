@@ -29,6 +29,8 @@ export class GameHUD {
   private expandRates = false;
   private minimapDragging = false;
   private raf = 0;
+  private commandSignature = "";
+  private topSignature = "";
 
   constructor(options: GameHUDOptions) {
     this.registry = options.registry;
@@ -307,6 +309,11 @@ export class GameHUD {
   private syncTop(root: HTMLElement, world: InputWorldView): void {
     const top = root.querySelector<HTMLElement>("[data-testid='hud-top-bar']");
     if (top === null) return;
+    const signature = `${world.age}|${world.pop}|${world.popCap}|${world.powerGenerated}|${world.powerUsed}|${this.registry.resources.types
+      .map((res) => `${world.stocks[res.id] ?? 0}:${world.incomePerMin[res.id] ?? 0}`)
+      .join(",")}`;
+    if (signature === this.topSignature && top.childElementCount > 0) return;
+    this.topSignature = signature;
     top.replaceChildren();
     for (const res of this.registry.resources.types) {
       const cell = this.doc.createElement("div");
@@ -380,11 +387,21 @@ export class GameHUD {
   private syncCommandPanel(root: HTMLElement, world: InputWorldView, visible: boolean): void {
     const panel = root.querySelector<HTMLElement>("[data-testid='hud-command-panel']");
     if (panel === null) return;
+    const state = this.controller.getState();
+    const signature = [
+      visible ? "1" : "0",
+      world.age,
+      state.selectedUnits.join(","),
+      state.selectedBuildings.join(","),
+      state.multiBuild ? "1" : "0",
+      this.layout,
+    ].join("|");
+    if (signature === this.commandSignature) return;
+    this.commandSignature = signature;
     panel.replaceChildren();
     if (!visible) return;
     const grid = this.doc.createElement("div");
     grid.className = "lm-cmd";
-    const state = this.controller.getState();
     const civilians = selectedCivilians(this.registry, world, state.selectedUnits);
     if (civilians.length > 0) {
       const multi = this.doc.createElement("button");

@@ -8,15 +8,17 @@ import type { DataRegistry } from "../data/registry";
 import type { ResourceCost } from "../data/schema";
 import {
   RESOURCE_CHANNEL_COUNT,
-  SIM_WORLD_CAPACITY,
+  attachWorldMap,
   createSimWorld,
   getPlayerStock,
   setPlayerStock,
   spawnBuilding,
   spawnEntity,
   spawnResourceSite,
+  worldTileMap,
   type SimWorld,
 } from "../worldState";
+import { QUEUE_SLOT_CAP, QueueKindCode, queueOffset } from "./matchState";
 import { fxFromInt, type Fixed } from "../math/fixed";
 import {
   buildingTypeIndex,
@@ -96,14 +98,47 @@ export interface CreateEconomySessionOptions {
   playerCount: number;
   registry: DataRegistry;
   sizeId?: string;
+  typeId?: string;
   generateMap?: boolean;
   applyStandardStart?: boolean;
 }
 
-function zeroI32(capacity: number, fill = 0): Int32Array {
-  const arr = new Int32Array(capacity);
-  if (fill !== 0) arr.fill(fill);
-  return arr;
+export function wrapEconomySession(
+  world: SimWorld,
+  registry: DataRegistry,
+  generated?: GeneratedRiverValleyMap,
+): EconomySession {
+  const match = world.match;
+  return {
+    world,
+    registry,
+    map: worldTileMap(world),
+    generated,
+    get winner() {
+      return world.match.winner;
+    },
+    set winner(value: number) {
+      world.match.winner = value;
+    },
+    carryAmount: match.carryAmount,
+    carryResource: match.carryResource,
+    gatherProgressFx: match.gatherProgressFx,
+    lastSiteX: match.lastSiteX,
+    lastSiteY: match.lastSiteY,
+    lastResource: match.lastResource,
+    assignedSite: match.assignedSite,
+    dropoffSlot: match.dropoffSlot,
+    buildTarget: match.buildTarget,
+    populated: match.populated,
+    buildingComplete: match.buildingComplete,
+    farmSilo: match.farmSilo,
+    siteKind: match.siteKind,
+    siteOwnerFarm: match.siteOwnerFarm,
+    queues: Array.from({ length: world.buildings.capacity }, () => []),
+    researched: Array.from({ length: world.players.capacity }, () => new Set<string>()),
+    multiBuild: undefined,
+    ageUpBuilding: match.ageUpBuilding,
+  };
 }
 
 export function createEconomySession(options: CreateEconomySessionOptions): EconomySession {
@@ -118,43 +153,9 @@ export function createEconomySession(options: CreateEconomySessionOptions): Econ
       : generateRiverValleyMap(options.seed, options.registry, {
           playerCount: options.playerCount,
           ...(options.sizeId !== undefined ? { sizeId: options.sizeId } : {}),
+          ...(options.typeId !== undefined ? { typeId: options.typeId } : {}),
         });
-  const map =
-    generated?.map ??
-    ({
-      width: 1,
-      height: 1,
-      tiles: new Uint8Array(1),
-      elevation: new Uint8Array(1),
-      occupied: new Uint8Array(1),
-    } satisfies TileMap);
-
-  const session: EconomySession = {
-    world,
-    registry: options.registry,
-    map,
-    generated,
-    winner: -1,
-    carryAmount: zeroI32(SIM_WORLD_CAPACITY),
-    carryResource: zeroI32(SIM_WORLD_CAPACITY, -1),
-    gatherProgressFx: zeroI32(SIM_WORLD_CAPACITY),
-    lastSiteX: zeroI32(SIM_WORLD_CAPACITY),
-    lastSiteY: zeroI32(SIM_WORLD_CAPACITY),
-    lastResource: zeroI32(SIM_WORLD_CAPACITY, -1),
-    assignedSite: zeroI32(SIM_WORLD_CAPACITY, -1),
-    dropoffSlot: zeroI32(SIM_WORLD_CAPACITY, -1),
-    buildTarget: zeroI32(SIM_WORLD_CAPACITY, -1),
-    populated: new Uint8Array(SIM_WORLD_CAPACITY),
-    buildingComplete: new Uint8Array(SIM_WORLD_CAPACITY),
-    farmSilo: zeroI32(SIM_WORLD_CAPACITY, -1),
-    siteKind: new Uint8Array(SIM_WORLD_CAPACITY),
-    siteOwnerFarm: zeroI32(SIM_WORLD_CAPACITY, -1),
-    queues: Array.from({ length: SIM_WORLD_CAPACITY }, () => []),
-    researched: Array.from({ length: world.players.capacity }, () => new Set<string>()),
-    multiBuild: undefined,
-    ageUpBuilding: zeroI32(world.players.capacity, -1),
-  };
-
+  const session = wrapEconomySession(world, options.registry, generated);
   if (generated !== undefined) {
     applyGeneratedMap(session, generated);
   }
@@ -164,9 +165,52 @@ export function createEconomySession(options: CreateEconomySessionOptions): Econ
   return session;
 }
 
+export function syncSessionQueuesToMatch(session: EconomySession): void {
+  const match = session.world.match;
+  match.queueKind.fill(0);
+  match.queueIndex.fill(0);
+  match.queueRemainingFx.fill(0);
+  for (let slot = 0; slot < session.queues.length; slot++) {
+    const queue = session.queues[slot];
+    if (queue === undefined) continue;
+    const count = Math.min(queue.length, QUEUE_SLOT_CAP);
+    session.world.buildings.queueCount[slot] = count;
+    for (let i = 0; i < count; i++) {
+      const item = queue[i];
+      if (item === undefined) continue;
+      const offset = queueOffset(slot, i);
+      match.queueKind[offset] =
+        item.kind === "unit" ? QueueKindCode.Unit : item.kind === "tech" ? QueueKindCode.Tech : QueueKindCode.Age;
+      match.queueRemainingFx[offset] = item.remainingFx;
+      if (item.kind === "unit") {
+        match.queueIndex[offset] = Math.max(0, session.registry.units.findIndex((u) => u.id === item.id));
+      } else if (item.kind === "tech") {
+        match.queueIndex[offset] = Math.max(0, session.registry.technologies.findIndex((t) => t.id === item.id));
+      } else {
+        match.queueIndex[offset] = Number(item.id) & 0xffff;
+      }
+    }
+  }
+  match.researchedBits.fill(0);
+  for (let p = 0; p < session.researched.length; p++) {
+    const set = session.researched[p];
+    if (set === undefined) continue;
+    for (const techId of set) {
+      const techIndex = session.registry.technologies.findIndex((t) => t.id === techId);
+      if (techIndex < 0 || techIndex >= 64) continue;
+      const bitIndex = p * 64 + techIndex;
+      const byte = bitIndex >> 3;
+      match.researchedBits[byte] = (match.researchedBits[byte] ?? 0) | (1 << (bitIndex & 7));
+    }
+  }
+}
+
 export function applyGeneratedMap(session: EconomySession, generated: GeneratedRiverValleyMap): void {
   session.generated = generated;
-  session.map = generated.map;
+  attachWorldMap(session.world, generated.map, generated.woodRemaining);
+  session.map = worldTileMap(session.world);
+  session.world.match.mapTypeId = "river_valley";
+  session.world.match.mapSizeId = generated.sizeId;
   for (const site of generated.sites) {
     if (site.kind === "aquifer") continue;
     const slot = spawnResourceSite(session.world, {
@@ -242,7 +286,12 @@ export function applyStandardStart(session: EconomySession, generated: Generated
       setPlayerStock(session.world, p, r, costAmount(mode.starting_resources, id));
     }
     session.world.players.age[p] = session.registry.ages[0]?.id ?? 1;
-    session.world.players.popCap[p] = home.pop_provide;
+    const lobbyCap =
+      session.world.match.lobbyPopCap > 0
+        ? session.world.match.lobbyPopCap
+        : (session.registry.modes.population_per_player_default ?? home.pop_provide);
+    session.world.match.lobbyPopCap = lobbyCap;
+    session.world.players.popCap[p] = Math.min(home.pop_provide, lobbyCap);
     const start = generated.starts[p];
     if (start === undefined) continue;
     const slot = spawnBuilding(session.world, {

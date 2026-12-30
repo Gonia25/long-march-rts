@@ -120,6 +120,10 @@ function desiredGoal(session: CombatPathingSession, slot: number): { x: Fixed; y
     return { x: e.orderX[slot] ?? 0, y: e.orderY[slot] ?? 0 };
   }
 
+  if (order >= 10) {
+    return { x: e.orderX[slot] ?? 0, y: e.orderY[slot] ?? 0 };
+  }
+
   return undefined;
 }
 
@@ -160,6 +164,13 @@ function tryStep(
 /** Advance every live unit one deterministic pathing tick. */
 export function stepPathing(world: SimWorld): void {
   const session = getCombatPathing(world);
+  session.grid.syncFromTileMap({
+    width: world.match.mapWidth,
+    height: world.match.mapHeight,
+    tiles: world.match.tiles,
+    elevation: world.match.elevation,
+    occupied: world.match.occupied,
+  });
   stepGates(session);
   const e = world.entities;
   session.movedThisTick.fill(0);

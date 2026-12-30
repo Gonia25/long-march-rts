@@ -3,6 +3,7 @@
  */
 
 import { parseFootprint } from "./parse";
+import { Terrain, type TileMap } from "../world/tileMap";
 
 export const TILE_OPEN = 0;
 export const TILE_BLOCKED = 1;
@@ -21,6 +22,7 @@ export class NavGrid {
   readonly walk: Uint8Array;
   readonly elevation: Int8Array;
   readonly gateOwner: Int16Array;
+  readonly manualBlocked: Uint8Array;
   readonly gates: GateRecord[] = [];
   costVersion = 1;
 
@@ -34,6 +36,7 @@ export class NavGrid {
     this.walk = new Uint8Array(n);
     this.elevation = new Int8Array(n);
     this.gateOwner = new Int16Array(n);
+    this.manualBlocked = new Uint8Array(n);
     this.gateOwner.fill(-1);
   }
 
@@ -59,7 +62,9 @@ export class NavGrid {
     for (let y = ty; y < ty + h; y++) {
       for (let x = tx; x < tx + w; x++) {
         if (!this.inBounds(x, y)) continue;
-        this.walk[this.index(x, y)] = TILE_BLOCKED;
+        const idx = this.index(x, y);
+        this.walk[idx] = TILE_BLOCKED;
+        this.manualBlocked[idx] = 1;
       }
     }
     this.costVersion += 1;
@@ -102,6 +107,35 @@ export class NavGrid {
     if (owner >= 0 && gateOwner === owner) return true;
     const gate = this.gates.find((g) => g.tiles.includes(idx));
     return gate?.open === true && owner >= 0 && gate.owner === owner;
+  }
+
+  /** Rebuild walk/elevation from the match tile map, keeping gate records. */
+  syncFromTileMap(map: TileMap): void {
+    if (map.width !== this.width || map.height !== this.height) {
+      throw new Error("NavGrid dimensions must match the tile map");
+    }
+    for (let y = 0; y < this.height; y++) {
+      for (let x = 0; x < this.width; x++) {
+        const idx = this.index(x, y);
+        const terrain = map.tiles[idx] ?? Terrain.Water;
+        this.elevation[idx] = map.elevation[idx] ?? 0;
+        if (terrain === Terrain.Water) {
+          this.walk[idx] = TILE_BLOCKED;
+          continue;
+        }
+        const gate = this.gates.find((g) => g.tiles.includes(idx));
+        if (gate !== undefined) {
+          this.walk[idx] = TILE_GATE;
+          continue;
+        }
+        if ((map.occupied[idx] ?? 0) !== 0 || (this.manualBlocked[idx] ?? 0) !== 0) {
+          this.walk[idx] = TILE_BLOCKED;
+        } else {
+          this.walk[idx] = TILE_OPEN;
+        }
+      }
+    }
+    this.costVersion += 1;
   }
 
   nearestWalkable(tx: number, ty: number, owner: number): { x: number; y: number } {

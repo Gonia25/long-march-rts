@@ -9,36 +9,23 @@
 
 import { DataRegistry, DATA_FILE_NAMES, type DataFileName } from "./data/index";
 import type { PlayerCommand } from "./types";
-import { fxFromInt } from "./math/index";
 import {
-  RESOURCE_CHANNEL_COUNT,
   computeSimStateHash64,
   enqueueCommand,
   getPlayerStock,
-  setPlayerStock,
-  spawnBuilding,
-  spawnEntity,
   type SimWorld,
 } from "./worldState";
 import {
   attachCombatPathing,
   type CombatPathingSession,
 } from "./pathing/session";
-import { stepPathing } from "./pathing/index";
-import { stepAttackMove } from "./systems/attackMove";
-import { stepCombat } from "./systems/combat";
-import { stepStealthAndFog } from "./systems/stealth";
-import { stepGather } from "./systems/gather";
-import { stepProduction } from "./systems/production";
-import { stepAgeUp } from "./systems/ageUp";
-import { stepTech } from "./systems/tech";
-import { stepVictory } from "./systems/victory";
 import { bindAIRuntime, createEmptyRuntime } from "./ai/runtime";
-import { stepAIOpponent } from "./ai/stepAIOpponent";
-import type { AIRuntime } from "./ai/types";
-import { createEconomySession, type EconomySession } from "./world/session";
-import { buildingTypeIndex, parseFootprint, unitTypeIndex } from "./world/dataAccess";
-import { Terrain, markOccupiedRect, terrainAt } from "./world/tileMap";
+import type { AIDifficulty, AIRuntime } from "./ai/types";
+import { applyStandardStart, createEconomySession, type EconomySession } from "./world/session";
+import { parseFootprint } from "./world/dataAccess";
+import { Terrain, terrainAt } from "./world/tileMap";
+import { stepMatch } from "./step";
+import { fogPlane } from "./world/matchState";
 
 /** Engine tick rate from BUILD_PLAN: 20 Hz fixed-step simulation. */
 export const SIM_TICK_HZ = 20;
@@ -84,6 +71,8 @@ export interface HudPayload {
   stocks: Record<string, number>;
   incomePerMin: Record<string, number>;
   playerCount: number;
+  winner: number;
+  idleCivilians: number;
 }
 
 export interface SnapshotPacket {
@@ -113,6 +102,7 @@ export interface DawnRuntime {
   lastHp: Int32Array;
   lastAge: Int32Array;
   blockedBuildings: Uint8Array;
+  difficulty: string;
 }
 
 export interface HeadlessMatchResult {
@@ -127,68 +117,19 @@ interface WorkerInbound {
   playerCount?: number;
   baseUrl?: string;
   commands?: PlayerCommand[];
+  mapType?: string;
+  mapSize?: string;
+  popCap?: number;
+  difficulty?: string;
 }
 
-function readStartingCivilianCount(registry: DataRegistry): number {
-  const starting = registry.modes.lobby_settings.starting_units;
-  const text = Array.isArray(starting) ? String(starting[0] ?? "") : typeof starting === "string" ? starting : "";
-  const match = /(\d+)\s+Civilians/.exec(text);
-  if (match === null || match[1] === undefined) {
-    throw new Error("modes.json starting_units is missing the Standard Civilian count");
-  }
-  return Number.parseInt(match[1], 10);
-}
-
-function applyWorkerStandardStart(economy: EconomySession): void {
-  const generated = economy.generated;
-  if (generated === undefined) throw new Error("River Valley map was not generated");
-  const mode = economy.registry.modes.game_modes.find((entry) => entry.id === "standard");
-  if (mode === undefined) throw new Error("standard game mode missing");
-  const home = economy.registry.buildingsById.get("home_base");
-  const civilian = economy.registry.unitsById.get("civilian");
-  if (home === undefined || civilian === undefined) throw new Error("start content missing");
-  const civCount = readStartingCivilianCount(economy.registry);
-  const homeIndex = buildingTypeIndex(economy.registry, "home_base");
-  const civIndex = unitTypeIndex(economy.registry, "civilian");
-  const footprint = parseFootprint(home.footprint);
-  for (let p = 0; p < economy.world.players.count; p++) {
-    for (let r = 0; r < RESOURCE_CHANNEL_COUNT; r++) {
-      const id = economy.registry.resources.types[r]?.id;
-      if (id === undefined) continue;
-      const amount = mode.starting_resources[id as keyof typeof mode.starting_resources];
-      if (typeof amount === "number") setPlayerStock(economy.world, p, r, amount);
-    }
-    economy.world.players.age[p] = economy.registry.ages[0]?.id ?? 1;
-    economy.world.players.popCap[p] = home.pop_provide;
-    const start = generated.starts[p];
-    if (start === undefined) continue;
-    const slot = spawnBuilding(economy.world, {
-      owner: p,
-      typeIndex: homeIndex,
-      tileX: start.tileX,
-      tileY: start.tileY,
-      hp: home.hp,
-    });
-    if (slot >= 0) {
-      economy.buildingComplete[slot] = 1;
-      economy.world.buildings.buildProgress[slot] = fxFromInt(1);
-      markOccupiedRect(economy.map, start.tileX, start.tileY, footprint.w, footprint.h, 1);
-    }
-    for (let i = 0; i < civCount; i++) {
-      const unit = spawnEntity(economy.world, {
-        owner: p,
-        typeIndex: civIndex,
-        kind: 0,
-        x: fxFromInt(start.tileX + footprint.w + (i % 3)),
-        y: fxFromInt(start.tileY + Math.floor(i / 3)),
-        facing: 0,
-        hp: civilian.hp,
-      });
-      if (unit >= 0) {
-        economy.world.players.pop[p] = (economy.world.players.pop[p] ?? 0) + civilian.pop;
-      }
-    }
-  }
+export interface MatchSetupOptions {
+  seed: number;
+  playerCount?: number;
+  mapType?: string;
+  mapSize?: string;
+  popCap?: number;
+  difficulty?: string;
 }
 
 function twoPlayerSizeId(registry: DataRegistry): string {
@@ -254,14 +195,6 @@ function blockWaterTiles(runtime: DawnRuntime): void {
   }
 }
 
-function primeCarryResources(runtime: DawnRuntime): void {
-  // Wave 1C `stepGather` reads carryCapacity even when carryAmount is 0,
-  // and the session initializes carryResource to -1. Prime a valid channel.
-  for (let i = 0; i < runtime.economy.carryResource.length; i++) {
-    if ((runtime.economy.carryResource[i] ?? -1) < 0) runtime.economy.carryResource[i] = 0;
-  }
-}
-
 function syncCombatContent(runtime: DawnRuntime): void {
   const { world, registry, session } = runtime;
   for (let i = 0; i < world.entities.count; i++) {
@@ -312,16 +245,27 @@ function syncAiAdapters(runtime: DawnRuntime): void {
   }
 }
 
-export function createDawnRuntime(registry: DataRegistry, seed: number, playerCount = 2): DawnRuntime {
+export function createDawnRuntime(
+  registry: DataRegistry,
+  seed: number,
+  playerCount = 2,
+  setup: Partial<MatchSetupOptions> = {},
+): DawnRuntime {
+  const popCap = setup.popCap ?? registry.modes.population_per_player_default;
   const economy = createEconomySession({
     seed,
-    playerCount,
+    playerCount: setup.playerCount ?? playerCount,
     registry,
-    sizeId: twoPlayerSizeId(registry),
+    sizeId: setup.mapSize ?? twoPlayerSizeId(registry),
+    typeId: setup.mapType ?? "river_valley",
     generateMap: true,
     applyStandardStart: false,
   });
-  applyWorkerStandardStart(economy);
+  economy.world.match.lobbyPopCap = popCap;
+  economy.world.match.mapTypeId = setup.mapType ?? economy.generated?.typeId ?? "river_valley";
+  if (economy.generated !== undefined) {
+    applyStandardStart(economy, economy.generated);
+  }
   const world = economy.world;
   const mapWidth = economy.map.width;
   const mapHeight = economy.map.height;
@@ -351,6 +295,7 @@ export function createDawnRuntime(registry: DataRegistry, seed: number, playerCo
     lastHp: new Int32Array(world.entities.capacity),
     lastAge: new Int32Array(world.players.capacity),
     blockedBuildings: new Uint8Array(world.buildings.capacity),
+    difficulty: setup.difficulty ?? "normal",
   };
   blockWaterTiles(runtime);
   choosePlaceTile(runtime);
@@ -363,14 +308,6 @@ export function createDawnRuntime(registry: DataRegistry, seed: number, playerCo
     runtime.lastAge[p] = world.players.age[p] ?? 1;
   }
   return runtime;
-}
-
-function issueAiCommands(runtime: DawnRuntime, firstAiPlayer: number): void {
-  const { world } = runtime;
-  for (let playerId = firstAiPlayer; playerId < world.players.count; playerId++) {
-    const commands = stepAIOpponent(world, playerId, "normal");
-    for (const command of commands) enqueueCommand(world, command);
-  }
 }
 
 function audioForDamageClass(damageClass: string): number {
@@ -402,25 +339,18 @@ function collectCombatAudio(runtime: DawnRuntime): void {
   }
 }
 
-export function stepDawnRuntime(runtime: DawnRuntime, aiMode: "none" | "opponent" | "all"): void {
+export function stepDawnRuntime(
+  runtime: DawnRuntime,
+  aiMode: "none" | "opponent" | "all",
+  difficulty: AIDifficulty | string = "normal",
+): void {
   runtime.pendingEvents = [];
-  syncAiAdapters(runtime);
-  if (aiMode === "all") issueAiCommands(runtime, 0);
-  else if (aiMode === "opponent") issueAiCommands(runtime, 1);
-  primeCarryResources(runtime);
-  stepGather(runtime.economy);
-  stepProduction(runtime.economy);
-  stepTech(runtime.economy);
-  stepAgeUp(runtime.economy);
   syncCombatContent(runtime);
-  stepAttackMove(runtime.world);
-  stepPathing(runtime.world);
-  stepCombat(runtime.world);
-  stepStealthAndFog(runtime.world);
-  stepVictory(runtime.economy);
+  syncAiAdapters(runtime);
+  stepMatch(runtime.economy, { aiMode, difficulty });
+  syncCombatContent(runtime);
   syncAiAdapters(runtime);
   collectCombatAudio(runtime);
-  runtime.world.tick += 1;
 }
 
 function hudPayload(runtime: DawnRuntime): HudPayload {
@@ -441,7 +371,21 @@ function hudPayload(runtime: DawnRuntime): HudPayload {
     stocks,
     incomePerMin,
     playerCount: world.players.count,
+    winner: world.match.winner,
+    idleCivilians: countIdleCivilians(runtime),
   };
+}
+
+function countIdleCivilians(runtime: DawnRuntime): number {
+  let count = 0;
+  const civilianIndex = runtime.registry.units.findIndex((u) => u.id === "civilian");
+  for (let i = 0; i < runtime.world.entities.count; i++) {
+    if (runtime.world.entities.alive[i] !== 1) continue;
+    if ((runtime.world.entities.owner[i] ?? 0) !== 0) continue;
+    if ((runtime.world.entities.typeIndex[i] ?? 0) !== civilianIndex) continue;
+    if (((runtime.world.entities.stateFlags[i] ?? 0) & 8) !== 0) count += 1;
+  }
+  return count;
 }
 
 export function encodeLmr1Snapshot(world: SimWorld): ArrayBuffer {
@@ -565,15 +509,23 @@ export function serializeSnapshot(runtime: DawnRuntime): SnapshotPacket {
   };
 }
 
+export function encodeFogPlane(runtime: DawnRuntime, playerId = 0): ArrayBuffer {
+  const plane = fogPlane(runtime.world.match, playerId);
+  const copy = new Uint8Array(plane.length);
+  copy.set(plane);
+  return copy.buffer;
+}
+
 export function runHeadlessDawnMatch(
   registry: DataRegistry,
   seed: number,
   durationSeconds: number,
+  setup: Partial<MatchSetupOptions> = {},
 ): HeadlessMatchResult {
-  const runtime = createDawnRuntime(registry, seed, 2);
+  const runtime = createDawnRuntime(registry, seed, setup.playerCount ?? 2, setup);
   const ticks = durationSeconds * SIM_TICK_HZ;
   for (let i = 0; i < ticks; i++) {
-    stepDawnRuntime(runtime, "all");
+    stepDawnRuntime(runtime, "all", setup.difficulty ?? "normal");
   }
   return { hash: computeSimStateHash64(runtime.world), ticks, seed };
 }
@@ -604,12 +556,13 @@ function startWorkerLoop(): void {
 
   const postSnapshot = (): void => {
     if (runtime === undefined) return;
-    stepDawnRuntime(runtime, "opponent");
+    stepDawnRuntime(runtime, "opponent", runtime.difficulty);
     const packet = serializeSnapshot(runtime);
     const events = packet.events.buffer.slice(
       packet.events.byteOffset,
       packet.events.byteOffset + packet.events.byteLength,
     );
+    const fog = encodeFogPlane(runtime, 0);
     scope.postMessage(
       {
         type: "snapshot",
@@ -618,9 +571,10 @@ function startWorkerLoop(): void {
         hashHi: packet.hashHi,
         snapshot: packet.snapshot,
         events,
+        fog,
         hud: packet.hud,
       },
-      [packet.snapshot, events],
+      [packet.snapshot, events, fog],
     );
   };
 
@@ -631,7 +585,17 @@ function startWorkerLoop(): void {
       const seed = message.seed ?? 1;
       void loadRegistryFromNetwork(baseUrl)
         .then((registry) => {
-          runtime = createDawnRuntime(registry, seed, message.playerCount ?? 2);
+          runtime = createDawnRuntime(registry, seed, message.playerCount ?? 2, {
+            seed,
+            playerCount: message.playerCount ?? 2,
+            ...(message.mapType !== undefined ? { mapType: message.mapType } : {}),
+            ...(message.mapSize !== undefined ? { mapSize: message.mapSize } : {}),
+            ...(message.popCap !== undefined ? { popCap: message.popCap } : {}),
+            ...(message.difficulty !== undefined ? { difficulty: message.difficulty } : {}),
+          });
+          const tiles = runtime.world.match.tiles;
+          const occupied = runtime.world.match.occupied;
+          const elevation = runtime.world.match.elevation;
           scope.postMessage({
             type: "ready",
             mapWidth: runtime.mapWidth,
@@ -643,6 +607,10 @@ function startWorkerLoop(): void {
             unitIds: runtime.unitIds,
             buildingIds: runtime.buildingIds,
             tickHz: SIM_TICK_HZ,
+            tiles: tiles.buffer.slice(tiles.byteOffset, tiles.byteOffset + tiles.byteLength),
+            occupied: occupied.buffer.slice(occupied.byteOffset, occupied.byteOffset + occupied.byteLength),
+            elevation: elevation.buffer.slice(elevation.byteOffset, elevation.byteOffset + elevation.byteLength),
+            aquiferNodes: runtime.economy.generated?.aquiferNodes ?? [],
           });
           if (timer !== undefined) clearInterval(timer);
           timer = setInterval(postSnapshot, SIM_TICK_MS);

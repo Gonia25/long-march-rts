@@ -70,6 +70,9 @@ export {
   getPlayerStock,
   enqueueCommand,
   computeSimStateHash64,
+  serializeSimWorld,
+  deserializeSimWorld,
+  RESOURCE_SITE_CAPACITY,
 } from "./worldState";
 export type {
   SimWorld,

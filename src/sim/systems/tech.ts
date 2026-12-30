@@ -5,7 +5,7 @@
 
 import { fxDiv, fxFromInt, type Fixed } from "../math/fixed";
 import { SIM_TICK_HZ } from "../world/clock";
-import { canAfford, deductCost, type EconomySession, type QueueItem } from "../world/session";
+import { canAfford, deductCost, syncSessionQueuesToMatch, type EconomySession, type QueueItem } from "../world/session";
 
 function ticksPerSecondFx(): Fixed {
   return fxFromInt(SIM_TICK_HZ);
@@ -82,6 +82,7 @@ export function stepTech(session: EconomySession): void {
     const owner = b.owner[slot] ?? 0;
     session.researched[owner]?.add(head.id);
   }
+  syncSessionQueuesToMatch(session);
 }
 
 /** Age 1–3 economy techs whose costs include Copper and Food, loaded from data. */

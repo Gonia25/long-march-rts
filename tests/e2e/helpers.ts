@@ -17,9 +17,11 @@ export function attachConsoleGuards(page: Page): ConsoleSink {
 
 export async function bootGame(page: Page): Promise<void> {
   await page.goto("./");
+  await expect(page.getByTestId("main-menu")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("boot-ready")).toHaveText("DataRegistry loaded with 0 errors.");
+  await page.getByTestId("menu-new-skirmish").click();
   await expect(page.locator("html")).toHaveAttribute("data-boot-ready", "true", { timeout: 20_000 });
   await expect(page.getByTestId("game-canvas")).toBeVisible();
-  await expect(page.getByTestId("boot-ready")).toHaveText("DataRegistry loaded with 0 errors.");
   await page.waitForFunction(() => window.__LONG_MARCH__?.bootReady === true);
   await page.waitForFunction(() => (window.__LONG_MARCH__?.snapshotTick ?? 0) > 0);
   await page.waitForFunction(() => (window.__LONG_MARCH__?.buildingCount ?? 0) > 0);
@@ -93,12 +95,9 @@ export async function dragSelectStartingUnits(page: Page): Promise<void> {
 }
 
 export async function clickHud(page: Page, testId: string): Promise<void> {
-  await expect(page.getByTestId(testId)).toBeVisible();
-  await page.evaluate((id) => {
-    const node = document.querySelector<HTMLElement>(`[data-testid='${id}']`);
-    if (node === null) throw new Error(`missing HUD control ${id}`);
-    node.click();
-  }, testId);
+  const target = page.getByTestId(testId);
+  await expect(target).toBeVisible();
+  await target.click();
 }
 
 export function assertNoBrowserErrors(sink: ConsoleSink): void {

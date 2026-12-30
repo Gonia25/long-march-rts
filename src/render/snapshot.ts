@@ -7,7 +7,7 @@
  */
 
 import { SCALE } from "../sim/math/fixed";
-import { SIM_WORLD_CAPACITY, type SimWorld } from "../sim/worldState";
+import { RESOURCE_SITE_CAPACITY, SIM_WORLD_CAPACITY, type SimWorld } from "../sim/worldState";
 import type { RenderSnapshot, SnapshotBuilding, SnapshotEntity, SnapshotResource } from "./types";
 
 export const SNAPSHOT_MAGIC = 0x4c4d5231; // 'LMR1'
@@ -20,6 +20,100 @@ const RESOURCE_BYTES = 20;
 
 function fxToTiles(fixed: number): number {
   return fixed / SCALE;
+}
+
+export function encodeDecodedSnapshot(snapshot: RenderSnapshot): ArrayBuffer {
+  const playerCount = snapshot.playerCivIndex.length;
+  const bytes =
+    HEADER_BYTES +
+    snapshot.entities.length * ENTITY_BYTES +
+    snapshot.buildings.length * BUILDING_BYTES +
+    snapshot.resources.length * RESOURCE_BYTES +
+    playerCount;
+  const buffer = new ArrayBuffer(bytes);
+  const view = new DataView(buffer);
+  let o = 0;
+  view.setUint32(o, SNAPSHOT_MAGIC, true);
+  o += 4;
+  view.setUint32(o, SNAPSHOT_VERSION, true);
+  o += 4;
+  view.setUint32(o, snapshot.tick, true);
+  o += 4;
+  view.setUint32(o, snapshot.entities.length, true);
+  o += 4;
+  view.setUint32(o, snapshot.buildings.length, true);
+  o += 4;
+  view.setUint32(o, snapshot.resources.length, true);
+  o += 4;
+  for (const e of snapshot.entities) {
+    view.setUint16(o, e.slot, true);
+    o += 2;
+    view.setUint8(o, e.owner);
+    o += 1;
+    view.setUint8(o, 0);
+    o += 1;
+    view.setUint16(o, e.typeIndex, true);
+    o += 2;
+    view.setUint16(o, e.flags & 0xffff, true);
+    o += 2;
+    view.setInt32(o, e.posX, true);
+    o += 4;
+    view.setInt32(o, e.posY, true);
+    o += 4;
+    view.setInt32(o, e.facing, true);
+    o += 4;
+    view.setInt32(o, e.hp, true);
+    o += 4;
+    view.setInt32(o, e.hpMax, true);
+    o += 4;
+    view.setInt32(o, 0, true);
+    o += 4;
+  }
+  for (const b of snapshot.buildings) {
+    view.setUint16(o, b.slot, true);
+    o += 2;
+    view.setUint8(o, b.owner);
+    o += 1;
+    view.setUint8(o, 0);
+    o += 1;
+    view.setUint16(o, b.typeIndex, true);
+    o += 2;
+    view.setUint16(o, b.flags & 0xffff, true);
+    o += 2;
+    view.setInt32(o, b.tileX, true);
+    o += 4;
+    view.setInt32(o, b.tileY, true);
+    o += 4;
+    view.setInt32(o, b.hp, true);
+    o += 4;
+    view.setInt32(o, b.hpMax, true);
+    o += 4;
+    view.setInt32(o, b.buildProgress, true);
+    o += 4;
+    view.setInt32(o, 0, true);
+    o += 4;
+  }
+  for (const r of snapshot.resources) {
+    view.setUint16(o, r.slot, true);
+    o += 2;
+    view.setUint8(o, r.resourceIndex);
+    o += 1;
+    view.setUint8(o, 0);
+    o += 1;
+    view.setInt32(o, r.tileX, true);
+    o += 4;
+    view.setInt32(o, r.tileY, true);
+    o += 4;
+    view.setInt32(o, r.remaining, true);
+    o += 4;
+    view.setInt32(o, 0, true);
+    o += 4;
+  }
+  for (const civ of snapshot.playerCivIndex) {
+    view.setUint8(o, civ);
+    o += 1;
+  }
+  return buffer;
 }
 
 export function encodeRenderSnapshot(world: SimWorld): ArrayBuffer {
@@ -177,7 +271,7 @@ export function decodeRenderSnapshot(buf: ArrayBuffer): RenderSnapshot {
   const entityCount = view.getUint32(12, true);
   const buildingCount = view.getUint32(16, true);
   const resourceCount = view.getUint32(20, true);
-  if (entityCount > SIM_WORLD_CAPACITY || buildingCount > SIM_WORLD_CAPACITY || resourceCount > SIM_WORLD_CAPACITY) {
+  if (entityCount > SIM_WORLD_CAPACITY || buildingCount > SIM_WORLD_CAPACITY || resourceCount > RESOURCE_SITE_CAPACITY) {
     throw new Error("Snapshot count exceeds SimWorld capacity");
   }
 

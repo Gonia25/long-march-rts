@@ -12,6 +12,8 @@ import { FOG_UNEXPLORED } from "./types";
 
 const runtimeByWorld = new WeakMap<SimWorld, AIRuntime>();
 
+type WorldWithAI = SimWorld & { aiRuntime?: AIRuntime };
+
 export function createFogGrid(width: number, height: number): FogGrid {
   return {
     width,
@@ -49,10 +51,11 @@ export function createEmptyRuntime(
 
 export function bindAIRuntime(world: SimWorld, runtime: AIRuntime): void {
   runtimeByWorld.set(world, runtime);
+  (world as WorldWithAI).aiRuntime = runtime;
 }
 
 export function getAIRuntime(world: SimWorld): AIRuntime {
-  const runtime = runtimeByWorld.get(world);
+  const runtime = (world as WorldWithAI).aiRuntime ?? runtimeByWorld.get(world);
   if (runtime === undefined) {
     throw new Error("AI runtime is not bound; call bindAIRuntime(world, runtime) first");
   }
@@ -60,7 +63,7 @@ export function getAIRuntime(world: SimWorld): AIRuntime {
 }
 
 export function tryGetAIRuntime(world: SimWorld): AIRuntime | undefined {
-  return runtimeByWorld.get(world);
+  return (world as WorldWithAI).aiRuntime ?? runtimeByWorld.get(world);
 }
 
 export function fogCell(grid: FogGrid, tileX: number, tileY: number): number {

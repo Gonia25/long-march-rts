@@ -16,8 +16,18 @@ import {
 import { DeterministicRng } from "./math/rng";
 import type { Fixed } from "./math/fixed";
 import type { CommandEnqueueResult, PlayerCommand } from "./types";
+import {
+  RESOURCE_SITE_CAPACITY,
+  copyTileMapIntoMatch,
+  createMatchTables,
+  type MatchTables,
+} from "./world/matchState";
+import type { TileMap } from "./world/tileMap";
 
-/** Maximum live slots for units, buildings, and resource sites. */
+export { RESOURCE_SITE_CAPACITY } from "./world/matchState";
+export type { MatchTables } from "./world/matchState";
+
+/** Maximum live slots for units and buildings. */
 export const SIM_WORLD_CAPACITY = 4096;
 
 /** Maximum queued player commands. */
@@ -110,6 +120,7 @@ export interface SimWorld {
   resourceSites: ResourceSiteSoA;
   players: PlayerSoA;
   commandQueue: CommandQueue;
+  match: MatchTables;
 }
 
 function createEntitySoA(capacity: number): EntitySoA {
@@ -165,6 +176,20 @@ function createResourceSiteSoA(capacity: number): ResourceSiteSoA {
   };
 }
 
+export function worldTileMap(world: SimWorld): TileMap {
+  return {
+    width: world.match.mapWidth,
+    height: world.match.mapHeight,
+    tiles: world.match.tiles,
+    elevation: world.match.elevation,
+    occupied: world.match.occupied,
+  };
+}
+
+export function attachWorldMap(world: SimWorld, map: TileMap, woodRemaining?: Uint16Array): void {
+  copyTileMapIntoMatch(world.match, map, woodRemaining);
+}
+
 function createPlayerSoA(capacity: number): PlayerSoA {
   return {
     capacity,
@@ -200,13 +225,14 @@ export function createSimWorld(options: CreateSimWorldOptions): SimWorld {
     rng: new DeterministicRng(options.seed),
     entities: createEntitySoA(SIM_WORLD_CAPACITY),
     buildings: createBuildingSoA(SIM_WORLD_CAPACITY),
-    resourceSites: createResourceSiteSoA(SIM_WORLD_CAPACITY),
+    resourceSites: createResourceSiteSoA(RESOURCE_SITE_CAPACITY),
     players: createPlayerSoA(MAX_PLAYERS),
     commandQueue: {
       capacity: COMMAND_QUEUE_CAPACITY,
       count: 0,
       commands: [],
     },
+    match: createMatchTables(1, 1),
   };
   world.players.count = playerCount;
   if (options.registry !== undefined) {
@@ -479,5 +505,374 @@ export function computeSimStateHash64(world: SimWorld): SimStateHash64 {
     hashCommand(hasher, command);
   }
 
+  hashMatchTables(hasher, world.match);
+
   return hasher.digest();
+}
+
+function hashMatchTables(
+  hasher: ReturnType<typeof createFnv1a64>,
+  match: MatchTables,
+): void {
+  hasher.hashI32(match.mapWidth);
+  hasher.hashI32(match.mapHeight);
+  hasher.hashI32(match.lobbyPopCap);
+  hasher.hashI32(match.winner);
+  hasher.hashBytes(Array.from(match.mapTypeId).map((c) => c.charCodeAt(0)));
+  hasher.hashBytes(Array.from(match.mapSizeId).map((c) => c.charCodeAt(0)));
+  hashUint8Array(hasher, match.tiles);
+  hashUint8Array(hasher, match.elevation);
+  hashUint8Array(hasher, match.occupied);
+  hashUint16Array(hasher, match.woodRemaining);
+  hashInt32Array(hasher, match.carryAmount);
+  hashInt32Array(hasher, match.carryResource);
+  hashInt32Array(hasher, match.gatherProgressFx);
+  hashInt32Array(hasher, match.lastSiteX);
+  hashInt32Array(hasher, match.lastSiteY);
+  hashInt32Array(hasher, match.lastResource);
+  hashInt32Array(hasher, match.assignedSite);
+  hashInt32Array(hasher, match.dropoffSlot);
+  hashInt32Array(hasher, match.buildTarget);
+  hashUint8Array(hasher, match.populated);
+  hashUint8Array(hasher, match.buildingComplete);
+  hashInt32Array(hasher, match.farmSilo);
+  hashUint8Array(hasher, match.siteKind);
+  hashInt32Array(hasher, match.siteOwnerFarm);
+  hashInt32Array(hasher, match.ageUpBuilding);
+  hashUint8Array(hasher, match.queueKind);
+  hashUint16Array(hasher, match.queueIndex);
+  hashInt32Array(hasher, match.queueRemainingFx);
+  hashUint8Array(hasher, match.researchedBits);
+  hashInt32Array(hasher, match.lastCombatTick);
+  hashInt32Array(hasher, match.oocTicks);
+  hashInt32Array(hasher, match.escapeTicks);
+  hashInt32Array(hasher, match.stunTicks);
+  hashUint8Array(hasher, match.firstHitReady);
+  hashUint8Array(hasher, match.revealed);
+  hashInt32Array(hasher, match.engageX);
+  hashInt32Array(hasher, match.engageY);
+  hashInt32Array(hasher, match.corridorX);
+  hashInt32Array(hasher, match.corridorY);
+  hashInt32Array(hasher, match.lastTargetX);
+  hashInt32Array(hasher, match.lastTargetY);
+  hashUint8Array(hasher, match.targetKind);
+  hashUint8Array(hasher, match.persistHold);
+  hashUint8Array(hasher, match.movedThisTick);
+  hashUint8Array(hasher, match.twinStrike);
+  hashUint8Array(hasher, match.keenWatch);
+  hashUint8Array(hasher, match.fog);
+  hashUint8Array(hasher, match.detectors);
+  hashUint8Array(hasher, match.gateOpen);
+}
+
+const SAVE_MAGIC = 0x4c4d5331; // 'LMS1'
+
+function writeTyped(view: DataView, offset: number, bytes: ArrayBufferView): number {
+  const src = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let i = 0; i < src.length; i++) view.setUint8(offset + i, src[i] ?? 0);
+  return offset + src.length;
+}
+
+function readTyped(view: DataView, offset: number, dest: ArrayBufferView): number {
+  const out = new Uint8Array(dest.buffer, dest.byteOffset, dest.byteLength);
+  for (let i = 0; i < out.length; i++) out[i] = view.getUint8(offset + i);
+  return offset + out.length;
+}
+
+/** Binary snapshot of the full SoA world, including match tables. */
+export function serializeSimWorld(world: SimWorld): ArrayBuffer {
+  const match = world.match;
+  const commandJson = JSON.stringify(world.commandQueue.commands);
+  const commandBytes = new TextEncoder().encode(commandJson);
+  const typeBytes = new TextEncoder().encode(`${match.mapTypeId}\0${match.mapSizeId}`);
+  const bytes =
+    64 +
+    world.entities.alive.byteLength * 4 +
+    4096 +
+    match.tiles.byteLength * 3 +
+    match.woodRemaining.byteLength +
+    match.fog.byteLength * 2 +
+    commandBytes.byteLength +
+    typeBytes.byteLength +
+    1_000_000;
+  const buffer = new ArrayBuffer(bytes);
+  const view = new DataView(buffer);
+  let o = 0;
+  view.setUint32(o, SAVE_MAGIC, true);
+  o += 4;
+  view.setInt32(o, world.tick, true);
+  o += 4;
+  view.setUint32(o, world.seed, true);
+  o += 4;
+  view.setUint32(o, world.rng.getState(), true);
+  o += 4;
+  view.setInt32(o, world.entities.count, true);
+  o += 4;
+  view.setInt32(o, world.buildings.count, true);
+  o += 4;
+  view.setInt32(o, world.resourceSites.count, true);
+  o += 4;
+  view.setInt32(o, world.players.count, true);
+  o += 4;
+  view.setInt32(o, match.mapWidth, true);
+  o += 4;
+  view.setInt32(o, match.mapHeight, true);
+  o += 4;
+  view.setInt32(o, match.lobbyPopCap, true);
+  o += 4;
+  view.setInt32(o, match.winner, true);
+  o += 4;
+  view.setUint32(o, typeBytes.byteLength, true);
+  o += 4;
+  o = writeTyped(view, o, typeBytes);
+  const entityArrays: ArrayBufferView[] = [
+    world.entities.alive,
+    world.entities.owner,
+    world.entities.typeIndex,
+    world.entities.kind,
+    world.entities.posX,
+    world.entities.posY,
+    world.entities.facing,
+    world.entities.hp,
+    world.entities.hpMax,
+    world.entities.stateFlags,
+    world.entities.stance,
+    world.entities.cooldown,
+    world.entities.orderType,
+    world.entities.orderTarget,
+    world.entities.orderX,
+    world.entities.orderY,
+  ];
+  for (const arr of entityArrays) o = writeTyped(view, o, arr);
+  const buildingArrays: ArrayBufferView[] = [
+    world.buildings.alive,
+    world.buildings.owner,
+    world.buildings.typeIndex,
+    world.buildings.tileX,
+    world.buildings.tileY,
+    world.buildings.hp,
+    world.buildings.hpMax,
+    world.buildings.buildProgress,
+    world.buildings.stateFlags,
+    world.buildings.queueCount,
+  ];
+  for (const arr of buildingArrays) o = writeTyped(view, o, arr);
+  const siteArrays: ArrayBufferView[] = [
+    world.resourceSites.alive,
+    world.resourceSites.resourceIndex,
+    world.resourceSites.tileX,
+    world.resourceSites.tileY,
+    world.resourceSites.remaining,
+    world.resourceSites.gatherers,
+  ];
+  for (const arr of siteArrays) o = writeTyped(view, o, arr);
+  const playerArrays: ArrayBufferView[] = [
+    world.players.civIndex,
+    world.players.age,
+    world.players.pop,
+    world.players.popCap,
+    world.players.stock,
+    world.players.defeated,
+  ];
+  for (const arr of playerArrays) o = writeTyped(view, o, arr);
+  const matchArrays: ArrayBufferView[] = [
+    match.tiles,
+    match.elevation,
+    match.occupied,
+    match.woodRemaining,
+    match.carryAmount,
+    match.carryResource,
+    match.gatherProgressFx,
+    match.lastSiteX,
+    match.lastSiteY,
+    match.lastResource,
+    match.assignedSite,
+    match.dropoffSlot,
+    match.buildTarget,
+    match.populated,
+    match.buildingComplete,
+    match.farmSilo,
+    match.siteKind,
+    match.siteOwnerFarm,
+    match.ageUpBuilding,
+    match.queueKind,
+    match.queueIndex,
+    match.queueRemainingFx,
+    match.researchedBits,
+    match.lastCombatTick,
+    match.oocTicks,
+    match.escapeTicks,
+    match.stunTicks,
+    match.firstHitReady,
+    match.revealed,
+    match.engageX,
+    match.engageY,
+    match.corridorX,
+    match.corridorY,
+    match.lastTargetX,
+    match.lastTargetY,
+    match.targetKind,
+    match.persistHold,
+    match.movedThisTick,
+    match.twinStrike,
+    match.keenWatch,
+    match.fog,
+    match.detectors,
+    match.gateOpen,
+  ];
+  for (const arr of matchArrays) o = writeTyped(view, o, arr);
+  view.setUint32(o, commandBytes.byteLength, true);
+  o += 4;
+  o = writeTyped(view, o, commandBytes);
+  return buffer.slice(0, o);
+}
+
+export function deserializeSimWorld(buffer: ArrayBuffer, world: SimWorld): void {
+  const view = new DataView(buffer);
+  let o = 0;
+  const magic = view.getUint32(o, true);
+  o += 4;
+  if (magic !== SAVE_MAGIC) throw new Error("Invalid SimWorld save magic");
+  world.tick = view.getInt32(o, true);
+  o += 4;
+  world.seed = view.getUint32(o, true);
+  o += 4;
+  world.rng.setState(view.getUint32(o, true));
+  o += 4;
+  world.entities.count = view.getInt32(o, true);
+  o += 4;
+  world.buildings.count = view.getInt32(o, true);
+  o += 4;
+  world.resourceSites.count = view.getInt32(o, true);
+  o += 4;
+  world.players.count = view.getInt32(o, true);
+  o += 4;
+  const mapWidth = view.getInt32(o, true);
+  o += 4;
+  const mapHeight = view.getInt32(o, true);
+  o += 4;
+  world.match.lobbyPopCap = view.getInt32(o, true);
+  o += 4;
+  world.match.winner = view.getInt32(o, true);
+  o += 4;
+  const typeLen = view.getUint32(o, true);
+  o += 4;
+  const typeBytes = new Uint8Array(typeLen);
+  o = readTyped(view, o, typeBytes);
+  const typeText = new TextDecoder().decode(typeBytes);
+  const [mapTypeId, mapSizeId] = typeText.split("\0");
+  world.match.mapTypeId = mapTypeId ?? "river_valley";
+  world.match.mapSizeId = mapSizeId ?? "tiny";
+  if (world.match.mapWidth !== mapWidth || world.match.mapHeight !== mapHeight) {
+    copyTileMapIntoMatch(world.match, {
+      width: mapWidth,
+      height: mapHeight,
+      tiles: new Uint8Array(mapWidth * mapHeight),
+      elevation: new Uint8Array(mapWidth * mapHeight),
+      occupied: new Uint8Array(mapWidth * mapHeight),
+    });
+  }
+  const entityArrays: ArrayBufferView[] = [
+    world.entities.alive,
+    world.entities.owner,
+    world.entities.typeIndex,
+    world.entities.kind,
+    world.entities.posX,
+    world.entities.posY,
+    world.entities.facing,
+    world.entities.hp,
+    world.entities.hpMax,
+    world.entities.stateFlags,
+    world.entities.stance,
+    world.entities.cooldown,
+    world.entities.orderType,
+    world.entities.orderTarget,
+    world.entities.orderX,
+    world.entities.orderY,
+  ];
+  for (const arr of entityArrays) o = readTyped(view, o, arr);
+  const buildingArrays: ArrayBufferView[] = [
+    world.buildings.alive,
+    world.buildings.owner,
+    world.buildings.typeIndex,
+    world.buildings.tileX,
+    world.buildings.tileY,
+    world.buildings.hp,
+    world.buildings.hpMax,
+    world.buildings.buildProgress,
+    world.buildings.stateFlags,
+    world.buildings.queueCount,
+  ];
+  for (const arr of buildingArrays) o = readTyped(view, o, arr);
+  const siteArrays: ArrayBufferView[] = [
+    world.resourceSites.alive,
+    world.resourceSites.resourceIndex,
+    world.resourceSites.tileX,
+    world.resourceSites.tileY,
+    world.resourceSites.remaining,
+    world.resourceSites.gatherers,
+  ];
+  for (const arr of siteArrays) o = readTyped(view, o, arr);
+  const playerArrays: ArrayBufferView[] = [
+    world.players.civIndex,
+    world.players.age,
+    world.players.pop,
+    world.players.popCap,
+    world.players.stock,
+    world.players.defeated,
+  ];
+  for (const arr of playerArrays) o = readTyped(view, o, arr);
+  const match = world.match;
+  const matchArrays: ArrayBufferView[] = [
+    match.tiles,
+    match.elevation,
+    match.occupied,
+    match.woodRemaining,
+    match.carryAmount,
+    match.carryResource,
+    match.gatherProgressFx,
+    match.lastSiteX,
+    match.lastSiteY,
+    match.lastResource,
+    match.assignedSite,
+    match.dropoffSlot,
+    match.buildTarget,
+    match.populated,
+    match.buildingComplete,
+    match.farmSilo,
+    match.siteKind,
+    match.siteOwnerFarm,
+    match.ageUpBuilding,
+    match.queueKind,
+    match.queueIndex,
+    match.queueRemainingFx,
+    match.researchedBits,
+    match.lastCombatTick,
+    match.oocTicks,
+    match.escapeTicks,
+    match.stunTicks,
+    match.firstHitReady,
+    match.revealed,
+    match.engageX,
+    match.engageY,
+    match.corridorX,
+    match.corridorY,
+    match.lastTargetX,
+    match.lastTargetY,
+    match.targetKind,
+    match.persistHold,
+    match.movedThisTick,
+    match.twinStrike,
+    match.keenWatch,
+    match.fog,
+    match.detectors,
+    match.gateOpen,
+  ];
+  for (const arr of matchArrays) o = readTyped(view, o, arr);
+  const commandLen = view.getUint32(o, true);
+  o += 4;
+  const commandBytes = new Uint8Array(commandLen);
+  o = readTyped(view, o, commandBytes);
+  world.commandQueue.commands = JSON.parse(new TextDecoder().decode(commandBytes)) as PlayerCommand[];
+  world.commandQueue.count = world.commandQueue.commands.length;
 }
