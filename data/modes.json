@@ -1,0 +1,154 @@
+{
+  "population_per_player_options": [
+    200,
+    400,
+    600,
+    800,
+    1000,
+    1200
+  ],
+  "population_per_player_default": 600,
+  "no_other_hard_caps": true,
+  "game_modes": [
+    {
+      "id": "standard",
+      "name": "Standard Conquest",
+      "starting_resources": {
+        "food": 400,
+        "water": 300,
+        "wood": 400,
+        "stone": 300,
+        "gold": 150,
+        "copper": 150
+      },
+      "description": "Classic full climb; win by Conquest, Wonder, or Singularity Ascendance."
+    },
+    {
+      "id": "deathmatch",
+      "name": "Deathmatch",
+      "starting_resources": {
+        "food": 15000,
+        "water": 12000,
+        "wood": 15000,
+        "stone": 10000,
+        "gold": 12000,
+        "copper": 12000
+      },
+      "description": "Massive starting stockpiles for immediate 600-1200 pop industrial/futuristic war."
+    },
+    {
+      "id": "king_of_the_hill",
+      "name": "King of the Hill",
+      "starting_resources": {
+        "food": 400,
+        "water": 300,
+        "wood": 400,
+        "stone": 300,
+        "gold": 150,
+        "copper": 150
+      },
+      "description": "Hold the central Monument for 8 continuous minutes to win."
+    },
+    {
+      "id": "wonder_race",
+      "name": "Wonder Victory",
+      "starting_resources": {
+        "food": 600,
+        "water": 500,
+        "wood": 600,
+        "stone": 600,
+        "gold": 300,
+        "copper": 300
+      },
+      "description": "Build and defend any Wonder for 10 minutes (Singularity Core: 5 minutes)."
+    },
+    {
+      "id": "sovereign_hero",
+      "name": "Regicide (Warrior Hero)",
+      "starting_resources": {
+        "food": 500,
+        "water": 400,
+        "wood": 500,
+        "stone": 300,
+        "gold": 250,
+        "copper": 200
+      },
+      "description": "Each player starts with their era's Sovereign Warrior Hero; lose your Sovereign Hero and you are defeated."
+    },
+    {
+      "id": "territory_river",
+      "name": "Territory / River Control",
+      "starting_resources": {
+        "food": 400,
+        "water": 300,
+        "wood": 400,
+        "stone": 300,
+        "gold": 150,
+        "copper": 150
+      },
+      "description": "Control >60% of map Water & Gold hubs for 8 continuous minutes."
+    }
+  ],
+  "lobby_settings": {
+    "start_age": {
+      "min": 1,
+      "max": 18,
+      "default": 1
+    },
+    "end_age": {
+      "min": 1,
+      "max": 18,
+      "default": 18
+    },
+    "game_speed": [
+      "0.85x Epic",
+      "1.0x Standard",
+      "1.35x Fast"
+    ],
+    "reveal_map": [
+      "Normal Fog",
+      "Explored (Shroud)",
+      "All Visible"
+    ],
+    "starting_units": [
+      "Standard (Home Base + 6 Civilians)",
+      "Nomad (6 Civilians only)",
+      "Skirmish Army (Base + 6 Civs + 8 Soldiers)"
+    ],
+    "handicap_pct": {
+      "min": 50,
+      "max": 150,
+      "step": 10,
+      "default": 100
+    },
+    "ai_difficulties": [
+      "Easy (0.75x)",
+      "Normal (1.0x Fair)",
+      "Hard (1.15x)",
+      "Brutal (1.35x)"
+    ],
+    "diplomacy": {
+      "stances": [
+        "Ally",
+        "Neutral",
+        "Enemy"
+      ],
+      "lock_teams_toggle": true,
+      "shared_vision_with_allies": true,
+      "tribute_all_6_resources": true,
+      "tribute_default_tax_pct": 10
+    },
+    "toggles": {
+      "custom_civs": true,
+      "wonders": true,
+      "calamities": true,
+      "cheats_singleplayer": true
+    }
+  },
+  "single_player_tools": {
+    "save_load": "Instant JSON/binary snapshot save & load of SimWorld at exact tick.",
+    "replays": "Deterministic command-log replay (<250 KB/hr) with 1x/2x/4x/8x playback & player fog switcher.",
+    "statistics_screen": "Post-match timeline graphs & tables: Military (kills/losses/K-D), Economy (all 6 resources gathered, peak civs), Tech (Age-up timestamps), Wonders/Territory, Overall Score.",
+    "settings": "Customizable PC hotkeys, Touch sensitivity / Lasso default / Multi-select toggle, Graphics Quality presets (Auto-iPad, Low, Medium, High) controlling DPR, shadow resolution, and far-LOD impostor distance."
+  }
+}

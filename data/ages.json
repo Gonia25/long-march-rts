@@ -1,0 +1,362 @@
+[
+  {
+    "id": 1,
+    "name": "Hearth Age",
+    "era": "Era I: Dawn",
+    "era_index": 1,
+    "cost": {
+      "food": 0,
+      "water": 0,
+      "wood": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 0
+    },
+    "research_time_s": 0,
+    "req_buildings": 0,
+    "target_minute": 0,
+    "damage_lead_bonus_per_age": 0.1,
+    "damage_lead_cap": 0.4,
+    "summary": "Campfires, flint tools, foraging/hunting, depleting forests, Timber Yard, first wells, and wood-framed Spiked Ram-Carts."
+  },
+  {
+    "id": 2,
+    "name": "Flint Age",
+    "era": "Era I: Dawn",
+    "era_index": 1,
+    "cost": {
+      "food": 350,
+      "water": 150,
+      "wood": 200,
+      "stone": 100,
+      "gold": 0,
+      "copper": 0
+    },
+    "research_time_s": 35,
+    "req_buildings": 2,
+    "target_minute": 4,
+    "damage_lead_bonus_per_age": 0.1,
+    "damage_lead_cap": 0.4,
+    "summary": "Flint Spearmen, Shortbowmen, Aquifer Wells, Stone Walls, Watchtowers, River Docks, Fishing Rafts & Transports."
+  },
+  {
+    "id": 3,
+    "name": "Smelt Age",
+    "era": "Era I: Dawn",
+    "era_index": 1,
+    "cost": {
+      "food": 500,
+      "water": 250,
+      "wood": 300,
+      "stone": 150,
+      "gold": 100,
+      "copper": 150
+    },
+    "research_time_s": 45,
+    "req_buildings": 2,
+    "target_minute": 8,
+    "damage_lead_bonus_per_age": 0.1,
+    "damage_lead_cap": 0.4,
+    "summary": "Copper smelting, Copper Axemen, Copper-Axled War-Carts, War Stables (Scout Riders), and Copper-Prow Galleys."
+  },
+  {
+    "id": 4,
+    "name": "Alloy Age",
+    "era": "Era II: Antiquity",
+    "era_index": 2,
+    "cost": {
+      "food": 700,
+      "water": 350,
+      "wood": 400,
+      "stone": 200,
+      "gold": 250,
+      "copper": 300
+    },
+    "research_time_s": 55,
+    "req_buildings": 2,
+    "target_minute": 13,
+    "damage_lead_bonus_per_age": 0.1,
+    "damage_lead_cap": 0.4,
+    "summary": "Mercenary Guild (Veiled Blade assassin, no hard cap), Grand Academy, War Crucible, Alloy Phalanx, Horse Archers, Catapults."
+  },
+  {
+    "id": 5,
+    "name": "Banner Age",
+    "era": "Era II: Antiquity",
+    "era_index": 2,
+    "cost": {
+      "food": 900,
+      "water": 450,
+      "wood": 500,
+      "stone": 300,
+      "gold": 400,
+      "copper": 450
+    },
+    "research_time_s": 60,
+    "req_buildings": 2,
+    "target_minute": 18,
+    "damage_lead_bonus_per_age": 0.1,
+    "damage_lead_cap": 0.4,
+    "summary": "Banner Legionaries, Cataphracts, Battering Rams, Field Clinics, Heavy Quadriremes, Grand Aqueduct Wonder."
+  },
+  {
+    "id": 6,
+    "name": "Bastion Age",
+    "era": "Era II: Antiquity",
+    "era_index": 2,
+    "cost": {
+      "food": 1150,
+      "water": 550,
+      "wood": 650,
+      "stone": 450,
+      "gold": 550,
+      "copper": 550
+    },
+    "research_time_s": 65,
+    "req_buildings": 2,
+    "target_minute": 23,
+    "damage_lead_bonus_per_age": 0.1,
+    "damage_lead_cap": 0.4,
+    "summary": "Bastion Forts, Greatswords, Lancers, Crossbows, Trebuchets, and Warrior & Strategist Heroes."
+  },
+  {
+    "id": 7,
+    "name": "Matchlock Age",
+    "era": "Era III: Powder & Sail",
+    "era_index": 3,
+    "cost": {
+      "food": 1400,
+      "water": 700,
+      "wood": 800,
+      "stone": 500,
+      "gold": 750,
+      "copper": 750
+    },
+    "research_time_s": 70,
+    "req_buildings": 2,
+    "target_minute": 28,
+    "damage_lead_bonus_per_age": 0.1,
+    "damage_lead_cap": 0.4,
+    "summary": "Matchlock Arquebusiers, Halberdiers, Field Bombards, Galleons, and Hitman Branch (Apothecary Poisoner vs Silenced Marksman)."
+  },
+  {
+    "id": 8,
+    "name": "Flintlock Age",
+    "era": "Era III: Powder & Sail",
+    "era_index": 3,
+    "cost": {
+      "food": 1700,
+      "water": 850,
+      "wood": 950,
+      "stone": 600,
+      "gold": 950,
+      "copper": 950
+    },
+    "research_time_s": 75,
+    "req_buildings": 2,
+    "target_minute": 33,
+    "damage_lead_bonus_per_age": 0.1,
+    "damage_lead_cap": 0.4,
+    "summary": "Flintlock Musketeers, Cuirassiers, Dragoons, regular-tree Stealth Sharpshooters, Field Medics, Frigates."
+  },
+  {
+    "id": 9,
+    "name": "Steam Age",
+    "era": "Era III: Powder & Sail",
+    "era_index": 3,
+    "cost": {
+      "food": 2000,
+      "water": 1100,
+      "wood": 1100,
+      "stone": 750,
+      "gold": 1150,
+      "copper": 1300
+    },
+    "research_time_s": 80,
+    "req_buildings": 2,
+    "target_minute": 38,
+    "damage_lead_bonus_per_age": 0.1,
+    "damage_lead_cap": 0.4,
+    "summary": "Breech-Loader Riflemen, Gatling Teams, Steam Ironclads, Steam Pumps, and industrial composites."
+  },
+  {
+    "id": 10,
+    "name": "Trench Age",
+    "era": "Era IV: Mechanized",
+    "era_index": 4,
+    "cost": {
+      "food": 2400,
+      "water": 1400,
+      "wood": 1200,
+      "stone": 900,
+      "gold": 1400,
+      "copper": 1700
+    },
+    "research_time_s": 85,
+    "req_buildings": 2,
+    "target_minute": 43,
+    "damage_lead_bonus_per_age": 0.1,
+    "damage_lead_cap": 0.4,
+    "summary": "Power Plants, Armored Cars, Assault Tanks, Mobile Flak, Biplane Fighters & Bombers, Submarines, Venom/Contract Hitmen."
+  },
+  {
+    "id": 11,
+    "name": "Blitz Age",
+    "era": "Era IV: Mechanized",
+    "era_index": 4,
+    "cost": {
+      "food": 2800,
+      "water": 1700,
+      "wood": 1400,
+      "stone": 1100,
+      "gold": 1700,
+      "copper": 2200
+    },
+    "research_time_s": 90,
+    "req_buildings": 2,
+    "target_minute": 48,
+    "damage_lead_bonus_per_age": 0.1,
+    "damage_lead_cap": 0.4,
+    "summary": "Blitz AP Tanks, Bazooka AT Squads, Dive Bombers, Aircraft Carriers, Battleships, Radar Arrays, Tactical Snipers."
+  },
+  {
+    "id": 12,
+    "name": "Jet Age",
+    "era": "Era IV: Mechanized",
+    "era_index": 4,
+    "cost": {
+      "food": 3300,
+      "water": 2100,
+      "wood": 1600,
+      "stone": 1300,
+      "gold": 2100,
+      "copper": 2800
+    },
+    "research_time_s": 95,
+    "req_buildings": 2,
+    "target_minute": 53,
+    "damage_lead_bonus_per_age": 0.1,
+    "damage_lead_cap": 0.4,
+    "summary": "M16/AK Assault Marines, Main Battle Tanks, Supersonic Jets, Attack Helicopters, Stinger AA, Aegis Destroyers, Strategic Silos."
+  },
+  {
+    "id": 13,
+    "name": "Silicon Age",
+    "era": "Era V: Cybernetic",
+    "era_index": 5,
+    "cost": {
+      "food": 3900,
+      "water": 2600,
+      "wood": 1900,
+      "stone": 1600,
+      "gold": 2600,
+      "copper": 3500
+    },
+    "research_time_s": 100,
+    "req_buildings": 2,
+    "target_minute": 58,
+    "damage_lead_bonus_per_age": 0.1,
+    "damage_lead_cap": 0.4,
+    "summary": "Exo-Troopers, Sensor Drones, Stealth Bombers, Supercarriers, and Bio-Nanite / Phantom Saboteurs (vehicle/mech detonators)."
+  },
+  {
+    "id": 14,
+    "name": "Neural Age",
+    "era": "Era V: Cybernetic",
+    "era_index": 5,
+    "cost": {
+      "food": 4600,
+      "water": 3200,
+      "wood": 2200,
+      "stone": 2000,
+      "gold": 3200,
+      "copper": 4400
+    },
+    "research_time_s": 105,
+    "req_buildings": 2,
+    "target_minute": 63,
+    "damage_lead_bonus_per_age": 0.1,
+    "damage_lead_cap": 0.4,
+    "summary": "Cyber Foundry, Autonomous Assault Walkers, Neural Railgun Tanks, Rail-Snipers, Tilt-Rotor Gunships, Nano-Medics."
+  },
+  {
+    "id": 15,
+    "name": "Lattice Age",
+    "era": "Era V: Cybernetic",
+    "era_index": 5,
+    "cost": {
+      "food": 5400,
+      "water": 3900,
+      "wood": 2600,
+      "stone": 2500,
+      "gold": 3900,
+      "copper": 5400
+    },
+    "research_time_s": 110,
+    "req_buildings": 2,
+    "target_minute": 68,
+    "damage_lead_bonus_per_age": 0.1,
+    "damage_lead_cap": 0.4,
+    "summary": "Lattice War-Constructs, Swarm Titans, Plasma Mortars, Drone Subs, Directed-Energy AA."
+  },
+  {
+    "id": 16,
+    "name": "Orbital Age",
+    "era": "Era VI: Transcendence",
+    "era_index": 6,
+    "cost": {
+      "food": 6400,
+      "water": 4800,
+      "wood": 3100,
+      "stone": 3200,
+      "gold": 4800,
+      "copper": 6600
+    },
+    "research_time_s": 115,
+    "req_buildings": 2,
+    "target_minute": 74,
+    "damage_lead_bonus_per_age": 0.1,
+    "damage_lead_cap": 0.4,
+    "summary": "Orbital Drop-Gunships, Grav-Skimmers, Orbital Shield Anchors, Singularity / Void Saboteurs, Orbital Tether Wonder."
+  },
+  {
+    "id": 17,
+    "name": "Stellar Age",
+    "era": "Era VI: Transcendence",
+    "era_index": 6,
+    "cost": {
+      "food": 7600,
+      "water": 5800,
+      "wood": 3700,
+      "stone": 4000,
+      "gold": 5800,
+      "copper": 8000
+    },
+    "research_time_s": 120,
+    "req_buildings": 2,
+    "target_minute": 80,
+    "damage_lead_bonus_per_age": 0.1,
+    "damage_lead_cap": 0.4,
+    "summary": "Stellar Hover-Dreadnoughts, Siege Titans, Relativistic Siege Cannons, Phase Snipers, Void Interceptors."
+  },
+  {
+    "id": 18,
+    "name": "Singularity Age",
+    "era": "Era VI: Transcendence",
+    "era_index": 6,
+    "cost": {
+      "food": 9200,
+      "water": 7200,
+      "wood": 4500,
+      "stone": 5200,
+      "gold": 7200,
+      "copper": 9800
+    },
+    "research_time_s": 135,
+    "req_buildings": 2,
+    "target_minute": 87,
+    "damage_lead_bonus_per_age": 0.1,
+    "damage_lead_cap": 0.4,
+    "summary": "Singularity Avatars, Singularity Colossi, Singularity Core Wonder (5-minute Ascendance Victory)."
+  }
+]

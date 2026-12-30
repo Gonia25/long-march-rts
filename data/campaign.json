@@ -1,0 +1,94 @@
+{
+  "tutorial_campaign": {
+    "title": "First Command (Touch & PC Interactive Tutorial)",
+    "missions": [
+      {
+        "id": "tut_1",
+        "name": "1. Hearth & Harvest",
+        "age": 1,
+        "teaches": "Camera pan/pinch zoom (18-78t), tap/drag selection, All/Mil/Civ filter, gathering all 6 resources (depleting Wood + infinite Water/Stone/Gold/Copper/Farms), Timber Yard & Granary Silo."
+      },
+      {
+        "id": "tut_2",
+        "name": "2. Walls, Multi-Build & Ram-Carts",
+        "age": 1,
+        "teaches": "Multi-build toggle (Checkmark/X), tap-and-DRAG wall lines, 8.0t Auto-Continue Building, Idle Civilian counter & Multi-select all, training Spiked Ram-Carts."
+      },
+      {
+        "id": "tut_3",
+        "name": "3. Attack-Move & Combined Arms",
+        "age": 4,
+        "teaches": "Minimap-border [A] Attack-Move with 6.0t leash, Persistent Orders, Control Groups 1-5 (long-press/tap/double-tap), Warrior Hero combat, and Shock/Pierce/Archer counters."
+      },
+      {
+        "id": "tut_4",
+        "name": "4. Shadows & Watchtowers",
+        "age": 4,
+        "teaches": "Mercenary Guild Veiled Blade Assassin (no ability button, 5s OOC re-stealth), War Crucible upgrades (Keen Watch, Twin Strike), and countering Assassins with Watchtowers & 10-archer volleys."
+      }
+    ]
+  },
+  "story_campaign": {
+    "title": "Chronicles of the Iron River",
+    "setting": "An original 18-age saga following the Valen Riverfolk from prehistoric survival along the Iron River through imperial clashes, mechanized world wars, and the race to construct the Singularity Core.",
+    "missions": [
+      {
+        "id": "story_1",
+        "name": "Mission 1: Blood on the Ford",
+        "ages": "1–3",
+        "civ": "Valen Riverfolk",
+        "hero": "Korr the Flint-Breaker",
+        "objective": "Secure three Riverbank Water Springs, clear Timberlands to build a defensive wall, and smash the Khorvath raid with Spiked Ram-Carts."
+      },
+      {
+        "id": "story_2",
+        "name": "Mission 2: Blades in the Marsh",
+        "ages": "4–6",
+        "civ": "Mireth Shadow-Syndicate",
+        "hero": "Thalassa the Phalanx-Cleaver",
+        "objective": "Establish a Mercenary Guild & War Crucible, counter enemy Watchtowers with Siege Catapults, and assassinate the enemy Temple Oracles."
+      },
+      {
+        "id": "story_3",
+        "name": "Mission 3: Powder and Broadsides",
+        "ages": "7–9",
+        "civ": "Drakkar Sea-Reavers",
+        "hero": "Captain Vane of the Broadside",
+        "objective": "Win control of the Inland Sea with Broadside Galleons & Ironclads while deploying Apothecary Poisoner and Silenced Marksman Hitmen on shore."
+      },
+      {
+        "id": "story_4",
+        "name": "Mission 4: Steel Over the Ridge",
+        "ages": "10–12",
+        "civ": "Ferrum Combine",
+        "hero": "Colonel Vance 'Iron Wedge'",
+        "objective": "Cut the enemy Power Grid with Dive Bombers & Sabotage teams, survive a Strategic Silo countdown, and break through with Main Battle Tanks."
+      },
+      {
+        "id": "story_5",
+        "name": "Mission 5: Ghost in the Lattice",
+        "ages": "13–15",
+        "civ": "Helios Lattice",
+        "hero": "Valkyrie-09",
+        "objective": "Hold against Swarm Titans using Railgun Tanks & Bio-Nanite Saboteur detonators while building a Neural Cyber Foundry network."
+      },
+      {
+        "id": "story_6",
+        "name": "Mission 6: The Singularity March",
+        "ages": "16–18",
+        "civ": "Aether Sovereign",
+        "hero": "Aethel, the Singularity Blade",
+        "objective": "Construct and defend the Singularity Core Wonder for 5 minutes against a 3-front 600-pop coalition assault."
+      }
+    ]
+  },
+  "scenario_editor": {
+    "milestone": "Wave 4 (Late Milestone)",
+    "features": [
+      "Terrain elevation & brush painter (grass, river, cliff, desert, forest trees)",
+      "Place any of the 6 resource sites, 34 buildings, 143+ units, and 15 civs",
+      "Visual Trigger Editor (Timer, Unit Enters Area, Building Destroyed, Age Reached -> Spawn, Reveal, Victory/Defeat, Dialogue)",
+      "Export/import shareable JSON scenario files playable locally or in WebRTC P2P"
+    ]
+  }
+}

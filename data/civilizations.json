@@ -1,0 +1,257 @@
+[
+  {
+    "id": "civ_valen",
+    "name": "Valen Riverfolk",
+    "region": "Riverlands",
+    "architecture_set": "Hearth-Timber",
+    "emblem": "Blue Wave & Twin Oars",
+    "points_spent": 100,
+    "bonuses": [
+      "eco_water_20",
+      "eco_food_20",
+      "mil_navy_hp_25",
+      "mil_ranged_rng_15",
+      "eco_build_time_20"
+    ],
+    "signature_perk": "Aquifer Mastery: Wells hold +2 extra Civilians and River Docks heal nearby ships (+10 HP/s).",
+    "playstyle": "River/water dominance, fast early food-water boom, lethal long-range bow/gun lines and naval control."
+  },
+  {
+    "id": "civ_khorvath",
+    "name": "Khorvath Iron-Clans",
+    "region": "Highland Ridges",
+    "architecture_set": "Obsidian-Industrial",
+    "emblem": "Hammer & Anvil on Slate",
+    "points_spent": 100,
+    "bonuses": [
+      "eco_copper_20",
+      "eco_stone_20",
+      "mil_siege_atk_25",
+      "mil_cav_hp_20",
+      "eco_bldg_hp_25"
+    ],
+    "signature_perk": "Reinforced Chassis: Spiked Ram-Carts, Siege, and Tanks gain +15% armor vs arrow/ballistic fire.",
+    "playstyle": "Relentless armored push and siege steamroller backed by fortified stone/copper ridge hubs."
+  },
+  {
+    "id": "civ_solari",
+    "name": "Solari Concord",
+    "region": "Sun Plains",
+    "architecture_set": "Ashlar-Imperial",
+    "emblem": "Golden Sunburst Crest",
+    "points_spent": 100,
+    "bonuses": [
+      "eco_gold_20",
+      "eco_ageup_cost_15",
+      "mil_inf_hp_20",
+      "mil_priest_energy_25",
+      "eco_conv_resist_40"
+    ],
+    "signature_perk": "Imperial Treasury: Populated Home Bases reach +100% drop-off at 40 Civilians instead of 50.",
+    "playstyle": "Fast-Age economic powerhouse that races ahead in Ages to exploit cross-age damage leads."
+  },
+  {
+    "id": "civ_vargos",
+    "name": "Vargos Steppe-Horde",
+    "region": "Open Steppes",
+    "architecture_set": "Steppe-Nomad",
+    "emblem": "Twin Crescent Spears",
+    "points_spent": 100,
+    "bonuses": [
+      "mil_cav_spd_15",
+      "mil_cav_atk_20",
+      "eco_food_20",
+      "mil_ranged_atk_20",
+      "mil_hero_hp_25"
+    ],
+    "signature_perk": "Nomad Raid: Mounted units & Skimmers pillage +10 Gold whenever they destroy an enemy building.",
+    "playstyle": "Hyper-mobile cavalry, horse-archer, armored-car, and hover-skimmer raiding juggernaut."
+  },
+  {
+    "id": "civ_mireth",
+    "name": "Mireth Shadow-Syndicate",
+    "region": "Coastal Marshes",
+    "architecture_set": "Maritime-Brass",
+    "emblem": "Silver Dagger & Compass",
+    "points_spent": 100,
+    "bonuses": [
+      "mil_merc_cost_20",
+      "eco_gold_20",
+      "mil_ranged_rng_15",
+      "mil_inf_cost_15",
+      "eco_water_20"
+    ],
+    "signature_perk": "Black Ledger: War Crucible Assassin upgrades (Shadow Stride, Swift Footwork, Twin Strike) cost 25% less.",
+    "playstyle": "Full-Assassin, Hitman, and Saboteur specialist funded by elite Gold/Water economy."
+  },
+  {
+    "id": "civ_alder",
+    "name": "Alderwood Wardens",
+    "region": "Deep Timberlands",
+    "architecture_set": "Hearth-Timber",
+    "emblem": "Stag Antlers & Oak Leaf",
+    "points_spent": 100,
+    "bonuses": [
+      "eco_wood_20",
+      "mil_ranged_atk_20",
+      "mil_ranged_rng_15",
+      "eco_build_time_20",
+      "mil_inf_hp_20"
+    ],
+    "signature_perk": "Living Forest: Trees yield +20% extra Wood (600/tree) and Archers/Riflemen gain +1 vision.",
+    "playstyle": "Wood-rich early aggression, devastating archer/musketeer/sniper volleys, fast forward bases."
+  },
+  {
+    "id": "civ_drakkar",
+    "name": "Drakkar Sea-Reavers",
+    "region": "Northern Fjords",
+    "architecture_set": "Maritime-Brass",
+    "emblem": "Iron Serpent Prow",
+    "points_spent": 100,
+    "bonuses": [
+      "mil_navy_hp_25",
+      "mil_navy_cost_20",
+      "eco_wood_20",
+      "mil_inf_atk_20",
+      "mil_hero_hp_25"
+    ],
+    "signature_perk": "Coastal Raiders: Naval Transports move +20% faster and unload units instantly on shorelines.",
+    "playstyle": "Island & sea supremacy paired with ferocious amphibious shock-infantry and Hero landings."
+  },
+  {
+    "id": "civ_bastion",
+    "name": "Aurelian Bastion",
+    "region": "Mountain Citadels",
+    "architecture_set": "Ashlar-Imperial",
+    "emblem": "Crowned Tower Shield",
+    "points_spent": 100,
+    "bonuses": [
+      "eco_stone_20",
+      "eco_bldg_hp_25",
+      "mil_siege_rng_15",
+      "mil_inf_hp_20",
+      "eco_conv_resist_40"
+    ],
+    "signature_perk": "Unbroken Ramparts: Watchtowers & Bastion Forts gain +2 attack range and +2 stealth detection.",
+    "playstyle": "Impenetrable defensive turtle with massive artillery counter-battery fire and anti-stealth grids."
+  },
+  {
+    "id": "civ_ferrum",
+    "name": "Ferrum Combine",
+    "region": "Industrial Basins",
+    "architecture_set": "Obsidian-Industrial",
+    "emblem": "Cogwheel & Lightning",
+    "points_spent": 100,
+    "bonuses": [
+      "eco_copper_20",
+      "mil_cav_atk_20",
+      "mil_air_atk_20",
+      "eco_build_time_20",
+      "mil_siege_atk_25"
+    ],
+    "signature_perk": "Mass Production: Armor Foundries and Airfields train vehicles & aircraft 15% faster.",
+    "playstyle": "Mid-to-late Mechanized titan dominating Age 10-12 tank columns, artillery, and air raids."
+  },
+  {
+    "id": "civ_zephyria",
+    "name": "Zephyrian Sky-Guild",
+    "region": "Wind Spires",
+    "architecture_set": "Maritime-Brass",
+    "emblem": "Winged Compass Rose",
+    "points_spent": 100,
+    "bonuses": [
+      "mil_air_atk_20",
+      "eco_copper_20",
+      "eco_gold_20",
+      "mil_cav_spd_15",
+      "mil_hero_hp_25"
+    ],
+    "signature_perk": "Sky Masters: Airfields hold 8 aircraft slots instead of 6, and Observation Balloons/Drones cost 30% less.",
+    "playstyle": "Vision control and overwhelming air superiority from Age 10 Biplanes to Age 17 Void Interceptors."
+  },
+  {
+    "id": "civ_kemet",
+    "name": "Oakhaven Mystics",
+    "region": "Sacred Oasis",
+    "architecture_set": "Ashlar-Imperial",
+    "emblem": "Radiant Lotus & Eye",
+    "points_spent": 100,
+    "bonuses": [
+      "mil_priest_energy_25",
+      "eco_gold_20",
+      "eco_water_20",
+      "eco_conv_resist_40",
+      "eco_bldg_hp_25"
+    ],
+    "signature_perk": "Sanctified Ground: Grand Academy Calamity Shield radius expands from 16t to 22t.",
+    "playstyle": "Priest conversion, Prophet calamity mastery, and unshakeable conversion/calamity defense."
+  },
+  {
+    "id": "civ_nexus",
+    "name": "Helios Lattice",
+    "region": "Silicon Arcologies",
+    "architecture_set": "Luminous-Cyber",
+    "emblem": "Hexagonal Prism",
+    "points_spent": 100,
+    "bonuses": [
+      "mil_mech_hp_20",
+      "eco_copper_20",
+      "eco_ageup_cost_15",
+      "mil_ranged_atk_20",
+      "eco_build_time_20"
+    ],
+    "signature_perk": "Hyper-Grid: Power Plants generate +25% extra Grid Power and Cyber Foundries cost 20% less.",
+    "playstyle": "Late-game Cybernetic & Transcendence monster rushing into Walkers, Swarm Titans, and Colossi."
+  },
+  {
+    "id": "civ_redmarch",
+    "name": "Redmarch Legion",
+    "region": "Iron Frontier",
+    "architecture_set": "Obsidian-Industrial",
+    "emblem": "Crossed Halberds",
+    "points_spent": 100,
+    "bonuses": [
+      "mil_inf_cost_15",
+      "mil_inf_atk_20",
+      "mil_inf_hp_20",
+      "eco_food_20",
+      "mil_siege_rng_15"
+    ],
+    "signature_perk": "Endless Ranks: War Camps train infantry 15% faster and Dwellings cost 20% less Wood.",
+    "playstyle": "Massive 600-1200 pop infantry swarms backed by relentless long-range artillery."
+  },
+  {
+    "id": "civ_dunes",
+    "name": "Sirocco Caravaners",
+    "region": "Arid Oases",
+    "architecture_set": "Steppe-Nomad",
+    "emblem": "Golden Camel & Star",
+    "points_spent": 100,
+    "bonuses": [
+      "eco_water_20",
+      "eco_gold_20",
+      "mil_cav_spd_15",
+      "mil_merc_cost_20",
+      "eco_ageup_cost_15"
+    ],
+    "signature_perk": "Oasis Network: Tribute tax to allies is 0%, and Supply Outposts cost 30% less.",
+    "playstyle": "Team-game economic broker, rapid desert expansion, fast cavalry & mercenary strikes."
+  },
+  {
+    "id": "civ_aether",
+    "name": "Aether Sovereign",
+    "region": "Orbital Spires",
+    "architecture_set": "Luminous-Cyber",
+    "emblem": "Star Ring & Blade",
+    "points_spent": 100,
+    "bonuses": [
+      "mil_hero_hp_25",
+      "mil_mech_hp_20",
+      "mil_air_atk_20",
+      "eco_gold_20",
+      "mil_siege_rng_15"
+    ],
+    "signature_perk": "Apex Command: Warrior Heroes deal +20% damage to structures and respawn/train 25% faster.",
+    "playstyle": "Hero-led elite combined-arms strikes transitioning into Orbital Gunships and Singularity Colossi."
+  }
+]
