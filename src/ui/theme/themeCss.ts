@@ -776,6 +776,7 @@ export const THEME_CSS = `
   background: var(--lm-panel-alt);
   color: var(--lm-ink);
 }
+.lm-slot select { width: auto; min-width: 6.4rem; flex: 1 1 7.2rem; }
 .lm-field input[type="range"] {
   min-height: var(--lm-touch);
   width: 100%;
