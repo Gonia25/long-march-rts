@@ -87,6 +87,9 @@ The UI kit in `src/ui/theme/` and `src/ui/screens/` uses original CSS/SVG/canvas
 | Orbitron (latin variable) | `public/fonts/orbitron/orbitron-latin-variable.woff2` | Orbitron Project Authors | SIL OFL 1.1 (Reserved Font Name Orbitron) |
 | Exo 2 (latin variable) | `public/fonts/exo2/exo2-latin-variable.woff2` | Exo 2 Project Authors | SIL OFL 1.1 |
 | UI frames, resource icons, idle glyphs, menu silhouettes | `src/ui/theme/`, `src/ui/screens/menuBackdrop.ts` | Original procedural SVG/CSS/canvas | Original work, project license |
+| UI material textures (wood, stone, parchment, steel, glass) | `src/ui/theme/materials.ts` | Original runtime canvas noise | Original work, project license |
+| Main-menu 3D era dioramas | `src/ui/screens/diorama/` | Original procedural Three.js geometry, shaders, and particles | Original work, project license |
+| Civ heraldry, lobby map thumbnails, campaign key art and theatre map | `src/ui/screens/heraldry.ts`, `mapPreview.ts`, `campaignArt.ts` | Original procedural SVG/canvas | Original work, project license |
 
 ## Third-party code
 

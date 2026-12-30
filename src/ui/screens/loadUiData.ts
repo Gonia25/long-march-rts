@@ -254,7 +254,7 @@ function parseHistorical(raw: unknown): HistoricalCampaign | null {
 
 export async function loadUiData(baseUrl?: string): Promise<UiData> {
   const base = resolveBaseUrl(baseUrl);
-  const [agesRaw, resourcesRaw, civsRaw, mapsRaw, modesRaw, campaignRaw, controlsRaw] = await Promise.all([
+  const [agesRaw, resourcesRaw, civsRaw, mapsRaw, modesRaw, campaignRaw, controlsRaw, bonusRaw] = await Promise.all([
     fetchJson(base, "ages.json"),
     fetchJson(base, "resources.json"),
     fetchJson(base, "civilizations.json"),
@@ -262,6 +262,7 @@ export async function loadUiData(baseUrl?: string): Promise<UiData> {
     fetchJson(base, "modes.json"),
     fetchJson(base, "campaign.json"),
     fetchJson(base, "controls.json"),
+    fetchJson(base, "civ_bonus_pool.json"),
   ]);
   const historicalRaw = await loadHistoricalCampaign(base);
 
@@ -299,7 +300,20 @@ export async function loadUiData(baseUrl?: string): Promise<UiData> {
       emblem: asString(item.emblem, `civilizations[${i}].emblem`),
       playstyle: asString(item.playstyle, `civilizations[${i}].playstyle`),
       signature_perk: asString(item.signature_perk, `civilizations[${i}].signature_perk`),
+      bonuses: asStringArray(item.bonuses, `civilizations[${i}].bonuses`),
     };
+  });
+
+  const bonusLabels: Record<string, string> = {};
+  if (!isRecord(bonusRaw) || !Array.isArray(bonusRaw.bonuses)) {
+    throw new Error("civ_bonus_pool.json.bonuses must be an array");
+  }
+  bonusRaw.bonuses.forEach((item, i) => {
+    if (!isRecord(item)) throw new Error(`civ_bonus_pool.bonuses[${i}] must be an object`);
+    bonusLabels[asString(item.id, `civ_bonus_pool.bonuses[${i}].id`)] = asString(
+      item.label,
+      `civ_bonus_pool.bonuses[${i}].label`,
+    );
   });
 
   if (!isRecord(mapsRaw) || !Array.isArray(mapsRaw.sizes) || !Array.isArray(mapsRaw.types)) {
@@ -322,6 +336,8 @@ export async function loadUiData(baseUrl?: string): Promise<UiData> {
       id: asString(item.id, `maps.types[${i}].id`),
       name: asString(item.name, `maps.types[${i}].name`),
       description: asString(item.description, `maps.types[${i}].description`),
+      water_pct: asNumber(item.water_pct, `maps.types[${i}].water_pct`),
+      forest_pct: asNumber(item.forest_pct, `maps.types[${i}].forest_pct`),
     };
   });
 
@@ -385,6 +401,7 @@ export async function loadUiData(baseUrl?: string): Promise<UiData> {
     historical: parseHistorical(historicalRaw),
     controls: parseControls(controlsRaw),
     teamColors: TEAM_COLORS_HEX,
+    bonusLabels,
   };
 }
 

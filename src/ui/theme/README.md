@@ -52,6 +52,8 @@ Keep `GameHUD` behaviour. Swap visuals by mounting kit widgets beside or instead
 | Resource strip | `createResourceBar(document, stocks)` — pass `registry.resources.types` names/colors and live stocks |
 | Idle civilian / military | `createIdleCounter(document, "civilian" \| "military", count)` |
 | Minimap frame | `createMinimapFrame(document, existingCanvas)` |
+| Command portrait / stats | `createCommandConsole(document, era, view)` — labels and values come from the live selection |
+| Command grid | `createCommandGrid(document, era, commands)` |
 | Filter bar | `createFilterBar(document, controls.touch_controls.selection_filter_bar.toggles, active)` |
 | Attack-move **A** | `createAttackMoveButton(document, labelFromControls)` |
 | Era-up banner | `createEraBanner(...)` |
@@ -69,4 +71,6 @@ Visual eras: `ancient`, `medieval`, `gunpowder`, `industrial`, `modern`, `future
 
 - Do not hardcode pop caps, age ranges, speeds, or starting stocks — read `UiData` from `loadUiData()`.
 - Screens never construct a `SimWorld` or talk to the worker.
-- Keep iPad budget: canvas backdrop DPR is capped, art is SVG/CSS/canvas.
+- Keep iPad budget: menu diorama DPR is capped at 1.5, draw calls stay at or under 120, and the WebGL loop pauses when the canvas is hidden. A painted fallback is used when WebGL2 is unavailable.
+- Buttons emit `lm-ui-sound` (`hover` / `press` / `toggle`) so the audio engine can play original foley without the kit owning playback.
+- Panel chrome uses procedural canvas materials (wood, stone, parchment, steel, glass) generated at theme apply time.

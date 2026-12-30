@@ -21,6 +21,7 @@ export interface CivOption {
   emblem: string;
   playstyle: string;
   signature_perk: string;
+  bonuses: string[];
 }
 
 export interface MapSizeOption {
@@ -36,6 +37,8 @@ export interface MapTypeOption {
   id: string;
   name: string;
   description: string;
+  water_pct: number;
+  forest_pct: number;
 }
 
 export interface ResourceCostView {
@@ -153,6 +156,7 @@ export interface UiData {
   historical: HistoricalCampaign | null;
   controls: ControlsUiData;
   teamColors: readonly string[];
+  bonusLabels: Record<string, string>;
 }
 
 export interface PlayerSlotSettings {

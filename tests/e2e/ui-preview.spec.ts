@@ -18,6 +18,7 @@ const SCREENS = [
 ] as const;
 
 const SHOT_DIR = path.join("test-results", "ui-preview");
+const REVIEW_VIEWPORT = { width: 1366, height: 1024 };
 
 interface HistoricalFixture {
   campaigns: Array<{
@@ -48,8 +49,9 @@ test.describe("UI preview kit", () => {
   for (const screen of SCREENS) {
     test(`renders ${screen} and captures a screenshot`, async ({ page }, testInfo) => {
       const sink = attachConsoleGuards(page);
+      await page.setViewportSize(REVIEW_VIEWPORT);
       await page.goto(`./ui-preview.html?screen=${screen}&era=medieval`);
-      await expect(page.locator("html")).toHaveAttribute("data-ui-preview", "ready", { timeout: 20_000 });
+      await page.waitForFunction(() => document.documentElement.dataset.uiPreview === "ready", null, { timeout: 30_000 });
       await expect(page.getByTestId("preview-stage")).toBeVisible();
       if (screen === "menu") await expect(page.getByTestId("screen-main-menu")).toBeVisible();
       if (screen === "lobby") await expect(page.getByTestId("screen-skirmish-lobby")).toBeVisible();
@@ -66,7 +68,30 @@ test.describe("UI preview kit", () => {
       if (screen === "defeat") await expect(page.getByTestId("theme-defeat")).toBeVisible();
       if (screen === "era") await expect(page.getByTestId("theme-era-banner")).toBeVisible();
       if (screen === "menu") {
-        await expect(page.getByTestId("menu-backdrop")).toHaveAttribute("data-painted", "true");
+        await expect(page.getByTestId("menu-backdrop")).toHaveAttribute("data-painted", "true", { timeout: 45_000 });
+        await expect(page.getByTestId("menu-backdrop")).toHaveAttribute("data-era", "medieval");
+        await expect(page.getByTestId("menu-title")).toBeVisible();
+        const renderer = await page.getByTestId("menu-backdrop").getAttribute("data-renderer");
+        expect(renderer === "webgl2" || renderer === "fallback").toBeTruthy();
+        if (renderer === "webgl2") {
+          const calls = Number(await page.getByTestId("menu-backdrop").getAttribute("data-draw-calls"));
+          expect(calls).toBeGreaterThan(0);
+          expect(calls).toBeLessThanOrEqual(120);
+        }
+      }
+      if (screen === "lobby") {
+        await expect(page.getByTestId("lobby-map-preview")).toBeVisible();
+        await expect(page.locator(".lm-crest").first()).toBeVisible();
+        await expect(page.getByTestId("lobby-civ-dossier")).toBeVisible();
+      }
+      if (screen === "campaign") {
+        await expect(page.getByTestId("campaign-world-map")).toBeVisible();
+        await expect(page.getByTestId("campaign-art-story_1")).toBeVisible();
+      }
+      if (screen === "hud") {
+        await expect(page.getByTestId("theme-hud-console")).toBeVisible();
+        await expect(page.getByTestId("theme-command-console")).toBeVisible();
+        await expect(page.getByTestId("theme-minimap-frame")).toBeVisible();
       }
 
       const project = testInfo.project.name;
@@ -89,8 +114,9 @@ test.describe("UI preview kit", () => {
 
   test("lobby option lists come from data files", async ({ page }) => {
     const sink = attachConsoleGuards(page);
+    await page.setViewportSize(REVIEW_VIEWPORT);
     await page.goto("./ui-preview.html?screen=lobby");
-    await expect(page.locator("html")).toHaveAttribute("data-ui-preview", "ready", { timeout: 20_000 });
+    await page.waitForFunction(() => document.documentElement.dataset.uiPreview === "ready", null, { timeout: 30_000 });
     await expect(page.getByTestId("lobby-pop")).toContainText("600");
     await expect(page.getByTestId("lobby-map-type")).toContainText("River Valley");
     await expect(page.getByTestId("lobby-civ-0")).toContainText("Valen Riverfolk");
@@ -101,8 +127,9 @@ test.describe("UI preview kit", () => {
 
   test("historical campaigns load from campaign_historical.json", async ({ page }) => {
     const sink = attachConsoleGuards(page);
+    await page.setViewportSize(REVIEW_VIEWPORT);
     await page.goto("./ui-preview.html?screen=campaign");
-    await expect(page.locator("html")).toHaveAttribute("data-ui-preview", "ready", { timeout: 20_000 });
+    await page.waitForFunction(() => document.documentElement.dataset.uiPreview === "ready", null, { timeout: 30_000 });
     const historical = await loadHistoricalFixture(page);
     const firstCampaign = historical.campaigns[0];
     const firstMission = firstCampaign?.missions[0];
@@ -114,6 +141,33 @@ test.describe("UI preview kit", () => {
     await page.getByTestId(`campaign-group-${firstCampaign.id}`).click();
     await expect(page.getByTestId(`campaign-mission-${firstMission.id}`)).toContainText(firstMission.name);
     await expect(page.getByTestId("campaign-start")).toBeEnabled();
+    assertNoBrowserErrors(sink);
+  });
+
+  test("menu diorama stays within the draw-call budget for every era", async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    const sink = attachConsoleGuards(page);
+    await page.setViewportSize(REVIEW_VIEWPORT);
+    const eras = ["ancient", "medieval", "gunpowder", "industrial", "modern", "future"] as const;
+    for (const era of eras) {
+      await page.goto(`./ui-preview.html?screen=menu&era=${era}`);
+      await page.waitForFunction(() => document.documentElement.dataset.uiPreview === "ready", null, { timeout: 30_000 });
+      const backdrop = page.getByTestId("menu-backdrop");
+      await expect(backdrop).toHaveAttribute("data-painted", "true", { timeout: 45_000 });
+      await expect(backdrop).toHaveAttribute("data-era", era);
+      const renderer = await backdrop.getAttribute("data-renderer");
+      expect(renderer === "webgl2" || renderer === "fallback").toBeTruthy();
+      if (renderer === "webgl2") {
+        const calls = Number(await backdrop.getAttribute("data-draw-calls"));
+        expect(calls).toBeGreaterThan(0);
+        expect(calls).toBeLessThanOrEqual(120);
+        await expect(backdrop).toHaveAttribute("data-budget", "ok");
+      }
+      await page.screenshot({
+        path: path.join(SHOT_DIR, `${testInfo.project.name}-menu-${era}.png`),
+        fullPage: false,
+      });
+    }
     assertNoBrowserErrors(sink);
   });
 });
