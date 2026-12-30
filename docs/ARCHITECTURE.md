@@ -113,6 +113,7 @@ Worker `ready` also sends map `tiles`, `occupied`, `elevation`, and aquifer node
 - `npm test` — Vitest: foundation, combat, economy, input, AI, render, Milestone 1 integration, 10-minute AI-vs-AI hash
 - `npm run test:e2e` — Playwright Chromium desktop + WebKit iPad: menu → skirmish, select, place, train. Headless Chromium FPS is logged every run; CI/SwiftShader only asserts a 10 FPS floor, while Vitest keeps the draw-call/triangle budgets.
 - `.github/workflows/ci-deploy.yml` — typecheck, unit tests, Playwright, Vite build; on `main`, deploy `dist/`
+- Non-draft pull requests labeled `automerge` are squash-merged after the `test` job succeeds, then Pages is deployed with `workflow_dispatch` because `GITHUB_TOKEN` merges do not trigger `push` workflows.
 
 ## Ownership reminder for later waves
 
