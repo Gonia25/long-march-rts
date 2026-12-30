@@ -29,14 +29,14 @@ interface KitSpec {
 const BASE = `${import.meta.env.BASE_URL}assets/age1/units/`;
 
 const SPECS: readonly KitSpec[] = [
-  { visualId: "civilian", url: "civilian_m.glb", height: 1.22, tool: "axe", fur: 0x8a6240, hide: 0xb08958 },
-  { visualId: "civilian_f", url: "civilian_f.glb", height: 1.16, tool: "basket", fur: 0x9a7048, hide: 0xb89260 },
+  { visualId: "civilian", url: "civilian_m.glb", height: 1.32, tool: "axe", fur: 0x7a5434, hide: 0xc4a06a },
+  { visualId: "civilian_f", url: "civilian_f.glb", height: 1.26, tool: "basket", fur: 0x8a623c, hide: 0xc8a872 },
   { visualId: "clubman", url: "warrior_m.glb", height: 1.28, tool: "club", fur: 0x5a3a28, hide: 0x6a4030, scaleBoost: 1.04 },
   { visualId: "rock_slinger", url: "civilian_m.glb", height: 1.2, tool: "basket", fur: 0x6d7c68, hide: 0x8a7050 },
   { visualId: "trail_scout", url: "warrior_m.glb", height: 1.24, tool: "spear", fur: 0x3f5a3a, hide: 0x5a4a32 },
   { visualId: "hearth_shaman", url: "civilian_f.glb", height: 1.26, tool: "staff", fur: 0xa34b32, hide: 0xc4a574 },
   { visualId: "hero_a1", url: "warrior_m.glb", height: 1.42, tool: "club", fur: 0x6a4030, hide: 0x8a3030, scaleBoost: 1.08 },
-  { visualId: "deer", url: "deer.glb", height: 1.18, animal: true, fur: 0xa07848, hide: 0xc4b090 },
+  { visualId: "deer", url: "deer.glb", height: 1.28, animal: true, fur: 0xa07848, hide: 0xd8c4a0 },
   { visualId: "boar", url: "boar.glb", height: 0.82, animal: true, fur: 0x5a4030, hide: 0x6a5040 },
   { visualId: "wolf", url: "wolf.glb", height: 0.88, animal: true, fur: 0x6a6a62, hide: 0x8a8a80 },
 ];

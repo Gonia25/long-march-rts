@@ -173,28 +173,6 @@ async function loadGeometry(loader: GLTFLoader, fileName: string, pine: boolean,
   return normalizeTree(extractGeometry(gltf.scene, pine), height);
 }
 
-function canopyBlob(radius: number, x: number, y: number, z: number, color: THREE.Color): THREE.BufferGeometry {
-  return paintGeometry(new THREE.SphereGeometry(radius, 7, 5).translate(x, y, z), color);
-}
-
-function withLayeredCanopy(tree: THREE.BufferGeometry, pine: boolean): THREE.BufferGeometry {
-  tree.computeBoundingBox();
-  const box = tree.boundingBox;
-  const top = box?.max.y ?? 2.4;
-  const mid = top * 0.62;
-  const leaf = pine ? PINE : LEAF;
-  const dark = pine ? PINE_DARK : LEAF_DARK;
-  const lit = pine ? new THREE.Color(0x5aa050) : new THREE.Color(0x86c85a);
-  return merge([
-    tree,
-    canopyBlob(pine ? 0.42 : 0.62, 0.08, mid, 0.04, leaf),
-    canopyBlob(pine ? 0.34 : 0.5, -0.28, mid + 0.18, -0.12, dark),
-    canopyBlob(pine ? 0.3 : 0.46, 0.26, mid + 0.28, -0.08, lit),
-    canopyBlob(pine ? 0.24 : 0.38, -0.06, top * 0.86, 0.1, leaf),
-    canopyBlob(pine ? 0.18 : 0.28, 0.12, top * 0.96, -0.04, lit),
-  ]);
-}
-
 export async function loadLeafyTreeKit(): Promise<FoliageKit> {
   try {
     const loader = new GLTFLoader();
@@ -204,12 +182,11 @@ export async function loadLeafyTreeKit(): Promise<FoliageKit> {
     } catch {
       close = await loadPipelineGeometry("tree_oak", "close", 2.7, 0x3f7a30);
     }
-    close = withLayeredCanopy(close, false);
     const combat = await simplifyCombat(close, 0.28);
     return { close, combat, strategic: billboard(1.95, 2.75, 0x3f7a30) };
   } catch {
     try {
-      const close = withLayeredCanopy(await loadPipelineGeometry("tree_oak", "close", 2.7, 0x3f7a30), false);
+      const close = await loadPipelineGeometry("tree_oak", "close", 2.7, 0x3f7a30);
       return { close, combat: close.clone(), strategic: billboard(1.95, 2.75, 0x3f7a30) };
     } catch {
       return buildLeafyTreeKit();
@@ -226,12 +203,11 @@ export async function loadPineTreeKit(): Promise<FoliageKit> {
     } catch {
       close = await loadPipelineGeometry("tree_conifer_quaternius", "close", 3.05, 0x2f6234);
     }
-    close = withLayeredCanopy(close, true);
     const combat = await simplifyCombat(close, 0.26);
     return { close, combat, strategic: billboard(1.55, 3.05, 0x244e2c) };
   } catch {
     try {
-      const close = withLayeredCanopy(await loadPipelineGeometry("tree_pine", "close", 3.05, 0x2f6234), true);
+      const close = await loadPipelineGeometry("tree_pine", "close", 3.05, 0x2f6234);
       return { close, combat: close.clone(), strategic: billboard(1.55, 3.05, 0x244e2c) };
     } catch {
       return buildPineTreeKit();

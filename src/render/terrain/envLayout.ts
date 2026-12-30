@@ -191,7 +191,7 @@ export function buildAge1EnvironmentLayout(
         const scale = 0.9 + h2 * 0.3;
         if (h2 > 0.5) push(pineTrees, MAX_PINES, { x: px, z: pz, yaw, scale, kind: 1 });
         else push(leafyTrees, MAX_TREES, { x: px, z: pz, yaw, scale, kind: 0 });
-      } else if (nearBuilding(buildings, x, y, 9) && !nearBuilding(buildings, x, y, 4) && h > 0.62) {
+      } else if (nearBuilding(buildings, x, y, 11) && !nearBuilding(buildings, x, y, 6) && h > 0.62) {
         const scale = 1.05 + h2 * 0.4;
         if (h2 > 0.55) push(pineTrees, MAX_PINES, { x: px, z: pz, yaw, scale, kind: 1 });
         else push(leafyTrees, MAX_TREES, { x: px, z: pz, yaw, scale, kind: 0 });

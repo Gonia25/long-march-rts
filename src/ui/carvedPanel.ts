@@ -103,12 +103,14 @@ export const CARVED_PANEL_CSS = `
 .lm-cmd button {
   width: 52px;
   height: 52px;
-  border: 2px solid #c4a46a;
-  border-radius: 6px;
+  border: 2px solid #e0c48a;
+  border-radius: 7px;
   background:
-    linear-gradient(180deg, #6a4528, #2a1c12);
-  box-shadow: inset 0 1px 0 rgba(232,210,160,0.28), 0 2px 0 #1a120c;
+    radial-gradient(80% 70% at 30% 20%, rgba(232,210,160,0.22), transparent 55%),
+    linear-gradient(180deg, #7a5230, #2a1c12);
+  box-shadow: inset 0 1px 0 rgba(232,210,160,0.35), 0 2px 0 #1a120c;
 }
+.lm-cmd button svg { width: 34px; height: 34px; }
 .lm-cmd button:hover { filter: brightness(1.08); }
 .lm-cmd button[data-active="true"] { outline: 2px solid #f0d78c; }
 .lm-phone .lm-portrait { width: 72px; }

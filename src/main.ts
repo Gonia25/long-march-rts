@@ -718,7 +718,7 @@ async function boot(): Promise<void> {
         Math.max(1, Math.floor(canvas.clientHeight * renderScale)),
       );
       renderer.cameraController.jumpToWorld(homeX + 1.2, homeY + 2.4);
-      renderer.cameraController.setZoomTiles(34);
+      renderer.cameraController.setZoomTiles(30);
       return;
     }
     if (message["type"] === "error") {

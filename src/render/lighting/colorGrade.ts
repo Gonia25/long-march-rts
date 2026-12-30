@@ -52,9 +52,9 @@ export class ColorGrade {
     this.material = new THREE.ShaderMaterial({
       uniforms: {
         tDiffuse: { value: this.target.texture },
-        uWarm: { value: 0.14 },
-        uContrast: { value: 1.02 },
-        uVignette: { value: 0.03 },
+        uWarm: { value: 0.1 },
+        uContrast: { value: 1.08 },
+        uVignette: { value: 0.02 },
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
