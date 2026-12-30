@@ -30,6 +30,11 @@ export {
 export { createGraphicRimOutlineMaterial, createStealthTranslucentMaterial } from "./shaders";
 export { TEAM_COLORS_HEX, STEALTH_ALPHA, TEAM_COLOR_COUNT } from "./teamColors";
 export { buildUnitMesh, buildBuildingMesh, buildResourceMesh, teamMaskCoverage } from "./meshes";
+export {
+  buildAge1BuildingKit,
+  createAge1BuildingMaterial,
+  AGE1_BUILDING_IDS,
+} from "./age1/index";
 export { registerEra2Archetypes } from "./era2/index";
 export { registerEra34Archetypes } from "./era3_4/index";
 export { registerEra56Archetypes, createArchetypeRegistry } from "./era5_6/index";
