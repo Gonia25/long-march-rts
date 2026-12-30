@@ -29,6 +29,7 @@ export const AGE1_BUILDING_IDS = [
   "war_camp",
   "sling_grounds",
   "cartwright_pit",
+  "palisade_wall",
 ] as const;
 
 export const AGE1_HEARTH_SKIN_IDS = ["stone_wall", "wall_gate", "watchtower"] as const;
@@ -324,6 +325,7 @@ function buildComplete(id: string, footprintW: number, footprintH: number, detai
         { geometry: box(0.18, 0.28, 0.03, w * 0.32, 0.78, d * 0.22), tile: T.Banner, team: true },
       ];
     case "stone_wall":
+    case "palisade_wall":
       return palisadeSegment(detail, Math.max(w, 0.92), Math.max(d, 0.7));
     case "wall_gate": {
       const parts = palisadeSegment(detail, w, Math.max(d, 0.7));
@@ -426,7 +428,9 @@ function buildScaffold(footprintW: number, footprintH: number, detail: Age1Detai
 function impostorSize(id: string, footprintW: number, footprintH: number): { w: number; h: number; tile: T } {
   if (id === "home_base") return { w: footprintW * 0.95, h: 3.1, tile: T.Thatch };
   if (id === "watchtower") return { w: footprintW * 0.8, h: 3.0, tile: T.Timber };
-  if (id === "stone_wall" || id === "wall_gate") return { w: Math.max(footprintW, footprintH, 1) * 0.95, h: 1.3, tile: T.Timber };
+  if (id === "stone_wall" || id === "wall_gate" || id === "palisade_wall") {
+    return { w: Math.max(footprintW, footprintH, 1) * 0.95, h: 1.3, tile: T.Timber };
+  }
   if (id === "farm_plot") return { w: Math.max(footprintW, footprintH) * 0.95, h: 0.45, tile: T.Grain };
   return { w: Math.max(footprintW, footprintH, 1.2) * 0.9, h: 1.8, tile: T.Thatch };
 }
