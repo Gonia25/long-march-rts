@@ -2,52 +2,33 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="LONG MARCH" />
     <meta name="theme-color" content="#1b1612" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <title>LONG MARCH</title>
     <style>
       :root {
         color-scheme: dark;
         --bg: #1b1612;
-        --panel: #2a221c;
         --ink: #f3e6d4;
-        --muted: #c4b19a;
-        --accent: #d4a054;
       }
       * { box-sizing: border-box; }
       html, body {
         margin: 0;
-        min-height: 100%;
-        background: radial-gradient(circle at top, #3a2c22, var(--bg) 55%);
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg);
         color: var(--ink);
         font-family: "Palatino Linotype", Palatino, "Times New Roman", serif;
       }
-      #app {
-        max-width: 42rem;
-        margin: 0 auto;
-        padding: 2.5rem 1.25rem 3rem;
-      }
-      h1 {
-        margin: 0 0 0.4rem;
-        letter-spacing: 0.18em;
-        font-size: clamp(2rem, 6vw, 3.2rem);
-        color: var(--accent);
-      }
-      .subtitle { color: var(--muted); margin-top: 0; }
-      dl {
-        display: grid;
-        grid-template-columns: 1fr auto;
-        gap: 0.45rem 1.25rem;
-        background: var(--panel);
-        border: 1px solid #4a3b2e;
-        border-radius: 12px;
-        padding: 1rem 1.15rem;
-      }
-      dt { color: var(--muted); }
-      dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 700; }
-      [data-testid="boot-ready"] { color: #9dcc8a; }
-      [data-testid="boot-error"] { white-space: pre-wrap; color: #f0a0a0; }
+      #app { position: relative; width: 100%; height: 100%; }
+      [data-testid="boot-error"] { white-space: pre-wrap; color: #f0a0a0; padding: 1rem; }
     </style>
   </head>
   <body>
