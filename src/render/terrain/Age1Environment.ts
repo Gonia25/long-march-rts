@@ -23,7 +23,7 @@ import {
   type EnvLod,
   type FoliageKit,
 } from "./foliage";
-import { loadLeafyTreeKit, loadPineTreeKit, loadStumpKit, buildStumpKit } from "./gltfFoliage";
+import { loadLeafyTreeKit, loadOakTreeKit, loadPineTreeKit, loadStumpKit, buildStumpKit } from "./gltfFoliage";
 import { buildSplatMaps } from "./splatMap";
 import { bindSplatTextures, createTerrainMaterial, type TerrainMaterialHandles } from "./terrainMaterial";
 import { disposeTextureSet, loadTerrainTextures, makeDataTexture, type TerrainTextureSet } from "./textures";
@@ -34,7 +34,7 @@ interface ScatterBatch {
   kit: FoliageKit;
   mesh: THREE.InstancedMesh;
   material: THREE.MeshLambertMaterial;
-  itemsKey: "leafyTrees" | "pineTrees" | "rocks" | "ferns" | "grassClumps" | "reeds" | "stumps";
+  itemsKey: "leafyTrees" | "oakTrees" | "pineTrees" | "rocks" | "ferns" | "grassClumps" | "reeds" | "stumps";
   castShadow: boolean;
 }
 
@@ -64,6 +64,7 @@ export class Age1Environment {
   private depleted: DepletedWoodSite[] = [];
   private batches: ScatterBatch[] = [];
   private leafyKit: FoliageKit = buildLeafyTreeKit();
+  private oakKit: FoliageKit = buildLeafyTreeKit();
   private pineKit: FoliageKit = buildPineTreeKit();
   private stumpKit: FoliageKit = buildStumpKit();
   private readonly dummy = new THREE.Object3D();
@@ -188,14 +189,16 @@ export class Age1Environment {
   }
 
   private async load(): Promise<void> {
-    const [textures, leafy, pine, stump] = await Promise.all([
+    const [textures, leafy, oak, pine, stump] = await Promise.all([
       loadTerrainTextures(),
       this.quality === "low" ? Promise.resolve(buildLeafyTreeKit()) : loadLeafyTreeKit(),
+      this.quality === "low" ? Promise.resolve(buildLeafyTreeKit()) : loadOakTreeKit(),
       this.quality === "low" ? Promise.resolve(buildPineTreeKit()) : loadPineTreeKit(),
       this.quality === "low" ? Promise.resolve(buildStumpKit()) : loadStumpKit(),
     ]);
     this.textures = textures;
     this.leafyKit = leafy;
+    this.oakKit = oak;
     this.pineKit = pine;
     this.stumpKit = stump;
     this.loaded = true;
@@ -299,6 +302,7 @@ export class Age1Environment {
     const reedAlpha = typeof document !== "undefined" ? createLeafCardTexture("reed") : undefined;
     const wind = this.quality === "low" ? 0 : 1;
     add(this.leafyKit, "leafyTrees", 0.055 * wind, undefined, true);
+    add(this.oakKit, "oakTrees", 0.05 * wind, undefined, true);
     add(this.pineKit, "pineTrees", 0.035 * wind, undefined, true);
     add(buildRockKit(), "rocks", 0, this.textures.rockMeshDiff, true);
     add(buildFernKit(), "ferns", 0.08 * wind, undefined, false, fernAlpha);
