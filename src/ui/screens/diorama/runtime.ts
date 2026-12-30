@@ -57,12 +57,12 @@ void main() {
   float fres = pow(1.0 - max(dot(view, n), 0.0), 2.8);
   float wave = sin(vWorld.x * 1.5 + uTime * 1.2) * 0.5 + sin(vWorld.z * 2.2 - uTime) * 0.5;
   float ripple = sin(vWorld.x * 5.4 - uTime * 2.4) * sin(vWorld.z * 4.6 + uTime * 1.8);
-  float spec = pow(max(dot(reflect(-sunDir, n), view), 0.0), 42.0);
+  float spec = pow(max(dot(reflect(-sunDir, n), view), 0.0), 36.0);
   float shore = abs(vUv.y - 0.5);
-  float foam = smoothstep(0.34, 0.49, shore);
-  float edge = smoothstep(0.5, 0.38, shore);
-  vec3 deep = uColor * 0.48;
-  vec3 lit = uColor * 1.35 + vec3(0.03, 0.08, 0.07);
+  float foam = smoothstep(0.32, 0.49, shore);
+  float edge = smoothstep(0.5, 0.36, shore);
+  vec3 deep = uColor * 0.62;
+  vec3 lit = uColor * 1.55 + vec3(0.04, 0.1, 0.08);
   vec3 col = mix(deep, lit, wave * 0.5 + 0.5);
   col += ripple * 0.05;
   col = mix(col, mix(uColor, uHorizon, 0.35), fres * 0.38);
@@ -251,9 +251,9 @@ export function createDioramaRuntime(canvas: HTMLCanvasElement, initial: ThemeEr
   const mMatFar = new THREE.MeshStandardMaterial({ color: 0xe8eef4, map: rockTexture(9), vertexColors: true, roughness: 0.94, metalness: 0.02 });
   const mMatFoot = new THREE.MeshStandardMaterial({ color: 0xffffff, map: rockTexture(4), vertexColors: true, roughness: 0.9, metalness: 0.03 });
   const mountains = new THREE.Group();
-  mountains.add(makeMountainRange(mMatFar, -46, 4, 13.2, 22, 0xc8d0d8, 0.06));
-  mountains.add(makeMountainRange(mMat, -32, 12, 8.4, 18, 0x8a9484, 0.34));
-  mountains.add(makeMountainRange(mMatFoot, -24, 21, 2.4, 12, 0x6a7848, 0.86));
+  mountains.add(makeMountainRange(mMatFar, -48, 4, 15.4, 24, 0xb8c4d0, 0.08));
+  mountains.add(makeMountainRange(mMat, -33, 12, 10.2, 18, 0x7e8a78, 0.28));
+  mountains.add(makeMountainRange(mMatFoot, -24, 21, 3.1, 12, 0x6a7848, 0.82));
   scene.add(mountains);
 
   const shafts = new THREE.Group();
@@ -528,11 +528,7 @@ export function createDioramaRuntime(canvas: HTMLCanvasElement, initial: ThemeEr
         drawFrame(performance.now());
         if (!reduced) raf = requestAnimationFrame(loop);
       };
-      if (typeof renderer.compileAsync === "function") {
-        void renderer.compileAsync(scene, camera).then(kick).catch(kick);
-      } else {
-        kick();
-      }
+      kick();
       window.addEventListener("resize", resize);
       document.addEventListener("visibilitychange", onVis);
       if (typeof IntersectionObserver !== "undefined") {
@@ -633,15 +629,15 @@ function makeMountainRange(
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const localZ = pos.getZ(i);
-    const ridge = ridged(x * 0.028 + seed, seed * 0.27);
-    const mass = fbm2(x * 0.014 + seed, localZ * 0.03 + seed, 4);
-    const detail = fbm2(x * 0.04, localZ * 0.05 + seed, 2);
-    const envelope = Math.pow(Math.max(0, 1 - Math.abs(localZ) / (depth * 0.5)), 1.35);
-    const peakA = Math.exp(-Math.pow((x + 28 - seed) / 16, 2));
-    const peakB = Math.exp(-Math.pow((x - 6 - seed * 0.4) / 13, 2));
-    const peakC = Math.exp(-Math.pow((x - 34 + seed * 0.2) / 18, 2));
-    const peak = Math.max(ridge * 0.72, peakA * 0.95, peakB, peakC * 0.82);
-    const y = (0.08 + peak * 0.92) * (0.55 + mass * 0.45) * height * envelope + detail * height * 0.035 * envelope - 0.35;
+    const ridge = ridged(x * 0.034 + seed, seed * 0.27);
+    const mass = fbm2(x * 0.016 + seed, localZ * 0.034 + seed, 4);
+    const detail = fbm2(x * 0.05, localZ * 0.06 + seed, 3);
+    const envelope = Math.pow(Math.max(0, 1 - Math.abs(localZ) / (depth * 0.5)), 1.18);
+    const peakA = Math.exp(-Math.pow((x + 26 - seed) / 11, 2));
+    const peakB = Math.exp(-Math.pow((x - 4 - seed * 0.4) / 9, 2));
+    const peakC = Math.exp(-Math.pow((x - 32 + seed * 0.2) / 12, 2));
+    const peak = Math.min(1, ridge * 0.55 + Math.max(peakA, peakB, peakC) * 0.7);
+    const y = (0.04 + Math.pow(peak, 1.15) * 0.96) * (0.5 + mass * 0.5) * height * envelope + detail * height * 0.05 * envelope - 0.28;
     pos.setY(i, y);
   }
   geo.computeVertexNormals();

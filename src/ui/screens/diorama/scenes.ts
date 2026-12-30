@@ -369,7 +369,9 @@ function boat(parent: THREE.Object3D, z: number, movers: Array<(t: number) => vo
   addMesh(g, box, woodMat(0x8a5a30), 0, 0.34, 0, 1.9, 0.1, 0.55);
   if (sail) {
     addMesh(g, cyl, woodMat(0x8a6238), 0, 1.35, 0, 0.07, 2.2, 0.07);
-    addMesh(g, plane, standard(0xffffff, { map: sailTexture(), side: THREE.DoubleSide, roughness: 0.7 }), 0.48, 1.4, 0, 0.95, 1.5, 1);
+    const sail = addMesh(g, plane, standard(0xf4ead4, { map: sailTexture(), side: THREE.DoubleSide, roughness: 0.7 }), 0.06, 1.42, 0, 1.22, 1.62, 1);
+    sail.rotation.y = Math.PI / 2;
+    sail.rotation.z = 0.06;
   }
   parent.add(g);
   movers.push((t) => {
@@ -389,8 +391,8 @@ function trees(parent: THREE.Object3D, count: number, seed: number, pine = true)
     if (z > 1.6 && z < 5.4) continue;
     if (x > -1 && x < 8 && z > -5 && z < 1.5) continue;
     const near = z > 6 ? 0.72 : 1;
-    const h = (2.35 + hash01(seed + i) * 1.85) * near;
-    const wide = (1.28 + hash01(i + 2) * 0.62) * near;
+    const h = (2.85 + hash01(seed + i) * 2.05) * near;
+    const wide = (1.42 + hash01(i + 2) * 0.7) * near;
     placed.push({ x, y: 0, z, sx: wide, sy: h / 2.05, sz: wide, ry: hash01(seed + i) * Math.PI * 2 });
     shadows.push({ x, y: 0.03, z, sx: wide * 1.45, sz: wide * 1.45 });
   }
@@ -529,8 +531,10 @@ function castleKeep(parent: THREE.Object3D, x: number, z: number, roof: number):
     [x + 2.55, z - 1.55],
   ];
   for (const [tx, tz] of towers) {
-    addMesh(parent, cyl, stone, tx, 2.85, tz, 1.35, 5.7, 1.35);
-    addMesh(parent, cone, standard(roof, { map: slateTexture(), roughness: 0.62 }), tx, 6.2, tz, 1.78, 1.7, 1.78);
+    addMesh(parent, cyl, stone, tx, 2.95, tz, 1.42, 5.9, 1.42);
+    addMesh(parent, cyl, stone, tx, 5.95, tz, 1.62, 0.28, 1.62);
+    addMesh(parent, cone, standard(roof, { map: slateTexture(), roughness: 0.58 }), tx, 6.72, tz, 1.55, 2.15, 1.55);
+    merlonsAlong(parent, tx - 0.55, tz + 0.72, 3, 6.18, "x", stone);
   }
   merlonsAlong(parent, x - 1.9, z + 1.95, 8, 4.85, "x", stone);
   merlonsAlong(parent, x - 1.9, z - 1.95, 8, 4.85, "x", stone);

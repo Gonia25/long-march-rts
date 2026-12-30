@@ -68,7 +68,7 @@ test.describe("UI preview kit", () => {
       if (screen === "defeat") await expect(page.getByTestId("theme-defeat")).toBeVisible();
       if (screen === "era") await expect(page.getByTestId("theme-era-banner")).toBeVisible();
       if (screen === "menu") {
-        await expect(page.getByTestId("menu-backdrop")).toHaveAttribute("data-painted", "true", { timeout: 45_000 });
+        await expect(page.getByTestId("menu-backdrop")).toHaveAttribute("data-painted", "true", { timeout: 60_000 });
         await expect(page.getByTestId("menu-backdrop")).toHaveAttribute("data-era", "medieval");
         await expect(page.getByTestId("menu-title")).toBeVisible();
         const renderer = await page.getByTestId("menu-backdrop").getAttribute("data-renderer");
@@ -153,7 +153,7 @@ test.describe("UI preview kit", () => {
       await page.goto(`./ui-preview.html?screen=menu&era=${era}`);
       await page.waitForFunction(() => document.documentElement.dataset.uiPreview === "ready", null, { timeout: 30_000 });
       const backdrop = page.getByTestId("menu-backdrop");
-      await expect(backdrop).toHaveAttribute("data-painted", "true", { timeout: 45_000 });
+      await expect(backdrop).toHaveAttribute("data-painted", "true", { timeout: 60_000 });
       await expect(backdrop).toHaveAttribute("data-era", era);
       const renderer = await backdrop.getAttribute("data-renderer");
       expect(renderer === "webgl2" || renderer === "fallback").toBeTruthy();

@@ -677,8 +677,8 @@ export const THEME_CSS = `
 .lm-fields { gap: 0.32rem; }
 .lm-field select { min-height: 40px; }
 .lm-slot {
-  display: grid;
-  grid-template-columns: 4.3rem minmax(5.2rem, 0.7fr) minmax(8.4rem, 1.5fr) minmax(4.4rem, 0.65fr) minmax(7.6rem, 1.05fr) minmax(7.2rem, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 0.45rem;
   align-items: center;
   padding: 0.58rem 0.55rem;
@@ -745,6 +745,8 @@ export const THEME_CSS = `
   box-shadow: inset 0 0 0 1px rgba(255,255,255,0.28), 0 2px 4px rgba(0,0,0,0.4);
   background-image: linear-gradient(90deg, rgba(255,255,255,0.22), transparent 40%, rgba(0,0,0,0.18));
 }
+.lm-slot select { flex: 1 1 7.2rem; width: auto; min-width: 6.4rem; }
+.lm-slot input[type="range"] { flex: 1 1 6rem; min-width: 5.5rem; }
 .lm-theme select,
 .lm-slot select,
 .lm-field select {
