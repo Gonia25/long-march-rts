@@ -82,6 +82,50 @@
       }
     ]
   },
+  "story_campaign_heroes": [
+    {
+      "id": "story_hero_korr",
+      "name": "Korr the Flint-Breaker",
+      "age": 1,
+      "campaign_only": true,
+      "note": "Original Iron River story hero. Not the Age 1 skirmish Warrior Hero."
+    },
+    {
+      "id": "story_hero_thalassa",
+      "name": "Thalassa the Phalanx-Cleaver",
+      "age": 4,
+      "campaign_only": true,
+      "note": "Original Iron River story hero. Not the Age 4 skirmish Warrior Hero."
+    },
+    {
+      "id": "story_hero_vane",
+      "name": "Captain Vane of the Broadside",
+      "age": 7,
+      "campaign_only": true,
+      "note": "Original Iron River story hero. Not the Age 7 skirmish Warrior Hero."
+    },
+    {
+      "id": "story_hero_vance",
+      "name": "Colonel Vance 'Iron Wedge'",
+      "age": 11,
+      "campaign_only": true,
+      "note": "Original Iron River story hero. Not the Age 11 skirmish Warrior Hero."
+    },
+    {
+      "id": "story_hero_valkyrie",
+      "name": "Valkyrie-09",
+      "age": 14,
+      "campaign_only": true,
+      "note": "Original Iron River story hero. Not the Age 14 skirmish Warrior Hero."
+    },
+    {
+      "id": "story_hero_aethel",
+      "name": "Aethel, the Singularity Blade",
+      "age": 18,
+      "campaign_only": true,
+      "note": "Original Iron River story hero. Not the Age 18 skirmish Warrior Hero."
+    }
+  ],
   "scenario_editor": {
     "milestone": "Wave 4 (Late Milestone)",
     "features": [
