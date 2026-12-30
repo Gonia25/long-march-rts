@@ -29,8 +29,8 @@ interface KitSpec {
 const BASE = `${import.meta.env.BASE_URL}assets/age1/units/`;
 
 const SPECS: readonly KitSpec[] = [
-  { visualId: "civilian", url: "civilian_m.glb", height: 2.05, tool: "axe", fur: 0x6a4a30, hide: 0x8a5a38 },
-  { visualId: "civilian_f", url: "civilian_f.glb", height: 1.95, tool: "basket", fur: 0x7a5a3c, hide: 0x8a6240 },
+  { visualId: "civilian", url: "civilian_m.glb", height: 2.05, tool: "axe", fur: 0x8a6240, hide: 0xb08958 },
+  { visualId: "civilian_f", url: "civilian_f.glb", height: 1.95, tool: "basket", fur: 0x9a7048, hide: 0xb89260 },
   { visualId: "clubman", url: "warrior_m.glb", height: 2.15, tool: "club", fur: 0x5a3a28, hide: 0x6a4030, scaleBoost: 1.06 },
   { visualId: "rock_slinger", url: "civilian_m.glb", height: 2.0, tool: "basket", fur: 0x6d7c68, hide: 0x8a7050 },
   { visualId: "trail_scout", url: "warrior_m.glb", height: 2.08, tool: "spear", fur: 0x3f5a3a, hide: 0x5a4a32 },
@@ -90,7 +90,7 @@ function restyleMesh(mesh: THREE.Mesh, spec: KitSpec): void {
     color = hide;
   } else if (name.includes("shirt") || name.includes("texture") || name.length === 0) {
     color = fur;
-    team = name.includes("shirt") ? 1 : 0;
+    team = 0;
   }
   const pos = geo.getAttribute("position");
   geo.computeBoundingBox();
@@ -107,10 +107,10 @@ function restyleMesh(mesh: THREE.Mesh, spec: KitSpec): void {
       else if (yn < 0.38) c = hide;
       else {
         c = fur;
-        mask = yn > 0.48 && yn < 0.7 ? 1 : 0;
+        mask = yn > 0.5 && yn < 0.6 ? 1 : 0;
       }
     }
-    if (spec.animal !== true && name.includes("shirt")) mask = 1;
+    if (spec.animal !== true && name.includes("shirt") && yn > 0.5 && yn < 0.62) mask = 1;
     colors[i * 3] = c.r;
     colors[i * 3 + 1] = c.g;
     colors[i * 3 + 2] = c.b;
@@ -183,7 +183,7 @@ async function attachTool(root: THREE.Object3D, spec: KitSpec): Promise<void> {
 
 function addTeamCloth(root: THREE.Object3D, spec: KitSpec): void {
   if (spec.animal === true) return;
-  const sash = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.12, 0.28), new THREE.MeshLambertMaterial({ vertexColors: true }));
+  const sash = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.22), new THREE.MeshLambertMaterial({ vertexColors: true }));
   paintSolid(sash.geometry, 0xffffff, true);
   sash.position.set(0, spec.height * 0.52, 0.16);
   root.add(sash);

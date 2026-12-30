@@ -473,7 +473,7 @@ export class Age1UnitLayer {
     this.dummy.position.set(pose.x, 0, pose.z);
     const impostor = this.impostors();
     this.dummy.rotation.set(0, impostor ? THREE.MathUtils.degToRad(this.yawDeg) : pose.facingRad, 0);
-    const scale = unitId === "spiked_ram_cart" ? 1.05 : this.gltfReady ? 1.38 : 1.28;
+    const scale = unitId === "spiked_ram_cart" ? 1.12 : this.gltfReady ? 1.55 : 1.35;
     this.dummy.scale.set(scale, scale, scale);
     this.dummy.updateMatrix();
     const mesh = impostor ? (stealthed ? batch.impostorStealth : batch.impostorOpaque) : stealthed ? batch.stealth : batch.opaque;
