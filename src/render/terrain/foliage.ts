@@ -1,0 +1,311 @@
+/**
+ * Procedural Age 1 trees, rocks, ferns, grass, and reeds.
+ * Original geometry; bark/rock albedo maps are CC0 (see docs/ASSETS_LICENSE.md).
+ */
+
+import * as THREE from "three";
+import type { ScatterInstance } from "./types";
+
+export type EnvLod = "close" | "combat" | "strategic";
+
+export interface FoliageKit {
+  close: THREE.BufferGeometry;
+  combat: THREE.BufferGeometry;
+  strategic: THREE.BufferGeometry;
+}
+
+function paint(geometry: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
+  const geo = geometry.index !== null ? geometry.toNonIndexed() : geometry;
+  const count = geo.getAttribute("position").count;
+  const colors = new Float32Array(count * 3);
+  const c = new THREE.Color(color);
+  for (let i = 0; i < count; i++) {
+    colors[i * 3] = c.r;
+    colors[i * 3 + 1] = c.g;
+    colors[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  if (geo.getAttribute("normal") === undefined) geo.computeVertexNormals();
+  if (geo.getAttribute("uv") === undefined) {
+    geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+  }
+  return geo;
+}
+
+function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  let vertexCount = 0;
+  for (const geo of parts) vertexCount += geo.getAttribute("position").count;
+  const positions = new Float32Array(vertexCount * 3);
+  const normals = new Float32Array(vertexCount * 3);
+  const colors = new Float32Array(vertexCount * 3);
+  const uvs = new Float32Array(vertexCount * 2);
+  let offset = 0;
+  for (const geo of parts) {
+    const pos = geo.getAttribute("position");
+    const nrm = geo.getAttribute("normal");
+    const col = geo.getAttribute("color");
+    const uv = geo.getAttribute("uv");
+    for (let i = 0; i < pos.count; i++) {
+      const v = offset + i;
+      positions[v * 3] = pos.getX(i);
+      positions[v * 3 + 1] = pos.getY(i);
+      positions[v * 3 + 2] = pos.getZ(i);
+      normals[v * 3] = nrm.getX(i);
+      normals[v * 3 + 1] = nrm.getY(i);
+      normals[v * 3 + 2] = nrm.getZ(i);
+      colors[v * 3] = col.getX(i);
+      colors[v * 3 + 1] = col.getY(i);
+      colors[v * 3 + 2] = col.getZ(i);
+      uvs[v * 2] = uv.getX(i);
+      uvs[v * 2 + 1] = uv.getY(i);
+    }
+    offset += pos.count;
+    geo.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+  merged.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  merged.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+function cyl(rt: number, rb: number, h: number, x: number, y: number, z: number, seg: number): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(rt, rb, h, seg);
+  g.translate(x, y, z);
+  return g;
+}
+
+function cone(r: number, h: number, x: number, y: number, z: number, seg: number): THREE.BufferGeometry {
+  const g = new THREE.ConeGeometry(r, h, seg);
+  g.translate(x, y, z);
+  return g;
+}
+
+function sphere(r: number, x: number, y: number, z: number, seg: number): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(r, seg, Math.max(4, seg - 2));
+  g.translate(x, y, z);
+  return g;
+}
+
+function billboard(width: number, height: number, color: number): THREE.BufferGeometry {
+  const g = new THREE.PlaneGeometry(width, height);
+  g.translate(0, height * 0.5, 0);
+  return paint(g, color);
+}
+
+export function buildLeafyTreeKit(): FoliageKit {
+  const close = merge([
+    paint(cyl(0.08, 0.13, 0.85, 0, 0.42, 0, 7), 0x6b4a2c),
+    paint(sphere(0.62, 0, 1.15, 0, 8), 0x4f8f38),
+    paint(sphere(0.48, 0.28, 1.28, 0.1, 7), 0x63a344),
+    paint(sphere(0.42, -0.26, 1.22, -0.12, 7), 0x3f7c30),
+    paint(sphere(0.34, 0.05, 1.52, -0.08, 6), 0x74b04c),
+  ]);
+  const combat = merge([
+    paint(cyl(0.09, 0.13, 0.8, 0, 0.4, 0, 5), 0x6b4a2c),
+    paint(sphere(0.7, 0, 1.2, 0, 6), 0x4f8f38),
+    paint(sphere(0.42, 0.22, 1.38, 0.08, 5), 0x63a344),
+  ]);
+  return { close, combat, strategic: billboard(1.5, 2.1, 0x4f8f38) };
+}
+
+export function buildPineTreeKit(): FoliageKit {
+  const close = merge([
+    paint(cyl(0.07, 0.11, 0.7, 0, 0.35, 0, 6), 0x5a3a24),
+    paint(cone(0.62, 0.85, 0, 0.95, 0, 7), 0x2b5a32),
+    paint(cone(0.5, 0.75, 0, 1.4, 0, 7), 0x336838),
+    paint(cone(0.34, 0.65, 0, 1.82, 0, 6), 0x3d7540),
+  ]);
+  const combat = merge([
+    paint(cyl(0.08, 0.11, 0.65, 0, 0.32, 0, 5), 0x5a3a24),
+    paint(cone(0.58, 1.35, 0, 1.2, 0, 6), 0x2b5a32),
+    paint(cone(0.36, 0.7, 0, 1.75, 0, 5), 0x3d7540),
+  ]);
+  return { close, combat, strategic: billboard(1.2, 2.3, 0x2b5a32) };
+}
+
+export function buildRockKit(): FoliageKit {
+  const closeGeo = new THREE.IcosahedronGeometry(0.38, 1);
+  closeGeo.scale(1.15, 0.72, 0.95);
+  closeGeo.translate(0, 0.22, 0);
+  const combatGeo = new THREE.IcosahedronGeometry(0.36, 0);
+  combatGeo.scale(1.1, 0.7, 0.95);
+  combatGeo.translate(0, 0.2, 0);
+  return {
+    close: paint(closeGeo, 0x8a8680),
+    combat: paint(combatGeo, 0x8a8680),
+    strategic: paint(combatGeo.clone(), 0x8a8680),
+  };
+}
+
+function crossedPlanes(width: number, height: number, color: number): THREE.BufferGeometry {
+  const a = new THREE.PlaneGeometry(width, height);
+  a.translate(0, height * 0.5, 0);
+  const b = a.clone();
+  b.rotateY(Math.PI / 2);
+  return merge([paint(a, color), paint(b, color)]);
+}
+
+export function buildFernKit(): FoliageKit {
+  return {
+    close: crossedPlanes(0.7, 0.55, 0x3d7a38),
+    combat: crossedPlanes(0.65, 0.5, 0x3d7a38),
+    strategic: crossedPlanes(0.6, 0.45, 0x3d7a38),
+  };
+}
+
+export function buildGrassKit(): FoliageKit {
+  return {
+    close: crossedPlanes(0.45, 0.38, 0x5a8a3a),
+    combat: crossedPlanes(0.42, 0.34, 0x5a8a3a),
+    strategic: crossedPlanes(0.4, 0.3, 0x5a8a3a),
+  };
+}
+
+export function buildReedKit(): FoliageKit {
+  const close = merge([
+    paint(cyl(0.015, 0.02, 0.85, -0.06, 0.42, 0.02, 4), 0x6a7a38),
+    paint(cyl(0.015, 0.02, 0.95, 0.05, 0.47, -0.03, 4), 0x5d7034),
+    paint(cyl(0.012, 0.018, 0.7, 0.0, 0.35, 0.07, 4), 0x738444),
+    paint(cone(0.04, 0.16, -0.06, 0.9, 0.02, 4), 0x8a7040),
+    paint(cone(0.04, 0.16, 0.05, 1.0, -0.03, 4), 0x8a7040),
+  ]);
+  return { close, combat: close.clone(), strategic: crossedPlanes(0.25, 0.9, 0x6a7a38) };
+}
+
+export function createFoliageMaterial(options: {
+  map?: THREE.Texture;
+  wind: number;
+  roughness?: number;
+  alphaMap?: THREE.Texture;
+}): THREE.MeshLambertMaterial {
+  const material = new THREE.MeshLambertMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    map: options.map ?? null,
+    alphaMap: options.alphaMap ?? null,
+    transparent: options.alphaMap !== undefined,
+    alphaTest: options.alphaMap !== undefined ? 0.35 : 0,
+    side: THREE.DoubleSide,
+  });
+  const timeUniform = { value: 0 };
+  const windUniform = { value: options.wind };
+  material.userData.uTime = timeUniform;
+  material.userData.uWind = windUniform;
+  if (options.wind > 0) {
+    material.customProgramCacheKey = () => `age1-foliage-wind-${options.wind}`;
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = timeUniform;
+      shader.uniforms.uWind = windUniform;
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <common>",
+        `#include <common>\nuniform float uTime;\nuniform float uWind;`,
+      );
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        vec3 instPos = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+      #else
+        vec3 instPos = vec3(0.0);
+      #endif
+      float sway = sin(uTime * 1.35 + instPos.x * 0.35 + instPos.z * 0.27) * uWind * max(transformed.y, 0.0);
+      transformed.x += sway;
+      transformed.z += sway * 0.45;`,
+      );
+    };
+  }
+  return material;
+}
+
+export function setFoliageTime(material: THREE.Material, timeSec: number): void {
+  const uniform = material.userData.uTime as { value: number } | undefined;
+  if (uniform !== undefined) uniform.value = timeSec;
+}
+
+export function fillInstances(
+  mesh: THREE.InstancedMesh,
+  items: readonly ScatterInstance[],
+  dummy: THREE.Object3D,
+): void {
+  const count = Math.min(items.length, mesh.instanceMatrix.count);
+  for (let i = 0; i < count; i++) {
+    const item = items[i];
+    if (item === undefined) continue;
+    dummy.position.set(item.x, 0, item.z);
+    dummy.rotation.set(0, item.yaw, 0);
+    dummy.scale.setScalar(item.scale);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+  }
+  mesh.count = count;
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.computeBoundingSphere();
+  mesh.frustumCulled = true;
+  mesh.visible = count > 0;
+}
+
+export function createLeafCardTexture(kind: "grass" | "fern" | "reed"): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+  if (ctx !== null) {
+    ctx.clearRect(0, 0, 64, 64);
+    ctx.fillStyle = "#ffffff";
+    if (kind === "grass") {
+      for (let i = 0; i < 9; i++) {
+        const x = 8 + i * 6;
+        ctx.beginPath();
+        ctx.moveTo(x, 62);
+        ctx.quadraticCurveTo(x + (i % 2 === 0 ? 6 : -6), 30, x + (i % 2 === 0 ? 2 : -2), 8);
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+      }
+    } else if (kind === "fern") {
+      ctx.beginPath();
+      ctx.moveTo(32, 62);
+      ctx.lineTo(32, 8);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+      for (let i = 0; i < 7; i++) {
+        const y = 14 + i * 6;
+        ctx.beginPath();
+        ctx.moveTo(32, y);
+        ctx.quadraticCurveTo(18, y + 4, 10, y + 8);
+        ctx.moveTo(32, y);
+        ctx.quadraticCurveTo(46, y + 4, 54, y + 8);
+        ctx.stroke();
+      }
+    } else {
+      for (let i = 0; i < 5; i++) {
+        const x = 14 + i * 9;
+        ctx.fillRect(x, 8, 3, 54);
+        ctx.beginPath();
+        ctx.ellipse(x + 1, 8, 4, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.NoColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export function geometryForLod(kit: FoliageKit, lod: EnvLod): THREE.BufferGeometry {
+  if (lod === "close") return kit.close;
+  if (lod === "combat") return kit.combat;
+  return kit.strategic;
+}
+
+export function disposeKit(kit: FoliageKit): void {
+  kit.close.dispose();
+  kit.combat.dispose();
+  kit.strategic.dispose();
+}

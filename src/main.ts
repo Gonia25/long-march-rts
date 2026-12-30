@@ -636,6 +636,8 @@ async function boot(): Promise<void> {
       placeTileY = typeof message["placeTileY"] === "number" ? message["placeTileY"] : homeY + 6;
       const tiles = message["tiles"] instanceof ArrayBuffer ? new Uint8Array(message["tiles"]) : undefined;
       const occupied = message["occupied"] instanceof ArrayBuffer ? new Uint8Array(message["occupied"]) : undefined;
+      const elevation =
+        message["elevation"] instanceof ArrayBuffer ? new Uint8Array(message["elevation"]) : undefined;
       if (tiles !== undefined && occupied !== undefined) {
         mapView = {
           mapWidth,
@@ -648,6 +650,15 @@ async function boot(): Promise<void> {
         };
       }
       renderer.setMapSize(mapWidth, mapHeight);
+      if (tiles !== undefined && occupied !== undefined) {
+        renderer.setWorldTerrain({
+          width: mapWidth,
+          height: mapHeight,
+          tiles,
+          elevation: elevation ?? new Uint8Array(mapWidth * mapHeight),
+          occupied,
+        });
+      }
       renderer.resize(
         Math.max(1, Math.floor(canvas.clientWidth * renderScale)),
         Math.max(1, Math.floor(canvas.clientHeight * renderScale)),

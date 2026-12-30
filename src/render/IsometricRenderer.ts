@@ -21,6 +21,8 @@ import { budgetForQuality, detectDefaultQuality } from "./renderConfig";
 import { createGraphicRimOutlineMaterial, createStealthTranslucentMaterial, writeInstanceTeamColors } from "./shaders";
 import { decodeRenderSnapshot, entityWorldPosition } from "./snapshot";
 import { Age1UnitLayer, isAge1RenderedUnit } from "./age1/units/index";
+import { LightingRig } from "./lighting/index";
+import { Age1Environment, type TerrainMapView } from "./terrain/index";
 import { registerEra2Archetypes, type Era2ArchetypeSink } from "./era2/index";
 import { registerEra34Archetypes, type Era34ArchetypeSink } from "./era3_4/index";
 import { createArchetypeRegistry, registerEra56Archetypes } from "./era5_6/index";
@@ -83,7 +85,9 @@ export class IsometricRenderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer | null;
   private readonly scene: THREE.Scene;
-  private readonly sun: THREE.DirectionalLight;
+  private readonly lighting: LightingRig;
+  private readonly environment: Age1Environment;
+  private elapsedSec = 0;
   private readonly unitBatches = new Map<string, Batch>();
   private readonly buildingBatches = new Map<string, Batch>();
   private readonly resourceBatches = new Map<string, Batch>();
@@ -101,7 +105,6 @@ export class IsometricRenderer {
   private mapHeightTiles: number;
   private playerArchitecture: ArchitectureSetId[];
   private readonly budget;
-  private terrain: THREE.Mesh | null = null;
   private readonly registry: DataRegistry | undefined;
   private readonly vfx: VfxLayer;
   private readonly age1Units: Age1UnitLayer;
@@ -122,22 +125,6 @@ export class IsometricRenderer {
     this.dpr = clampDpr(typeof window === "undefined" ? 1 : window.devicePixelRatio, this.budget.dprCap);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x87a0b0);
-    this.scene.add(new THREE.HemisphereLight(0xf0e6d0, 0x3a4a32, 0.85));
-    this.sun = new THREE.DirectionalLight(0xfff1d6, 1.15);
-    this.sun.position.set(40, 70, 25);
-    this.sun.castShadow = this.budget.shadowMapSize > 0;
-    if (this.budget.shadowMapSize > 0) {
-      this.sun.shadow.mapSize.set(this.budget.shadowMapSize, this.budget.shadowMapSize);
-      this.sun.shadow.camera.near = 1;
-      this.sun.shadow.camera.far = 240;
-      this.sun.shadow.camera.left = -80;
-      this.sun.shadow.camera.right = 80;
-      this.sun.shadow.camera.top = 80;
-      this.sun.shadow.camera.bottom = -80;
-    }
-    this.scene.add(this.sun);
-
     this.vfx = new VfxLayer(this.quality === "low" || this.quality === "auto_ipad");
     this.vfx.setCatalog(this.catalog);
     if (this.registry !== undefined) {
@@ -152,7 +139,13 @@ export class IsometricRenderer {
     this.stealthMaterial = createStealthTranslucentMaterial();
 
     this.renderer = this.createRenderer();
-    this.buildTerrain();
+    this.lighting = new LightingRig(this.scene, this.renderer, {
+      quality: this.quality,
+      shadowMapSize: this.budget.shadowMapSize,
+    });
+    this.environment = new Age1Environment(this.mapWidthTiles, this.mapHeightTiles, this.quality);
+    this.scene.add(this.environment.group);
+    void this.environment.startLoad();
     this.age1Units = new Age1UnitLayer(this.scene);
     this.ensureCatalogBatches();
     this.cameraController.jumpToWorld(this.mapWidthTiles * 0.5, this.mapHeightTiles * 0.5);
@@ -175,11 +168,13 @@ export class IsometricRenderer {
   setMapSize(widthTiles: number, heightTiles: number): void {
     this.mapWidthTiles = Math.max(1, widthTiles);
     this.mapHeightTiles = Math.max(1, heightTiles);
-    if (this.terrain !== null) {
-      this.scene.remove(this.terrain);
-      this.terrain.geometry.dispose();
-    }
-    this.buildTerrain();
+    this.environment.setMapSize(this.mapWidthTiles, this.mapHeightTiles);
+  }
+
+  setWorldTerrain(view: TerrainMapView): void {
+    this.mapWidthTiles = Math.max(1, view.width);
+    this.mapHeightTiles = Math.max(1, view.height);
+    this.environment.setMapView(view);
   }
 
   pickWorldTile(ndc: NdcPoint): WorldTile | null {
@@ -222,6 +217,7 @@ export class IsometricRenderer {
 
   render(frameTimeMs = 16): void {
     this.lastFrameTimeMs = frameTimeMs;
+    this.elapsedSec += Math.max(0, frameTimeMs) / 1000;
     const deviceDpr = typeof window === "undefined" ? 1 : window.devicePixelRatio;
     this.dpr = nextDynamicDpr(this.dpr, frameTimeMs, this.budget, deviceDpr);
     this.lodTier = lodTierForZoom(this.cameraController.getZoomTiles(), this.catalog.lod);
@@ -235,6 +231,15 @@ export class IsometricRenderer {
       this.catalog.lod,
     );
     if (this.snapshot !== null) this.age1Units.applySnapshot(this.snapshot, this.catalog);
+    const target = this.cameraController.getTarget();
+    this.lighting.follow(target.x, target.z, this.cameraController.getZoomTiles());
+    this.environment.update(
+      this.elapsedSec,
+      this.cameraController.getZoomTiles(),
+      this.lodTier,
+      this.catalog.lod,
+      this.cameraController.getYawDeg(),
+    );
     if (this.renderer === null) return;
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.setSize(this.width, this.height, false);
@@ -252,7 +257,7 @@ export class IsometricRenderer {
       batch.kit.combat.dispose();
       batch.kit.strategic.dispose();
     }
-    this.terrain?.geometry.dispose();
+    this.environment.dispose();
     this.vfx.dispose();
     this.age1Units.dispose();
   }
@@ -266,6 +271,8 @@ export class IsometricRenderer {
         powerPreference: "high-performance",
       });
       renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.12;
       renderer.shadowMap.enabled = this.budget.shadowMapSize > 0;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.setPixelRatio(this.dpr);
@@ -274,17 +281,6 @@ export class IsometricRenderer {
     } catch {
       return null;
     }
-  }
-
-  private buildTerrain(): void {
-    const geo = new THREE.PlaneGeometry(this.mapWidthTiles, this.mapHeightTiles, 1, 1);
-    geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshLambertMaterial({ color: 0x6f8a4e });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(this.mapWidthTiles * 0.5, 0, this.mapHeightTiles * 0.5);
-    mesh.receiveShadow = true;
-    this.terrain = mesh;
-    this.scene.add(mesh);
   }
 
   private architectureForPlayer(playerId: number): ArchitectureSetId {
@@ -468,6 +464,7 @@ export class IsometricRenderer {
       this.catalog.lod,
     );
     this.age1Units.applySnapshot(snap, this.catalog);
+    this.environment.applySnapshot(snap, this.catalog);
 
     const unitOpaqueOwners = new Map<string, number[]>();
     const unitStealthOwners = new Map<string, number[]>();
@@ -542,6 +539,7 @@ export class IsometricRenderer {
     for (const site of snap.resources) {
       const resource = this.catalog.resources[site.resourceIndex];
       if (resource === undefined) continue;
+      if (resource.id === "wood") continue;
       const batch = this.resourceBatches.get(resource.id);
       if (batch === undefined) continue;
       const woodScale =
@@ -589,7 +587,7 @@ export class IsometricRenderer {
   }
 
   private estimateDrawCalls(): number {
-    let calls = this.terrain !== null ? 1 : 0;
+    let calls = this.environment.drawCalls();
     const countBatch = (batch: Batch): void => {
       if (batch.opaque.count > 0) calls += 1;
       if (batch.stealth.count > 0) calls += 1;
@@ -602,7 +600,7 @@ export class IsometricRenderer {
   }
 
   private estimateTriangles(): number {
-    let tris = 2;
+    let tris = 2 + this.mapWidthTiles * this.mapHeightTiles * 2;
     const add = (batch: Batch): void => {
       const per =
         this.lodTier === "close"

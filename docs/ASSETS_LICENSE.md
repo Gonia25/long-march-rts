@@ -14,6 +14,7 @@ This file covers every asset present on `main` plus the Era V–VI procedural ki
 | Graphic rim-outline and stealth shaders | `src/render/shaders.ts` | Original GLSL for Three.js `ShaderMaterial` | Original work, project license |
 | Team-color palette | `src/render/teamColors.ts` | Original 8-color presentation palette | Original work, project license |
 | Terrain plane and hemisphere/sun lighting | `src/render/IsometricRenderer.ts` | Original runtime Three.js scene setup | Original work, project license |
+| Age 1 splat terrain, water, scatter, and lighting | `src/render/terrain/`, `src/render/lighting/` | Original shaders, layout, and procedural tree/rock/fern/reed meshes | Original work, project license |
 | Procedural foley fallback | `src/audio/foley.ts`, `src/audio/audioEngine.ts` | Original Web Audio synthesis used when a sample fails to decode | Original work, project license |
 | Age 1 SFX, ambience, and music | `public/assets/age1/audio/sfx/`, `ambience/`, `music/` | Original procedural synthesis (`scripts/generate_age1_audio.py`) | Original work, project license |
 | Age 1 unit voices | `public/assets/age1/audio/voice/` | Original lines spoken with espeak-ng 1.51, then pitched/filtered locally | espeak-ng GPL-3.0-or-later tool; rendered clips original work, project license |
@@ -37,11 +38,20 @@ No KTX2, Basis, PNG albedo, or normal-map atlases are shipped yet. Texture VRAM 
 
 ## CC0 / MIT textures
 
-None are currently committed. If a later wave imports Poly Haven, AmbientCG, or other CC0/MIT PBR maps, record each file as:
+Age 1 environment maps live under `public/assets/age1/env/`. They were downloaded as 1K sources, resized to 512×512, and JPEG-compressed. ambientCG and Poly Haven assets are CC0 1.0; attribution is recorded here even though CC0 does not require it.
 
-```text
 | filename | source URL | author | license | notes |
-```
+|---|---|---|---|---|
+| `grass_diff.jpg`, `grass_nor.jpg`, `grass_rough.jpg` | https://ambientcg.com/view?id=Grass001 | Lennart Demes / ambientCG | CC0 1.0 | Ground grass splat |
+| `lush_diff.jpg`, `lush_nor.jpg`, `lush_rough.jpg` | https://ambientcg.com/view?id=Grass004 | Lennart Demes / ambientCG | CC0 1.0 | Lush / yellow-green grass splat |
+| `dirt_diff.jpg`, `dirt_nor.jpg`, `dirt_rough.jpg` | https://ambientcg.com/view?id=Ground037 | Lennart Demes / ambientCG | CC0 1.0 | Worn dirt with sparse grass |
+| `path_diff.jpg`, `path_nor.jpg`, `path_rough.jpg` | https://ambientcg.com/view?id=Ground054 | Lennart Demes / ambientCG | CC0 1.0 | Packed-earth path, warmed in shader |
+| `rock_diff.jpg`, `rock_nor.jpg`, `rock_rough.jpg` | https://ambientcg.com/view?id=Rocks006 | Lennart Demes / ambientCG | CC0 1.0 | Pebble / rock ground splat |
+| `rock_mesh_diff.jpg` | https://ambientcg.com/view?id=Rock023 | Lennart Demes / ambientCG | CC0 1.0 | Albedo on instanced rock meshes |
+| `mud_diff.jpg`, `mud_nor.jpg`, `mud_rough.jpg` | https://polyhaven.com/a/brown_mud_03 | Poly Haven | CC0 1.0 | Riverbank mud |
+| `forest_diff.jpg` | https://polyhaven.com/a/forest_ground_04 | Rob Tuytel, Rico Cilliers / Poly Haven | CC0 1.0 | Mixed into lush/forest splat |
+| `bark_diff.jpg` | https://polyhaven.com/a/bark_willow_02 | Charlotte Baglioni / Poly Haven | CC0 1.0 | Leafy tree trunks |
+| `pine_bark_diff.jpg` | https://polyhaven.com/a/pine_bark | Dimitrios Savva / Poly Haven | CC0 1.0 | Pine trunks |
 
 Do not import textures whose license is unknown, NC, or ripped from commercial games.
 
