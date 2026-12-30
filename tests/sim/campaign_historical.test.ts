@@ -121,11 +121,14 @@ describe("historical campaigns", () => {
       expect(skirmish).toBeDefined();
       expect(skirmish?.age).toBe(hero.age);
       expect(skirmish?.upgrade_line).toBe("hero_warrior");
+      expect(skirmish?.name).toBe(hero.name);
       expect(hero.hp).toBeGreaterThan(skirmish?.hp ?? 0);
       expect(hero.must_survive).toBe(true);
+      expect(hero.respawn.enabled).toBe(true);
       const listed = historical.skirmish_heroes.find((h) => h.age === hero.age);
       expect(listed?.campaign_hero_id).toBe(hero.id);
       expect(listed?.unit_id).toBe(hero.skirmish_hero_id);
+      expect(listed?.name).toBe(hero.name);
     }
 
     for (const campaign of historical.campaigns) {
@@ -135,6 +138,15 @@ describe("historical campaigns", () => {
         expect(mission.skirmish_hero_id).toBe(hero?.skirmish_hero_id);
         expect(hero?.age).toBeGreaterThanOrEqual(mission.age_start);
         expect(hero?.age).toBeLessThanOrEqual(mission.age_end);
+        const fielded = [
+          ...mission.starting_forces.player,
+          ...mission.starting_forces.enemy,
+        ].some((force) => force.unit_id === mission.hero_campaign_id);
+        expect(fielded).toBe(true);
+        const featured = (mission as { featured_commander?: string }).featured_commander;
+        if (featured !== undefined) {
+          expect(featured).toContain(hero?.name.split(",")[0] ?? "");
+        }
       }
     }
   });

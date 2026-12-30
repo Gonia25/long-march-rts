@@ -403,44 +403,44 @@ After Pharsalus the republican cause regrouped in Africa with Metellus Scipio an
 
 - **Id:** `hc_cross_crown`
 - **Ages:** 6
-- **Playable side:** Normans, then the Third Crusade
-- **Summary:** Bastion Age warfare from 1066 through Richard I's Third Crusade.
+- **Playable side:** Richard I of England and the Third Crusade
+- **Summary:** Bastion Age campaigns of Richard I: Messina, Cyprus, Acre, Arsuf, and Jaffa.
 
-#### Senlac Hill
+#### Messina
 
 - **Id:** `hc_cross_crown_1`
-- **Date:** 14 October 1066
-- **Location:** Senlac Hill near Hastings, England
-- **Ages:** 6
-- **Playable civ:** `hciv_norman` (closest `civ_drakkar`)
-- **Hero:** `hero_richard_i_campaign` / skirmish `hero_a6`
-- **Map:** medium / highlands. Normans deploy below Senlac. Harold's shield wall holds the ridge.
-- **Terrain:** Ridge, marshy approach, and wooded flanks. Rivers: None. Coasts: Channel coast south of the landing beaches.
-- **Primary objectives:** Keep the Norman hero alive.; Break the shield wall on Senlac.; Destroy the English camp.
-- **Secondary objectives:** Use feigned retreats to pull huscarls off the ridge.; Keep the crossbows behind the knights.
-- **Enemy AI:** shield_wall (hard). Hold the ridge. Punish disordered climbers. Pursue only if the wall is intact.
-
-On 14 October 1066 Harold Godwinson's army stood on Senlac Hill after a forced march from Stamford Bridge. William of Normandy had landed at Pevensey, ravaged the coast, and now offered battle. The English shield wall held for hours. Norman cavalry could not simply ride it down. The day turned through exhaustion, archery, repeated charges, and the death of Harold. William won the crown of England, and the conquest remade the island's aristocracy, language, and church. You fight Hastings in the Bastion Age. Knights, swordsmen, and crossbows must break a ridge defense that wants to stay compact. The campaign hero stands for the Norman fighting command; William himself is the historical duke who directed the battle. Keep the hero alive, pull pieces of the shield wall downhill if you can, and take the English camp. If the ridge holds until night, the invasion becomes a stranded army on a hostile coast.
-
-*Historical note:* The Battle of Hastings was fought on 14 October 1066. Harold was killed, and William was crowned in Westminster on Christmas Day. The Bayeux Tapestry is a later Norman visual account, not a neutral report.
-
-#### The Road to Jerusalem
-
-- **Id:** `hc_cross_crown_2`
-- **Date:** June-July 1099
-- **Location:** Jerusalem and the surrounding hills
+- **Date:** 4 October 1190
+- **Location:** Messina, Sicily
 - **Ages:** 6
 - **Playable civ:** `hciv_crusader` (closest `civ_bastion`)
 - **Hero:** `hero_richard_i_campaign` / skirmish `hero_a6`
-- **Map:** medium / desert_oases. Crusader camp west of Jerusalem. Fatimid garrison holds the walls.
-- **Terrain:** Dry hills, limited water, stone city walls. Rivers: None. Coasts: None.
-- **Primary objectives:** Keep the crusader hero alive.; Secure a water source.; Take Jerusalem.
-- **Secondary objectives:** Build siege engines.; Do not let the army run out of water.
-- **Enemy AI:** walled_city (hard). Hold walls. Raid water parties. Sally if siege engines are isolated.
+- **Map:** medium / inland_sea. Richard's host camps by the harbor. Tancred's garrison holds Messina.
+- **Terrain:** Harbor city, steep streets, and a crusader camp outside the walls. Rivers: None. Coasts: Strait of Messina.
+- **Primary objectives:** Keep Richard I alive.; Force the harbor streets.; Take Messina.
+- **Secondary objectives:** Keep the crusader ships in the harbor.; Destroy the gate watchtowers before the assault.
+- **Enemy AI:** urban_defense (hard). Hold the walls and streets. Shoot from towers. Counterattack if the crusader camp is left thin.
 
-The First Crusade reached Jerusalem in June 1099 after Antioch and a brutal march south. The city was held by a Fatimid garrison. Water was scarce, timber for engines had to be found, and the crusader princes did not fully trust one another. On 15 July the walls were stormed. The sack that followed was massacre, not a chivalric ceremony. Jerusalem became the capital of a Latin kingdom that would last, in one form or another, until 1291. You fight the 1099 siege in the Bastion Age. The hero represents the crusading warrior command of this age; the historical captains on the day included Godfrey of Bouillon and Raymond of Toulouse. Secure water, raise engines, and take the city. If the host thirsts out in the hills, the crusade ends in sight of its goal. This mission does not celebrate the massacre. It reconstructs the military problem that produced the Latin kingdom.
+In September 1190 Richard I of England reached Messina on the way to the Third Crusade. His sister Joanna, widow of King William II of Sicily, was held by Tancred, who had seized the island throne, and her dower remained unpaid. Friction between the crusaders and the townsmen turned into street fighting. On 4 October 1190 Richard stormed Messina. Tancred later settled: Joanna was released, a money payment replaced the disputed inheritance, and the host wintered in Sicily until the spring crossing. Richard fought as a king in the streets and at the gates, not as a distant patron. The quarrel with Philip II of France also sharpened here, but the military fact is the taking of the city. You fight that day in the Bastion Age. Keep Richard alive, force the harbor streets, and take Messina. If the crusader camp is driven into the sea, the Third Crusade stalls before it reaches the Levant. If Messina falls, the host has a winter base and a fleet road toward Cyprus and Acre.
 
-*Historical note:* Jerusalem fell to the First Crusade on 15 July 1099. Contemporary Christian and Muslim sources both record a massacre of inhabitants. The Latin Kingdom of Jerusalem was established afterward.
+*Historical note:* Richard took Messina on 4 October 1190. Tancred of Lecce then released Joanna and paid compensation. The crusade wintered in Sicily and sailed for the Levant in spring 1191.
+
+#### Limassol and Cyprus
+
+- **Id:** `hc_cross_crown_2`
+- **Date:** May 1191
+- **Location:** Limassol and the island of Cyprus
+- **Ages:** 6
+- **Playable civ:** `hciv_crusader` (closest `civ_bastion`)
+- **Hero:** `hero_richard_i_campaign` / skirmish `hero_a6`
+- **Map:** medium / large_islands. Richard lands at Limassol. Isaac Komnenos holds the town and the inland road.
+- **Terrain:** Beach landing, coastal town, and inland hills. Rivers: None. Coasts: Southern coast of Cyprus.
+- **Primary objectives:** Keep Richard I alive.; Secure the Limassol beach.; Defeat Isaac Komnenos and take Cyprus.
+- **Secondary objectives:** Protect the landing ships.; Take the inland fort before Isaac can regroup.
+- **Enemy AI:** coastal_defense (hard). Contest the beach. Fall back to the town walls. Raid the landing camp with horse if the shore is held.
+
+In spring 1191 a storm scattered Richard's fleet on the crossing from Sicily. Ships wrecked on Cyprus, and Isaac Komnenos, the island's self-proclaimed emperor, seized survivors and goods. Joanna and Richard's betrothed, Berengaria of Navarre, were aboard a ship that Isaac tried to hold off Limassol. Richard landed, demanded restitution, and when Isaac refused, took Limassol and then hunted Isaac across the island. Cyprus fell in May 1191. Richard married Berengaria at Limassol and took a supply base that crusader shipping would use for generations. You fight the landing and the conquest. Keep Richard alive, secure the beach, and break Isaac's field force before it can reform in the hills. If the landing fails, the crusade loses its royal passengers and its safest harbor on the road to Acre. If Cyprus falls, the fleet can reinforce Acre, which is still under siege and waiting for the English king.
+
+*Historical note:* Richard landed at Limassol in May 1191 after Isaac Komnenos seized wrecked crusaders and threatened the ships carrying Joanna and Berengaria. Cyprus was conquered that month. Richard married Berengaria at Limassol on 12 May 1191 and reached Acre in June.
 
 #### Acre
 

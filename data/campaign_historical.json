@@ -682,7 +682,7 @@
     },
     {
       "id": "uniq_housecarl",
-      "name": "Huscarls",
+      "name": "Cypriot Household Guard",
       "base_unit_id": "bastion_swordsman",
       "age": 6,
       "hp": 280,
@@ -705,11 +705,11 @@
       "train_time_s": 18,
       "hp_ratio": 1.12,
       "attack_ratio": 1.08,
-      "note": "Anglo-Saxon household axemen at Hastings."
+      "note": "Isaac Komnenos's household infantry on Cyprus in 1191."
     },
     {
       "id": "uniq_norman_knight",
-      "name": "Norman Knights",
+      "name": "Angevin Knights",
       "base_unit_id": "bastion_knight",
       "age": 6,
       "hp": 396,
@@ -732,7 +732,7 @@
       "train_time_s": 23,
       "hp_ratio": 1.1,
       "attack_ratio": 1.1,
-      "note": "Mounted Norman knights of 1066."
+      "note": "Mounted knights of Richard I's Angevin and crusader host."
     },
     {
       "id": "uniq_templar",
@@ -4057,34 +4057,34 @@
     {
       "id": "hc_cross_crown",
       "title": "Cross and Crown",
-      "subtitle": "Hastings, the crusading road, and Richard Lionheart",
+      "subtitle": "Richard Lionheart from Messina to Jaffa",
       "ages": [
         6
       ],
-      "playable_side": "Normans, then the Third Crusade",
-      "summary": "Bastion Age warfare from 1066 through Richard I's Third Crusade.",
+      "playable_side": "Richard I of England and the Third Crusade",
+      "summary": "Bastion Age campaigns of Richard I: Messina, Cyprus, Acre, Arsuf, and Jaffa.",
       "missions": [
         {
           "id": "hc_cross_crown_1",
-          "name": "Senlac Hill",
-          "date": "14 October 1066",
-          "location": "Senlac Hill near Hastings, England",
+          "name": "Messina",
+          "date": "4 October 1190",
+          "location": "Messina, Sicily",
           "age_start": 6,
           "age_end": 6,
-          "playable_civ_preset": "hciv_norman",
-          "closest_civ_id": "civ_drakkar",
+          "playable_civ_preset": "hciv_crusader",
+          "closest_civ_id": "civ_bastion",
           "enemy_civ_preset": "hciv_norman",
-          "enemy_closest_civ_id": "civ_alder",
+          "enemy_closest_civ_id": "civ_drakkar",
           "hero_campaign_id": "hero_richard_i_campaign",
           "skirmish_hero_id": "hero_a6",
-          "featured_commander": "William, Duke of Normandy",
+          "featured_commander": "Richard I of England",
           "map": {
             "size_id": "medium",
-            "type_id": "highlands",
-            "terrain": "Ridge, marshy approach, and wooded flanks.",
+            "type_id": "inland_sea",
+            "terrain": "Harbor city, steep streets, and a crusader camp outside the walls.",
             "rivers": "None.",
-            "coasts": "Channel coast south of the landing beaches.",
-            "geography_summary": "Normans deploy below Senlac. Harold's shield wall holds the ridge."
+            "coasts": "Strait of Messina.",
+            "geography_summary": "Richard's host camps by the harbor. Tancred's garrison holds Messina."
           },
           "starting_resources": {
             "food": 700,
@@ -4119,15 +4119,15 @@
             ],
             "enemy": [
               {
-                "unit_id": "uniq_housecarl",
+                "unit_id": "bastion_swordsman",
                 "count": 12
               },
               {
-                "unit_id": "bastion_swordsman",
-                "count": 8
+                "unit_id": "heavy_crossbow",
+                "count": 6
               },
               {
-                "unit_id": "heavy_crossbow",
+                "unit_id": "bastion_knight",
                 "count": 4
               }
             ]
@@ -4135,96 +4135,97 @@
           "starting_buildings": {
             "player": [
               "home_base",
+              "dockyard",
               "war_camp",
-              "corral_stables",
-              "sling_grounds"
+              "corral_stables"
             ],
             "enemy": [
               "home_base",
               "war_camp",
-              "watchtower"
+              "watchtower",
+              "stone_wall"
             ]
           },
           "objectives": {
             "primary": [
-              "Keep the Norman hero alive.",
-              "Break the shield wall on Senlac.",
-              "Destroy the English camp."
+              "Keep Richard I alive.",
+              "Force the harbor streets.",
+              "Take Messina."
             ],
             "secondary": [
-              "Use feigned retreats to pull huscarls off the ridge.",
-              "Keep the crossbows behind the knights."
+              "Keep the crusader ships in the harbor.",
+              "Destroy the gate watchtowers before the assault."
             ]
           },
           "triggers": [
             {
               "id": "t1",
-              "when": "Normans climb the ridge",
-              "then": "Huscarls hold position and gain a defensive bonus."
+              "when": "Crusaders enter the streets",
+              "then": "Town militia sallies from the inner wards."
             },
             {
               "id": "t2",
-              "when": "A feigned retreat pulls English infantry downhill",
-              "then": "Norman knights gain a charge window."
+              "when": "A watchtower falls",
+              "then": "The garrison loses vision over the harbor gate."
             },
             {
               "id": "t3",
-              "when": "Hero dies",
+              "when": "Richard dies",
               "then": "Defeat."
             },
             {
               "id": "t4",
-              "when": "English Home Base destroyed",
+              "when": "Messina Home Base destroyed",
               "then": "Victory."
             }
           ],
           "enemy_ai": {
-            "personality": "shield_wall",
+            "personality": "urban_defense",
             "difficulty": "hard",
             "behaviors": [
-              "Hold the ridge.",
-              "Punish disordered climbers.",
-              "Pursue only if the wall is intact."
+              "Hold the walls and streets.",
+              "Shoot from towers.",
+              "Counterattack if the crusader camp is left thin."
             ]
           },
-          "briefing": "On 14 October 1066 Harold Godwinson's army stood on Senlac Hill after a forced march from Stamford Bridge. William of Normandy had landed at Pevensey, ravaged the coast, and now offered battle. The English shield wall held for hours. Norman cavalry could not simply ride it down. The day turned through exhaustion, archery, repeated charges, and the death of Harold. William won the crown of England, and the conquest remade the island's aristocracy, language, and church. You fight Hastings in the Bastion Age. Knights, swordsmen, and crossbows must break a ridge defense that wants to stay compact. The campaign hero stands for the Norman fighting command; William himself is the historical duke who directed the battle. Keep the hero alive, pull pieces of the shield wall downhill if you can, and take the English camp. If the ridge holds until night, the invasion becomes a stranded army on a hostile coast.",
-          "historical_note": "The Battle of Hastings was fought on 14 October 1066. Harold was killed, and William was crowned in Westminster on Christmas Day. The Bayeux Tapestry is a later Norman visual account, not a neutral report."
+          "briefing": "In September 1190 Richard I of England reached Messina on the way to the Third Crusade. His sister Joanna, widow of King William II of Sicily, was held by Tancred, who had seized the island throne, and her dower remained unpaid. Friction between the crusaders and the townsmen turned into street fighting. On 4 October 1190 Richard stormed Messina. Tancred later settled: Joanna was released, a money payment replaced the disputed inheritance, and the host wintered in Sicily until the spring crossing. Richard fought as a king in the streets and at the gates, not as a distant patron. The quarrel with Philip II of France also sharpened here, but the military fact is the taking of the city. You fight that day in the Bastion Age. Keep Richard alive, force the harbor streets, and take Messina. If the crusader camp is driven into the sea, the Third Crusade stalls before it reaches the Levant. If Messina falls, the host has a winter base and a fleet road toward Cyprus and Acre.",
+          "historical_note": "Richard took Messina on 4 October 1190. Tancred of Lecce then released Joanna and paid compensation. The crusade wintered in Sicily and sailed for the Levant in spring 1191."
         },
         {
           "id": "hc_cross_crown_2",
-          "name": "The Road to Jerusalem",
-          "date": "June-July 1099",
-          "location": "Jerusalem and the surrounding hills",
+          "name": "Limassol and Cyprus",
+          "date": "May 1191",
+          "location": "Limassol and the island of Cyprus",
           "age_start": 6,
           "age_end": 6,
           "playable_civ_preset": "hciv_crusader",
           "closest_civ_id": "civ_bastion",
           "enemy_civ_preset": "hciv_crusader",
-          "enemy_closest_civ_id": "civ_dunes",
+          "enemy_closest_civ_id": "civ_bastion",
           "hero_campaign_id": "hero_richard_i_campaign",
           "skirmish_hero_id": "hero_a6",
-          "featured_commander": "Godfrey of Bouillon and Raymond of Toulouse",
+          "featured_commander": "Richard I of England",
           "map": {
             "size_id": "medium",
-            "type_id": "desert_oases",
-            "terrain": "Dry hills, limited water, stone city walls.",
+            "type_id": "large_islands",
+            "terrain": "Beach landing, coastal town, and inland hills.",
             "rivers": "None.",
-            "coasts": "None.",
-            "geography_summary": "Crusader camp west of Jerusalem. Fatimid garrison holds the walls."
+            "coasts": "Southern coast of Cyprus.",
+            "geography_summary": "Richard lands at Limassol. Isaac Komnenos holds the town and the inland road."
           },
           "starting_resources": {
-            "food": 600,
-            "water": 280,
-            "wood": 400,
-            "stone": 350,
-            "gold": 260,
+            "food": 650,
+            "water": 360,
+            "wood": 380,
+            "stone": 260,
+            "gold": 280,
             "copper": 180
           },
           "starting_forces": {
             "player": [
               {
                 "unit_id": "civilian",
-                "count": 12
+                "count": 10
               },
               {
                 "unit_id": "bastion_swordsman",
@@ -4239,8 +4240,8 @@
                 "count": 6
               },
               {
-                "unit_id": "trebuchet",
-                "count": 2
+                "unit_id": "uniq_norman_knight",
+                "count": 4
               },
               {
                 "unit_id": "hero_richard_i_campaign",
@@ -4249,12 +4250,16 @@
             ],
             "enemy": [
               {
+                "unit_id": "uniq_housecarl",
+                "count": 10
+              },
+              {
                 "unit_id": "bastion_swordsman",
                 "count": 8
               },
               {
                 "unit_id": "heavy_crossbow",
-                "count": 8
+                "count": 6
               },
               {
                 "unit_id": "horse_archer",
@@ -4265,9 +4270,9 @@
           "starting_buildings": {
             "player": [
               "home_base",
+              "dockyard",
               "war_camp",
-              "cartwright_pit",
-              "granary_silo"
+              "sling_grounds"
             ],
             "enemy": [
               "home_base",
@@ -4278,48 +4283,48 @@
           },
           "objectives": {
             "primary": [
-              "Keep the crusader hero alive.",
-              "Secure a water source.",
-              "Take Jerusalem."
+              "Keep Richard I alive.",
+              "Secure the Limassol beach.",
+              "Defeat Isaac Komnenos and take Cyprus."
             ],
             "secondary": [
-              "Build siege engines.",
-              "Do not let the army run out of water."
+              "Protect the landing ships.",
+              "Take the inland fort before Isaac can regroup."
             ]
           },
           "triggers": [
             {
               "id": "t1",
-              "when": "Water stock falls below 80",
-              "then": "Warning: the host is dying of thirst."
+              "when": "The landing boats beach",
+              "then": "Isaac's horse and crossbows contest the shore."
             },
             {
               "id": "t2",
-              "when": "Wall breached",
-              "then": "Garrison fights in the streets."
+              "when": "Limassol falls",
+              "then": "Isaac withdraws inland toward the hill forts."
             },
             {
               "id": "t3",
-              "when": "Hero dies",
+              "when": "Richard dies",
               "then": "Defeat."
             },
             {
               "id": "t4",
-              "when": "Jerusalem Home Base destroyed",
+              "when": "Cypriot Home Base destroyed",
               "then": "Victory."
             }
           ],
           "enemy_ai": {
-            "personality": "walled_city",
+            "personality": "coastal_defense",
             "difficulty": "hard",
             "behaviors": [
-              "Hold walls.",
-              "Raid water parties.",
-              "Sally if siege engines are isolated."
+              "Contest the beach.",
+              "Fall back to the town walls.",
+              "Raid the landing camp with horse if the shore is held."
             ]
           },
-          "briefing": "The First Crusade reached Jerusalem in June 1099 after Antioch and a brutal march south. The city was held by a Fatimid garrison. Water was scarce, timber for engines had to be found, and the crusader princes did not fully trust one another. On 15 July the walls were stormed. The sack that followed was massacre, not a chivalric ceremony. Jerusalem became the capital of a Latin kingdom that would last, in one form or another, until 1291. You fight the 1099 siege in the Bastion Age. The hero represents the crusading warrior command of this age; the historical captains on the day included Godfrey of Bouillon and Raymond of Toulouse. Secure water, raise engines, and take the city. If the host thirsts out in the hills, the crusade ends in sight of its goal. This mission does not celebrate the massacre. It reconstructs the military problem that produced the Latin kingdom.",
-          "historical_note": "Jerusalem fell to the First Crusade on 15 July 1099. Contemporary Christian and Muslim sources both record a massacre of inhabitants. The Latin Kingdom of Jerusalem was established afterward."
+          "briefing": "In spring 1191 a storm scattered Richard's fleet on the crossing from Sicily. Ships wrecked on Cyprus, and Isaac Komnenos, the island's self-proclaimed emperor, seized survivors and goods. Joanna and Richard's betrothed, Berengaria of Navarre, were aboard a ship that Isaac tried to hold off Limassol. Richard landed, demanded restitution, and when Isaac refused, took Limassol and then hunted Isaac across the island. Cyprus fell in May 1191. Richard married Berengaria at Limassol and took a supply base that crusader shipping would use for generations. You fight the landing and the conquest. Keep Richard alive, secure the beach, and break Isaac's field force before it can reform in the hills. If the landing fails, the crusade loses its royal passengers and its safest harbor on the road to Acre. If Cyprus falls, the fleet can reinforce Acre, which is still under siege and waiting for the English king.",
+          "historical_note": "Richard landed at Limassol in May 1191 after Isaac Komnenos seized wrecked crusaders and threatened the ships carrying Joanna and Berengaria. Cyprus was conquered that month. Richard married Berengaria at Limassol on 12 May 1191 and reached Acre in June."
         },
         {
           "id": "hc_cross_crown_3",
@@ -4449,7 +4454,8 @@
             ]
           },
           "briefing": "Acre had been under crusader siege since 1189, a grinding contest of disease, hunger, and failed assaults. Richard I of England arrived in June 1191 after taking Cyprus. With Philip II of France already present, the siege tightened. On 12 July 1191 Acre surrendered. The victory restored a crusader port and a base for any march inland. It did not restore Jerusalem. Richard was a king who fought in person, inspected engines, and treated the siege as a military problem rather than a sermon. You command the last phase of Acre. Keep the harbor open, keep Richard alive, and take the city while Saladin's field army probes the camps. If the siege lines collapse, the Third Crusade loses its beachhead. If Acre falls, the coast is crusader again, and the road to Arsuf is open.",
-          "historical_note": "Acre surrendered on 12 July 1191. Richard arrived in June after conquering Cyprus. Philip II left for France soon afterward. The later massacre of Acre's garrison prisoners remains a stain on Richard's campaign."
+          "historical_note": "Acre surrendered on 12 July 1191. Richard arrived in June after conquering Cyprus. Philip II left for France soon afterward. The later massacre of Acre's garrison prisoners remains a stain on Richard's campaign.",
+          "featured_commander": "Richard I of England"
         },
         {
           "id": "hc_cross_crown_4",
@@ -4573,7 +4579,8 @@
             ]
           },
           "briefing": "After Acre, Richard marched south along the coast toward Jaffa. Saladin shadowed the column with horse archers, trying to break its order before a set battle. On 7 September 1191, near Arsuf, the harassment became a general engagement. The Hospitallers charged, Richard committed the rest of the cavalry, and Saladin's army was driven off. Arsuf was a crusader victory, but it was not annihilation. Saladin remained in the field, and Jerusalem stayed out of reach. Richard's skill was keeping a marching army together under missile fire and then striking at the right moment. You command that march. The sea guards one flank. Horse archers will bleed the rear. Keep Richard alive, keep the baggage civilians alive, and do not let the column dissolve. When the field army is beaten, the coast road to Jaffa stays open. If the column breaks, the Third Crusade loses its army between two cities.",
-          "historical_note": "The Battle of Arsuf was fought on 7 September 1191. Richard defeated Saladin's army but did not destroy it. The crusaders continued to Jaffa."
+          "historical_note": "The Battle of Arsuf was fought on 7 September 1191. Richard defeated Saladin's army but did not destroy it. The crusaders continued to Jaffa.",
+          "featured_commander": "Richard I of England"
         },
         {
           "id": "hc_cross_crown_5",
@@ -4696,7 +4703,8 @@
             ]
           },
           "briefing": "In July 1192 Saladin struck Jaffa and took most of the town. The citadel still held. Richard, already ill and thinking of home, sailed south and landed with a small force. He fought on the beach, relieved the citadel, and then beat off a dawn counterattack. The Treaty of Jaffa followed on 2 September 1192: crusaders kept the coast from Tyre to Jaffa, and Christian pilgrims could visit Jerusalem, which remained under Muslim rule. Richard never took the Holy City. He did save the coastal kingdom from collapse. You fight the relief of Jaffa. Land, hold the beach, keep Richard alive, and break the force around the citadel. This is the last battle of the campaign because it is the last battle that mattered. Victory means a negotiated coast, not a conquered Jerusalem. Defeat means the Third Crusade ends with its remaining ports falling one by one.",
-          "historical_note": "Richard relieved Jaffa in August 1192. The Treaty of Jaffa was concluded on 2 September 1192. Jerusalem remained under Saladin's control, with access granted to Christian pilgrims."
+          "historical_note": "Richard relieved Jaffa in August 1192. The Treaty of Jaffa was concluded on 2 September 1192. Jerusalem remained under Saladin's control, with access granted to Christian pilgrims.",
+          "featured_commander": "Richard I of England"
         }
       ]
     },
