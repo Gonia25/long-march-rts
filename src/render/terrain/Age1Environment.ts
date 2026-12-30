@@ -320,6 +320,31 @@ export class Age1Environment {
     }
     const wearStamps = [...this.buildings, ...this.dressing];
     const maps = buildSplatMaps(this.mapView, wearStamps);
+    const layout = buildAge1EnvironmentLayout(this.mapView, wearStamps, this.depleted);
+    // Bake localized penumbrae into the existing AO channel.
+    const scale = maps.width / this.mapView.width;
+    const shade = (x: number, z: number, radius: number, strength: number): void => {
+      const r = radius * scale, ix=x*scale, iy=z*scale;
+      for(let y=Math.max(0, Math.floor(iy-r)); y<=Math.min(maps.height-1,iy+r); y++) {
+        for(let xx=Math.max(0, Math.floor(ix-r)); xx<=Math.min(maps.width-1,ix+r); xx++) {
+          const d2 = ((xx+.5-ix)**2+(y+.5-iy)**2)/(r*r);
+          if(d2>=1) continue;
+          const i = 4*(y*maps.width+xx)+3;
+          maps.splat1[i]=Math.round((maps.splat1[i] ?? 235)*(1-strength*(1-d2)**2));
+        }
+      }
+    };
+    for(const s of wearStamps) {
+      const x=s.tileX+s.footprintW*.5, z=s.tileY+s.footprintH*.5;
+      const r=Math.max(s.footprintW,s.footprintH)*.5;
+      shade(x,z,r*1.50+.32,.94);
+      shade(x-.26,z-.18,r*1.14+.24,.82);
+    }
+    for(const tree of [...layout.pineTrees,...layout.leafyTrees,...layout.oakTrees]) {
+      shade(tree.x,tree.z,tree.scale*1.38,.55);
+      shade(tree.x,tree.z,tree.scale*.50,.94);
+    }
+    for(const rock of layout.rocks) shade(rock.x,rock.z,rock.scale*.95,.80);
     this.splat0?.dispose();
     this.splat1?.dispose();
     this.heightTex?.dispose();
@@ -330,7 +355,7 @@ export class Age1Environment {
       bindSplatTextures(this.terrainHandles, this.splat0, this.splat1, this.heightTex, this.mapView.width, this.mapView.height);
     }
     this.water?.setMaps(this.splat1, this.mapView.width, this.mapView.height);
-    const layout = buildAge1EnvironmentLayout(this.mapView, wearStamps, this.depleted);
+
     for (const batch of this.batches) {
       fillInstances(batch.mesh, layout[batch.itemsKey], this.dummy);
     }

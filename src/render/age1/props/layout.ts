@@ -109,12 +109,12 @@ export function buildAge1PropLayout(
       const radius = 8.4;
       for (let i = 0; i < 16; i++) {
         const a = (i / 16) * Math.PI * 2 + 0.18;
-        if (a > 1.15 && a < 1.95) continue;
+        if(i===0 ||i===1 ||i===2 ||i===3 || i===4 ||i===13 || i===8 ||i===5 || i===6) continue;
         push(palisades, MAX_PALISADE, {
           x: c.x + Math.cos(a) * radius,
           z: c.z + Math.sin(a) * radius,
-          yaw: a + Math.PI * 0.5,
-          scale: 0.95 + hash2(i, seed, 3) * 0.12,
+          yaw: 1.57-a,
+          scale: 1.04 + hash2(i, seed, 3) * 0.15,
         });
       }
       const huts = villageHutsForHomes(
@@ -122,16 +122,27 @@ export function buildAge1PropLayout(
         null,
       );
       for (const hut of huts) {
-        push(berryBushes, MAX_BERRIES, { x: hut.tileX + 2.3, z: hut.tileY + 0.4, yaw: hut.yaw, scale: 0.9 });
-        push(logPiles, MAX_LOGS, { x: hut.tileX - 0.4, z: hut.tileY + 2.2, yaw: hut.yaw + 0.6, scale: 0.78 });
+        push(berryBushes, MAX_BERRIES, { x: hut.tileX + 2.3, z: hut.tileY + 0.4, yaw: hut.yaw, scale: 1.36 });
+        push(logPiles, MAX_LOGS, { x: hut.tileX - 0.4, z: hut.tileY + 2.2, yaw: hut.yaw + 0.6, scale: .98 });
       }
       push(logPiles, MAX_LOGS, { x: c.x - 2.4, z: c.z + 1.6, yaw: 0.4, scale: 1 });
       push(logPiles, MAX_LOGS, { x: c.x - 2.1, z: c.z + 2.5, yaw: 1.1, scale: 0.88 });
-      push(stonePiles, MAX_STONES, { x: c.x + 2.3, z: c.z + 1.8, yaw: 0.2, scale: 1 });
-      push(hideRacks, MAX_RACKS, { x: c.x + 2.6, z: c.z - 1.7, yaw: -0.3, scale: 1 });
+      push(stonePiles, MAX_STONES, { x: c.x + 3.9, z: c.z + 1.75, yaw: 0.2, scale: 1 });
+      push(hideRacks, MAX_RACKS, { x: c.x - 3.2, z: c.z - 2.0, yaw: -0.3, scale: 1 });
       push(berryBushes, MAX_BERRIES, { x: c.x - 1.6, z: c.z - 2.2, yaw: 0.5, scale: 1.05 });
       push(berryBushes, MAX_BERRIES, { x: c.x - 0.6, z: c.z + 3.3, yaw: 1.4, scale: 1.15 });
-      push(stonePiles, MAX_STONES, { x: c.x + 1.1, z: c.z + 3.1, yaw: 0.6, scale: 1.05 });
+      push(stonePiles, MAX_STONES, { x: c.x + 1.2, z: c.z + 4.5, yaw: 0.6, scale: 1.05 });
+      for(let j=0;j<12;j++){
+        const a=j*2.39;
+        push(berryBushes,MAX_BERRIES,{x:c.x+3.26+Math.cos(a)*(.12+j*.077),z:c.z+3.98+Math.sin(a)*(.17+j*.065),yaw:a,scale:1.75-j*.035});
+      }
+      for(let i=0;i<64;i++){
+        const a=i*2.39,r=3.0+hash2(i,13,16)*6.7;
+        const x=c.x+Math.cos(a)*r,z=c.z+Math.sin(a)*r;
+        if(tileAt(map,Math.floor(x),Math.floor(z))!==TerrainId.Water){
+          push(ferns,MAX_FERNS,{x,z,yaw:a,scale:.34+hash2(i,3,7)*.7});
+        }
+      }
     } else if (building.id === "dwelling" || building.id === "timber_yard" || building.id === "granary_silo") {
       push(logPiles, MAX_LOGS, {
         x: c.x + 1.5,

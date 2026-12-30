@@ -43,7 +43,8 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       const keys = await caches.keys();
-      await Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)));
+      await Promise.all(keys.filter((key) => key.startsWith("long-march-shell-") && key !== CACHE_NAME)
+        .map((key) => caches.delete(key)));
       await self.clients.claim();
     })(),
   );
@@ -55,6 +56,26 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
+      // Revalidate the game entry point so returning players see new builds.
+      // Hash-named assets retain the fast cache-first path and offline support.
+      const url = new URL(request.url);
+      url.search = "";
+      if (request.mode === "navigate" &&
+          (url.href === scoped("./") || url.href === scoped("./index.html"))) {
+        const key = scoped("./index.html");
+        try {
+          const response = await fetch(request, { cache: "no-cache" });
+          if (response.ok) {
+            await cache.put(key, response.clone()).catch(() => {});
+            return response;
+          }
+          return (await cache.match(key)) ?? response;
+        } catch (error) {
+          const offline = await cache.match(key);
+          if (offline) return offline;
+          throw error;
+        }
+      }
       const cached = await cache.match(request);
       if (cached !== undefined) return cached;
       try {

@@ -47,7 +47,9 @@ uniform float uOpacity;
 uniform float uRimPower;
 uniform float uOutlineWidth;
 uniform float uHasAtlas;
+uniform float uHasNatural;
 uniform sampler2D uAtlas;
+uniform sampler2D uNatural;
 varying vec3 vWorldNormal;
 varying vec3 vWorldPos;
 varying vec3 vTeamColor;
@@ -57,22 +59,36 @@ void main() {
   vec3 N = normalize(vWorldNormal);
   vec3 V = normalize(cameraPosition - vWorldPos);
   float ndotl = max(dot(N, normalize(uSunDir)), 0.0);
-  float wrap = ndotl * 0.65 + 0.35;
-  float band = wrap > 0.78 ? 1.0 : (wrap > 0.52 ? 0.82 : 0.62);
-  vec3 albedo = vec3(1.0);
+
+  vec2 p = vec2(vAtlasUv.x, 1.-vAtlasUv.y)*4.;
+  float id = floor(p.x)+4.*floor(p.y);
+  vec2 t = clamp((fract(p)-.048)/.904,0.,1.);
+  vec3 albedo = vec3(1.);
   #ifdef USE_COLOR
     albedo = vColor.rgb;
   #endif
-  if (uHasAtlas > 0.5) {
-    albedo *= texture2D(uAtlas, vAtlasUv).rgb;
+  if (uHasAtlas > .5) albedo = texture2D(uAtlas, vAtlasUv).rgb;
+  vec3 mask = vec3(1.);
+  if (uHasNatural > .5 && id < 3.5) {
+    if(id<.5) { t.x=fract(t.x*4.); mask=vec3(.80,.89,1.11); }
+    else if(id<1.5) { t.x=fract(t.x*4.); mask=vec3(.59,.59,.63); }
+    else if(id<2.5) {mask=vec3(.8,.76,.72);}
+    else {t.x=fract(t.x*5.);mask=vec3(.67,.69,.72);}
+    vec2 grid = vec2(mod(id,2.),floor(id/2.));
+    vec2 coord = (grid+.02+.96*t)*.5;
+    albedo = texture2D(uNatural, vec2(coord.x,1.-coord.y),-0.65).rgb*mask;
   }
-  vec3 lit = albedo * (uAmbient + uSunColor * band);
-  float rim = pow(1.0 - max(dot(N, V), 0.0), uRimPower);
-  float outline = smoothstep(uOutlineWidth, 0.0, max(dot(N, V), 0.0));
-  vec3 team = mix(lit, vTeamColor * (0.55 + 0.45 * albedo), clamp(vTeamMask, 0.0, 1.0));
-  vec3 rgb = mix(team, vec3(0.05, 0.04, 0.03), outline * 0.88);
-  rgb += vTeamColor * rim * 0.22;
-  gl_FragColor = vec4(rgb, uOpacity);
+  float occlusion = mix(.36, 1.,smoothstep(.0,.8,vWorldPos.y));
+  float facing = .35+.75*ndotl;
+  float grain=fract(52.982*fract(dot(floor(vWorldPos.xz*53.+vWorldPos.y*21.),vec2(.06711056,.00583715))));
+  albedo *= mix(.86,1.09,grain);
+  vec3 teamCol = dot(vTeamColor,vTeamColor)<.01 ? vec3(.018,.04,.24) : vTeamColor;
+  teamCol = mix(teamCol,vec3(.015,.034,.26),step(teamCol.r,teamCol.b)*.8);
+  albedo=mix(albedo,teamCol*(.6+.6*grain),vTeamMask);
+  vec3 rgb=albedo*facing*occlusion;
+  if(abs(id-8.)<.1) rgb=vec3(.035,.015,.006);
+  if(abs(id-6.)<.1) rgb=mix(vec3(1.,.17,.012),vec3(1.,.84,.18),clamp(grain*1.1+.57-vWorldPos.y,0.,1.));
+  gl_FragColor=vec4(rgb,uOpacity);
 }
 `;
 
@@ -87,6 +103,8 @@ export function createAge1BuildingMaterial(): THREE.ShaderMaterial {
       uOutlineWidth: { value: 0.18 },
       uHasAtlas: { value: 0 },
       uAtlas: { value: null },
+      uNatural: { value: null },
+      uHasNatural: { value: 0 },
     },
     vertexShader: VERT,
     fragmentShader: FRAG,
@@ -106,6 +124,14 @@ export function loadAge1BuildingAtlas(
   if (typeof document === "undefined") return;
   const url = `${baseUrl}${AGE1_ATLAS_URL}`;
   const loader = new THREE.TextureLoader();
+  // Use the existing atlas while the larger material sheet is in flight.
+  const natural = loader.load(baseUrl + "assets/age1/buildings/materials.png", () => {
+    material.uniforms.uHasNatural = { value: 1 };
+  });
+  natural.colorSpace = THREE.SRGBColorSpace;
+  natural.anisotropy = 4;
+  material.uniforms.uNatural = { value: natural };
+  material.addEventListener("dispose", () => natural.dispose());
   loader.load(
     url,
     (texture) => {

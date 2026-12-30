@@ -46,7 +46,7 @@ export class LightingRig {
       renderer.toneMappingExposure = 1.38;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.shadowMap.enabled = options.shadowMapSize > 0;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
     }
   }
 

@@ -223,6 +223,38 @@ export function createFoliageMaterial(options: {
       );
     };
   }
+  if(options.wind>=.03 && options.wind<=.06) {
+    const windShader = material.onBeforeCompile;
+    material.onBeforeCompile=(sh,r)=>{
+      windShader.call(material,sh,r);
+      sh.vertexShader = "varying vec3 vLeafCoord;\n"+sh.vertexShader.replace("#include <project_vertex>", "vLeafCoord=position+vec3(instPos.x,0.,instPos.z);\n#include <project_vertex>");
+      sh.fragmentShader = `
+        varying vec3 vLeafCoord;
+        float scatterRand(vec2 p) {
+           vec3 a=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+           a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);
+        }
+        float crown(vec2 p){
+          vec2 b=floor(p),u=fract(p);u=u*u*(3.-2.*u);
+          return mix(mix(scatterRand(b),scatterRand(b+vec2(1.,0.)),u.x),mix(scatterRand(b+vec2(0.,1.)),scatterRand(b+1.),u.x),u.y);
+        }
+      `+sh.fragmentShader.replace("#include <color_fragment>",`
+        #include <color_fragment>
+        vec2 st = vec2(vLeafCoord.x-vLeafCoord.z, vLeafCoord.y*.91-(vLeafCoord.x+vLeafCoord.z)*.62);
+        float lights = crown(st*3.1)*.34 + crown(st*8.)*.35 + crown(st*28.)*.31;
+        vec2 cell = st*12.0; vec2 mid=fract(cell)-.5;
+        float tip=smoothstep(.15,.43, .47-length(mid*vec2(.81,1.22))) * smoothstep(.47,.92,scatterRand(floor(cell)));
+        float leafVal=clamp((lights-.24)*2.1+.30*tip,0.,1.);
+        if(diffuseColor.g > diffuseColor.r*.9 && vLeafCoord.y>.35){
+          vec3 tone=vec3(.017,.036,.012)+vec3(.181,.259,.095)*pow(leafVal,2.);
+          float h = smoothstep(.0,3.8,vLeafCoord.y);
+          diffuseColor.rgb=tone*(.60+h*.79)*mix(vec3(.58,.68,.56),vec3(1.13,1.04,.98),smoothstep(.085,.43,diffuseColor.g));
+          diffuseColor.rgb+=tip*vec3(.19,.21,.091)*leafVal;
+          if(lights < .28)discard;
+        } else {diffuseColor.rgb*=.41+lights*.50;}
+      `);
+    }
+  }
   return material;
 }
 

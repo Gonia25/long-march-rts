@@ -50,9 +50,10 @@ float noise(vec2 p) {
 void main() {
   vec2 splatUv = vec2(vWorldPos.x / max(uMapSize.x, 1.0), vWorldPos.z / max(uMapSize.y, 1.0));
   vec4 splat = texture2D(uSplat1, splatUv);
-  float water = splat.b;
+  float shingle = noise( vWorldPos.xz * 6.5 );
+  float water = splat.b + (shingle-.5)*.11;
   float mud = splat.g;
-  if (water < 0.08 && mud < 0.42) discard;
+  if (water < 0.155) discard;
 
   float depth = smoothstep(0.16, 0.9, water);
   float bank = smoothstep(0.08, 0.38, water) * (1.0 - smoothstep(0.42, 0.86, water));
@@ -65,16 +66,21 @@ void main() {
   float fres = pow(1.0 - max(dot(N, V), 0.0), 2.2);
   float spec = pow(max(dot(reflect(-normalize(uSunDir), N), V), 0.0), 56.0);
 
-  vec3 color = mix(uShallow, uDeep, depth);
-  color = mix(color, uSky, fres * 0.48);
+  vec3 color = mix(uShallow, uDeep, depth)*vec3(.64,.68,.67);
+  vec2 eddies = vec2(vWorldPos.x+vWorldPos.z,vWorldPos.z-vWorldPos.x);
+  float smallWaves = noise(eddies*vec2(10.2,3.2)+vec2(.6*uTime,.4*uTime+4.0*n));
+  float glint = smoothstep(.70,.92,smallWaves) * smoothstep(.36,.79,noise(vWorldPos.xz*1.4+uTime*.13));
+  color = mix(color, uSky, fres * 0.095);
+  color += vec3(.51,.52,.52)*glint*(.48+bank*.6);
+  color *= .78 + smallWaves*.28 + n*.25;
   color += vec3(0.72, 0.78, 0.74) * spec * 0.28;
   color += vec3(0.12, 0.16, 0.14) * streak * 0.08 * depth;
 
   float foamNoise = noise(vWorldPos.xz * 1.8 + vec2(uTime * 0.2, -uTime * 0.15));
   float foam = bank * (0.35 + 0.65 * foamNoise) * (0.55 + 0.45 * sin(vWorldPos.x * 2.6 + vWorldPos.z * 2.1 + uTime * 1.4));
-  color = mix(color, vec3(0.62, 0.74, 0.72), foam * 0.38);
+  color = mix(color, vec3(0.62, 0.74, 0.72), foam * .11);
 
-  float alpha = mix(0.62, 0.9, depth) + foam * 0.12;
+  float alpha = smoothstep(.15,.43,water)*mix(.65,.97,depth) + foam*.08;
   if (water < 0.12) alpha *= mud * 0.28;
   gl_FragColor = vec4(color, alpha);
 }
@@ -89,8 +95,8 @@ export function createWaterLayer(mapWidth: number, mapHeight: number): WaterLaye
       uMapSize: { value: new THREE.Vector2(mapWidth, mapHeight) },
       uTime: { value: 0 },
       uSunDir: { value: new THREE.Vector3(0.42, 0.82, 0.28).normalize() },
-      uDeep: { value: new THREE.Color(0x1f5f6c) },
-      uShallow: { value: new THREE.Color(0x6eb8a8) },
+      uDeep: { value: new THREE.Color(0x718991) },
+      uShallow: { value: new THREE.Color(0xaaac9b) },
       uSky: { value: new THREE.Color(0xe4ead8) },
     },
     vertexShader: WATER_VERT,

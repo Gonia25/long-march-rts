@@ -55,7 +55,7 @@ export class HearthFireLayer {
     const smokeMat = new THREE.MeshLambertMaterial({
       color: 0xc8c2b8,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.19,
       depthWrite: false,
     });
     this.smoke = new THREE.InstancedMesh(new THREE.SphereGeometry(0.5, 6, 5), smokeMat, MAX_HEARTHS * SMOKE_PER_HEARTH);
@@ -65,7 +65,7 @@ export class HearthFireLayer {
     this.smoke.renderOrder = 3;
     this.group.add(this.smoke);
 
-    this.glow = new THREE.PointLight(0xff8a3a, quality === "low" ? 0.6 : 1.35, 9, 2);
+    this.glow = new THREE.PointLight(0xff761c, quality === "low" ? 0.6 : 1.35, 9, 2);
     this.glow.castShadow = false;
     this.group.add(this.glow);
   }
@@ -80,8 +80,8 @@ export class HearthFireLayer {
       const w = def?.footprintW ?? 4;
       const h = def?.footprintH ?? 4;
       next.push({
-        x: building.tileX + w * 0.5,
-        z: building.tileY + h + 1.15,
+        x: building.tileX + w * 0.5 + 1.65,
+        z: building.tileY + h * 0.5 + 1.65,
       });
     }
     this.hearths = next;
@@ -91,7 +91,7 @@ export class HearthFireLayer {
   update(dtSec: number): void {
     this.elapsed += Math.max(0, dtSec);
     const flicker = 1.15 + Math.sin(this.elapsed * 9.5) * 0.18 + Math.sin(this.elapsed * 17.0) * 0.08;
-    this.glow.intensity = (this.quality === "low" ? 0.55 : 1.25) * flicker;
+    this.glow.intensity = (this.quality === "low" ? 0.55 : 3.75) * flicker;
     const first = this.hearths[0];
     if (first !== undefined) {
       this.glow.position.set(first.x, 0.55, first.z);
@@ -142,7 +142,7 @@ export class HearthFireLayer {
         const rise = t * 3.4;
         const drift = Math.sin(this.elapsed * 0.7 + i) * 0.18 * t;
         const size = 0.18 + t * 0.55;
-        this.dummy.position.set(hearth.x + drift, 0.45 + rise, hearth.z + drift * 0.4);
+        this.dummy.position.set(hearth.x - 1.65 + drift, 3.60 + rise*.59, hearth.z -1.65 +drift*.55);
         this.dummy.rotation.set(0, 0, 0);
         this.dummy.scale.setScalar(size);
         this.dummy.updateMatrix();
