@@ -216,7 +216,8 @@ export function createFoliageMaterial(options: {
       #else
         vec3 instPos = vec3(0.0);
       #endif
-      float sway = sin(uTime * 1.35 + instPos.x * 0.35 + instPos.z * 0.27) * uWind * max(transformed.y, 0.0);
+      float canopy = smoothstep(0.35, 1.4, transformed.y);
+      float sway = sin(uTime * 1.15 + instPos.x * 0.35 + instPos.z * 0.27) * uWind * canopy * max(transformed.y, 0.0);
       transformed.x += sway;
       transformed.z += sway * 0.45;`,
       );
@@ -236,6 +237,7 @@ export function fillInstances(
   dummy: THREE.Object3D,
 ): void {
   const count = Math.min(items.length, mesh.instanceMatrix.count);
+  const tint = new THREE.Color();
   for (let i = 0; i < count; i++) {
     const item = items[i];
     if (item === undefined) continue;
@@ -244,9 +246,14 @@ export function fillInstances(
     dummy.scale.setScalar(item.scale);
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);
+    const hue = 0.27 + ((item.kind * 0.013 + item.yaw * 0.02) % 0.05);
+    const light = 0.78 + ((item.scale * 0.11 + item.x * 0.01) % 0.16);
+    tint.setHSL(hue, 0.22, light);
+    mesh.setColorAt(i, tint);
   }
   mesh.count = count;
   mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor !== null) mesh.instanceColor.needsUpdate = true;
   mesh.computeBoundingSphere();
   mesh.frustumCulled = true;
   mesh.visible = count > 0;
