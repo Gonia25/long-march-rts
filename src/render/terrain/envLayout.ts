@@ -1,17 +1,25 @@
 /**
  * Visual environment layout derived from the generated tile map.
- * Places trees, rocks, ferns, grass clumps, and reeds without touching sim state.
+ * Places trees, rocks, ferns, grass clumps, reeds, and stumps without touching sim state.
  */
 
 import { fbm, hash2 } from "./noise";
-import { TerrainId, type Age1EnvironmentLayout, type BuildingStamp, type ScatterInstance, type TerrainMapView } from "./types";
+import {
+  TerrainId,
+  type Age1EnvironmentLayout,
+  type BuildingStamp,
+  type DepletedWoodSite,
+  type ScatterInstance,
+  type TerrainMapView,
+} from "./types";
 
-const MAX_TREES = 1100;
-const MAX_PINES = 700;
-const MAX_ROCKS = 420;
+const MAX_TREES = 1400;
+const MAX_PINES = 800;
+const MAX_ROCKS = 480;
 const MAX_FERNS = 700;
 const MAX_GRASS = 900;
 const MAX_REEDS = 700;
+const MAX_STUMPS = 400;
 
 function tileAt(map: TerrainMapView, x: number, y: number): number {
   if (x < 0 || y < 0 || x >= map.width || y >= map.height) return TerrainId.Water;
@@ -42,6 +50,13 @@ function nearBuilding(stamps: readonly BuildingStamp[], x: number, y: number, pa
   return false;
 }
 
+function nearDepleted(sites: readonly DepletedWoodSite[], x: number, y: number): boolean {
+  for (const site of sites) {
+    if (Math.hypot(site.tileX - x, site.tileY - y) <= 2.6) return true;
+  }
+  return false;
+}
+
 function neighborTerrain(map: TerrainMapView, x: number, y: number, terrain: number): boolean {
   for (let dy = -1; dy <= 1; dy++) {
     for (let dx = -1; dx <= 1; dx++) {
@@ -51,6 +66,10 @@ function neighborTerrain(map: TerrainMapView, x: number, y: number, terrain: num
   return false;
 }
 
+function forestEdge(map: TerrainMapView, x: number, y: number): boolean {
+  return tileAt(map, x, y) !== TerrainId.Forest && neighborTerrain(map, x, y, TerrainId.Forest);
+}
+
 function push(list: ScatterInstance[], cap: number, item: ScatterInstance): void {
   if (list.length < cap) list.push(item);
 }
@@ -58,6 +77,7 @@ function push(list: ScatterInstance[], cap: number, item: ScatterInstance): void
 export function buildAge1EnvironmentLayout(
   map: TerrainMapView,
   buildings: readonly BuildingStamp[] = [],
+  depleted: readonly DepletedWoodSite[] = [],
 ): Age1EnvironmentLayout {
   const leafyTrees: ScatterInstance[] = [];
   const pineTrees: ScatterInstance[] = [];
@@ -65,33 +85,58 @@ export function buildAge1EnvironmentLayout(
   const ferns: ScatterInstance[] = [];
   const grassClumps: ScatterInstance[] = [];
   const reeds: ScatterInstance[] = [];
+  const stumps: ScatterInstance[] = [];
 
   for (let y = 0; y < map.height; y++) {
     for (let x = 0; x < map.width; x++) {
       const terrain = tileAt(map, x, y);
-      if (terrain === TerrainId.Water) continue;
-      if (occupiedAt(map, x, y) || nearBuilding(buildings, x, y, 0)) continue;
-
       const h = hash2(x, y, 3);
       const h2 = hash2(x, y, 17);
       const h3 = hash2(x, y, 91);
-      const jitterX = (hash2(x, y, 5) - 0.5) * 0.7;
-      const jitterZ = (hash2(x, y, 8) - 0.5) * 0.7;
+      const jitterX = (hash2(x, y, 5) - 0.5) * 0.72;
+      const jitterZ = (hash2(x, y, 8) - 0.5) * 0.72;
       const px = x + 0.5 + jitterX;
       const pz = y + 0.5 + jitterZ;
       const yaw = h * Math.PI * 2;
       const elev = elevAt(map, x, y);
 
-      if (terrain === TerrainId.Forest) {
-        if (h < 0.28) continue;
+      if (terrain === TerrainId.Water) {
+        if (h > 0.78) {
+          push(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.28 + h2 * 0.38, kind: 1 });
+        }
+        continue;
+      }
+
+      if (occupiedAt(map, x, y) || nearBuilding(buildings, x, y, 0)) continue;
+
+      const chopped = nearDepleted(depleted, x, y);
+
+      if (terrain === TerrainId.Forest || (chopped && h > 0.2)) {
+        if (chopped) {
+          if (h > 0.28) {
+            push(stumps, MAX_STUMPS, { x: px, z: pz, yaw, scale: 0.85 + h2 * 0.3, kind: 0 });
+          }
+          continue;
+        }
+        if (h < 0.04) continue;
         const pineBias = fbm(x * 0.08, y * 0.08, 4, 3);
-        const scale = 0.82 + h2 * 0.45;
+        const scale = 0.98 + h2 * 0.55;
         if (pineBias > 0.58) {
           push(pineTrees, MAX_PINES, { x: px, z: pz, yaw, scale, kind: 1 });
         } else {
           push(leafyTrees, MAX_TREES, { x: px, z: pz, yaw, scale, kind: 0 });
         }
-        if (h3 > 0.55) {
+        if (h3 > 0.42) {
+          const ox = (hash2(x, y, 23) - 0.5) * 0.7;
+          const oz = (hash2(x, y, 29) - 0.5) * 0.7;
+          const scale2 = 0.72 + h3 * 0.4;
+          if (pineBias > 0.5) {
+            push(pineTrees, MAX_PINES, { x: px + ox, z: pz + oz, yaw: yaw + 1.1, scale: scale2, kind: 1 });
+          } else {
+            push(leafyTrees, MAX_TREES, { x: px + ox, z: pz + oz, yaw: yaw + 0.8, scale: scale2, kind: 0 });
+          }
+        }
+        if (h3 > 0.5) {
           push(ferns, MAX_FERNS, {
             x: px + (h - 0.5) * 0.4,
             z: pz + (h2 - 0.5) * 0.4,
@@ -107,7 +152,7 @@ export function buildAge1EnvironmentLayout(
         if (h > 0.28) {
           push(reeds, MAX_REEDS, { x: px, z: pz, yaw, scale: 0.75 + h2 * 0.5, kind: 0 });
         }
-        if (h3 > 0.78) {
+        if (h3 > 0.72) {
           push(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.45 + h * 0.55, kind: 0 });
         }
         if (h2 > 0.62) {
@@ -117,8 +162,14 @@ export function buildAge1EnvironmentLayout(
       }
 
       if (terrain === TerrainId.Ford) {
-        if (h > 0.7) push(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.35 + h2 * 0.3, kind: 1 });
+        if (h > 0.62) push(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.35 + h2 * 0.3, kind: 1 });
         continue;
+      }
+
+      if (forestEdge(map, x, y) && h > 0.38) {
+        const scale = 0.78 + h2 * 0.35;
+        if (h2 > 0.55) push(pineTrees, MAX_PINES, { x: px, z: pz, yaw, scale, kind: 1 });
+        else push(leafyTrees, MAX_TREES, { x: px, z: pz, yaw, scale, kind: 0 });
       }
 
       if (elev >= 3 && h > 0.42) {
@@ -127,24 +178,28 @@ export function buildAge1EnvironmentLayout(
         push(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.4 + h2 * 0.45, kind: 1 });
       }
 
-      if (h2 > 0.62) {
-        push(grassClumps, MAX_GRASS, { x: px, z: pz, yaw, scale: 0.85 + h * 0.6, kind: 0 });
+      if (h2 > 0.28) {
+        push(grassClumps, MAX_GRASS, { x: px, z: pz, yaw, scale: 0.9 + h * 0.7, kind: 0 });
       }
-      if (neighborTerrain(map, x, y, TerrainId.Forest) && h3 > 0.48) {
+      if (neighborTerrain(map, x, y, TerrainId.Forest) && h3 > 0.32) {
         push(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.7 + h * 0.45, kind: 0 });
       } else if (h3 > 0.9) {
         push(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.6 + h2 * 0.4, kind: 0 });
       }
 
-      if (h > 0.985) {
+      if (h > 0.955) {
         const scale = 0.9 + h2 * 0.3;
         if (h2 > 0.5) push(pineTrees, MAX_PINES, { x: px, z: pz, yaw, scale, kind: 1 });
+        else push(leafyTrees, MAX_TREES, { x: px, z: pz, yaw, scale, kind: 0 });
+      } else if (nearBuilding(buildings, x, y, 11) && !nearBuilding(buildings, x, y, 6) && h > 0.62) {
+        const scale = 1.05 + h2 * 0.4;
+        if (h2 > 0.55) push(pineTrees, MAX_PINES, { x: px, z: pz, yaw, scale, kind: 1 });
         else push(leafyTrees, MAX_TREES, { x: px, z: pz, yaw, scale, kind: 0 });
       }
     }
   }
 
-  return { leafyTrees, pineTrees, rocks, ferns, grassClumps, reeds };
+  return { leafyTrees, pineTrees, rocks, ferns, grassClumps, reeds, stumps };
 }
 
 export function layoutCounts(layout: Age1EnvironmentLayout): Record<string, number> {
@@ -155,5 +210,6 @@ export function layoutCounts(layout: Age1EnvironmentLayout): Record<string, numb
     ferns: layout.ferns.length,
     grassClumps: layout.grassClumps.length,
     reeds: layout.reeds.length,
+    stumps: layout.stumps.length,
   };
 }

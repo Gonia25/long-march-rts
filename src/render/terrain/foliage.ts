@@ -99,10 +99,10 @@ function billboard(width: number, height: number, color: number): THREE.BufferGe
 export function buildLeafyTreeKit(): FoliageKit {
   const close = merge([
     paint(cyl(0.07, 0.14, 1.15, 0, 0.57, 0, 7), 0x6a4528),
-    paint(sphere(0.58, 0.02, 1.42, 0.02, 8), 0x3f7a30),
-    paint(sphere(0.46, 0.34, 1.52, 0.12, 7), 0x5a9a3c),
-    paint(sphere(0.42, -0.32, 1.46, -0.14, 7), 0x356e2a),
-    paint(sphere(0.36, 0.08, 1.78, -0.1, 6), 0x6eae48),
+    paint(sphere(0.58, 0.02, 1.42, 0.02, 8), 0x4f9a38),
+    paint(sphere(0.46, 0.34, 1.52, 0.12, 7), 0x6cb84a),
+    paint(sphere(0.42, -0.32, 1.46, -0.14, 7), 0x3f8a32),
+    paint(sphere(0.36, 0.08, 1.78, -0.1, 6), 0x86c85a),
     paint(sphere(0.28, -0.12, 1.68, 0.22, 6), 0x4d8c36),
     paint(sphere(0.22, 0.22, 1.88, 0.04, 5), 0x7cbc52),
   ]);
@@ -216,7 +216,8 @@ export function createFoliageMaterial(options: {
       #else
         vec3 instPos = vec3(0.0);
       #endif
-      float sway = sin(uTime * 1.35 + instPos.x * 0.35 + instPos.z * 0.27) * uWind * max(transformed.y, 0.0);
+      float canopy = smoothstep(0.35, 1.4, transformed.y);
+      float sway = sin(uTime * 1.15 + instPos.x * 0.35 + instPos.z * 0.27) * uWind * canopy * max(transformed.y, 0.0);
       transformed.x += sway;
       transformed.z += sway * 0.45;`,
       );
@@ -236,6 +237,7 @@ export function fillInstances(
   dummy: THREE.Object3D,
 ): void {
   const count = Math.min(items.length, mesh.instanceMatrix.count);
+  const tint = new THREE.Color();
   for (let i = 0; i < count; i++) {
     const item = items[i];
     if (item === undefined) continue;
@@ -244,9 +246,14 @@ export function fillInstances(
     dummy.scale.setScalar(item.scale);
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);
+    const hue = 0.27 + ((item.kind * 0.013 + item.yaw * 0.02) % 0.05);
+    const light = 0.78 + ((item.scale * 0.11 + item.x * 0.01) % 0.16);
+    tint.setHSL(hue, 0.22, light);
+    mesh.setColorAt(i, tint);
   }
   mesh.count = count;
   mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor !== null) mesh.instanceColor.needsUpdate = true;
   mesh.computeBoundingSphere();
   mesh.frustumCulled = true;
   mesh.visible = count > 0;

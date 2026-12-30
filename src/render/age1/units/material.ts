@@ -90,8 +90,8 @@ export function createAge1VatMaterial(vat: THREE.DataTexture, vatNrm: THREE.Data
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uSunDir: { value: new THREE.Vector3(0.45, 0.82, 0.35).normalize() },
-      uSunColor: { value: new THREE.Color(1.0, 0.96, 0.88) },
-      uAmbient: { value: new THREE.Color(0.38, 0.34, 0.3) },
+      uSunColor: { value: new THREE.Color(1.05, 1.0, 0.9) },
+      uAmbient: { value: new THREE.Color(0.66, 0.62, 0.52) },
       uOpacity: { value: stealth ? STEALTH_ALPHA : 1 },
       uRimPower: { value: 2.4 },
       uOutlineWidth: { value: 0.22 },
@@ -115,8 +115,8 @@ export function createAge1ImpostorMaterial(stealth: boolean): THREE.ShaderMateri
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uSunDir: { value: new THREE.Vector3(0.45, 0.82, 0.35).normalize() },
-      uSunColor: { value: new THREE.Color(1.0, 0.96, 0.88) },
-      uAmbient: { value: new THREE.Color(0.38, 0.34, 0.3) },
+      uSunColor: { value: new THREE.Color(1.05, 1.0, 0.9) },
+      uAmbient: { value: new THREE.Color(0.66, 0.62, 0.52) },
       uOpacity: { value: stealth ? STEALTH_ALPHA : 1 },
       uRimPower: { value: 2.4 },
       uOutlineWidth: { value: 0.22 },

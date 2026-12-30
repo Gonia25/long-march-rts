@@ -247,10 +247,11 @@ function quadruped(kind: "deer" | "boar" | "wolf"): THREE.BufferGeometry {
   const dark = 0x2a2218;
   const scale = kind === "boar" ? 0.92 : kind === "wolf" ? 0.88 : 1;
   const parts: Part[] = [
-    { geometry: box(0.7 * scale, 0.28 * scale, 0.28 * scale, 0, 0.46 * scale, 0), color: hide, bone: Age1Bone.Pelvis },
-    { geometry: box(0.42 * scale, 0.22 * scale, 0.24 * scale, 0.28 * scale, 0.5 * scale, 0), color: hide, bone: Age1Bone.Spine },
-    { geometry: box(0.5 * scale, 0.08 * scale, 0.2 * scale, 0.02, 0.34 * scale, 0), color: belly, bone: Age1Bone.Pelvis },
-    { geometry: sphere(0.12 * scale, 0.5 * scale, 0.56 * scale, 0, 6), color: hide, bone: Age1Bone.Head },
+    { geometry: sphere(0.28 * scale, 0, 0.5 * scale, 0, 7), color: hide, bone: Age1Bone.Pelvis },
+    { geometry: sphere(0.2 * scale, 0.28 * scale, 0.54 * scale, 0, 6), color: hide, bone: Age1Bone.Spine },
+    { geometry: sphere(0.16 * scale, 0.02, 0.38 * scale, 0, 6), color: belly, bone: Age1Bone.Pelvis },
+    { geometry: sphere(0.11 * scale, 0.48 * scale, 0.62 * scale, 0, 6), color: hide, bone: Age1Bone.Head },
+    { geometry: cyl(0.05 * scale, 0.07 * scale, 0.22 * scale, 0.4 * scale, 0.58 * scale, 0, 5), color: hide, bone: Age1Bone.Head },
     { geometry: cyl(0.045 * scale, 0.05 * scale, 0.28 * scale, 0.16 * scale, 0.22 * scale, 0.1 * scale, 5), color: dark, bone: Age1Bone.ArmL },
     { geometry: cyl(0.045 * scale, 0.05 * scale, 0.28 * scale, 0.16 * scale, 0.22 * scale, -0.1 * scale, 5), color: dark, bone: Age1Bone.ArmR },
     { geometry: cyl(0.045 * scale, 0.05 * scale, 0.28 * scale, -0.18 * scale, 0.22 * scale, 0.1 * scale, 5), color: dark, bone: Age1Bone.LegL },

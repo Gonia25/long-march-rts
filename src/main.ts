@@ -7,6 +7,7 @@ import { InputController } from "./input/InputController";
 import { MapPlacementValidator, type MapPlacementView } from "./input/placement";
 import type { CameraAdapter, InputWorldView, PickAdapter, PickHit } from "./input/types";
 import { catalogFromRegistry, IsometricRenderer } from "./render/index";
+import { age1IdleSpread } from "./render/age1/units/spread";
 import { registerLockstepNet } from "./sim/net/index";
 import { mountPowerSiloHud } from "./ui/powerSiloHud";
 import { detectDefaultQuality } from "./render/renderConfig";
@@ -91,6 +92,13 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+function qualityFromQuery(): "low" | "medium" | "high" | null {
+  if (typeof window === "undefined") return null;
+  const value = new URLSearchParams(window.location.search).get("quality");
+  if (value === "low" || value === "medium" || value === "high") return value;
+  return null;
+}
+
 function stabilizeRendererSize(): void {
   const proto = THREE.WebGLRenderer.prototype;
   const originalSetSize = proto.setSize;
@@ -159,6 +167,7 @@ class RendererPickAdapter implements PickAdapter {
     private readonly canvas: HTMLCanvasElement,
     private readonly renderer: IsometricRenderer,
     private readonly getSnapshot: () => RenderSnapshot | undefined,
+    private readonly unitIdByTypeIndex: readonly string[],
   ) {}
 
   private toCanvas(clientX: number, clientY: number): { x: number; y: number } {
@@ -184,8 +193,10 @@ class RendererPickAdapter implements PickAdapter {
         if (dist <= radius && (best === undefined || dist < best.dist)) best = { hit, dist };
       };
       for (const entity of snapshot.entities) {
-        const worldX = fxToTiles(entity.posX);
-        const worldY = fxToTiles(entity.posY);
+        const unitId = this.unitIdByTypeIndex[entity.typeIndex] ?? "";
+        const spread = age1IdleSpread(unitId, entity.slot, entity.orderType ?? 0, entity.animBits ?? 0);
+        const worldX = fxToTiles(entity.posX) + spread.dx;
+        const worldY = fxToTiles(entity.posY) + spread.dz;
         const screen = this.project(worldX, worldY);
         consider(
           { kind: "unit", slot: entity.slot, x: worldX, y: worldY },
@@ -610,7 +621,7 @@ async function boot(): Promise<void> {
     catalog,
     width: Math.max(1, Math.floor(width * renderScale)),
     height: Math.max(1, Math.floor(height * renderScale)),
-    quality: navigator.webdriver ? "low" : detectDefaultQuality(),
+    quality: qualityFromQuery() ?? (navigator.webdriver ? "low" : detectDefaultQuality()),
     mapWidthTiles: sizeDef.width_tiles,
     mapHeightTiles: sizeDef.height_tiles,
     registry,
@@ -635,7 +646,7 @@ async function boot(): Promise<void> {
   let mapView: MapPlacementView | undefined;
   const worldView = (): InputWorldView => buildWorldView(registry, snapshot, hud, mapWidth, mapHeight);
 
-  const pick = new RendererPickAdapter(canvas, renderer, () => snapshot);
+  const pick = new RendererPickAdapter(canvas, renderer, () => snapshot, catalog.unitIdByTypeIndex);
   const camera = new RendererCameraAdapter(renderer);
   const input = new InputController({
     registry,
@@ -710,7 +721,10 @@ async function boot(): Promise<void> {
         Math.max(1, Math.floor(canvas.clientWidth * renderScale)),
         Math.max(1, Math.floor(canvas.clientHeight * renderScale)),
       );
-      renderer.cameraController.jumpToWorld(homeX + 2, homeY + 3);
+      // Look south of the lodge so the start village and the dwelling tile
+      // sit above the carved command dock instead of under it.
+      renderer.cameraController.jumpToWorld(homeX + 1.2, homeY + 6.2);
+      renderer.cameraController.setZoomTiles(30);
       return;
     }
     if (message["type"] === "error") {
@@ -910,7 +924,9 @@ async function boot(): Promise<void> {
     api.friendlyScreens = (snapshot?.entities ?? [])
       .filter((entity) => entity.owner === 0)
       .map((entity) => {
-        const screen = pick.project(fxToTiles(entity.posX), fxToTiles(entity.posY));
+        const unitId = catalog.unitIdByTypeIndex[entity.typeIndex] ?? "";
+        const spread = age1IdleSpread(unitId, entity.slot, entity.orderType ?? 0, entity.animBits ?? 0);
+        const screen = pick.project(fxToTiles(entity.posX) + spread.dx, fxToTiles(entity.posY) + spread.dz);
         return { slot: entity.slot, x: screen.x, y: screen.y };
       });
     api.placeScreen = pick.project(placeTileX + 0.5, placeTileY + 0.5);

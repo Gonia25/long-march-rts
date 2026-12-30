@@ -33,7 +33,7 @@ describe("Age 1 terrain splat and environment layout", () => {
   it("blends grass, river mud, and water from the river-valley tile map", () => {
     const view = viewFromGenerated();
     const maps = buildSplatMaps(view);
-    expect(maps.width).toBe(view.width * 2);
+    expect(maps.width).toBe(view.width * 4);
     expect(maps.splat0.length).toBe(maps.width * maps.height * 4);
 
     let waterTiles = 0;
@@ -78,5 +78,44 @@ describe("Age 1 terrain splat and environment layout", () => {
     expect(counts.reeds ?? 0).toBeGreaterThan(5);
     expect(counts.grassClumps ?? 0).toBeGreaterThan(10);
     expect(counts.rocks ?? 0).toBeGreaterThan(0);
+  });
+
+  it("softens river water away from a hard tile grid", () => {
+    const view = viewFromGenerated();
+    const maps = buildSplatMaps(view);
+    let edgeSamples = 0;
+    let partial = 0;
+    for (let y = 1; y < view.height - 1; y++) {
+      for (let x = 1; x < view.width - 1; x++) {
+        const terrain = view.tiles[y * view.width + x] ?? Terrain.Grass;
+        const right = view.tiles[y * view.width + (x + 1)] ?? Terrain.Grass;
+        if (terrain === Terrain.Water && right !== Terrain.Water) {
+          edgeSamples += 1;
+          const water = sampleSplatChannel(maps, x + 0.85, y + 0.5, 2, 1);
+          if (water > 0.12 && water < 0.92) partial += 1;
+        }
+      }
+    }
+    expect(edgeSamples).toBeGreaterThan(4);
+    expect(partial).toBeGreaterThan(0);
+  });
+
+  it("places stumps on depleted wood sites without mutating tiles", () => {
+    const view = viewFromGenerated();
+    const before = view.tiles.slice();
+    let forestX = 8;
+    let forestY = 8;
+    outer: for (let y = 0; y < view.height; y++) {
+      for (let x = 0; x < view.width; x++) {
+        if ((view.tiles[y * view.width + x] ?? 0) === Terrain.Forest) {
+          forestX = x;
+          forestY = y;
+          break outer;
+        }
+      }
+    }
+    const layout = buildAge1EnvironmentLayout(view, [], [{ tileX: forestX, tileY: forestY }]);
+    expect(layout.stumps.length).toBeGreaterThan(0);
+    expect(Array.from(view.tiles)).toEqual(Array.from(before));
   });
 });

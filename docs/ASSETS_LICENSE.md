@@ -16,6 +16,7 @@ This file covers every asset present on `main` plus the Era V–VI procedural ki
 | Team-color palette | `src/render/teamColors.ts` | Original 8-color presentation palette | Original work, project license |
 | Terrain plane and hemisphere/sun lighting | `src/render/IsometricRenderer.ts` | Original runtime Three.js scene setup | Original work, project license |
 | Age 1 splat terrain, water, scatter, and lighting | `src/render/terrain/`, `src/render/lighting/` | Original shaders, layout, and procedural tree/rock/fern/reed meshes | Original work, project license |
+| Age 1 trees and stumps | `public/assets/age1/env/nature/` | Quaternius Ultimate Nature Pack (`CommonTree_3`, `PineTree_1`, `TreeStump`), restyled at runtime | CC0 1.0 |
 | Procedural foley fallback | `src/audio/foley.ts`, `src/audio/audioEngine.ts` | Original Web Audio synthesis used when a sample fails to decode | Original work, project license |
 | Age 1 SFX, ambience, and music | `public/assets/age1/audio/sfx/`, `ambience/`, `music/` | Original procedural synthesis (`scripts/generate_age1_audio.py`) | Original work, project license |
 | Age 1 unit voices | `public/assets/age1/audio/voice/` | Original lines spoken with espeak-ng 1.51, then pitched/filtered locally | espeak-ng GPL-3.0-or-later tool; rendered clips original work, project license |
@@ -24,6 +25,11 @@ This file covers every asset present on `main` plus the Era V–VI procedural ki
 | Service worker | `public/sw.js` | Original offline cache script | Original work, project license |
 | UI / HUD chrome | `src/ui/`, `index.html` | Original HTML/CSS; system font stack (`Palatino Linotype`, Palatino, Times New Roman, serif) | Original work; fonts are OS-provided, not bundled |
 | Age 1 carved-wood HUD icons and portraits | `src/ui/hud/icons.ts`, `src/ui/GameHUD.ts`, `src/ui/hudStyles.ts` | Original procedural SVG glyphs and CSS frames | Original work, project license |
+| Age 1 carved command panel, portrait frame, and minimap chrome | `src/ui/carvedPanel.ts` | Original CSS wood-grain, bevel, and carved-corner frames | Original work, project license |
+| Age 1 settlement props (palisade, log/stone piles, berry bushes, hide rack, rocks, ferns, grass) | `src/render/age1/props/` | Original procedural Three.js geometry, instanced | Original work, project license |
+| Age 1 lodge fire pit, glow, and smoke | `src/render/age1/hearthFire.ts` | Original procedural pit mesh, point light, and instanced smoke | Original work, project license |
+| Age 1 visual hut cluster dressing | `src/render/age1/villageDressing.ts`, `src/render/age1/villageLayout.ts` | Instanced Age 1 dwelling kits placed around the lodge; visual only | Original work, project license |
+| Age 1 warm sun, AO-leaning fill, and color grade | `src/render/lighting/lightingRig.ts`, `src/render/lighting/colorGrade.ts` | Original lighting rig and fullscreen grade shader | Original work, project license |
 | Age 1 battlefield VFX | `src/render/vfx/` | Original instanced Three.js particles, rings, bars, scaffolds, and markers | Original work, project license |
 | UI theme kit fonts | `public/fonts/` | Cinzel, Cormorant Garamond, Source Sans 3, Orbitron, Exo 2 (copied from the merged UI theme kit) | SIL Open Font License 1.1 |
 | Three.js | `node_modules/three` (dependency) | https://github.com/mrdoob/three.js | MIT |
@@ -31,7 +37,23 @@ This file covers every asset present on `main` plus the Era V–VI procedural ki
 
 ## Procedural 3D meshes
 
-Wave 1 (`src/render/meshes.ts`) builds Age 1–3 silhouettes at runtime from Three.js primitives (`BoxGeometry`, `CylinderGeometry`, `ConeGeometry`, `SphereGeometry`, `PlaneGeometry`). No `.glb` / `.gltf` files are committed.
+Wave 1 (`src/render/meshes.ts`) builds Age 1–3 silhouettes at runtime from Three.js primitives (`BoxGeometry`, `CylinderGeometry`, `ConeGeometry`, `SphereGeometry`, `PlaneGeometry`). Era scatter can also use stylized `.glb` props produced by `tools/asset-pipeline/` (see below).
+
+## Bulk pipeline glTF (Age 1 Hearth)
+
+The reusable runner at `tools/asset-pipeline/run.mjs` downloads CC0 sources, applies era palette + team-mask vertex data, meshopt compression, and three LODs per prop. Outputs live under `public/assets/age1/pipeline/` with `manifest.json` for `src/assets/pipelineAssetLoader.ts`.
+
+| Output id | CC0 source | Author / pack | License | Notes |
+|---|---|---|---|---|
+| `tree_pine`, `tree_oak` | Kenney Nature Kit | Kenney (mirrored on syuhei176/ai-game-assets) | CC0 1.0 | Warm foliage grade |
+| `rock_large`, `rock_medium`, `rock_small` | Kenney Nature Kit | Kenney (syuhei176/ai-game-assets) | CC0 1.0 | Stone bucket |
+| `fence_simple`, `fence_corner`, `fence_gate` | Kenney Nature Kit | Kenney (Hidencod/tge-assets mirror) | CC0 1.0 | Wood bucket |
+| `plant_bush`, `plant_bush_detailed` | Kenney Nature Kit | Kenney (Hidencod/tge-assets) | CC0 1.0 | Scatter bushes |
+| `stump_round`, `log_stack` | Kenney Nature Kit | Kenney (Hidencod/tge-assets) | CC0 1.0 | Wood props |
+| `tree_conifer_quaternius` | Quaternius pine | Quaternius via mint.gg/free-low-poly-models | CC0 1.0 | Alternate conifer |
+| `villager_farmer` | Quaternius farmer | Quaternius via mint.gg/free-low-poly-models | CC0 1.0 | Placeholder villager mesh |
+
+Kenney: https://kenney.nl — donate/support encouraged. Quaternius: https://quaternius.com. Do not commit raw downloads; only processed `pipeline/glb` and `manifest.json`.
 
 Era V–VI (`src/render/era5_6/`) likewise builds Combat Walkers, swarm clusters, Grav-Skimmers, Orbital Gunships, Hover-Dreadnoughts, Singularity Core, the rest of the Age 13–18 roster, Era V–VI mercenaries, and Luminous-Cyber building skins from original procedural geometry. Kits expose `close` / `combat` / `strategic` LODs for InstancedMesh batching. Strategic LODs are team-tinted billboard impostors.
 
@@ -54,6 +76,9 @@ Age 1 environment maps live under `public/assets/age1/env/`. They were downloade
 | `forest_diff.jpg` | https://polyhaven.com/a/forest_ground_04 | Rob Tuytel, Rico Cilliers / Poly Haven | CC0 1.0 | Mixed into lush/forest splat |
 | `bark_diff.jpg` | https://polyhaven.com/a/bark_willow_02 | Charlotte Baglioni / Poly Haven | CC0 1.0 | Leafy tree trunks |
 | `pine_bark_diff.jpg` | https://polyhaven.com/a/pine_bark | Dimitrios Savva / Poly Haven | CC0 1.0 | Pine trunks |
+| `nature/CommonTree_3.glb` | https://quaternius.com/packs/ultimatenature.html | Quaternius | CC0 1.0 | Broadleaf tree mesh, palette restyle |
+| `nature/PineTree_1.glb` | https://quaternius.com/packs/ultimatenature.html | Quaternius | CC0 1.0 | Pine tree mesh, palette restyle |
+| `nature/TreeStump.glb` | https://quaternius.com/packs/ultimatenature.html | Quaternius | CC0 1.0 | Chopped-tree stump |
 
 ## CC0 Age 1 unit and wildlife glTF
 

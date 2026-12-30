@@ -1,4 +1,4 @@
-/** Stream / river water plane with scrolling normals, fresnel, and bank foam. */
+/** Stream / river water plane with scrolling flow, depth tint, fresnel, and bank foam. */
 
 import * as THREE from "three";
 
@@ -36,26 +36,46 @@ float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
 
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash(i);
+  float b = hash(i + vec2(1.0, 0.0));
+  float c = hash(i + vec2(0.0, 1.0));
+  float d = hash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
 void main() {
   vec2 splatUv = vec2(vWorldPos.x / max(uMapSize.x, 1.0), vWorldPos.z / max(uMapSize.y, 1.0));
   vec4 splat = texture2D(uSplat1, splatUv);
   float water = splat.b;
   float mud = splat.g;
-  if (water < 0.18 && mud < 0.55) discard;
-  float bank = smoothstep(0.18, 0.55, water) * (1.0 - smoothstep(0.55, 0.95, water));
-  vec2 flow = vWorldPos.xz * 0.35 + vec2(uTime * 0.04, uTime * 0.11);
-  float n = hash(floor(flow * 8.0)) * 0.15 + sin(flow.x * 6.0 + uTime) * 0.04 + cos(flow.y * 5.0 - uTime * 0.8) * 0.04;
-  vec3 N = normalize(vec3(n, 1.0, n * 0.7));
+  if (water < 0.08 && mud < 0.42) discard;
+
+  float depth = smoothstep(0.16, 0.9, water);
+  float bank = smoothstep(0.08, 0.38, water) * (1.0 - smoothstep(0.42, 0.86, water));
+
+  vec2 flowUv = vWorldPos.xz * 0.42 + vec2(uTime * 0.035, uTime * 0.12);
+  float n = noise(flowUv * 3.4) * 0.55 + noise(flowUv * 7.1 + 4.0) * 0.25;
+  float streak = sin((vWorldPos.x * 0.55 + vWorldPos.z * 1.35) * 2.4 + uTime * 1.7 + n * 4.0);
+  vec3 N = normalize(vec3(n * 0.35 + streak * 0.04, 1.0, n * 0.28));
   vec3 V = normalize(cameraPosition - vWorldPos);
-  float fres = pow(1.0 - max(dot(N, V), 0.0), 2.4);
-  float spec = pow(max(dot(reflect(-normalize(uSunDir), N), V), 0.0), 48.0);
-  vec3 color = mix(uDeep, uShallow, 0.35 + n);
-  color = mix(color, uSky, fres * 0.55);
-  color += vec3(1.0, 0.95, 0.82) * spec * 0.65;
-  float foam = bank * (0.45 + 0.55 * sin(vWorldPos.x * 3.2 + vWorldPos.z * 2.4 + uTime * 1.6));
-  color = mix(color, vec3(0.82, 0.88, 0.84), foam * 0.55);
-  float alpha = mix(0.72, 0.92, water) + foam * 0.1;
-  if (water < 0.18) alpha *= mud * 0.35;
+  float fres = pow(1.0 - max(dot(N, V), 0.0), 2.2);
+  float spec = pow(max(dot(reflect(-normalize(uSunDir), N), V), 0.0), 56.0);
+
+  vec3 color = mix(uShallow, uDeep, depth);
+  color = mix(color, uSky, fres * 0.48);
+  color += vec3(0.72, 0.78, 0.74) * spec * 0.28;
+  color += vec3(0.12, 0.16, 0.14) * streak * 0.08 * depth;
+
+  float foamNoise = noise(vWorldPos.xz * 1.8 + vec2(uTime * 0.2, -uTime * 0.15));
+  float foam = bank * (0.35 + 0.65 * foamNoise) * (0.55 + 0.45 * sin(vWorldPos.x * 2.6 + vWorldPos.z * 2.1 + uTime * 1.4));
+  color = mix(color, vec3(0.62, 0.74, 0.72), foam * 0.38);
+
+  float alpha = mix(0.62, 0.9, depth) + foam * 0.12;
+  if (water < 0.12) alpha *= mud * 0.28;
   gl_FragColor = vec4(color, alpha);
 }
 `;
@@ -69,8 +89,8 @@ export function createWaterLayer(mapWidth: number, mapHeight: number): WaterLaye
       uMapSize: { value: new THREE.Vector2(mapWidth, mapHeight) },
       uTime: { value: 0 },
       uSunDir: { value: new THREE.Vector3(0.42, 0.82, 0.28).normalize() },
-      uDeep: { value: new THREE.Color(0x3a7f86) },
-      uShallow: { value: new THREE.Color(0x6fbeb0) },
+      uDeep: { value: new THREE.Color(0x1f5f6c) },
+      uShallow: { value: new THREE.Color(0x6eb8a8) },
       uSky: { value: new THREE.Color(0xe4ead8) },
     },
     vertexShader: WATER_VERT,
