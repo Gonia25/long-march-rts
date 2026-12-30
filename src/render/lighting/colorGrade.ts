@@ -23,12 +23,13 @@ void main() {
   vec4 src = texture2D(tDiffuse, vUv);
   vec3 c = src.rgb;
   c = (c - 0.5) * uContrast + 0.5;
-  c.r *= 1.0 + uWarm * 0.1;
-  c.g *= 1.0 + uWarm * 0.03;
-  c.b *= 1.0 - uWarm * 0.08;
-  float vig = smoothstep(0.95, 0.28, length(vUv - 0.5));
+  c.r *= 1.0 + uWarm * 0.06;
+  c.g *= 1.0 + uWarm * 0.02;
+  c.b *= 1.0 - uWarm * 0.04;
+  float vig = smoothstep(0.98, 0.42, length(vUv - 0.5));
   c *= mix(1.0, vig, uVignette);
   gl_FragColor = vec4(c, src.a);
+  #include <colorspace_fragment>
 }
 `;
 
@@ -51,9 +52,9 @@ export class ColorGrade {
     this.material = new THREE.ShaderMaterial({
       uniforms: {
         tDiffuse: { value: this.target.texture },
-        uWarm: { value: 0.48 },
-        uContrast: { value: 1.06 },
-        uVignette: { value: 0.14 },
+        uWarm: { value: 0.14 },
+        uContrast: { value: 1.02 },
+        uVignette: { value: 0.03 },
       },
       vertexShader: VERT,
       fragmentShader: FRAG,

@@ -67,12 +67,12 @@ void main() {
 
   vec3 color = mix(uShallow, uDeep, depth);
   color = mix(color, uSky, fres * 0.48);
-  color += vec3(1.0, 0.96, 0.84) * spec * 0.7;
+  color += vec3(0.72, 0.78, 0.74) * spec * 0.28;
   color += vec3(0.12, 0.16, 0.14) * streak * 0.08 * depth;
 
   float foamNoise = noise(vWorldPos.xz * 1.8 + vec2(uTime * 0.2, -uTime * 0.15));
   float foam = bank * (0.35 + 0.65 * foamNoise) * (0.55 + 0.45 * sin(vWorldPos.x * 2.6 + vWorldPos.z * 2.1 + uTime * 1.4));
-  color = mix(color, vec3(0.86, 0.91, 0.88), foam * 0.72);
+  color = mix(color, vec3(0.62, 0.74, 0.72), foam * 0.38);
 
   float alpha = mix(0.62, 0.9, depth) + foam * 0.12;
   if (water < 0.12) alpha *= mud * 0.28;

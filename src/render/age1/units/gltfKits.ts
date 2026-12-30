@@ -29,16 +29,16 @@ interface KitSpec {
 const BASE = `${import.meta.env.BASE_URL}assets/age1/units/`;
 
 const SPECS: readonly KitSpec[] = [
-  { visualId: "civilian", url: "civilian_m.glb", height: 2.05, tool: "axe", fur: 0x8a6240, hide: 0xb08958 },
-  { visualId: "civilian_f", url: "civilian_f.glb", height: 1.95, tool: "basket", fur: 0x9a7048, hide: 0xb89260 },
-  { visualId: "clubman", url: "warrior_m.glb", height: 2.15, tool: "club", fur: 0x5a3a28, hide: 0x6a4030, scaleBoost: 1.06 },
-  { visualId: "rock_slinger", url: "civilian_m.glb", height: 2.0, tool: "basket", fur: 0x6d7c68, hide: 0x8a7050 },
-  { visualId: "trail_scout", url: "warrior_m.glb", height: 2.08, tool: "spear", fur: 0x3f5a3a, hide: 0x5a4a32 },
-  { visualId: "hearth_shaman", url: "civilian_f.glb", height: 2.1, tool: "staff", fur: 0xa34b32, hide: 0xc4a574 },
-  { visualId: "hero_a1", url: "warrior_m.glb", height: 2.4, tool: "club", fur: 0x6a4030, hide: 0x8a3030, scaleBoost: 1.12 },
-  { visualId: "deer", url: "deer.glb", height: 1.45, animal: true, fur: 0xa07848, hide: 0xc4b090 },
-  { visualId: "boar", url: "boar.glb", height: 1.05, animal: true, fur: 0x5a4030, hide: 0x6a5040 },
-  { visualId: "wolf", url: "wolf.glb", height: 1.15, animal: true, fur: 0x6a6a62, hide: 0x8a8a80 },
+  { visualId: "civilian", url: "civilian_m.glb", height: 1.22, tool: "axe", fur: 0x8a6240, hide: 0xb08958 },
+  { visualId: "civilian_f", url: "civilian_f.glb", height: 1.16, tool: "basket", fur: 0x9a7048, hide: 0xb89260 },
+  { visualId: "clubman", url: "warrior_m.glb", height: 1.28, tool: "club", fur: 0x5a3a28, hide: 0x6a4030, scaleBoost: 1.04 },
+  { visualId: "rock_slinger", url: "civilian_m.glb", height: 1.2, tool: "basket", fur: 0x6d7c68, hide: 0x8a7050 },
+  { visualId: "trail_scout", url: "warrior_m.glb", height: 1.24, tool: "spear", fur: 0x3f5a3a, hide: 0x5a4a32 },
+  { visualId: "hearth_shaman", url: "civilian_f.glb", height: 1.26, tool: "staff", fur: 0xa34b32, hide: 0xc4a574 },
+  { visualId: "hero_a1", url: "warrior_m.glb", height: 1.42, tool: "club", fur: 0x6a4030, hide: 0x8a3030, scaleBoost: 1.08 },
+  { visualId: "deer", url: "deer.glb", height: 1.18, animal: true, fur: 0xa07848, hide: 0xc4b090 },
+  { visualId: "boar", url: "boar.glb", height: 0.82, animal: true, fur: 0x5a4030, hide: 0x6a5040 },
+  { visualId: "wolf", url: "wolf.glb", height: 0.88, animal: true, fur: 0x6a6a62, hide: 0x8a8a80 },
 ];
 
 const loader = new GLTFLoader();
@@ -80,8 +80,10 @@ function restyleMesh(mesh: THREE.Mesh, spec: KitSpec): void {
   let color = fur;
   let team = 0;
   if (spec.animal === true) {
-    color = name.includes("hoof") || name.includes("eye") || name.includes("nose") ? hair : fur;
-    if (name.includes("light") || name.includes("belly")) color = hide;
+    if (name.includes("hoof") || name.includes("nose") || name.includes("eye_black") || name.includes("dark")) color = hair;
+    else if (name.includes("eye_white")) color = hexRgb(0xf2efe6);
+    else if (name.includes("light") || name.includes("belly")) color = hide;
+    else color = fur;
   } else if (name.includes("skin") || name.includes("face") || name.includes("eye")) {
     color = skin;
   } else if (name.includes("hair")) {
@@ -118,6 +120,7 @@ function restyleMesh(mesh: THREE.Mesh, spec: KitSpec): void {
   }
   geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   geo.setAttribute("teamMask", new THREE.BufferAttribute(masks, 1));
+  mesh.material = new THREE.MeshLambertMaterial({ vertexColors: true });
 }
 
 function findBone(root: THREE.Object3D, names: readonly string[]): THREE.Object3D | undefined {
@@ -183,18 +186,14 @@ async function attachTool(root: THREE.Object3D, spec: KitSpec): Promise<void> {
 
 function addTeamCloth(root: THREE.Object3D, spec: KitSpec): void {
   if (spec.animal === true) return;
-  const sash = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.22), new THREE.MeshLambertMaterial({ vertexColors: true }));
-  paintSolid(sash.geometry, 0xffffff, true);
-  sash.position.set(0, spec.height * 0.52, 0.16);
+  const sash = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.05, 0.08), new THREE.MeshLambertMaterial({ vertexColors: true }));
+  paintSolid(sash.geometry, spec.fur, true);
+  sash.position.set(0, spec.height * 0.52, 0.12);
   root.add(sash);
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.08, 8), new THREE.MeshLambertMaterial({ vertexColors: true }));
-  paintSolid(band.geometry, 0xffffff, true);
-  band.position.set(-0.32, spec.height * 0.62, 0);
-  root.add(band);
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.58, 16), new THREE.MeshLambertMaterial({ vertexColors: true }));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.38, 16), new THREE.MeshLambertMaterial({ vertexColors: true }));
   ring.geometry.rotateX(-Math.PI / 2);
-  paintSolid(ring.geometry, 0xffffff, true);
-  ring.position.y = 0.03;
+  paintSolid(ring.geometry, spec.fur, true);
+  ring.position.y = 0.02;
   root.add(ring);
 }
 
@@ -232,10 +231,12 @@ export async function loadAge1GltfKit(visualId: string): Promise<LoadedAge1Kit |
   const src = await loadScene(spec.url);
   const root = cloneSkinned(src) as THREE.Object3D;
   const animations = (src.userData.animations as THREE.AnimationClip[] | undefined) ?? [];
+  const split: THREE.Mesh[] = [];
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
-    if (mesh.isMesh === true) restyleMesh(mesh, spec);
+    if (mesh.isMesh === true) split.push(mesh);
   });
+  for (const mesh of split) restyleMesh(mesh, spec);
   await attachTool(root, spec);
   normalizeRoot(root, spec.height * (spec.scaleBoost ?? 1));
   addTeamCloth(root, spec);
@@ -246,7 +247,7 @@ export async function loadAge1GltfKit(visualId: string): Promise<LoadedAge1Kit |
     rig: spec.animal === true ? "quadruped" : "humanoid",
     close,
     combat: close,
-    strategic: impostor(spec.animal === true ? 1.05 : 0.78, spec.height, spec.fur),
+    strategic: impostor(spec.animal === true ? 1.15 : 0.62, spec.height, spec.fur),
     impostorW: spec.animal === true ? 1.05 : 0.78,
     impostorH: spec.height,
   };

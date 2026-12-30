@@ -31,7 +31,7 @@ export function createTerrainMaterial(textures: TerrainTextureSet, mapWidth: num
   const material = new THREE.MeshLambertMaterial({
     color: 0xffffff,
   });
-  material.customProgramCacheKey = () => "age1-terrain-splat-lambert-v4";
+  material.customProgramCacheKey = () => "age1-terrain-splat-lambert-v6";
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSplat0 = uniforms.uSplat0;
     shader.uniforms.uSplat1 = uniforms.uSplat1;
@@ -91,17 +91,17 @@ export function createTerrainMaterial(textures: TerrainTextureSet, mapWidth: num
       vec2 tiled = vAge1WorldPos.xz * uTileRepeat;
       float macro = texture2D(uGrassDiff, vAge1WorldPos.xz * 0.045).g;
       float tuft = texture2D(uLushDiff, vAge1WorldPos.xz * 0.31).r;
-      vec3 grass = texture2D(uGrassDiff, tiled).rgb * vec3(0.92, 1.22, 0.68);
-      grass *= 0.88 + macro * 0.22 + tuft * 0.08;
-      vec3 lush = texture2D(uLushDiff, tiled * 1.05).rgb * vec3(0.78, 1.24, 0.62);
-      vec3 forest = texture2D(uForestDiff, tiled * 0.92).rgb;
-      lush = mix(lush, forest, 0.34);
-      vec3 dirt = texture2D(uDirtDiff, tiled * 0.9).rgb * vec3(1.12, 0.98, 0.78);
-      vec3 path = texture2D(uPathDiff, tiled * 0.82).rgb * vec3(1.52, 1.22, 0.7);
+      vec3 grass = texture2D(uGrassDiff, tiled).rgb * vec3(1.35, 2.15, 0.78) + vec3(0.06, 0.14, 0.03);
+      grass *= 0.96 + macro * 0.12 + tuft * 0.08;
+      vec3 lush = texture2D(uLushDiff, tiled * 1.05).rgb * vec3(1.15, 1.95, 0.7) + vec3(0.04, 0.1, 0.02);
+      vec3 forest = texture2D(uForestDiff, tiled * 0.92).rgb * vec3(0.85, 1.25, 0.7);
+      lush = mix(lush, forest, 0.12);
+      vec3 dirt = texture2D(uDirtDiff, tiled * 0.9).rgb * vec3(1.08, 1.0, 0.82);
+      vec3 path = texture2D(uPathDiff, tiled * 0.82).rgb * vec3(1.18, 1.08, 0.82);
       vec3 rock = texture2D(uRockDiff, tiled * 0.7).rgb;
-      vec3 mud = texture2D(uMudDiff, tiled * 0.78).rgb * vec3(1.16, 1.04, 0.84);
+      vec3 mud = texture2D(uMudDiff, tiled * 0.78).rgb * vec3(1.08, 1.04, 0.88);
       vec3 albedo = grass * s0.r + lush * s0.g + dirt * s0.b + path * s0.a + rock * s1.r + mud * s1.g;
-      albedo *= mix(0.58, 1.12, s1.a);
+      albedo *= mix(0.92, 1.18, s1.a);
       diffuseColor.rgb = albedo;
       `,
     );

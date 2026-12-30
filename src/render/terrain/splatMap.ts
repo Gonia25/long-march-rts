@@ -71,8 +71,8 @@ function stampWear(
   for (const stamp of stamps) {
     const cx = (stamp.tileX + stamp.footprintW * 0.5) * SPLAT_SCALE;
     const cz = (stamp.tileY + stamp.footprintH * 0.5) * SPLAT_SCALE;
-    const radius = Math.max(stamp.footprintW, stamp.footprintH) * SPLAT_SCALE * 1.35 + 10.5;
-    const inner = Math.max(stamp.footprintW, stamp.footprintH) * SPLAT_SCALE * 0.55;
+    const radius = Math.max(stamp.footprintW, stamp.footprintH) * SPLAT_SCALE * 0.72 + 3.2;
+    const inner = Math.max(stamp.footprintW, stamp.footprintH) * SPLAT_SCALE * 0.42;
     const minX = Math.max(0, Math.floor(cx - radius - 1));
     const maxX = Math.min(width - 1, Math.ceil(cx + radius + 1));
     const minY = Math.max(0, Math.floor(cz - radius - 1));
@@ -86,8 +86,8 @@ function stampWear(
         const idx = y * width + x;
         const wear = dist <= inner ? 1 : 1 - (dist - inner) / Math.max(0.001, radius - inner);
         const n = fbm(x * 0.18, y * 0.18, 41, 3);
-        path[idx] = Math.max(path[idx] ?? 0, wear * (0.86 + n * 0.14));
-        dirt[idx] = Math.max(dirt[idx] ?? 0, wear * 0.72);
+        path[idx] = Math.max(path[idx] ?? 0, wear * (0.62 + n * 0.1));
+        dirt[idx] = Math.max(dirt[idx] ?? 0, wear * 0.28);
       }
     }
   }
@@ -124,16 +124,16 @@ function stampWear(
       const wobble = (fbm(px * 0.2, py * 0.2, 7, 2) - 0.5) * 1.6;
       const cx = px + wobble;
       const cy = py - wobble * 0.6;
-      for (let oy = -5; oy <= 5; oy++) {
-        for (let ox = -5; ox <= 5; ox++) {
+      for (let oy = -3; oy <= 3; oy++) {
+        for (let ox = -3; ox <= 3; ox++) {
           const x = Math.round(cx + ox);
           const y = Math.round(cy + oy);
           if (x < 0 || y < 0 || x >= width || y >= height) continue;
-          const falloff = 1 - Math.hypot(ox, oy) / 5.4;
+          const falloff = 1 - Math.hypot(ox, oy) / 3.4;
           if (falloff <= 0) continue;
           const idx = y * width + x;
-          path[idx] = Math.max(path[idx] ?? 0, falloff * 0.92);
-          dirt[idx] = Math.max(dirt[idx] ?? 0, falloff * 0.45);
+          path[idx] = Math.max(path[idx] ?? 0, falloff * 0.78);
+          dirt[idx] = Math.max(dirt[idx] ?? 0, falloff * 0.22);
         }
       }
     }
@@ -198,11 +198,11 @@ export function buildSplatMaps(map: TerrainMapView, buildings: readonly Building
         lush = 0.62 + n * 0.22;
         grass = 0.14;
         dirt = 0.18 + n2 * 0.12;
-        ao = 0.58 + n * 0.12;
+        ao = 0.86 + n * 0.08;
       } else {
-        grass = 0.5 + n * 0.22;
-        lush = 0.3 + n2 * 0.2;
-        dirt = 0.08 + (n > 0.58 ? 0.16 : 0);
+        grass = 0.62 + n * 0.22;
+        lush = 0.28 + n2 * 0.18;
+        dirt = 0.04 + (n > 0.72 ? 0.08 : 0);
         if (neighborHas(map, tx, ty, TerrainId.Forest)) lush += 0.2;
         if (neighborHas(map, tx, ty, TerrainId.Riverbank) || neighborHas(map, tx, ty, TerrainId.Water)) {
           mud += 0.28;
@@ -220,9 +220,9 @@ export function buildSplatMaps(map: TerrainMapView, buildings: readonly Building
 
       if (occupied !== 0 || wearPath > 0.05) {
         path = Math.max(path, wearPath);
-        dirt = Math.max(dirt, wearDirt + (occupied !== 0 ? 0.45 : 0));
-        grass *= 1 - Math.max(wearPath, occupied !== 0 ? 0.7 : 0);
-        lush *= 1 - Math.max(wearPath, occupied !== 0 ? 0.75 : 0);
+        dirt = Math.max(dirt, wearDirt * 0.7 + (occupied !== 0 ? 0.16 : 0));
+        grass *= 1 - Math.max(wearPath * 0.7, occupied !== 0 ? 0.28 : 0);
+        lush *= 1 - Math.max(wearPath * 0.7, occupied !== 0 ? 0.32 : 0);
         ao = Math.min(ao, 0.84 - wearPath * 0.08);
       }
 
@@ -262,8 +262,9 @@ export function buildSplatMaps(map: TerrainMapView, buildings: readonly Building
   blurSplat(splat1, width, height);
   blurSplat(splat0, width, height);
   blurSplat(splat1, width, height);
+  blurSplat(splat0, width, height);
   blurSplat(splat1, width, height);
-  blurSplat(splat1, width, height);
+  blurSplat(splat0, width, height);
   blurSplat(splat0, width, height);
   return { width, height, splat0, splat1, heightMap };
 }

@@ -120,7 +120,7 @@ export function buildAge1EnvironmentLayout(
         }
         if (h < 0.04) continue;
         const pineBias = fbm(x * 0.08, y * 0.08, 4, 3);
-        const scale = 0.86 + h2 * 0.5;
+        const scale = 0.98 + h2 * 0.55;
         if (pineBias > 0.58) {
           push(pineTrees, MAX_PINES, { x: px, z: pz, yaw, scale, kind: 1 });
         } else {

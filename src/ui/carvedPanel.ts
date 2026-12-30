@@ -77,16 +77,26 @@ export const CARVED_PANEL_CSS = `
   grid-template-columns: repeat(4, 52px) !important;
   gap: 0.32rem;
   align-content: start;
-  padding: 0.2rem;
-  background: rgba(18,12,8,0.35);
-  border: 1px solid #6a4a2c;
-  border-radius: 6px;
-  box-shadow: inset 0 0 0 1px rgba(196,164,106,0.25);
+  padding: 0.28rem;
+  min-height: 7.4rem;
+  background:
+    repeating-linear-gradient(90deg, rgba(90,58,34,0.0) 0 10px, rgba(26,18,12,0.18) 10px 11px),
+    linear-gradient(180deg, #3a2414, #1a120c);
+  border: 2px solid #c4a46a;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px rgba(196,164,106,0.28), inset 0 2px 0 rgba(232,210,160,0.16);
 }
 .lm-phone .lm-cmd { grid-template-columns: repeat(2, 46px) !important; }
 .lm-command-dock {
-  min-width: min(40rem, 84vw);
+  min-width: min(36rem, 78vw);
   padding: 0.7rem 0.85rem 0.75rem;
+  overflow: hidden;
+}
+.lm-cancel {
+  bottom: 13.1rem;
+  background: linear-gradient(180deg, #6a4528, #2a1c12);
+  border: 2px solid #c4a46a;
+  color: #f0dcb0;
 }
 .lm-portrait { width: 128px; }
 .lm-portrait svg { width: 96px; height: 96px; }

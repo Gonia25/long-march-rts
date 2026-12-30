@@ -464,16 +464,18 @@ export class Age1UnitLayer {
     });
     if (
       clip === Age1Clip.Idle &&
-      (unitId === "civilian" || unitId === "civilian_f") &&
-      this.nearWorkSite(pose.x, pose.z)
+      (unitId === "civilian" || unitId === "civilian_f")
     ) {
-      clip = Age1Clip.Gather;
+      const beat = entity.slot % 4;
+      if (this.nearWorkSite(pose.x, pose.z) || beat !== 3) {
+        clip = beat === 0 ? Age1Clip.Chop : beat === 1 ? Age1Clip.Gather : beat === 2 ? Age1Clip.Carry : Age1Clip.Gather;
+      }
     }
     const stealthed = (entity.flags & EntityFlag.Stealthed) !== 0;
     this.dummy.position.set(pose.x, 0, pose.z);
     const impostor = this.impostors();
     this.dummy.rotation.set(0, impostor ? THREE.MathUtils.degToRad(this.yawDeg) : pose.facingRad, 0);
-    const scale = unitId === "spiked_ram_cart" ? 1.12 : this.gltfReady ? 1.55 : 1.35;
+    const scale = unitId === "spiked_ram_cart" ? 1.05 : this.gltfReady ? 1 : 1.02;
     this.dummy.scale.set(scale, scale, scale);
     this.dummy.updateMatrix();
     const mesh = impostor ? (stealthed ? batch.impostorStealth : batch.impostorOpaque) : stealthed ? batch.stealth : batch.opaque;
@@ -493,8 +495,8 @@ export class Age1UnitLayer {
     else bucket.opaque.push(entity.owner);
     owners.set(visualId, bucket);
 
-    if ((entity.carryAmount ?? 0) > 0 && !impostor) {
-      const res = entity.carryResource ?? 0;
+    if (((entity.carryAmount ?? 0) > 0 || clip === Age1Clip.Carry) && !impostor) {
+      const res = (entity.carryAmount ?? 0) > 0 ? (entity.carryResource ?? 0) : entity.slot % 3 === 0 ? 2 : 0;
       const key = res === 2 ? "log" : res === 0 || res === 1 ? "food" : "stone";
       const carry = this.carry.get(key);
       if (carry !== undefined && carry.mesh.count < MAX_INSTANCES) {
@@ -614,7 +616,7 @@ export class Age1UnitLayer {
       const impostor = this.impostors();
       this.dummy.position.set(actor.x, 0, actor.z);
       this.dummy.rotation.set(0, impostor ? THREE.MathUtils.degToRad(this.yawDeg) : actor.facing, 0);
-      const animalScale = actor.kind === "deer" ? 1.05 : 1;
+      const animalScale = actor.kind === "deer" ? 1.12 : 1.04;
       this.dummy.scale.set(animalScale, animalScale, animalScale);
       this.dummy.updateMatrix();
       const mesh = impostor ? batch.impostorOpaque : batch.opaque;

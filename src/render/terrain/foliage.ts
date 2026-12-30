@@ -99,10 +99,10 @@ function billboard(width: number, height: number, color: number): THREE.BufferGe
 export function buildLeafyTreeKit(): FoliageKit {
   const close = merge([
     paint(cyl(0.07, 0.14, 1.15, 0, 0.57, 0, 7), 0x6a4528),
-    paint(sphere(0.58, 0.02, 1.42, 0.02, 8), 0x3f7a30),
-    paint(sphere(0.46, 0.34, 1.52, 0.12, 7), 0x5a9a3c),
-    paint(sphere(0.42, -0.32, 1.46, -0.14, 7), 0x356e2a),
-    paint(sphere(0.36, 0.08, 1.78, -0.1, 6), 0x6eae48),
+    paint(sphere(0.58, 0.02, 1.42, 0.02, 8), 0x4f9a38),
+    paint(sphere(0.46, 0.34, 1.52, 0.12, 7), 0x6cb84a),
+    paint(sphere(0.42, -0.32, 1.46, -0.14, 7), 0x3f8a32),
+    paint(sphere(0.36, 0.08, 1.78, -0.1, 6), 0x86c85a),
     paint(sphere(0.28, -0.12, 1.68, 0.22, 6), 0x4d8c36),
     paint(sphere(0.22, 0.22, 1.88, 0.04, 5), 0x7cbc52),
   ]);

@@ -397,13 +397,14 @@ export function buildResourceMesh(resourceId: string, colorHex: string): MeshKit
   if (resourceId === "water") {
     return kitFromClose(
       mergeParts([
-        { geometry: cyl(0.7, 0.75, 0.08, 0, 0.04, 0, 10), color },
-        { geometry: cyl(0.78, 0.82, 0.1, 0, 0.05, 0, 10), color: 0x8e949e },
-        { geometry: sphere(0.12, 0.2, 0.16, 0.1, 6), color: 0x9fd0ff },
+        { geometry: cyl(0.42, 0.48, 0.06, 0, 0.03, 0, 10), color: 0x2a6a9a },
+        { geometry: cyl(0.5, 0.54, 0.05, 0, 0.025, 0, 10), color: 0x6a7068 },
+        { geometry: cone(0.04, 0.28, 0.22, 0.16, 0.1, 4), color: 0x3f7a38 },
+        { geometry: cone(0.035, 0.22, -0.18, 0.14, -0.08, 4), color: 0x4a8a40 },
       ]),
-      1.5,
-      0.4,
-      color,
+      1.1,
+      0.35,
+      0x2a6a9a,
     );
   }
   if (resourceId === "wood") {
@@ -421,21 +422,21 @@ export function buildResourceMesh(resourceId: string, colorHex: string): MeshKit
   if (resourceId === "stone") {
     return kitFromClose(
       mergeParts([
-        { geometry: box(0.7, 0.4, 0.55, -0.15, 0.2, 0.05), color },
-        { geometry: box(0.45, 0.32, 0.4, 0.28, 0.16, -0.1), color: 0x7a8088 },
-        { geometry: box(0.3, 0.22, 0.28, 0.05, 0.42, 0.12), color: 0xa0a6ae },
+        { geometry: sphere(0.32, -0.16, 0.22, 0.06, 6), color: 0x8a8680 },
+        { geometry: sphere(0.24, 0.26, 0.18, -0.1, 6), color: 0x7a8088 },
+        { geometry: sphere(0.18, 0.04, 0.38, 0.12, 5), color: 0xa0a6ae },
       ]),
       1.2,
       0.7,
-      color,
+      0x8a8680,
     );
   }
   if (resourceId === "gold") {
     return kitFromClose(
       mergeParts([
-        { geometry: box(0.8, 0.28, 0.5, 0, 0.14, 0), color: 0x6a5a3a },
-        { geometry: box(0.35, 0.18, 0.22, -0.1, 0.32, 0.05), color },
-        { geometry: sphere(0.12, 0.22, 0.28, -0.08, 6), color },
+        { geometry: sphere(0.3, 0, 0.18, 0, 6), color: 0x6a5a3a },
+        { geometry: sphere(0.16, -0.12, 0.3, 0.06, 5), color },
+        { geometry: sphere(0.12, 0.2, 0.26, -0.08, 5), color },
       ]),
       1.1,
       0.6,
@@ -444,9 +445,9 @@ export function buildResourceMesh(resourceId: string, colorHex: string): MeshKit
   }
   return kitFromClose(
     mergeParts([
-      { geometry: box(0.75, 0.26, 0.5, 0, 0.13, 0), color: 0x5a4a3a },
-      { geometry: box(0.28, 0.16, 0.2, 0.12, 0.3, 0.04), color },
-      { geometry: sphere(0.11, -0.18, 0.26, -0.06, 6), color: 0x3f8a6a },
+      { geometry: sphere(0.28, 0, 0.16, 0, 6), color: 0x6a5a48 },
+      { geometry: sphere(0.14, 0.12, 0.28, 0.04, 5), color },
+      { geometry: sphere(0.11, -0.18, 0.26, -0.06, 5), color: 0x3f8a6a },
     ]),
     1.1,
     0.6,

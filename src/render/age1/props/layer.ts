@@ -26,6 +26,7 @@ import {
   propGeometryForLod,
   type PropKit,
 } from "./meshes";
+import { loadPipelineGeometry } from "../pipelineGeom";
 
 type PropLod = "close" | "combat" | "strategic";
 type PropKey = keyof Age1PropLayout;
@@ -60,6 +61,7 @@ export class Age1PropsLayer {
     this.quality = quality;
     this.currentLod = "combat";
     this.buildBatches();
+    void this.loadPipelineKits();
   }
 
   setMapView(view: TerrainMapView): void {
@@ -127,6 +129,34 @@ export class Age1PropsLayer {
       disposePropKit(batch.kit);
     }
     this.batches = [];
+  }
+
+  private async loadPipelineKits(): Promise<void> {
+    if (typeof window === "undefined") return;
+    const swaps: Array<{ key: PropKey; id: string; height: number; color: number }> = [
+      { key: "palisades", id: "fence_simple", height: 1.25, color: 0x6b4423 },
+      { key: "logPiles", id: "log_stack", height: 0.72, color: 0x6b4423 },
+      { key: "stonePiles", id: "rock_large", height: 0.62, color: 0x8a8680 },
+      { key: "berryBushes", id: "plant_bush_detailed", height: 0.78, color: 0x3d7a32 },
+      { key: "rocks", id: "rock_medium", height: 0.55, color: 0x8a8680 },
+    ];
+    for (const swap of swaps) {
+      try {
+        const close = await loadPipelineGeometry(swap.id, "close", swap.height, swap.color);
+        const combat = await loadPipelineGeometry(swap.id, "combat", swap.height, swap.color);
+        const batch = this.batches.find((entry) => entry.key === swap.key);
+        if (batch === undefined) continue;
+        disposePropKit(batch.kit);
+        batch.kit = { close, combat, strategic: combat.clone() };
+        batch.mesh.geometry.dispose();
+        batch.mesh.geometry = propGeometryForLod(batch.kit, this.currentLod).clone();
+        batch.material.vertexColors = true;
+        batch.material.color.setHex(0xffffff);
+        batch.material.needsUpdate = true;
+      } catch (error) {
+        console.warn(`Age 1 pipeline prop ${swap.id} failed; keeping procedural kit`, error);
+      }
+    }
   }
 
   private buildBatches(): void {

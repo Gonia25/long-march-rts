@@ -11,13 +11,14 @@ import {
   buildPineTreeKit,
   type FoliageKit,
 } from "./foliage";
+import { loadPipelineGeometry } from "../age1/pipelineGeom";
 
 const WOOD = new THREE.Color(0x7a5230);
 const LIGHT_WOOD = new THREE.Color(0xa07848);
-const LEAF = new THREE.Color(0x5ea344);
-const LEAF_DARK = new THREE.Color(0x3a7a32);
-const PINE = new THREE.Color(0x3a7a42);
-const PINE_DARK = new THREE.Color(0x275832);
+const LEAF = new THREE.Color(0x7dcc52);
+const LEAF_DARK = new THREE.Color(0x4a9a38);
+const PINE = new THREE.Color(0x4a9a4c);
+const PINE_DARK = new THREE.Color(0x347838);
 
 function assetUrl(fileName: string): string {
   const base = typeof import.meta !== "undefined" && import.meta.env?.BASE_URL ? import.meta.env.BASE_URL : "/";
@@ -67,14 +68,26 @@ function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
       positions[v * 3] = pos.getX(i);
       positions[v * 3 + 1] = pos.getY(i);
       positions[v * 3 + 2] = pos.getZ(i);
-      normals[v * 3] = nrm.getX(i);
-      normals[v * 3 + 1] = nrm.getY(i);
-      normals[v * 3 + 2] = nrm.getZ(i);
-      colors[v * 3] = col.getX(i);
-      colors[v * 3 + 1] = col.getY(i);
-      colors[v * 3 + 2] = col.getZ(i);
-      uvs[v * 2] = uv.getX(i);
-      uvs[v * 2 + 1] = uv.getY(i);
+      if (nrm !== undefined) {
+        normals[v * 3] = nrm.getX(i);
+        normals[v * 3 + 1] = nrm.getY(i);
+        normals[v * 3 + 2] = nrm.getZ(i);
+      } else {
+        normals[v * 3 + 1] = 1;
+      }
+      if (col !== undefined) {
+        colors[v * 3] = col.getX(i);
+        colors[v * 3 + 1] = col.getY(i);
+        colors[v * 3 + 2] = col.getZ(i);
+      } else {
+        colors[v * 3] = LEAF.r;
+        colors[v * 3 + 1] = LEAF.g;
+        colors[v * 3 + 2] = LEAF.b;
+      }
+      if (uv !== undefined) {
+        uvs[v * 2] = uv.getX(i);
+        uvs[v * 2 + 1] = uv.getY(i);
+      }
     }
     offset += pos.count;
     geo.dispose();
@@ -160,25 +173,69 @@ async function loadGeometry(loader: GLTFLoader, fileName: string, pine: boolean,
   return normalizeTree(extractGeometry(gltf.scene, pine), height);
 }
 
+function canopyBlob(radius: number, x: number, y: number, z: number, color: THREE.Color): THREE.BufferGeometry {
+  return paintGeometry(new THREE.SphereGeometry(radius, 7, 5).translate(x, y, z), color);
+}
+
+function withLayeredCanopy(tree: THREE.BufferGeometry, pine: boolean): THREE.BufferGeometry {
+  tree.computeBoundingBox();
+  const box = tree.boundingBox;
+  const top = box?.max.y ?? 2.4;
+  const mid = top * 0.62;
+  const leaf = pine ? PINE : LEAF;
+  const dark = pine ? PINE_DARK : LEAF_DARK;
+  const lit = pine ? new THREE.Color(0x5aa050) : new THREE.Color(0x86c85a);
+  return merge([
+    tree,
+    canopyBlob(pine ? 0.42 : 0.62, 0.08, mid, 0.04, leaf),
+    canopyBlob(pine ? 0.34 : 0.5, -0.28, mid + 0.18, -0.12, dark),
+    canopyBlob(pine ? 0.3 : 0.46, 0.26, mid + 0.28, -0.08, lit),
+    canopyBlob(pine ? 0.24 : 0.38, -0.06, top * 0.86, 0.1, leaf),
+    canopyBlob(pine ? 0.18 : 0.28, 0.12, top * 0.96, -0.04, lit),
+  ]);
+}
+
 export async function loadLeafyTreeKit(): Promise<FoliageKit> {
   try {
     const loader = new GLTFLoader();
-    const close = await loadGeometry(loader, "CommonTree_3.glb", false, 2.55);
-    const combat = await simplifyCombat(close, 0.22);
-    return { close, combat, strategic: billboard(1.85, 2.6, 0x3f7a30) };
+    let close: THREE.BufferGeometry;
+    try {
+      close = await loadGeometry(loader, "CommonTree_3.glb", false, 2.7);
+    } catch {
+      close = await loadPipelineGeometry("tree_oak", "close", 2.7, 0x3f7a30);
+    }
+    close = withLayeredCanopy(close, false);
+    const combat = await simplifyCombat(close, 0.28);
+    return { close, combat, strategic: billboard(1.95, 2.75, 0x3f7a30) };
   } catch {
-    return buildLeafyTreeKit();
+    try {
+      const close = withLayeredCanopy(await loadPipelineGeometry("tree_oak", "close", 2.7, 0x3f7a30), false);
+      return { close, combat: close.clone(), strategic: billboard(1.95, 2.75, 0x3f7a30) };
+    } catch {
+      return buildLeafyTreeKit();
+    }
   }
 }
 
 export async function loadPineTreeKit(): Promise<FoliageKit> {
   try {
     const loader = new GLTFLoader();
-    const close = await loadGeometry(loader, "PineTree_1.glb", true, 2.9);
-    const combat = await simplifyCombat(close, 0.2);
-    return { close, combat, strategic: billboard(1.45, 2.9, 0x244e2c) };
+    let close: THREE.BufferGeometry;
+    try {
+      close = await loadGeometry(loader, "PineTree_1.glb", true, 3.05);
+    } catch {
+      close = await loadPipelineGeometry("tree_conifer_quaternius", "close", 3.05, 0x2f6234);
+    }
+    close = withLayeredCanopy(close, true);
+    const combat = await simplifyCombat(close, 0.26);
+    return { close, combat, strategic: billboard(1.55, 3.05, 0x244e2c) };
   } catch {
-    return buildPineTreeKit();
+    try {
+      const close = withLayeredCanopy(await loadPipelineGeometry("tree_pine", "close", 3.05, 0x2f6234), true);
+      return { close, combat: close.clone(), strategic: billboard(1.55, 3.05, 0x244e2c) };
+    } catch {
+      return buildPineTreeKit();
+    }
   }
 }
 
@@ -196,6 +253,11 @@ export async function loadStumpKit(): Promise<FoliageKit> {
     const close = await loadGeometry(loader, "TreeStump.glb", false, 0.38);
     return { close, combat: close.clone(), strategic: billboard(0.42, 0.34, 0x7a5230) };
   } catch {
-    return buildStumpKit();
+    try {
+      const close = await loadPipelineGeometry("stump_round", "close", 0.38, 0x7a5230);
+      return { close, combat: close.clone(), strategic: billboard(0.42, 0.34, 0x7a5230) };
+    } catch {
+      return buildStumpKit();
+    }
   }
 }
