@@ -514,6 +514,17 @@ function detonateSilo(session: EconomySession, state: ModernSimState, slot: numb
   const owner = session.world.buildings.owner[slot] ?? 0;
   const tx = state.siloTargetX[slot] ?? 0;
   const ty = state.siloTargetY[slot] ?? 0;
+  const intercept = (
+    session.world as SimWorld & {
+      futureShieldIntercept?: (session: EconomySession, defenderId: number, x: Fixed, y: Fixed) => boolean;
+    }
+  ).futureShieldIntercept;
+  if (intercept !== undefined) {
+    for (let p = 0; p < session.world.players.count; p++) {
+      if (p === owner) continue;
+      if (intercept(session, p, tx, ty)) return;
+    }
+  }
   const blast = state.config.siloBlastFx;
   const blastSq = BigInt(blast) * BigInt(blast);
   const e = session.world.entities;

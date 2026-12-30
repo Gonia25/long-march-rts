@@ -36,6 +36,7 @@ import {
 import { parseFootprint } from "./world/dataAccess";
 import { Terrain, terrainAt } from "./world/tileMap";
 import { stepMatch } from "./step";
+import { attachFutureEra } from "./systems/futureTech";
 import { fogPlane } from "./world/matchState";
 
 /** Engine tick rate from BUILD_PLAN: 20 Hz fixed-step simulation. */
@@ -63,7 +64,9 @@ const COMBAT_PATHING_DOCS = {
   gameDesignDocument:
     "Advancing an Age requires 2 buildings of the current Age and grants **+10% damage per Age lead** (cap +40%) and **-8% damage taken** (cap -32%).\n" +
     "- **High-Ground**: Uphill ranged fire takes **-20% damage**; uphill units gain **+1.0 range** & unobstructed downhill vision.",
-  buildPlan: "The entire RTS simulation runs in a dedicated **Web Worker** (`simWorker.ts`) at a fixed **20 Hz** (`50 ms` per tick).",
+  buildPlan:
+    "The entire RTS simulation runs in a dedicated **Web Worker** (`simWorker.ts`) at a fixed **20 Hz** (`50 ms` per tick).\n" +
+    "Tiers 4–5 auto-use a `3.0t` suppressed sidearm fallback (60% dmg, no backstab bonus) only when melee path is blocked.",
 } as const;
 
 export const AudioEventCode = {
@@ -293,6 +296,7 @@ export function createDawnRuntime(
     height: mapHeight,
     docs: COMBAT_PATHING_DOCS,
   });
+  attachFutureEra(world, registry, COMBAT_PATHING_DOCS, economy);
   const ai = createEmptyRuntime(registry, resolvedPlayers, mapWidth, mapHeight);
   bindAIRuntime(world, ai);
   const start = economy.generated?.starts[0];
