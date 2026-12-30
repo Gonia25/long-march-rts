@@ -43,8 +43,9 @@ test("tap-to-place building increases the live building count", async ({ page })
   const before = await page.evaluate(() => window.__LONG_MARCH__?.buildingCount ?? 0);
   expect(before).toBeGreaterThan(0);
   await clickHud(page, "build-dwelling");
-  const box = await canvasBox(page);
-  await page.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.58);
+  const place = await page.evaluate(() => window.__LONG_MARCH__?.placeScreen);
+  if (place === null || place === undefined) throw new Error("missing place screen point");
+  await page.mouse.click(place.x, place.y);
   await expect
     .poll(async () => page.evaluate(() => window.__LONG_MARCH__?.buildingCount ?? 0), { timeout: 8_000 })
     .toBeGreaterThan(before);

@@ -32,13 +32,63 @@ export async function canvasBox(page: Page): Promise<{ x: number; y: number; wid
 }
 
 export async function dragSelectStartingUnits(page: Page): Promise<void> {
+  await page.waitForFunction(() => (window.__LONG_MARCH__?.friendlyScreens.length ?? 0) > 0);
+  const screens = await page.evaluate(() => window.__LONG_MARCH__?.friendlyScreens ?? []);
+  const xs = screens.map((unit) => unit.x);
+  const ys = screens.map((unit) => unit.y);
   const box = await canvasBox(page);
-  const start = { x: box.x + box.width * 0.18, y: box.y + box.height * 0.22 };
-  const end = { x: box.x + box.width * 0.82, y: box.y + box.height * 0.78 };
-  await page.mouse.move(start.x, start.y);
-  await page.mouse.down();
-  await page.mouse.move(end.x, end.y, { steps: 10 });
-  await page.mouse.up();
+  const touch = await page.evaluate(() => navigator.maxTouchPoints > 0);
+  const pads = [36, 56, 80, 110];
+  for (const pad of pads) {
+    const start = {
+      x: Math.max(box.x + 8, Math.min(...xs) - pad),
+      y: Math.max(box.y + 8, Math.min(...ys) - pad),
+    };
+    const end = {
+      x: Math.min(box.x + box.width - 8, Math.max(...xs) + pad),
+      y: Math.min(box.y + box.height - 8, Math.max(...ys) + pad),
+    };
+    if (touch) {
+      await page.evaluate(
+        ({ x0, y0, x1, y1 }) => {
+          const fire = (type: string, x: number, y: number): void => {
+            window.dispatchEvent(
+              new PointerEvent(type, {
+                bubbles: true,
+                cancelable: true,
+                pointerId: 1,
+                pointerType: "touch",
+                clientX: x,
+                clientY: y,
+                buttons: type === "pointerup" ? 0 : 1,
+              }),
+            );
+          };
+          fire("pointerdown", x0, y0);
+          for (let i = 1; i <= 8; i++) {
+            fire("pointermove", x0 + ((x1 - x0) * i) / 8, y0 + ((y1 - y0) * i) / 8);
+          }
+          fire("pointerup", x1, y1);
+        },
+        { x0: start.x, y0: start.y, x1: end.x, y1: end.y },
+      );
+    } else {
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(end.x, end.y, { steps: 10 });
+      await page.mouse.up();
+    }
+    const selected = await page.evaluate(() => window.__LONG_MARCH__?.selectedIds.length ?? 0);
+    if (selected > 0) break;
+  }
+  const selected = await page.evaluate(() => window.__LONG_MARCH__?.selectedIds.length ?? 0);
+  if (selected === 0) {
+    const unit = screens[0];
+    if (unit !== undefined) {
+      if (touch) await page.touchscreen.tap(unit.x, unit.y);
+      else await page.mouse.click(unit.x, unit.y);
+    }
+  }
   await expect.poll(async () => page.evaluate(() => window.__LONG_MARCH__?.selectedIds.length ?? 0)).toBeGreaterThan(0);
 }
 

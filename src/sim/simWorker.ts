@@ -4,32 +4,20 @@
  * Simulation state stays Fixed 16.16 — floats appear only at the transfer boundary.
  * Gameplay numbers are loaded from DataRegistry.
  *
- * Wave 1B combat/pathing and Wave 1E AI are wired here. Wave 1C economy/map
- * generation is not merged yet, so gather/build/train/age-up stay in a local
- * DataRegistry-driven stub until that slice lands.
+ * Wires Wave 1B combat/pathing, Wave 1C economy/map, and Wave 1E AI.
  */
 
 import { DataRegistry, DATA_FILE_NAMES, type DataFileName } from "./data/index";
-import {
-  fxAdd,
-  fxDiv,
-  fxDistSq,
-  fxFromInt,
-  fxSub,
-  fxToInt,
-  type Fixed,
-} from "./math/index";
 import type { PlayerCommand } from "./types";
+import { fxFromInt } from "./math/index";
 import {
-  EntityFlag,
+  RESOURCE_CHANNEL_COUNT,
   computeSimStateHash64,
-  createSimWorld,
   enqueueCommand,
   getPlayerStock,
   setPlayerStock,
   spawnBuilding,
   spawnEntity,
-  spawnResourceSite,
   type SimWorld,
 } from "./worldState";
 import {
@@ -40,9 +28,17 @@ import { stepPathing } from "./pathing/index";
 import { stepAttackMove } from "./systems/attackMove";
 import { stepCombat } from "./systems/combat";
 import { stepStealthAndFog } from "./systems/stealth";
+import { stepGather } from "./systems/gather";
+import { stepProduction } from "./systems/production";
+import { stepAgeUp } from "./systems/ageUp";
+import { stepTech } from "./systems/tech";
+import { stepVictory } from "./systems/victory";
 import { bindAIRuntime, createEmptyRuntime } from "./ai/runtime";
 import { stepAIOpponent } from "./ai/stepAIOpponent";
 import type { AIRuntime } from "./ai/types";
+import { createEconomySession, type EconomySession } from "./world/session";
+import { buildingTypeIndex, parseFootprint, unitTypeIndex } from "./world/dataAccess";
+import { Terrain, markOccupiedRect, terrainAt } from "./world/tileMap";
 
 /** Engine tick rate from BUILD_PLAN: 20 Hz fixed-step simulation. */
 export const SIM_TICK_HZ = 20;
@@ -58,10 +54,6 @@ const HEADER_BYTES = 24;
 const ENTITY_BYTES = 32;
 const BUILDING_BYTES = 32;
 const RESOURCE_BYTES = 20;
-
-const ORDER_GATHER = 6;
-const ORDER_BUILD = 7;
-const KIND_UNIT = 0;
 const RESOURCE_KEYS = ["food", "water", "wood", "stone", "gold", "copper"] as const;
 
 /**
@@ -106,6 +98,7 @@ export interface SnapshotPacket {
 export interface DawnRuntime {
   world: SimWorld;
   registry: DataRegistry;
+  economy: EconomySession;
   session: CombatPathingSession;
   ai: AIRuntime;
   mapWidth: number;
@@ -114,13 +107,12 @@ export interface DawnRuntime {
   buildingIds: string[];
   homeTileX: number;
   homeTileY: number;
-  trainRemain: Int32Array;
-  trainUnitType: Int32Array;
-  ageUpRemain: Int32Array;
-  gatherCarryFx: Int32Array;
+  placeTileX: number;
+  placeTileY: number;
   pendingEvents: number[];
   lastHp: Int32Array;
   lastAge: Int32Array;
+  blockedBuildings: Uint8Array;
 }
 
 export interface HeadlessMatchResult {
@@ -137,37 +129,69 @@ interface WorkerInbound {
   commands?: PlayerCommand[];
 }
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  return value as Record<string, unknown>;
-}
-
 function readStartingCivilianCount(registry: DataRegistry): number {
-  const lobby = asRecord(registry.modes.lobby_settings);
-  const starting = lobby?.["starting_units"];
-  if (!Array.isArray(starting)) {
-    throw new Error("modes.lobby_settings.starting_units is missing");
-  }
-  const standard = starting.find((entry) => typeof entry === "string" && entry.startsWith("Standard"));
-  if (typeof standard !== "string") {
-    throw new Error("Standard starting-units entry is missing from modes.json");
-  }
-  const match = /(\d+)\s+Civilians/.exec(standard);
+  const starting = registry.modes.lobby_settings.starting_units;
+  const text = Array.isArray(starting) ? String(starting[0] ?? "") : typeof starting === "string" ? starting : "";
+  const match = /(\d+)\s+Civilians/.exec(text);
   if (match === null || match[1] === undefined) {
-    throw new Error(`Could not parse civilian count from '${standard}'`);
+    throw new Error("modes.json starting_units is missing the Standard Civilian count");
   }
   return Number.parseInt(match[1], 10);
 }
 
-function dawnAgeCap(registry: DataRegistry): number {
-  let cap = 1;
-  for (const age of registry.ages) {
-    if (age.era_index === 1 && age.id > cap) cap = age.id;
+function applyWorkerStandardStart(economy: EconomySession): void {
+  const generated = economy.generated;
+  if (generated === undefined) throw new Error("River Valley map was not generated");
+  const mode = economy.registry.modes.game_modes.find((entry) => entry.id === "standard");
+  if (mode === undefined) throw new Error("standard game mode missing");
+  const home = economy.registry.buildingsById.get("home_base");
+  const civilian = economy.registry.unitsById.get("civilian");
+  if (home === undefined || civilian === undefined) throw new Error("start content missing");
+  const civCount = readStartingCivilianCount(economy.registry);
+  const homeIndex = buildingTypeIndex(economy.registry, "home_base");
+  const civIndex = unitTypeIndex(economy.registry, "civilian");
+  const footprint = parseFootprint(home.footprint);
+  for (let p = 0; p < economy.world.players.count; p++) {
+    for (let r = 0; r < RESOURCE_CHANNEL_COUNT; r++) {
+      const id = economy.registry.resources.types[r]?.id;
+      if (id === undefined) continue;
+      const amount = mode.starting_resources[id as keyof typeof mode.starting_resources];
+      if (typeof amount === "number") setPlayerStock(economy.world, p, r, amount);
+    }
+    economy.world.players.age[p] = economy.registry.ages[0]?.id ?? 1;
+    economy.world.players.popCap[p] = home.pop_provide;
+    const start = generated.starts[p];
+    if (start === undefined) continue;
+    const slot = spawnBuilding(economy.world, {
+      owner: p,
+      typeIndex: homeIndex,
+      tileX: start.tileX,
+      tileY: start.tileY,
+      hp: home.hp,
+    });
+    if (slot >= 0) {
+      economy.buildingComplete[slot] = 1;
+      economy.world.buildings.buildProgress[slot] = fxFromInt(1);
+      markOccupiedRect(economy.map, start.tileX, start.tileY, footprint.w, footprint.h, 1);
+    }
+    for (let i = 0; i < civCount; i++) {
+      const unit = spawnEntity(economy.world, {
+        owner: p,
+        typeIndex: civIndex,
+        kind: 0,
+        x: fxFromInt(start.tileX + footprint.w + (i % 3)),
+        y: fxFromInt(start.tileY + Math.floor(i / 3)),
+        facing: 0,
+        hp: civilian.hp,
+      });
+      if (unit >= 0) {
+        economy.world.players.pop[p] = (economy.world.players.pop[p] ?? 0) + civilian.pop;
+      }
+    }
   }
-  return cap;
 }
 
-function pickTwoPlayerMapSize(registry: DataRegistry): { width: number; height: number } {
+function twoPlayerSizeId(registry: DataRegistry): string {
   const sizes = registry.maps.sizes;
   let chosen = sizes[0];
   if (chosen === undefined) throw new Error("maps.sizes is empty");
@@ -176,229 +200,162 @@ function pickTwoPlayerMapSize(registry: DataRegistry): { width: number; height: 
       chosen = size;
     }
   }
-  return { width: chosen.width_tiles, height: chosen.height_tiles };
+  return chosen.id;
 }
 
-function resourceIndex(registry: DataRegistry, id: string): number {
-  const index = registry.resources.types.findIndex((entry) => entry.id === id);
-  if (index < 0) throw new Error(`Unknown resource '${id}'`);
-  return index;
+function contentIdForUnit(registry: DataRegistry, typeIndex: number): string {
+  const unit = registry.units[typeIndex];
+  if (unit !== undefined) return unit.id;
+  const merc = registry.mercenaries[typeIndex - registry.units.length];
+  return merc?.id ?? "";
 }
 
-function unitTypeIndex(registry: DataRegistry, id: string): number {
-  const index = registry.units.findIndex((entry) => entry.id === id);
-  if (index < 0) throw new Error(`Unknown unit '${id}'`);
-  return index;
+function contentIdForBuilding(registry: DataRegistry, typeIndex: number): string {
+  return registry.buildings[typeIndex]?.id ?? "";
 }
 
-function buildingTypeIndex(registry: DataRegistry, id: string): number {
-  const index = registry.buildings.findIndex((entry) => entry.id === id);
-  if (index < 0) throw new Error(`Unknown building '${id}'`);
-  return index;
-}
-
-function parseFootprint(footprint: string): { w: number; h: number } {
-  const match = /^(\d+)x(\d+)$/.exec(footprint);
-  if (match === null || match[1] === undefined || match[2] === undefined) {
-    throw new Error(`Invalid building footprint: ${footprint}`);
-  }
-  return { w: Number(match[1]), h: Number(match[2]) };
-}
-
-function costAmount(
-  cost: { food: number; water: number; wood: number; stone: number; gold: number; copper: number },
-  key: (typeof RESOURCE_KEYS)[number],
-): number {
-  return cost[key];
-}
-
-function canAfford(
-  world: SimWorld,
-  playerId: number,
-  cost: { food: number; water: number; wood: number; stone: number; gold: number; copper: number },
-): boolean {
-  for (let i = 0; i < RESOURCE_KEYS.length; i++) {
-    const key = RESOURCE_KEYS[i];
-    if (key === undefined) continue;
-    if (getPlayerStock(world, playerId, i) < costAmount(cost, key)) return false;
-  }
-  return true;
-}
-
-function deductCost(
-  world: SimWorld,
-  playerId: number,
-  cost: { food: number; water: number; wood: number; stone: number; gold: number; copper: number },
-): void {
-  for (let i = 0; i < RESOURCE_KEYS.length; i++) {
-    const key = RESOURCE_KEYS[i];
-    if (key === undefined) continue;
-    setPlayerStock(world, playerId, i, getPlayerStock(world, playerId, i) - costAmount(cost, key));
-  }
-}
-
-function secondsToTicks(seconds: number): number {
-  return Math.round(seconds * SIM_TICK_HZ);
-}
-
-function applyStartingStocks(world: SimWorld, registry: DataRegistry): void {
-  const mode = registry.modes.game_modes.find((entry) => entry.id === "standard");
-  if (mode === undefined) throw new Error("standard game mode missing");
-  for (let p = 0; p < world.players.count; p++) {
-    for (let r = 0; r < RESOURCE_KEYS.length; r++) {
-      const key = RESOURCE_KEYS[r];
-      if (key === undefined) continue;
-      setPlayerStock(world, p, r, mode.starting_resources[key]);
+function choosePlaceTile(runtime: DawnRuntime): void {
+  const home = runtime.registry.buildingsById.get("home_base");
+  const dwelling = runtime.registry.buildingsById.get("dwelling");
+  const homeFp = parseFootprint(home?.footprint ?? "4x4");
+  const dwellFp = parseFootprint(dwelling?.footprint ?? "2x2");
+  const originX = runtime.homeTileX + homeFp.w + 1;
+  const originY = runtime.homeTileY + homeFp.h + 1;
+  for (let radius = 0; radius < 12; radius++) {
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const tileX = originX + dx;
+        const tileY = originY + dy;
+        let ok = true;
+        for (let y = tileY; y < tileY + dwellFp.h && ok; y++) {
+          for (let x = tileX; x < tileX + dwellFp.w && ok; x++) {
+            if (terrainAt(runtime.economy.map, x, y) === Terrain.Water) ok = false;
+            const idx = y * runtime.mapWidth + x;
+            if ((runtime.economy.map.occupied[idx] ?? 0) !== 0) ok = false;
+          }
+        }
+        if (ok) {
+          runtime.placeTileX = tileX;
+          runtime.placeTileY = tileY;
+          return;
+        }
+      }
     }
-    world.players.popCap[p] = registry.modes.population_per_player_default;
-    const startAge = registry.ages[0];
-    if (startAge !== undefined) world.players.age[p] = startAge.id;
-    const civ = registry.civilizations[p];
-    world.players.civIndex[p] = civ === undefined ? 0 : p;
   }
 }
 
-function registerUnit(runtime: DawnRuntime, slot: number, contentId: string): void {
-  if (slot < 0) return;
-  runtime.session.entityContentId[slot] = contentId;
-  const stats = runtime.session.statsForSlot(slot);
-  if (stats?.ramCharge === true) runtime.session.firstHitReady[slot] = 1;
-}
-
-function registerBuilding(runtime: DawnRuntime, slot: number, contentId: string): void {
-  if (slot < 0) return;
-  runtime.session.buildingContentId[slot] = contentId;
-  const def = runtime.registry.buildingsById.get(contentId);
-  const footprint = parseFootprint(def?.footprint ?? "1x1");
-  const tileX = runtime.world.buildings.tileX[slot] ?? 0;
-  const tileY = runtime.world.buildings.tileY[slot] ?? 0;
-  if (contentId === "wall_gate") {
-    runtime.session.grid.addGate(slot, runtime.world.buildings.owner[slot] ?? 0, tileX, tileY, def?.footprint ?? "3x1");
-  } else {
-    runtime.session.grid.blockRect(tileX, tileY, footprint.w, footprint.h);
+function blockWaterTiles(runtime: DawnRuntime): void {
+  for (let y = 0; y < runtime.mapHeight; y++) {
+    for (let x = 0; x < runtime.mapWidth; x++) {
+      if (terrainAt(runtime.economy.map, x, y) === Terrain.Water) {
+        runtime.session.grid.blockRect(x, y, 1, 1);
+      }
+    }
   }
 }
 
-function spawnOwnedUnit(runtime: DawnRuntime, owner: number, contentId: string, x: Fixed, y: Fixed): number {
-  const unit = runtime.registry.unitsById.get(contentId);
-  if (unit === undefined) throw new Error(`missing unit ${contentId}`);
-  const slot = spawnEntity(runtime.world, {
-    owner,
-    typeIndex: unitTypeIndex(runtime.registry, contentId),
-    kind: KIND_UNIT,
-    x,
-    y,
-    facing: 0,
-    hp: unit.hp,
-  });
-  registerUnit(runtime, slot, contentId);
-  return slot;
+function primeCarryResources(runtime: DawnRuntime): void {
+  // Wave 1C `stepGather` reads carryCapacity even when carryAmount is 0,
+  // and the session initializes carryResource to -1. Prime a valid channel.
+  for (let i = 0; i < runtime.economy.carryResource.length; i++) {
+    if ((runtime.economy.carryResource[i] ?? -1) < 0) runtime.economy.carryResource[i] = 0;
+  }
 }
 
-function spawnOwnedBuilding(
-  runtime: DawnRuntime,
-  owner: number,
-  contentId: string,
-  tileX: number,
-  tileY: number,
-): number {
-  const def = runtime.registry.buildingsById.get(contentId);
-  if (def === undefined) throw new Error(`missing building ${contentId}`);
-  const slot = spawnBuilding(runtime.world, {
-    owner,
-    typeIndex: buildingTypeIndex(runtime.registry, contentId),
-    tileX,
-    tileY,
-    hp: def.hp,
-  });
-  registerBuilding(runtime, slot, contentId);
-  return slot;
+function syncCombatContent(runtime: DawnRuntime): void {
+  const { world, registry, session } = runtime;
+  for (let i = 0; i < world.entities.count; i++) {
+    if (world.entities.alive[i] !== 1) continue;
+    if ((session.entityContentId[i] ?? "").length > 0) continue;
+    const id = contentIdForUnit(registry, world.entities.typeIndex[i] ?? 0);
+    session.entityContentId[i] = id;
+    const stats = session.statsForSlot(i);
+    if (stats?.ramCharge === true) session.firstHitReady[i] = 1;
+  }
+  for (let i = 0; i < world.buildings.count; i++) {
+    if (world.buildings.alive[i] !== 1) continue;
+    const id = contentIdForBuilding(registry, world.buildings.typeIndex[i] ?? 0);
+    session.buildingContentId[i] = id;
+    if ((runtime.blockedBuildings[i] ?? 0) === 1) continue;
+    const def = registry.buildingsById.get(id);
+    const footprint = parseFootprint(def?.footprint ?? "1x1");
+    const tileX = world.buildings.tileX[i] ?? 0;
+    const tileY = world.buildings.tileY[i] ?? 0;
+    if (id === "wall_gate") {
+      session.grid.addGate(i, world.buildings.owner[i] ?? 0, tileX, tileY, def?.footprint ?? "3x1");
+    } else {
+      session.grid.blockRect(tileX, tileY, footprint.w, footprint.h);
+    }
+    runtime.blockedBuildings[i] = 1;
+  }
 }
 
-function spawnPlayerStart(runtime: DawnRuntime, playerId: number, civilians: number): void {
-  const { world, registry, mapWidth, mapHeight } = runtime;
-  const home = registry.buildingsById.get("home_base");
-  const civilian = registry.unitsById.get("civilian");
-  if (home === undefined || civilian === undefined) {
-    throw new Error("home_base or civilian missing from DataRegistry");
+function syncAiAdapters(runtime: DawnRuntime): void {
+  const { economy, ai, world } = runtime;
+  for (let i = 0; i < world.buildings.count; i++) {
+    ai.completedBuildings[i] = economy.buildingComplete[i] ?? 0;
+    ai.populatedCivilians[i] = economy.populated[i] ?? 0;
   }
-  const inset = Math.max(4, Math.floor(mapWidth / 12));
-  const tileX = playerId === 0 ? inset : mapWidth - inset - 4;
-  const tileY = playerId === 0 ? inset : mapHeight - inset - 4;
-  const homeSlot = spawnOwnedBuilding(runtime, playerId, "home_base", tileX, tileY);
-  if (homeSlot >= 0) {
-    runtime.ai.completedBuildings[homeSlot] = 1;
-    world.buildings.buildProgress[homeSlot] = secondsToTicks(home.build_time_s);
+  for (let p = 0; p < world.players.count; p++) {
+    const researched = economy.researched[p];
+    const dest = ai.researchedTechs[p];
+    if (researched === undefined || dest === undefined) continue;
+    dest.clear();
+    for (const techId of researched) dest.add(techId);
+    ai.ageUpInProgress[p] = (economy.ageUpBuilding[p] ?? -1) >= 0 ? 1 : 0;
   }
-  if (playerId === 0) {
-    runtime.homeTileX = tileX;
-    runtime.homeTileY = tileY;
-  }
-  world.players.pop[playerId] = 0;
-  for (let i = 0; i < civilians; i++) {
-    const ox = (i % 3) - 1;
-    const oy = (i / 3) | 0;
-    spawnOwnedUnit(runtime, playerId, "civilian", fxFromInt(tileX + 2 + ox), fxFromInt(tileY + 5 + oy));
-    world.players.pop[playerId] = (world.players.pop[playerId] ?? 0) + civilian.pop;
-  }
-
-  const food = registry.resources.types.find((entry) => entry.id === "food");
-  const wood = registry.resources.types.find((entry) => entry.id === "wood");
-  const water = registry.resources.types.find((entry) => entry.id === "water");
-  const stone = registry.resources.types.find((entry) => entry.id === "stone");
-  const gold = registry.resources.types.find((entry) => entry.id === "gold");
-  const copper = registry.resources.types.find((entry) => entry.id === "copper");
-  const sites: Array<{ def: typeof food; dx: number; dy: number }> = [
-    { def: food, dx: 6, dy: 0 },
-    { def: wood, dx: 0, dy: 6 },
-    { def: water, dx: -6, dy: 2 },
-    { def: stone, dx: 4, dy: -5 },
-    { def: gold, dx: -4, dy: -5 },
-    { def: copper, dx: 7, dy: 4 },
-  ];
-  for (const site of sites) {
-    if (site.def === undefined) continue;
-    spawnResourceSite(world, {
-      resourceIndex: resourceIndex(registry, site.def.id),
-      tileX: tileX + site.dx,
-      tileY: tileY + site.dy,
-      remaining: site.def.site_capacity,
-    });
+  for (let p = 0; p < world.players.count; p++) {
+    const src = runtime.session.fog[p];
+    const dst = ai.fogByPlayer[p];
+    if (src === undefined || dst === undefined) continue;
+    dst.cells.set(src);
   }
 }
 
 export function createDawnRuntime(registry: DataRegistry, seed: number, playerCount = 2): DawnRuntime {
-  const world = createSimWorld({ seed, playerCount, registry });
-  applyStartingStocks(world, registry);
-  const map = pickTwoPlayerMapSize(registry);
+  const economy = createEconomySession({
+    seed,
+    playerCount,
+    registry,
+    sizeId: twoPlayerSizeId(registry),
+    generateMap: true,
+    applyStandardStart: false,
+  });
+  applyWorkerStandardStart(economy);
+  const world = economy.world;
+  const mapWidth = economy.map.width;
+  const mapHeight = economy.map.height;
   const session = attachCombatPathing(world, registry, {
-    width: map.width,
-    height: map.height,
+    width: mapWidth,
+    height: mapHeight,
     docs: COMBAT_PATHING_DOCS,
   });
-  const ai = createEmptyRuntime(registry, playerCount, map.width, map.height);
+  const ai = createEmptyRuntime(registry, playerCount, mapWidth, mapHeight);
   bindAIRuntime(world, ai);
+  const start = economy.generated?.starts[0];
   const runtime: DawnRuntime = {
     world,
     registry,
+    economy,
     session,
     ai,
-    mapWidth: map.width,
-    mapHeight: map.height,
+    mapWidth,
+    mapHeight,
     unitIds: registry.units.map((unit) => unit.id),
     buildingIds: registry.buildings.map((building) => building.id),
-    homeTileX: 8,
-    homeTileY: 8,
-    trainRemain: new Int32Array(world.buildings.capacity),
-    trainUnitType: new Int32Array(world.buildings.capacity),
-    ageUpRemain: new Int32Array(world.players.capacity),
-    gatherCarryFx: new Int32Array(world.entities.capacity),
+    homeTileX: start?.tileX ?? 8,
+    homeTileY: start?.tileY ?? 8,
+    placeTileX: (start?.tileX ?? 8) + 6,
+    placeTileY: (start?.tileY ?? 8) + 6,
     pendingEvents: [],
     lastHp: new Int32Array(world.entities.capacity),
     lastAge: new Int32Array(world.players.capacity),
+    blockedBuildings: new Uint8Array(world.buildings.capacity),
   };
-  const civilians = readStartingCivilianCount(registry);
-  for (let p = 0; p < playerCount; p++) spawnPlayerStart(runtime, p, civilians);
+  blockWaterTiles(runtime);
+  choosePlaceTile(runtime);
+  syncCombatContent(runtime);
+  syncAiAdapters(runtime);
   for (let i = 0; i < world.entities.count; i++) {
     runtime.lastHp[i] = world.entities.hp[i] ?? 0;
   }
@@ -408,275 +365,11 @@ export function createDawnRuntime(registry: DataRegistry, seed: number, playerCo
   return runtime;
 }
 
-function countAgeBuildings(runtime: DawnRuntime, playerId: number, age: number): number {
-  const b = runtime.world.buildings;
-  let count = 0;
-  for (let i = 0; i < b.count; i++) {
-    if (b.alive[i] !== 1 || b.owner[i] !== playerId) continue;
-    const def = runtime.registry.buildings[b.typeIndex[i] ?? 0];
-    if (def !== undefined && def.age === age) count += 1;
-  }
-  return count;
-}
-
 function issueAiCommands(runtime: DawnRuntime, firstAiPlayer: number): void {
   const { world } = runtime;
   for (let playerId = firstAiPlayer; playerId < world.players.count; playerId++) {
     const commands = stepAIOpponent(world, playerId, "normal");
     for (const command of commands) enqueueCommand(world, command);
-  }
-}
-
-function isEconomyCommand(command: PlayerCommand): boolean {
-  return (
-    command.type === "gather" ||
-    command.type === "build" ||
-    command.type === "train" ||
-    command.type === "research" ||
-    command.type === "ageUp" ||
-    command.type === "populate" ||
-    command.type === "repair" ||
-    command.type === "rally"
-  );
-}
-
-function applyEconomyCommands(runtime: DawnRuntime): void {
-  const { world, registry } = runtime;
-  const remaining: PlayerCommand[] = [];
-  for (const command of world.commandQueue.commands) {
-    if (!isEconomyCommand(command)) {
-      remaining.push(command);
-      continue;
-    }
-    switch (command.type) {
-      case "gather": {
-        for (const id of command.entityIds) {
-          if ((world.entities.alive[id] ?? 0) !== 1) continue;
-          world.entities.orderType[id] = ORDER_GATHER;
-          world.entities.orderTarget[id] = command.siteId;
-          const siteX = world.resourceSites.tileX[command.siteId] ?? 0;
-          const siteY = world.resourceSites.tileY[command.siteId] ?? 0;
-          world.entities.orderX[id] = fxFromInt(siteX);
-          world.entities.orderY[id] = fxFromInt(siteY);
-          world.entities.stateFlags[id] = EntityFlag.Alive;
-        }
-        break;
-      }
-      case "build": {
-        const def = registry.buildingsById.get(command.buildingId);
-        if (def === undefined) break;
-        if (!canAfford(world, command.playerId, def.cost)) break;
-        deductCost(world, command.playerId, def.cost);
-        const slot = spawnOwnedBuilding(
-          runtime,
-          command.playerId,
-          def.id,
-          fxToInt(command.x),
-          fxToInt(command.y),
-        );
-        if (slot >= 0) {
-          world.buildings.buildProgress[slot] = 0;
-          runtime.ai.completedBuildings[slot] = 0;
-        }
-        for (const id of command.entityIds) {
-          if ((world.entities.alive[id] ?? 0) !== 1) continue;
-          world.entities.orderType[id] = ORDER_BUILD;
-          world.entities.orderX[id] = command.x;
-          world.entities.orderY[id] = command.y;
-        }
-        break;
-      }
-      case "train": {
-        const unit = registry.unitsById.get(command.unitId);
-        if (unit === undefined) break;
-        if ((world.buildings.alive[command.buildingSlot] ?? 0) !== 1) break;
-        if ((world.buildings.owner[command.buildingSlot] ?? 0) !== command.playerId) break;
-        if ((runtime.ai.completedBuildings[command.buildingSlot] ?? 0) !== 1) break;
-        if (!canAfford(world, command.playerId, unit.cost)) break;
-        const pop = world.players.pop[command.playerId] ?? 0;
-        const cap = world.players.popCap[command.playerId] ?? 0;
-        if (pop + unit.pop > cap) break;
-        deductCost(world, command.playerId, unit.cost);
-        runtime.trainRemain[command.buildingSlot] = secondsToTicks(unit.train_time_s);
-        runtime.trainUnitType[command.buildingSlot] = unitTypeIndex(registry, unit.id);
-        world.buildings.queueCount[command.buildingSlot] = 1;
-        break;
-      }
-      case "research": {
-        const tech = registry.technologiesById.get(command.techId);
-        if (tech === undefined) break;
-        if ((world.buildings.alive[command.buildingSlot] ?? 0) !== 1) break;
-        if (!canAfford(world, command.playerId, tech.cost)) break;
-        deductCost(world, command.playerId, tech.cost);
-        runtime.trainRemain[command.buildingSlot] = secondsToTicks(tech.research_time_s);
-        runtime.trainUnitType[command.buildingSlot] = -1;
-        world.buildings.queueCount[command.buildingSlot] = 1;
-        runtime.ai.researchedTechs[command.playerId]?.add(tech.id);
-        break;
-      }
-      case "ageUp": {
-        const age = world.players.age[command.playerId] ?? 1;
-        const next = registry.agesById.get(age + 1);
-        if (next === undefined) break;
-        if (age >= dawnAgeCap(registry)) break;
-        if (countAgeBuildings(runtime, command.playerId, age) < next.req_buildings) break;
-        if (!canAfford(world, command.playerId, next.cost)) break;
-        deductCost(world, command.playerId, next.cost);
-        runtime.ageUpRemain[command.playerId] = secondsToTicks(next.research_time_s);
-        runtime.ai.ageUpInProgress[command.playerId] = 1;
-        break;
-      }
-      case "populate": {
-        runtime.ai.populatedCivilians[command.buildingSlot] =
-          (runtime.ai.populatedCivilians[command.buildingSlot] ?? 0) + command.entityIds.length;
-        break;
-      }
-      default:
-        break;
-    }
-  }
-  world.commandQueue.commands = remaining;
-  world.commandQueue.count = remaining.length;
-}
-
-function stepToward(world: SimWorld, slot: number, speedFx: Fixed): void {
-  const step = fxDiv(speedFx, fxFromInt(SIM_TICK_HZ));
-  const x = world.entities.posX[slot] ?? 0;
-  const y = world.entities.posY[slot] ?? 0;
-  const tx = world.entities.orderX[slot] ?? 0;
-  const ty = world.entities.orderY[slot] ?? 0;
-  let nx = x;
-  let ny = y;
-  const dx = fxSub(tx, x);
-  const dy = fxSub(ty, y);
-  if (dx > step) nx = fxAdd(x, step);
-  else if (dx < -step) nx = fxSub(x, step);
-  else nx = tx;
-  if (dy > step) ny = fxAdd(y, step);
-  else if (dy < -step) ny = fxSub(y, step);
-  else ny = ty;
-  world.entities.posX[slot] = nx;
-  world.entities.posY[slot] = ny;
-}
-
-function inRange(world: SimWorld, slot: number, tx: Fixed, ty: Fixed, rangeFx: Fixed): boolean {
-  const dist = fxDistSq(world.entities.posX[slot] ?? 0, world.entities.posY[slot] ?? 0, tx, ty);
-  const rangeSq = BigInt(rangeFx) * BigInt(rangeFx);
-  return dist <= rangeSq;
-}
-
-function stepEconomyUnits(runtime: DawnRuntime): void {
-  const { world, registry } = runtime;
-  for (let i = 0; i < world.entities.count; i++) {
-    if (world.entities.alive[i] !== 1) continue;
-    const unit = registry.units[world.entities.typeIndex[i] ?? 0];
-    if (unit === undefined) continue;
-    const order = world.entities.orderType[i] ?? 0;
-    if (order === ORDER_GATHER) {
-      stepToward(world, i, unit.speedTilesFx);
-      const siteId = world.entities.orderTarget[i] ?? -1;
-      if (siteId >= 0 && (world.resourceSites.alive[siteId] ?? 0) === 1) {
-        const sx = fxFromInt(world.resourceSites.tileX[siteId] ?? 0);
-        const sy = fxFromInt(world.resourceSites.tileY[siteId] ?? 0);
-        if (inRange(world, i, sx, sy, unit.rangeTilesFx) || inRange(world, i, sx, sy, fxFromInt(1))) {
-          const res = world.resourceSites.resourceIndex[siteId] ?? 0;
-          const def = registry.resources.types[res];
-          if (def !== undefined && (world.resourceSites.remaining[siteId] ?? 0) > 0) {
-            const perTick = fxDiv(def.baseGatherRatePerSecFx, fxFromInt(SIM_TICK_HZ));
-            runtime.gatherCarryFx[i] = fxAdd(runtime.gatherCarryFx[i] ?? 0, perTick);
-            let take = 0;
-            const remaining = world.resourceSites.remaining[siteId] ?? 0;
-            while ((runtime.gatherCarryFx[i] ?? 0) >= fxFromInt(1) && take < remaining && take < 8) {
-              runtime.gatherCarryFx[i] = fxSub(runtime.gatherCarryFx[i] ?? 0, fxFromInt(1));
-              take += 1;
-            }
-            if (take > 0) {
-              world.resourceSites.remaining[siteId] = (world.resourceSites.remaining[siteId] ?? 0) - take;
-              const owner = world.entities.owner[i] ?? 0;
-              setPlayerStock(world, owner, res, getPlayerStock(world, owner, res) + take);
-              if ((world.resourceSites.remaining[siteId] ?? 0) <= 0) {
-                world.resourceSites.alive[siteId] = 0;
-              }
-            }
-          }
-        }
-      }
-      continue;
-    }
-    if (order === ORDER_BUILD) {
-      stepToward(world, i, unit.speedTilesFx);
-    }
-  }
-}
-
-function stepBuildings(runtime: DawnRuntime): void {
-  const { world, registry } = runtime;
-  for (let i = 0; i < world.buildings.count; i++) {
-    if (world.buildings.alive[i] !== 1) continue;
-    const def = registry.buildings[world.buildings.typeIndex[i] ?? 0];
-    if (def === undefined) continue;
-    const total = secondsToTicks(def.build_time_s);
-    if ((world.buildings.buildProgress[i] ?? 0) < total) {
-      world.buildings.buildProgress[i] = (world.buildings.buildProgress[i] ?? 0) + 1;
-      if ((world.buildings.buildProgress[i] ?? 0) >= total) {
-        runtime.ai.completedBuildings[i] = 1;
-        const owner = world.buildings.owner[i] ?? 0;
-        world.players.popCap[owner] = (world.players.popCap[owner] ?? 0) + def.pop_provide;
-      }
-    }
-    const remain = runtime.trainRemain[i] ?? 0;
-    if (remain > 0) {
-      runtime.trainRemain[i] = remain - 1;
-      if (remain - 1 === 0) {
-        const typeIndex = runtime.trainUnitType[i] ?? 0;
-        if (typeIndex >= 0) {
-          const unit = registry.units[typeIndex];
-          if (unit !== undefined) {
-            const slot = spawnOwnedUnit(
-              runtime,
-              world.buildings.owner[i] ?? 0,
-              unit.id,
-              fxFromInt((world.buildings.tileX[i] ?? 0) + 1),
-              fxFromInt((world.buildings.tileY[i] ?? 0) + 3),
-            );
-            if (slot >= 0) {
-              const owner = world.buildings.owner[i] ?? 0;
-              world.players.pop[owner] = (world.players.pop[owner] ?? 0) + unit.pop;
-            }
-          }
-        }
-        world.buildings.queueCount[i] = 0;
-      }
-    }
-  }
-}
-
-function stepAgeUp(runtime: DawnRuntime): void {
-  const { world } = runtime;
-  for (let p = 0; p < world.players.count; p++) {
-    const remain = runtime.ageUpRemain[p] ?? 0;
-    if (remain <= 0) continue;
-    runtime.ageUpRemain[p] = remain - 1;
-    if (remain - 1 === 0) {
-      world.players.age[p] = (world.players.age[p] ?? 1) + 1;
-      runtime.ai.ageUpInProgress[p] = 0;
-      runtime.pendingEvents.push(AudioEventCode.AgeUpChime);
-    }
-  }
-}
-
-function checkConquest(runtime: DawnRuntime): void {
-  const { world } = runtime;
-  const homeIndex = buildingTypeIndex(runtime.registry, "home_base");
-  for (let p = 0; p < world.players.count; p++) {
-    let hasHome = false;
-    for (let i = 0; i < world.buildings.count; i++) {
-      if (world.buildings.alive[i] === 1 && world.buildings.owner[i] === p && world.buildings.typeIndex[i] === homeIndex) {
-        hasHome = true;
-        break;
-      }
-    }
-    if (!hasHome) world.players.defeated[p] = 1;
   }
 }
 
@@ -700,31 +393,32 @@ function collectCombatAudio(runtime: DawnRuntime): void {
     runtime.lastHp[i] = hp;
   }
   if (damaged) runtime.pendingEvents.push(AudioEventCode.AlertPing);
-}
-
-function syncAiFog(runtime: DawnRuntime): void {
-  for (let p = 0; p < runtime.world.players.count; p++) {
-    const src = runtime.session.fog[p];
-    const dst = runtime.ai.fogByPlayer[p];
-    if (src === undefined || dst === undefined) continue;
-    dst.cells.set(src);
+  for (let p = 0; p < world.players.count; p++) {
+    const age = world.players.age[p] ?? 1;
+    if (age > (runtime.lastAge[p] ?? 1)) {
+      runtime.pendingEvents.push(AudioEventCode.AgeUpChime);
+    }
+    runtime.lastAge[p] = age;
   }
 }
 
 export function stepDawnRuntime(runtime: DawnRuntime, aiMode: "none" | "opponent" | "all"): void {
   runtime.pendingEvents = [];
+  syncAiAdapters(runtime);
   if (aiMode === "all") issueAiCommands(runtime, 0);
   else if (aiMode === "opponent") issueAiCommands(runtime, 1);
-  applyEconomyCommands(runtime);
+  primeCarryResources(runtime);
+  stepGather(runtime.economy);
+  stepProduction(runtime.economy);
+  stepTech(runtime.economy);
+  stepAgeUp(runtime.economy);
+  syncCombatContent(runtime);
   stepAttackMove(runtime.world);
   stepPathing(runtime.world);
   stepCombat(runtime.world);
   stepStealthAndFog(runtime.world);
-  syncAiFog(runtime);
-  stepEconomyUnits(runtime);
-  stepBuildings(runtime);
-  stepAgeUp(runtime);
-  checkConquest(runtime);
+  stepVictory(runtime.economy);
+  syncAiAdapters(runtime);
   collectCombatAudio(runtime);
   runtime.world.tick += 1;
 }
@@ -912,7 +606,10 @@ function startWorkerLoop(): void {
     if (runtime === undefined) return;
     stepDawnRuntime(runtime, "opponent");
     const packet = serializeSnapshot(runtime);
-    const events = packet.events.buffer.slice(packet.events.byteOffset, packet.events.byteOffset + packet.events.byteLength);
+    const events = packet.events.buffer.slice(
+      packet.events.byteOffset,
+      packet.events.byteOffset + packet.events.byteLength,
+    );
     scope.postMessage(
       {
         type: "snapshot",
@@ -941,6 +638,8 @@ function startWorkerLoop(): void {
             mapHeight: runtime.mapHeight,
             homeTileX: runtime.homeTileX,
             homeTileY: runtime.homeTileY,
+            placeTileX: runtime.placeTileX,
+            placeTileY: runtime.placeTileY,
             unitIds: runtime.unitIds,
             buildingIds: runtime.buildingIds,
             tickHz: SIM_TICK_HZ,

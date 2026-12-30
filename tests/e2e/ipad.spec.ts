@@ -35,7 +35,9 @@ for (const viewport of IPAD_VIEWPORTS) {
       await dragSelectStartingUnits(page);
       const before = await page.evaluate(() => window.__LONG_MARCH__?.buildingCount ?? 0);
       await clickHud(page, "build-dwelling");
-      await page.touchscreen.tap(box.x + box.width * 0.64, box.y + box.height * 0.6);
+      const place = await page.evaluate(() => window.__LONG_MARCH__?.placeScreen);
+      if (place === null || place === undefined) throw new Error("missing place screen point");
+      await page.touchscreen.tap(place.x, place.y);
       await expect
         .poll(async () => page.evaluate(() => window.__LONG_MARCH__?.buildingCount ?? 0), { timeout: 8_000 })
         .toBeGreaterThan(before);

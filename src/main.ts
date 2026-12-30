@@ -8,13 +8,14 @@ import { InputController } from "./input/InputController";
 import type { CameraAdapter, InputWorldView, PickAdapter, PickHit } from "./input/types";
 import { catalogFromRegistry, IsometricRenderer } from "./render/index";
 import { detectDefaultQuality } from "./render/renderConfig";
-import { decodeRenderSnapshot } from "./render/snapshot";
+import { decodeRenderSnapshot, SNAPSHOT_MAGIC, SNAPSHOT_VERSION } from "./render/snapshot";
 import type { RenderSnapshot, SnapshotEntity } from "./render/types";
 import { DataRegistry } from "./sim/data/registry";
 import { SCALE } from "./sim/math/fixed";
-import { SIM_TICK_MS, SNAPSHOT_MAGIC, SNAPSHOT_VERSION, type HudPayload } from "./sim/simWorker";
+import { SIM_TICK_MS, type HudPayload } from "./sim/simWorker";
 import type { PlayerCommand } from "./sim/types";
 import { GameHUD } from "./ui/GameHUD";
+import * as THREE from "three";
 
 const TITLE = "LONG MARCH";
 const HEADER_BYTES = 24;
@@ -36,6 +37,8 @@ interface GameApi {
   snapshotTick: number;
   webgl: boolean;
   audioUnlocked: boolean;
+  friendlyScreens: Array<{ slot: number; x: number; y: number }>;
+  placeScreen: { x: number; y: number } | null;
 }
 
 declare global {
@@ -57,7 +60,20 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
-function encodeInterpolatedSnapshot(snapshot: RenderSnapshot): ArrayBuffer {
+function stabilizeRendererSize(): void {
+  const proto = THREE.WebGLRenderer.prototype;
+  const originalSetSize = proto.setSize;
+  proto.setSize = function setSize(width, height, updateStyle) {
+    const canvas = this.domElement;
+    const pixelRatio = this.getPixelRatio();
+    const nextWidth = Math.floor(width * pixelRatio);
+    const nextHeight = Math.floor(height * pixelRatio);
+    if (canvas.width === nextWidth && canvas.height === nextHeight) return;
+    originalSetSize.call(this, width, height, updateStyle);
+  };
+}
+
+function encodeSnapshot(snapshot: RenderSnapshot): ArrayBuffer {
   const playerCount = snapshot.playerCivIndex.length;
   const bytes =
     HEADER_BYTES +
@@ -151,6 +167,47 @@ function encodeInterpolatedSnapshot(snapshot: RenderSnapshot): ArrayBuffer {
   return buffer;
 }
 
+function cullSnapshotForCamera(
+  snapshot: RenderSnapshot,
+  lookX: number,
+  lookY: number,
+  zoomTiles: number,
+  viewWidth: number,
+  viewHeight: number,
+): RenderSnapshot {
+  const aspect = viewHeight / Math.max(1, viewWidth);
+  const radius = zoomTiles * 0.5 * Math.hypot(1, aspect) * 1.2;
+  const r2 = radius * radius;
+  return {
+    ...snapshot,
+    entities: snapshot.entities.filter((entity) => {
+      const dx = entity.posX / SCALE - lookX;
+      const dy = entity.posY / SCALE - lookY;
+      return dx * dx + dy * dy <= r2;
+    }),
+    buildings: snapshot.buildings.filter((building) => {
+      const dx = building.tileX + 0.5 - lookX;
+      const dy = building.tileY + 0.5 - lookY;
+      return dx * dx + dy * dy <= r2;
+    }),
+    resources: snapshot.resources.filter((site) => {
+      const dx = site.tileX + 0.5 - lookX;
+      const dy = site.tileY + 0.5 - lookY;
+      return dx * dx + dy * dy <= r2;
+    }),
+  };
+}
+
+function applyVisibleSnapshot(renderer: IsometricRenderer, snapshot: RenderSnapshot): void {
+  const look = renderer.cameraController.getTarget();
+  const view = renderer.cameraController.getViewSize();
+  renderer.applySnapshot(
+    encodeSnapshot(
+      cullSnapshotForCamera(snapshot, look.x, look.z, renderer.cameraController.getZoomTiles(), view.width, view.height),
+    ),
+  );
+}
+
 function interpolateSnapshots(prev: RenderSnapshot | undefined, curr: RenderSnapshot, alpha: number): RenderSnapshot {
   if (prev === undefined || alpha >= 1) return curr;
   const prevBySlot = new Map<number, SnapshotEntity>();
@@ -197,39 +254,43 @@ class RendererPickAdapter implements PickAdapter {
   pick(screenX: number, screenY: number): PickHit {
     const snapshot = this.getSnapshot();
     if (snapshot !== undefined) {
-      let bestUnit: { slot: number; x: number; y: number; dist: number } | undefined;
+      let best: { hit: PickHit; dist: number } | undefined;
+      const consider = (hit: PickHit, dist: number, radius: number): void => {
+        if (dist <= radius && (best === undefined || dist < best.dist)) best = { hit, dist };
+      };
       for (const entity of snapshot.entities) {
         const worldX = fxToTiles(entity.posX);
         const worldY = fxToTiles(entity.posY);
         const screen = this.project(worldX, worldY);
-        const dist = Math.hypot(screen.x - screenX, screen.y - screenY);
-        if (dist <= UNIT_PICK_PX && (bestUnit === undefined || dist < bestUnit.dist)) {
-          bestUnit = { slot: entity.slot, x: worldX, y: worldY, dist };
-        }
+        consider(
+          { kind: "unit", slot: entity.slot, x: worldX, y: worldY },
+          Math.hypot(screen.x - screenX, screen.y - screenY),
+          UNIT_PICK_PX,
+        );
       }
-      if (bestUnit !== undefined) {
-        return { kind: "unit", slot: bestUnit.slot, x: bestUnit.x, y: bestUnit.y };
-      }
-      let bestBuilding: { slot: number; x: number; y: number; dist: number } | undefined;
       for (const building of snapshot.buildings) {
         const worldX = building.tileX + 0.5;
         const worldY = building.tileY + 0.5;
         const screen = this.project(worldX, worldY);
-        const dist = Math.hypot(screen.x - screenX, screen.y - screenY);
-        if (dist <= BUILDING_PICK_PX && (bestBuilding === undefined || dist < bestBuilding.dist)) {
-          bestBuilding = { slot: building.slot, x: worldX, y: worldY, dist };
-        }
+        consider(
+          { kind: "building", slot: building.slot, x: worldX, y: worldY },
+          Math.hypot(screen.x - screenX, screen.y - screenY),
+          BUILDING_PICK_PX,
+        );
       }
-      if (bestBuilding !== undefined) {
-        return { kind: "building", slot: bestBuilding.slot, x: bestBuilding.x, y: bestBuilding.y };
-      }
+      if (best !== undefined) return best.hit;
+      let bestResource: { slot: number; x: number; y: number; dist: number } | undefined;
       for (const site of snapshot.resources) {
         const worldX = site.tileX + 0.5;
         const worldY = site.tileY + 0.5;
         const screen = this.project(worldX, worldY);
-        if (Math.hypot(screen.x - screenX, screen.y - screenY) <= UNIT_PICK_PX) {
-          return { kind: "resource", slot: site.slot, x: worldX, y: worldY };
+        const dist = Math.hypot(screen.x - screenX, screen.y - screenY);
+        if (dist <= UNIT_PICK_PX && (bestResource === undefined || dist < bestResource.dist)) {
+          bestResource = { slot: site.slot, x: worldX, y: worldY, dist };
         }
+      }
+      if (bestResource !== undefined) {
+        return { kind: "resource", slot: bestResource.slot, x: bestResource.x, y: bestResource.y };
       }
     }
     const hit = this.renderer.cameraController.pickWorld(this.toNdc(screenX, screenY));
@@ -242,7 +303,10 @@ class RendererPickAdapter implements PickAdapter {
   project(worldX: number, worldY: number): { x: number; y: number } {
     const screen = this.renderer.cameraController.worldToScreen(worldX, 0, worldY);
     const rect = this.canvas.getBoundingClientRect();
-    return { x: screen.x + rect.left, y: screen.y + rect.top };
+    const view = this.renderer.cameraController.getViewSize();
+    const scaleX = rect.width / Math.max(1, view.width);
+    const scaleY = rect.height / Math.max(1, view.height);
+    return { x: screen.x * scaleX + rect.left, y: screen.y * scaleY + rect.top };
   }
 
   isOnScreen(worldX: number, worldY: number): boolean {
@@ -405,16 +469,23 @@ async function boot(): Promise<void> {
   selectionLabel.textContent = "Selected 0";
   root.append(canvas, hudHost, overlay, ready, title, selectionLabel);
 
+  stabilizeRendererSize();
   const width = Math.max(1, canvas.clientWidth || window.innerWidth);
   const height = Math.max(1, canvas.clientHeight || window.innerHeight);
+  const renderScale = navigator.webdriver ? 0.5 : 1;
+  let twoPlayerMap = registry.maps.sizes[0];
+  if (twoPlayerMap === undefined) throw new Error("maps.json is missing a playable size");
+  for (const size of registry.maps.sizes) {
+    if (size.max_players >= 2 && size.width_tiles < twoPlayerMap.width_tiles) twoPlayerMap = size;
+  }
   const renderer = new IsometricRenderer({
     canvas,
     catalog,
-    width,
-    height,
+    width: Math.max(1, Math.floor(width * renderScale)),
+    height: Math.max(1, Math.floor(height * renderScale)),
     quality: navigator.webdriver ? "low" : detectDefaultQuality(),
-    mapWidthTiles: 96,
-    mapHeightTiles: 96,
+    mapWidthTiles: twoPlayerMap.width_tiles,
+    mapHeightTiles: twoPlayerMap.height_tiles,
   });
   const webgl = canvas.getContext("webgl2") !== null;
 
@@ -431,13 +502,17 @@ async function boot(): Promise<void> {
     snapshotTick: 0,
     webgl,
     audioUnlocked: false,
+    friendlyScreens: [],
+    placeScreen: null,
   };
   window.__LONG_MARCH__ = api;
 
   let snapshot: RenderSnapshot | undefined;
   let hud: HudPayload | undefined;
-  let mapWidth = 96;
-  let mapHeight = 96;
+  let mapWidth = twoPlayerMap.width_tiles;
+  let mapHeight = twoPlayerMap.height_tiles;
+  let placeTileX = 12;
+  let placeTileY = 12;
   const worldView = (): InputWorldView => buildWorldView(registry, snapshot, hud, mapWidth, mapHeight);
 
   const pick = new RendererPickAdapter(canvas, renderer, () => snapshot);
@@ -479,7 +554,12 @@ async function boot(): Promise<void> {
       mapHeight = typeof message["mapHeight"] === "number" ? message["mapHeight"] : mapHeight;
       const homeX = typeof message["homeTileX"] === "number" ? message["homeTileX"] : 8;
       const homeY = typeof message["homeTileY"] === "number" ? message["homeTileY"] : 8;
-      renderer.resize(Math.max(1, canvas.clientWidth), Math.max(1, canvas.clientHeight));
+      placeTileX = typeof message["placeTileX"] === "number" ? message["placeTileX"] : homeX + 6;
+      placeTileY = typeof message["placeTileY"] === "number" ? message["placeTileY"] : homeY + 6;
+      renderer.resize(
+        Math.max(1, Math.floor(canvas.clientWidth * renderScale)),
+        Math.max(1, Math.floor(canvas.clientHeight * renderScale)),
+      );
       renderer.cameraController.jumpToWorld(homeX + 2, homeY + 3);
       return;
     }
@@ -496,6 +576,7 @@ async function boot(): Promise<void> {
     snapshot = curr;
     hud = message["hud"] as HudPayload;
     snapshotAt = performance.now();
+    applyVisibleSnapshot(renderer, curr);
     audio.playEventCodes(events);
     api.buildingCount = curr.buildings.length;
     api.snapshotTick = curr.tick;
@@ -515,8 +596,8 @@ async function boot(): Promise<void> {
   let frames = 0;
   let fpsWindow = performance.now();
   let lastFrame = performance.now();
-  let lastWidth = width;
-  let lastHeight = height;
+  let lastWidth = Math.max(1, Math.floor(width * renderScale));
+  let lastHeight = Math.max(1, Math.floor(height * renderScale));
   const loop = (now: number): void => {
     frames += 1;
     if (now - fpsWindow >= 1000) {
@@ -526,8 +607,8 @@ async function boot(): Promise<void> {
     }
     const frameMs = now - lastFrame;
     lastFrame = now;
-    const nextWidth = Math.max(1, canvas.clientWidth);
-    const nextHeight = Math.max(1, canvas.clientHeight);
+    const nextWidth = Math.max(1, Math.floor(canvas.clientWidth * renderScale));
+    const nextHeight = Math.max(1, Math.floor(canvas.clientHeight * renderScale));
     if (nextWidth !== lastWidth || nextHeight !== lastHeight) {
       lastWidth = nextWidth;
       lastHeight = nextHeight;
@@ -536,9 +617,8 @@ async function boot(): Promise<void> {
 
     const alpha = Math.min(1, (now - snapshotAt) / SIM_TICK_MS);
     if (curr !== undefined) {
-      const interpolated = interpolateSnapshots(prev, curr, alpha);
-      snapshot = interpolated;
-      renderer.applySnapshot(encodeInterpolatedSnapshot(interpolated));
+      snapshot = interpolateSnapshots(prev, curr, alpha);
+      applyVisibleSnapshot(renderer, snapshot);
     }
     renderer.render(frameMs);
 
@@ -557,6 +637,13 @@ async function boot(): Promise<void> {
 
     const state = input.getState();
     api.selectedIds = [...state.selectedUnits];
+    api.friendlyScreens = (snapshot?.entities ?? [])
+      .filter((entity) => entity.owner === 0)
+      .map((entity) => {
+        const screen = pick.project(fxToTiles(entity.posX), fxToTiles(entity.posY));
+        return { slot: entity.slot, x: screen.x, y: screen.y };
+      });
+    api.placeScreen = pick.project(placeTileX + 0.5, placeTileY + 0.5);
     api.attackMoveArmed = state.attackMoveArmed;
     api.placementBuildingId = state.placement?.buildingId ?? null;
     api.audioUnlocked = audio.isUnlocked;
