@@ -34,6 +34,8 @@ import { setPlayerStock } from "../../src/sim/worldState";
 import { fxFromJsonNumber } from "../../src/sim/math/fixed";
 import type { HeadlessMatch } from "../../src/sim/ai/headlessSim";
 import type { PlayerCommand } from "../../src/sim/types";
+import { bindModernSim, playerPowerSnapshot, powerDrawOf, stepPowerGrid } from "../../src/sim/systems/powerGrid";
+import { stepAIOpponent } from "../../src/sim/ai/stepAIOpponent";
 
 const DATA_DIR = path.resolve(process.cwd(), "data");
 
@@ -127,6 +129,8 @@ describe("Modern tactics data parsers", () => {
     expect(parsePowerDemandFromFunction(radar.function)).toBe(
       Number.parseInt(/Requires\s+(\d+)\s+(?:Grid\s+)?Power/i.exec(radar.function)?.[1] ?? "", 10),
     );
+    expect(parsePowerDemandFromFunction(flak.function)).toBe(powerDrawOf(flak));
+    expect(powerDrawOf(flak)).toBeGreaterThan(0);
     expect(parsePowerDemandFromFunction(silo.function)).toBeGreaterThan(parsePowerDemandFromFunction(radar.function));
     expect(parseRadarDetectionTiles(radar.function)).toBe(
       Number.parseInt(/(\d+)\s*-?\s*tile Stealth Detection/i.exec(radar.function)?.[1] ?? "", 10),
@@ -175,6 +179,36 @@ describe("Power Plant budgeting", () => {
     expect(computePowerBudget(ctx).supply).toBe(0);
     expect(computePowerBudget(ctx).demand).toBe(radarDemandFromRegistry(ctx));
   });
+
+  it("matches the live Power Grid snapshot for supply, demand, and Low Power", () => {
+    const registry = loadRegistry();
+    const match = createHeadlessMatch(registry, 0xa10f);
+    grantDeathmatchStock(match);
+    const radarAge = registry.buildingsById.get("radar_array")?.age;
+    if (radarAge === undefined) throw new Error("radar_array missing");
+    setAge(match, radarAge);
+    const home = homeTile(match);
+    const plantSlot = completeBuildingNearHome(match, "power_plant", home.x + 8, home.y);
+    completeBuildingNearHome(match, "radar_array", home.x + 8, home.y + 6);
+    completeBuildingNearHome(match, "flak_battery", home.x + 6, home.y - 6);
+
+    bindModernSim(match.dawn.economy);
+    stepPowerGrid(match.dawn.economy);
+    const powered = playerPowerSnapshot(match.dawn.economy, 0);
+    const budget = computePowerBudget(ctxOf(match));
+    expect(budget.supply).toBe(powered.generated);
+    expect(budget.demand).toBe(powered.used);
+    expect(budget.lowPower).toBe(powered.lowPower);
+    expect(powered.lowPower).toBe(false);
+
+    destroyBuilding(match, plantSlot);
+    stepPowerGrid(match.dawn.economy);
+    const dark = playerPowerSnapshot(match.dawn.economy, 0);
+    expect(dark.lowPower).toBe(true);
+    expect(isLowPower(ctxOf(match))).toBe(true);
+    expect(computePowerBudget(ctxOf(match)).supply).toBe(dark.generated);
+    expect(computePowerBudget(ctxOf(match)).demand).toBe(dark.used);
+  });
 });
 
 describe("Low Power recovery and bomber counters", () => {
@@ -204,6 +238,9 @@ describe("Low Power recovery and bomber counters", () => {
     updateHeadlessFog(match);
     const seen = perceiveWorld(match.world, 0).scoutedEnemies;
     expect(seen.some((enemy) => enemy.typeId === bomber.id)).toBe(true);
+
+    const hooked = stepAIOpponent(match.world, 0, "normal");
+    expect(hooked.some((command) => command.type === "build" && command.buildingId === plant.id)).toBe(true);
 
     const commands = collectSteps(match, 12);
     const rebuiltPlant = commands.some((command) => command.type === "build" && command.buildingId === plant.id);

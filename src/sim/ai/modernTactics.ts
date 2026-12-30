@@ -21,6 +21,12 @@ import { parseFootprint } from "./parseData";
 import { difficultyFromUnknown } from "./parseData";
 import { perceiveWorld } from "./perception";
 import { getAIRuntime } from "./runtime";
+import {
+  getModernSim,
+  loadPowerGridConfig,
+  powerDrawOf,
+  type PowerGridConfig,
+} from "../systems/powerGrid";
 import type { AIDifficulty, DirectorContext, ScoutedEnemy } from "./types";
 
 /** Percent notation denominator used when data writes `+N%`. */
@@ -153,22 +159,44 @@ function researched(ctx: DirectorContext): Set<string> {
   return ctx.runtime.researchedTechs[ctx.playerId] ?? new Set<string>();
 }
 
+function powerConfig(ctx: DirectorContext): PowerGridConfig {
+  return getModernSim(ctx.world)?.config ?? loadPowerGridConfig(ctx.runtime.registry);
+}
+
+/**
+ * Mirrors `plantOutputFor` in `src/sim/systems/powerGrid.ts`:
+ * Fusion output from Neural Age, Antimatter from Orbital Age, then tech/civ bonuses.
+ */
 function plantOutputForAge(ctx: DirectorContext, plant: BuildingDef): number {
-  const output = parsePowerSupplyFromFunction(plant.function);
+  const config = powerConfig(ctx);
+  const fusionAge = ctx.runtime.registry.agesById.get(14)?.id ?? 14;
+  const antimatterAge = ctx.runtime.registry.agesById.get(16)?.id ?? 16;
+  let output = config.plantOutput;
+  if (ctx.perception.age >= antimatterAge) output = config.antimatterOutput;
+  else if (ctx.perception.age >= fusionAge) output = config.fusionOutput;
   const techs = researched(ctx);
-  let pct = 0;
-  for (const tech of ctx.runtime.registry.technologies) {
-    if (!techs.has(tech.id)) continue;
-    if (tech.building_id !== plant.id) continue;
-    pct += parsePlantOutputBonusPct(tech.effect);
+  if (techs.has(config.highVoltageTechId)) {
+    output = applyPercentBonus(output, config.highVoltageBonusPct);
+  }
+  const hardened = ctx.runtime.registry.technologiesById.get("tech_a15_util");
+  if (hardened !== undefined && techs.has(hardened.id)) {
+    output = applyPercentBonus(output, parsePlantOutputBonusPct(hardened.effect));
+  }
+  const antimatter = ctx.runtime.registry.technologiesById.get("tech_a16_eco");
+  if (antimatter !== undefined && techs.has(antimatter.id)) {
+    output = applyPercentBonus(output, parsePlantOutputBonusPct(antimatter.effect));
   }
   const civ = ctx.runtime.registry.civilizations[ctx.world.players.civIndex[ctx.playerId] ?? 0];
-  if (civ !== undefined) pct += parseCivGridBonusPct(civ.signature_perk);
-  return applyPercentBonus(output, pct);
+  if (civ !== undefined && civ.id === config.hyperGridCivId) {
+    output = applyPercentBonus(output, config.hyperGridBonusPct);
+  }
+  void plant;
+  return output;
 }
 
 export function computePowerBudget(ctx: DirectorContext): PowerBudget {
   const plant = plantBuilding(ctx);
+  const config = powerConfig(ctx);
   const plantOutput = plant === undefined ? 0 : plantOutputForAge(ctx, plant);
   const plantSlots = plant === undefined ? [] : ownBuildingSlots(ctx, plant.id, true);
   const supply = plantSlots.length * plantOutput;
@@ -177,14 +205,15 @@ export function computePowerBudget(ctx: DirectorContext): PowerBudget {
     if (!buildingComplete(ctx, slot)) continue;
     const def = buildingByTypeIndex(ctx.runtime.registry, ctx.world.buildings.typeIndex[slot] ?? 0);
     if (def === undefined) continue;
-    demand += parsePowerDemandFromFunction(def.function);
+    demand += powerDrawOf(def);
   }
   const surplus = supply - demand;
+  const unlocked = ctx.perception.age >= config.unlockAge;
   return {
     supply,
     demand,
     surplus,
-    lowPower: demand > supply,
+    lowPower: unlocked && demand > supply,
     plantCount: plantSlots.length,
     plantOutput,
   };
@@ -248,12 +277,10 @@ function findBuildTile(
   return undefined;
 }
 
-function alreadyIssued(ctx: DirectorContext, type: PlayerCommand["type"]): boolean {
-  return ctx.commands.some((command) => command.type === type);
-}
-
 function issueBuild(ctx: DirectorContext, buildingId: string, originX?: number, originY?: number): boolean {
-  if (alreadyIssued(ctx, "build")) return false;
+  if (ctx.commands.some((command) => command.type === "build" && command.buildingId === buildingId)) {
+    return false;
+  }
   const registry = ctx.runtime.registry;
   const def = registry.buildingsById.get(buildingId);
   if (def === undefined) return false;
@@ -421,11 +448,15 @@ function plantsNeeded(ctx: DirectorContext, budget: PowerBudget): number {
   let futureDemand = budget.demand;
   const radar = ctx.runtime.registry.buildingsById.get("radar_array");
   if (radar !== undefined && ctx.perception.age >= radar.age && !queuedOrOwned(ctx, radar.id)) {
-    futureDemand += parsePowerDemandFromFunction(radar.function);
+    futureDemand += powerDrawOf(radar);
+  }
+  const flak = ctx.runtime.registry.buildingsById.get("flak_battery");
+  if (flak !== undefined && ctx.perception.age >= flak.age && !queuedOrOwned(ctx, flak.id)) {
+    futureDemand += powerDrawOf(flak);
   }
   const silo = ctx.runtime.registry.buildingsById.get("strategic_silo");
   if (silo !== undefined && ctx.perception.age >= silo.age && !queuedOrOwned(ctx, silo.id)) {
-    futureDemand += parsePowerDemandFromFunction(silo.function);
+    futureDemand += powerDrawOf(silo);
   }
   const minPlants = futureDemand <= 0 ? 1 : Math.trunc((futureDemand + budget.plantOutput - 1) / budget.plantOutput);
   const ownedOrQueued = countOwnBuildings(ctx, plant.id, false);
@@ -532,7 +563,7 @@ function placeRadarAndSam(ctx: DirectorContext): boolean {
     if (issueBuild(ctx, flak.id, origin.x, origin.y)) return true;
   }
   if (radar !== undefined && ctx.perception.age >= radar.age && !queuedOrOwned(ctx, radar.id)) {
-    const demand = parsePowerDemandFromFunction(radar.function);
+    const demand = powerDrawOf(radar);
     if (budget.supply >= budget.demand + demand || budget.plantCount > 0) {
       const origin = radarOrigin(ctx);
       if (issueBuild(ctx, radar.id, origin.x, origin.y)) return true;
