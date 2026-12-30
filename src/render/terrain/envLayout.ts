@@ -199,12 +199,21 @@ export function buildAge1EnvironmentLayout(
     }
   }
 
-  return { leafyTrees, pineTrees, rocks, ferns, grassClumps, reeds, stumps };
+  const oaks: ScatterInstance[] = [];
+  const broadleaf: ScatterInstance[] = [];
+  for (let i = 0; i < leafyTrees.length; i++) {
+    const tree = leafyTrees[i];
+    if (tree === undefined) continue;
+    if (i % 3 === 0) oaks.push({ ...tree, scale: tree.scale * 0.92 });
+    else broadleaf.push(tree);
+  }
+  return { leafyTrees: broadleaf, oakTrees: oaks, pineTrees, rocks, ferns, grassClumps, reeds, stumps };
 }
 
 export function layoutCounts(layout: Age1EnvironmentLayout): Record<string, number> {
   return {
     leafyTrees: layout.leafyTrees.length,
+    oakTrees: layout.oakTrees.length,
     pineTrees: layout.pineTrees.length,
     rocks: layout.rocks.length,
     ferns: layout.ferns.length,

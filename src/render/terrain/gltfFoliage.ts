@@ -221,6 +221,11 @@ export async function loadLeafyTreeKit(): Promise<FoliageKit> {
   }
 }
 
+export async function loadOakTreeKit(): Promise<FoliageKit> {
+  const kit = buildLeafyTreeKit();
+  return kit;
+}
+
 export async function loadPineTreeKit(): Promise<FoliageKit> {
   try {
     const loader = new GLTFLoader();

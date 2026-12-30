@@ -38,6 +38,7 @@ export interface DepletedWoodSite {
 
 export interface Age1EnvironmentLayout {
   readonly leafyTrees: ScatterInstance[];
+  readonly oakTrees: ScatterInstance[];
   readonly pineTrees: ScatterInstance[];
   readonly rocks: ScatterInstance[];
   readonly ferns: ScatterInstance[];

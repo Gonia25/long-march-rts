@@ -74,7 +74,7 @@ describe("Age 1 terrain splat and environment layout", () => {
     const view = viewFromGenerated();
     const layout = buildAge1EnvironmentLayout(view);
     const counts = layoutCounts(layout);
-    expect((counts.leafyTrees ?? 0) + (counts.pineTrees ?? 0)).toBeGreaterThan(12);
+    expect((counts.leafyTrees ?? 0) + (counts.oakTrees ?? 0) + (counts.pineTrees ?? 0)).toBeGreaterThan(12);
     expect(counts.reeds ?? 0).toBeGreaterThan(5);
     expect(counts.grassClumps ?? 0).toBeGreaterThan(10);
     expect(counts.rocks ?? 0).toBeGreaterThan(0);

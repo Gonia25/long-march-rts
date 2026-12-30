@@ -113,12 +113,15 @@ export const CARVED_PANEL_CSS = `
 .lm-cmd button {
   width: 52px;
   height: 52px;
-  border: 2px solid #e0c48a;
-  border-radius: 7px;
+  border: 2px solid #e8d2a0;
+  border-radius: 8px;
   background:
-    radial-gradient(80% 70% at 30% 20%, rgba(232,210,160,0.22), transparent 55%),
-    linear-gradient(180deg, #7a5230, #2a1c12);
-  box-shadow: inset 0 1px 0 rgba(232,210,160,0.35), 0 2px 0 #1a120c;
+    radial-gradient(80% 70% at 30% 18%, rgba(255,236,190,0.28), transparent 52%),
+    linear-gradient(180deg, #8a5a34, #3a2414 62%, #1a120c);
+  box-shadow:
+    inset 0 0 0 1px rgba(42,28,18,0.8),
+    inset 0 1px 0 rgba(232,210,160,0.4),
+    0 2px 0 #1a120c;
 }
 .lm-cmd button svg { width: 34px; height: 34px; }
 .lm-cmd button:hover { filter: brightness(1.08); }
