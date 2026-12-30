@@ -30,11 +30,14 @@ import {
   parseLobbySettings,
   type SkirmishLobbyConfig,
 } from "./lobbySettings";
+import type { ScenarioTrigger } from "./scenario";
 
 export interface LobbyMatchState {
   config: SkirmishLobbyConfig;
   holdTicks: Int32Array;
   tributeTaxPct: number;
+  triggers: ScenarioTrigger[];
+  firedTriggers: Set<string>;
 }
 
 const states = new WeakMap<SimWorld, LobbyMatchState>();
@@ -48,6 +51,8 @@ export function bindLobbyMatch(world: SimWorld, config: SkirmishLobbyConfig): Lo
     config,
     holdTicks: new Int32Array(Math.max(1, world.players.count)),
     tributeTaxPct: config.tributeTaxPct,
+    triggers: [],
+    firedTriggers: new Set<string>(),
   };
   states.set(world, state);
   return state;
@@ -319,19 +324,32 @@ function wonderOwner(session: EconomySession): { owner: number; buildingId: stri
 function hillController(session: EconomySession): number {
   const cx = Math.floor(session.map.width / 2);
   const cy = Math.floor(session.map.height / 2);
-  let best = -1;
-  let bestDist = 1_000_000;
+  const radius = session.registry.resources.dropoff_bonus_radius_tiles;
+  const radiusSq = radius * radius;
+  const counts = new Int32Array(session.world.players.count);
   for (let i = 0; i < session.world.entities.count; i++) {
     if (session.world.entities.alive[i] !== 1) continue;
     const tx = (session.world.entities.posX[i] ?? 0) >> 16;
     const ty = (session.world.entities.posY[i] ?? 0) >> 16;
     const dist = (tx - cx) * (tx - cx) + (ty - cy) * (ty - cy);
-    if (dist < bestDist) {
-      bestDist = dist;
-      best = session.world.entities.owner[i] ?? 0;
+    if (dist > radiusSq) continue;
+    const owner = session.world.entities.owner[i] ?? 0;
+    if (owner >= 0 && owner < counts.length) counts[owner] = (counts[owner] ?? 0) + 1;
+  }
+  let best = -1;
+  let bestCount = 0;
+  let contested = false;
+  for (let p = 0; p < counts.length; p++) {
+    const count = counts[p] ?? 0;
+    if (count > bestCount) {
+      best = p;
+      bestCount = count;
+      contested = false;
+    } else if (count > 0 && count === bestCount) {
+      contested = true;
     }
   }
-  return best;
+  return contested ? -1 : best;
 }
 
 function livingTeams(session: EconomySession): number[] {
@@ -464,6 +482,56 @@ export function stepLobbyMatchRules(session: EconomySession): void {
 
   applySharedVision(session.world);
   applyRevealMap(session.world);
+  stepScenarioTriggers(session);
+}
+
+export function bindScenarioTriggers(world: SimWorld, triggers: ScenarioTrigger[]): void {
+  const state = states.get(world);
+  if (state === undefined) return;
+  state.triggers = triggers.map((trigger) => ({ ...trigger }));
+  state.firedTriggers = new Set<string>();
+}
+
+function stepScenarioTriggers(session: EconomySession): void {
+  const state = states.get(session.world);
+  if (state === undefined || state.triggers.length === 0) return;
+  for (const trigger of state.triggers) {
+    if (state.firedTriggers.has(trigger.id)) continue;
+    if (!triggerReady(session, trigger)) continue;
+    state.firedTriggers.add(trigger.id);
+    if (trigger.then === "victory") declareWinner(session, trigger.playerId ?? 0);
+    if (trigger.then === "defeat") {
+      const playerId = trigger.playerId ?? 0;
+      session.world.players.defeated[playerId] = 1;
+    }
+  }
+}
+
+function triggerReady(session: EconomySession, trigger: ScenarioTrigger): boolean {
+  const playerId = trigger.playerId ?? 0;
+  if (trigger.when === "timer") return session.world.tick >= (trigger.tick ?? 0);
+  if (trigger.when === "ageReached") return (session.world.players.age[playerId] ?? 1) >= (trigger.age ?? 1);
+  if (trigger.when === "buildingDestroyed") {
+    for (let i = 0; i < session.world.buildings.count; i++) {
+      if (session.world.buildings.alive[i] === 1 && (session.world.buildings.owner[i] ?? 0) === playerId) return false;
+    }
+    return session.world.tick > 0;
+  }
+  if (trigger.when === "unitEntersArea") {
+    const tx = trigger.tileX ?? Math.floor(session.map.width / 2);
+    const ty = trigger.tileY ?? Math.floor(session.map.height / 2);
+    const radius = trigger.radius ?? session.registry.resources.dropoff_bonus_radius_tiles;
+    const radiusSq = radius * radius;
+    for (let i = 0; i < session.world.entities.count; i++) {
+      if (session.world.entities.alive[i] !== 1) continue;
+      if ((session.world.entities.owner[i] ?? 0) !== playerId) continue;
+      const ux = (session.world.entities.posX[i] ?? 0) >> 16;
+      const uy = (session.world.entities.posY[i] ?? 0) >> 16;
+      const dist = (ux - tx) * (ux - tx) + (uy - ty) * (uy - ty);
+      if (dist <= radiusSq) return true;
+    }
+  }
+  return false;
 }
 
 export function lobbyConfigFromSetup(

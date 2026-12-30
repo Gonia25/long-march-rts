@@ -26,7 +26,7 @@ import {
   StatsScreen,
   type StatsScreenData,
 } from "./ui/screens/index";
-import { LobbyScreen, type SkirmishLobbyConfig } from "./ui/lobby";
+import { LobbyScreen, defaultSkirmishLobbyConfig, type SkirmishLobbyConfig } from "./ui/lobby";
 import { ScenarioEditorScreen } from "./ui/scenarioEditor";
 import { mountMatchDiplomacy } from "./ui/matchDiplomacy";
 import { applyTheme, createEndScreen, setThemeEra, themeEraFromAge } from "./ui/theme/index";
@@ -75,6 +75,7 @@ interface SkirmishOptions {
   seed: number;
   playerCount: number;
   lobby: SkirmishLobbyConfig;
+  scenarioJson?: string;
 }
 
 async function fetchJson(fileName: string): Promise<unknown> {
@@ -468,6 +469,11 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: Dat
         onBack() {
           showMenuScreen();
         },
+        onPlay(scenarioJson) {
+          clearScreens();
+          const settings = defaultSkirmishLobbyConfig(registry);
+          resolve({ ...optionsFromLobby(settings), scenarioJson });
+        },
       });
       editor.mount(root);
     };
@@ -762,6 +768,16 @@ async function boot(): Promise<void> {
     popCap: options.popCap,
     difficulty: options.difficulty,
     lobby: options.lobby,
+    ...(options.scenarioJson !== undefined ? { scenarioJson: options.scenarioJson } : {}),
+  });
+
+  worker.addEventListener("message", (event: MessageEvent<Record<string, unknown>>) => {
+    if (event.data["type"] === "saved" && event.data["save"] instanceof ArrayBuffer) {
+      const bytes = new Uint8Array(event.data["save"]);
+      let binary = "";
+      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i] ?? 0);
+      localStorage.setItem("long-march-save", btoa(binary));
+    }
   });
 
   mountMatchDiplomacy(root, registry, options.lobby, {
@@ -857,10 +873,15 @@ async function boot(): Promise<void> {
           });
         },
         onSave() {
-          /* save is optional for First Playable */
+          worker.postMessage({ type: "save" });
         },
         onLoad() {
-          /* load is optional for First Playable */
+          const encoded = localStorage.getItem("long-march-save");
+          if (encoded === null) return;
+          const binary = atob(encoded);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+          worker.postMessage({ type: "load", save: bytes.buffer }, [bytes.buffer]);
         },
         onSurrender() {
           showVictory(root, 1, themeEraFromAge(hud?.age ?? 1, registry.ages));

@@ -24,6 +24,7 @@ import {
   clampAgeBracket,
   collectMatchStatistics,
   createScenarioFromMap,
+  exportScenarioJson,
   decodeReplay,
   defaultSkirmishLobbyConfig,
   diplomacyCatalog,
@@ -220,6 +221,21 @@ describe("Wave 4 save/load, scenarios, and statistics", () => {
     lobby.lockTeams = true;
     const locked = createDawnRuntime(registry, 9, 2, { mapSize: "tiny", lobby });
     expect(setPlayerStance(locked.world, 1, "Ally")).toBe(false);
+  });
+
+  it("starts a match from scenario JSON and fires a timer victory trigger", () => {
+    const registry = loadRegistry();
+    const scenario = createScenarioFromMap(registry, 3, "tiny", "great_plains", 2, "Timer Cup");
+    scenario.triggers.push({ id: "t1", when: "timer", then: "victory", tick: 1, playerId: 0 });
+    const runtime = createDawnRuntime(registry, 3, 2, {
+      mapSize: "tiny",
+      scenarioJson: exportScenarioJson(scenario),
+      lobby: defaultLobby(registry, 3),
+    });
+    expect(runtime.world.match.mapTypeId).toBe("great_plains");
+    stepDawnRuntime(runtime, "none");
+    stepDawnRuntime(runtime, "none");
+    expect(runtime.world.match.winner).toBe(0);
   });
 });
 

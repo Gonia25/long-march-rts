@@ -63,6 +63,7 @@ export {
   calamitiesEnabled,
   wondersAllowed,
   setPlayerStance,
+  bindScenarioTriggers,
   arePlayersHostile,
   arePlayersAllied,
   bindLobbyMatch,

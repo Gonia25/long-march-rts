@@ -20,6 +20,7 @@ import type { ScreenMount, UiData } from "./screens/types";
 
 export interface ScenarioEditorEvents {
   onBack(): void;
+  onPlay(scenarioJson: string): void;
 }
 
 const TERRAIN_BRUSHES: Array<{ id: number; label: string; color: string }> = [
@@ -81,7 +82,9 @@ export class ScenarioEditorScreen implements ScreenMount {
     actions.className = "lm-screen-actions";
     const back = createButton(this.doc, "Back", { testId: "editor-back" });
     back.addEventListener("click", () => this.events.onBack());
-    actions.append(back);
+    const play = createButton(this.doc, "Play Scenario", { primary: true, testId: "editor-play" });
+    play.addEventListener("click", () => this.events.onPlay(exportScenarioJson(this.scenario)));
+    actions.append(back, play);
     inner.append(actions);
     screen.append(inner);
     host.append(screen);

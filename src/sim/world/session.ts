@@ -102,6 +102,7 @@ export interface CreateEconomySessionOptions {
   typeId?: string;
   generateMap?: boolean;
   applyStandardStart?: boolean;
+  generated?: GeneratedRiverValleyMap;
 }
 
 export function wrapEconomySession(
@@ -149,13 +150,14 @@ export function createEconomySession(options: CreateEconomySessionOptions): Econ
     registry: options.registry,
   });
   const generated =
-    options.generateMap === false
+    options.generated ??
+    (options.generateMap === false
       ? undefined
       : generateMap(options.seed, options.registry, {
           playerCount: options.playerCount,
           ...(options.sizeId !== undefined ? { sizeId: options.sizeId } : {}),
           typeId: options.typeId ?? "river_valley",
-        });
+        }));
   const session = wrapEconomySession(world, options.registry, generated);
   if (generated !== undefined) {
     applyGeneratedMap(session, generated);

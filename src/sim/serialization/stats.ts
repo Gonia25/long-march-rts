@@ -116,10 +116,10 @@ export function statsScreenPayload(
 } {
   const minutes = Math.floor(stats.durationSeconds / 60);
   const seconds = stats.durationSeconds % 60;
-  const won = stats.winner === localPlayer || stats.winner < 0;
+  const victory = stats.winner === localPlayer;
   return {
-    outcome: stats.winner === localPlayer ? "victory" : won && stats.winner < 0 ? "victory" : "defeat",
-    title: stats.winner === localPlayer ? "Victory" : "Defeat",
+    outcome: victory ? "victory" : "defeat",
+    title: victory ? "Victory" : "Defeat",
     durationLabel: `${minutes}:${String(seconds).padStart(2, "0")}`,
     players: stats.players,
     military: stats.military,
