@@ -1,0 +1,6 @@
+/** Wave 1D HUD surface: iPad/Phone layouts + minimap border buttons. */
+
+export { GameHUD } from "./GameHUD";
+export type { GameHUDOptions, HudLayoutKind } from "./GameHUD";
+export { drawMinimap, minimapNormFromEvent } from "./minimap";
+export { HUD_CSS } from "./hudStyles";
