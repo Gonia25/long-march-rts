@@ -1,1 +1,1 @@
-Static UI kit extras. Fonts live in `/public/fonts`. The interactive preview is the Vite entry `ui-preview.html` (Pages path `/long-march-rts/ui-preview.html`).
+Static UI kit extras. Fonts live in `/public/fonts`. The interactive preview is the Vite entry `ui-preview.html` (Pages path `/long-march-rts/ui-preview.html`). Panel materials, heraldry, map thumbnails, campaign key art, and the menu diorama are generated at runtime; no bitmap UI atlases are shipped here.

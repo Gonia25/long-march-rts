@@ -1,8 +1,11 @@
 import { applyTheme } from "../theme/applyTheme";
-import { createButton, createPanel } from "../theme/widgets";
+import { attachTooltip, createButton, createPanel } from "../theme/widgets";
 import type { ThemeEraId } from "../theme/types";
+import { createCivCrest } from "./heraldry";
 import { maxLobbySlots } from "./loadUiData";
+import { paintMapPreview } from "./mapPreview";
 import type {
+  CivOption,
   PlayerSlotSettings,
   ScreenMount,
   SkirmishLobbyEvents,
@@ -17,6 +20,8 @@ export class SkirmishLobbyScreen implements ScreenMount {
   private readonly era: ThemeEraId;
   private root: HTMLElement | null = null;
   private settings: SkirmishSettings;
+  private mapCanvas: HTMLCanvasElement | null = null;
+  private dossier: HTMLElement | null = null;
 
   constructor(data: UiData, events: SkirmishLobbyEvents, era: ThemeEraId = "medieval", documentRef?: Document) {
     this.data = data;
@@ -59,22 +64,69 @@ export class SkirmishLobbyScreen implements ScreenMount {
     screen.append(inner);
     host.append(screen);
     this.root = screen;
+    this.refreshMapPreview();
   }
 
   unmount(): void {
     this.root?.remove();
     this.root = null;
+    this.mapCanvas = null;
+    this.dossier = null;
+  }
+
+  private paintDossier(civId: string): void {
+    if (this.dossier === null) return;
+    const civ = this.civById(civId);
+    this.dossier.replaceChildren();
+    if (civ === undefined) return;
+    const crest = createCivCrest(this.doc, civ.id, civ.emblem);
+    const body = this.doc.createElement("div");
+    const name = this.doc.createElement("h3");
+    name.textContent = civ.name;
+    const meta = this.doc.createElement("p");
+    meta.textContent = `${civ.region} · ${civ.playstyle}`;
+    const perk = this.doc.createElement("p");
+    perk.textContent = civ.signature_perk;
+    const list = this.doc.createElement("ul");
+    for (const id of civ.bonuses) {
+      const item = this.doc.createElement("li");
+      item.textContent = this.data.bonusLabels[id] ?? id;
+      list.append(item);
+    }
+    body.append(name, meta, perk, list);
+    this.dossier.append(crest, body);
   }
 
   private renderSlots(): HTMLElement {
     const panel = createPanel(this.doc, this.era);
     const heading = this.doc.createElement("h2");
+    heading.className = "lm-display";
     heading.textContent = "Players";
     panel.append(heading);
+    const hint = this.doc.createElement("p");
+    hint.className = "lm-lobby-hint";
+    hint.textContent = "Choose a civilization to read its bonuses.";
+    panel.append(hint);
     for (const slot of this.settings.slots) {
       panel.append(this.renderSlot(slot));
     }
+    const dossier = this.doc.createElement("div");
+    dossier.className = "lm-civ-dossier";
+    dossier.dataset.testid = "lobby-civ-dossier";
+    this.dossier = dossier;
+    this.paintDossier(this.settings.slots[0]?.civId ?? "");
+    panel.append(dossier);
     return panel;
+  }
+
+  private civById(id: string): CivOption | undefined {
+    return this.data.civilizations.find((c) => c.id === id);
+  }
+
+  private civTooltip(civ: CivOption | undefined): string {
+    if (civ === undefined) return "Unknown civilization";
+    const bonuses = civ.bonuses.map((id) => this.data.bonusLabels[id] ?? id).join(" · ");
+    return `${civ.name}\n${civ.region} · ${civ.emblem}\n${civ.playstyle}\n${civ.signature_perk}\n${bonuses}`;
   }
 
   private renderSlot(slot: PlayerSlotSettings): HTMLElement {
@@ -82,8 +134,13 @@ export class SkirmishLobbyScreen implements ScreenMount {
     row.className = "lm-slot";
     row.dataset.testid = `lobby-slot-${slot.slot}`;
 
-    const idx = this.doc.createElement("strong");
-    idx.textContent = String(slot.slot + 1);
+    const crestHost = this.doc.createElement("div");
+    const paintCrest = (): void => {
+      const civ = this.civById(slot.civId);
+      crestHost.replaceChildren(createCivCrest(this.doc, slot.civId, civ?.emblem ?? ""));
+    };
+    paintCrest();
+    attachTooltip(crestHost, () => this.civTooltip(this.civById(slot.civId)));
 
     const kind = this.doc.createElement("select");
     kind.dataset.testid = `lobby-kind-${slot.slot}`;
@@ -108,9 +165,13 @@ export class SkirmishLobbyScreen implements ScreenMount {
       if (slot.civId === option.id) el.selected = true;
       civ.append(el);
     }
+    attachTooltip(civ, () => this.civTooltip(this.civById(slot.civId)));
     civ.addEventListener("change", () => {
       slot.civId = civ.value;
+      paintCrest();
+      this.paintDossier(slot.civId);
     });
+    civ.addEventListener("focus", () => this.paintDossier(slot.civId));
 
     const team = this.doc.createElement("select");
     for (let t = 1; t <= 4; t++) {
@@ -135,14 +196,37 @@ export class SkirmishLobbyScreen implements ScreenMount {
       if (slot.colorIndex === i) el.selected = true;
       color.append(el);
     });
+    const swatch = this.doc.createElement("span");
+    swatch.className = "lm-banner-swatch";
+    swatch.style.background = this.data.teamColors[slot.colorIndex] ?? "#fff";
+    const picks = this.doc.createElement("div");
+    picks.className = "lm-banner-picks";
+    const paintPicks = (): void => {
+      picks.replaceChildren();
+      this.data.teamColors.forEach((hex, i) => {
+        const pick = this.doc.createElement("button");
+        pick.type = "button";
+        pick.className = "lm-banner-pick";
+        pick.style.background = hex;
+        pick.dataset.active = slot.colorIndex === i ? "true" : "false";
+        pick.setAttribute("aria-label", `Banner color ${i + 1}`);
+        pick.addEventListener("click", () => {
+          slot.colorIndex = i;
+          color.value = String(i);
+          swatch.style.background = hex;
+          paintPicks();
+        });
+        picks.append(pick);
+      });
+    };
+    paintPicks();
     color.addEventListener("change", () => {
       slot.colorIndex = Number(color.value);
       swatch.style.background = this.data.teamColors[slot.colorIndex] ?? this.data.teamColors[0] ?? "#fff";
+      paintPicks();
     });
-    const swatch = this.doc.createElement("span");
-    swatch.className = "lm-swatch";
-    swatch.style.background = this.data.teamColors[slot.colorIndex] ?? "#fff";
-    colorWrap.append(swatch, color);
+    color.className = "lm-color-select";
+    colorWrap.append(swatch, picks, color);
 
     const diff = this.doc.createElement("select");
     diff.dataset.testid = `lobby-diff-${slot.slot}`;
@@ -157,20 +241,34 @@ export class SkirmishLobbyScreen implements ScreenMount {
       slot.aiDifficulty = diff.value;
     });
 
-    row.append(idx, kind, civ, team, colorWrap, diff);
+    row.append(crestHost, kind, civ, team, colorWrap, diff);
     return row;
   }
 
   private renderOptions(): HTMLElement {
     const panel = createPanel(this.doc, this.era);
     const heading = this.doc.createElement("h2");
+    heading.className = "lm-display";
     heading.textContent = "Match";
     panel.append(heading);
+
+    const mapLabel = this.doc.createElement("div");
+    mapLabel.className = "lm-section-label";
+    mapLabel.textContent = "Battlefield";
+    const preview = this.doc.createElement("canvas");
+    preview.className = "lm-map-preview";
+    preview.width = 480;
+    preview.height = 220;
+    preview.dataset.testid = "lobby-map-preview";
+    this.mapCanvas = preview;
+    panel.append(mapLabel, preview);
+
     const fields = this.doc.createElement("div");
     fields.className = "lm-fields";
 
     fields.append(this.selectField("Map type", "lobby-map-type", this.data.mapTypes.map((m) => ({ id: m.id, name: m.name })), this.settings.mapTypeId, (id) => {
       this.settings.mapTypeId = id;
+      this.refreshMapPreview();
     }));
     fields.append(this.selectField("Map size", "lobby-map-size", this.data.mapSizes.map((m) => ({ id: m.id, name: `${m.name} (${m.width_tiles}×${m.height_tiles})` })), this.settings.mapSizeId, (id) => {
       this.settings.mapSizeId = id;
@@ -250,6 +348,12 @@ export class SkirmishLobbyScreen implements ScreenMount {
     fields.append(stockWrap, winWrap, toggles);
     panel.append(fields);
     return panel;
+  }
+
+  private refreshMapPreview(): void {
+    if (this.mapCanvas === null) return;
+    const map = this.data.mapTypes.find((m) => m.id === this.settings.mapTypeId);
+    paintMapPreview(this.mapCanvas, this.settings.mapTypeId, map?.water_pct ?? 0, map?.forest_pct ?? 0);
   }
 
   private stockNodes(): HTMLElement[] {

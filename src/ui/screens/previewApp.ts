@@ -1,5 +1,5 @@
 /**
- * Standalone UI preview. Mock stocks are presentation samples, not gameplay tables.
+ * Standalone UI preview. HUD stocks come from the selected mode in `/data/modes.json`.
  * Option lists still load from `/data/*.json`.
  */
 
@@ -9,13 +9,14 @@ import {
   attachTooltip,
   createAttackMoveButton,
   createButton,
+  createCommandConsole,
+  createCommandGrid,
   createEndScreen,
   createEraBanner,
   createFilterBar,
   createIdleCounter,
   createLoadingScreen,
   createMinimapFrame,
-  createPanel,
   createResourceBar,
   createToastHost,
   pushToast,
@@ -252,20 +253,37 @@ function buildHudGallery(doc: Document, data: UiData, era: ThemeEraId): HTMLElem
   const gallery = doc.createElement("section");
   gallery.className = "lm-hud-gallery";
   gallery.dataset.testid = "screen-hud-gallery";
-  const stocks = data.resources.map((res, i) => ({
-    id: res.id,
-    name: res.name,
-    colorHex: res.color_hex,
-    amount: 120 + i * 35,
-    incomePerMin: 40 + i * 8,
-  }));
+  const mode = data.gameModes.find((item) => item.id === "standard") ?? data.gameModes[0];
+  const stocks = data.resources.map((res) => {
+    const key = res.id as keyof UiData["gameModes"][number]["starting_resources"];
+    return {
+      id: res.id,
+      name: res.name,
+      colorHex: res.color_hex,
+      amount: mode?.starting_resources[key] ?? 0,
+    };
+  });
+  const field = doc.createElement("canvas");
+  field.className = "lm-hud-battlefield";
+  field.width = 1366;
+  field.height = 1024;
+  paintBattlefield(field);
+  gallery.append(field);
   gallery.append(createResourceBar(doc, stocks));
 
-  const bl = doc.createElement("div");
-  bl.className = "lm-hud-bl";
+  const bannerAge = data.ages.find((age) => themeEraFromAge(age.id, data.ages) === era);
+  if (bannerAge !== undefined) {
+    const banner = createEraBanner(doc, era, bannerAge.name, bannerAge.era);
+    banner.style.top = "18%";
+    gallery.append(banner);
+  }
+
+  const consoleBar = doc.createElement("div");
+  consoleBar.className = "lm-hud-console";
+  consoleBar.dataset.testid = "theme-hud-console";
   const mini = doc.createElement("canvas");
-  mini.width = 176;
-  mini.height = 176;
+  mini.width = 214;
+  mini.height = 214;
   mini.dataset.testid = "theme-minimap-canvas";
   paintMockMinimap(mini);
   const frame = createMinimapFrame(doc, mini);
@@ -282,58 +300,242 @@ function buildHudGallery(doc: Document, data: UiData, era: ThemeEraId): HTMLElem
   idleMil.style.right = "-0.4rem";
   idleMil.style.bottom = "-0.4rem";
   frame.append(attack, idleCiv, idleMil);
-  bl.append(frame);
-  gallery.append(bl);
+
+  const portrait = createCommandConsole(doc, era, {
+    unitName: "Host Captain",
+    unitClass: "Selected warband",
+    hp: 86,
+    hpMax: 100,
+    stats: [
+      { label: "Stance", value: "Hold" },
+      { label: "Order", value: "Ready" },
+      { label: "Formation", value: "Line" },
+      { label: "Morale", value: "Steady" },
+    ],
+    commands: [],
+  });
+  const commands = createCommandGrid(doc, era, [
+    { id: "move", label: "Move" },
+    { id: "stop", label: "Stop" },
+    { id: "hold", label: "Hold" },
+    { id: "attack", label: "Attack" },
+    { id: "patrol", label: "Patrol" },
+    { id: "build", label: "Build" },
+    { id: "gather", label: "Gather" },
+    { id: "stance", label: "Stance" },
+  ]);
+  consoleBar.append(frame, portrait, commands);
+  gallery.append(consoleBar);
 
   const bc = doc.createElement("div");
   bc.className = "lm-hud-bc";
+  bc.style.bottom = "calc(17.4rem + var(--lm-safe-b))";
   bc.append(createFilterBar(doc, data.controls.filterToggles, data.controls.filterToggles[0] ?? "All"));
   gallery.append(bc);
 
-  const bannerAge = data.ages.find((age) => themeEraFromAge(age.id, data.ages) === era);
-  if (bannerAge !== undefined) {
-    const banner = createEraBanner(doc, era, bannerAge.name, bannerAge.era);
-    banner.style.top = "22%";
-    gallery.append(banner);
-  }
-
-  const command = createPanel(doc, era, "lm-hud-command");
-  const commandTitle = doc.createElement("h2");
-  commandTitle.className = "lm-display";
-  commandTitle.textContent = "Command";
-  const commandBody = doc.createElement("p");
-  commandBody.textContent = "Select a host, then tap A and a destination to attack-move.";
-  command.append(commandTitle, commandBody);
-  gallery.append(command);
-
   const toasts = createToastHost(doc);
+  toasts.style.top = "calc(5.8rem + var(--lm-safe-t))";
+  toasts.style.bottom = "auto";
   gallery.append(toasts);
   pushToast(toasts, "Idle civilians are waiting by the timber.");
   attachTooltip(idleCiv, "Tap to cycle idle civilians");
   return gallery;
 }
 
+function paintBattlefield(canvas: HTMLCanvasElement): void {
+  const ctx = canvas.getContext("2d");
+  if (ctx === null) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  const img = ctx.createImageData(w, h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const n = Math.sin(x * 0.017 + y * 0.013) * 0.5 + 0.5;
+      const m = Math.sin(x * 0.041 - y * 0.03) * 0.5 + 0.5;
+      const i = (y * w + x) * 4;
+      img.data[i] = 48 + n * 26 + m * 10;
+      img.data[i + 1] = 72 + n * 32 + m * 8;
+      img.data[i + 2] = 32 + n * 12;
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  ctx.fillStyle = "rgba(70, 58, 32, 0.28)";
+  ctx.beginPath();
+  ctx.ellipse(w * 0.28, h * 0.62, 180, 70, -0.3, 0, Math.PI * 2);
+  ctx.ellipse(w * 0.7, h * 0.48, 150, 54, 0.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  const bank = ctx.createLinearGradient(w * 0.38, 0, w * 0.56, 0);
+  bank.addColorStop(0, "#6a7a40");
+  bank.addColorStop(0.5, "#3d6a58");
+  bank.addColorStop(1, "#6a7a40");
+  ctx.fillStyle = bank;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.4, 0);
+  for (let y = 0; y <= h; y += 8) ctx.lineTo(w * 0.4 + Math.sin(y * 0.018) * 26, y);
+  for (let y = h; y >= 0; y -= 8) ctx.lineTo(w * 0.56 + Math.sin(y * 0.018) * 26, y);
+  ctx.fill();
+  const river = ctx.createLinearGradient(w * 0.44, 0, w * 0.52, 0);
+  river.addColorStop(0, "#1e4e64");
+  river.addColorStop(0.5, "#3a86a0");
+  river.addColorStop(1, "#1e4e64");
+  ctx.fillStyle = river;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.44, 0);
+  for (let y = 0; y <= h; y += 8) ctx.lineTo(w * 0.44 + Math.sin(y * 0.018) * 22, y);
+  for (let y = h; y >= 0; y -= 8) ctx.lineTo(w * 0.52 + Math.sin(y * 0.018) * 22, y);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(220, 240, 255, 0.28)";
+  ctx.beginPath();
+  for (let y = 0; y <= h; y += 10) {
+    const x = w * 0.48 + Math.sin(y * 0.03) * 8;
+    if (y === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  for (let i = 0; i < 90; i++) {
+    const x = (i * 97) % w;
+    const y = (i * 53) % h;
+    if (x > w * 0.4 && x < w * 0.56) continue;
+    ctx.fillStyle = "rgba(0,0,0,0.18)";
+    ctx.beginPath();
+    ctx.ellipse(x + 8, y + 20, 10, 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#3a2814";
+    ctx.fillRect(x + 6, y + 12, 3, 8);
+    if (i % 3 === 0) {
+      ctx.fillStyle = i % 2 === 0 ? "#2f6230" : "#3d7040";
+      ctx.beginPath();
+      ctx.ellipse(x + 8, y + 8, 11, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#4a8448";
+      ctx.beginPath();
+      ctx.ellipse(x + 4, y + 6, 6, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      for (let tier = 0; tier < 4; tier++) {
+        const top = y + tier * 4;
+        const wide = 9 - tier;
+        ctx.fillStyle = tier === 0 ? "#4a8a4c" : tier === 1 ? "#3d7c42" : tier === 2 ? "#2a5c30" : "#1e4424";
+        ctx.beginPath();
+        ctx.moveTo(x + 8, top);
+        ctx.quadraticCurveTo(x + 8 + wide * 0.7, top + 6, x + 8 + wide, top + 11);
+        ctx.quadraticCurveTo(x + 8, top + 8, x + 8 - wide, top + 11);
+        ctx.quadraticCurveTo(x + 8 - wide * 0.7, top + 6, x + 8, top);
+        ctx.fill();
+      }
+    }
+  }
+
+  ctx.fillStyle = "rgba(90, 70, 40, 0.35)";
+  ctx.beginPath();
+  ctx.moveTo(w * 0.18, h * 0.7);
+  ctx.quadraticCurveTo(w * 0.4, h * 0.62, w * 0.62, h * 0.4);
+  ctx.lineTo(w * 0.64, h * 0.43);
+  ctx.quadraticCurveTo(w * 0.4, h * 0.66, w * 0.2, h * 0.74);
+  ctx.fill();
+  for (let i = 0; i < 8; i++) {
+    const x = w * 0.58 + (i % 4) * 16;
+    const y = h * 0.42 + Math.floor(i / 4) * 14;
+    ctx.fillStyle = i % 2 === 0 ? "#d4af37" : "#8b3a2a";
+    ctx.fillRect(x, y, 6, 8);
+  }
+  const stone = ctx.createLinearGradient(w * 0.6, h * 0.18, w * 0.76, h * 0.36);
+  stone.addColorStop(0, "#b0aaa0");
+  stone.addColorStop(1, "#6a665c");
+  ctx.fillStyle = stone;
+  ctx.fillRect(w * 0.62, h * 0.26, 86, 64);
+  ctx.fillRect(w * 0.6, h * 0.2, 22, 84);
+  ctx.fillRect(w * 0.72, h * 0.2, 22, 84);
+  ctx.fillStyle = "#5a2030";
+  ctx.beginPath();
+  ctx.moveTo(w * 0.6, h * 0.2);
+  ctx.lineTo(w * 0.622, h * 0.14);
+  ctx.lineTo(w * 0.644, h * 0.2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(w * 0.72, h * 0.2);
+  ctx.lineTo(w * 0.742, h * 0.14);
+  ctx.lineTo(w * 0.764, h * 0.2);
+  ctx.fill();
+  ctx.fillStyle = "#f0d78c";
+  for (let row = 0; row < 2; row++) {
+    for (let col = 0; col < 3; col++) ctx.fillRect(w * 0.64 + col * 18, h * 0.3 + row * 16, 8, 10);
+  }
+  const hutAt = (hx: number, hy: number, s: number): void => {
+    ctx.fillStyle = "rgba(0,0,0,0.28)";
+    ctx.beginPath();
+    ctx.ellipse(hx, hy + 8, 28 * s, 8 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#8a8074";
+    ctx.beginPath();
+    ctx.ellipse(hx, hy + 2, 26 * s, 8 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#8a6230";
+    ctx.beginPath();
+    ctx.ellipse(hx, hy - 10 * s, 24 * s, 16 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#2a4a78";
+    ctx.fillRect(hx - 20 * s, hy - 16 * s, 40 * s, 5 * s);
+    ctx.fillStyle = "#6a3a18";
+    ctx.beginPath();
+    ctx.moveTo(hx - 30 * s, hy - 18 * s);
+    ctx.quadraticCurveTo(hx, hy - 48 * s, hx + 30 * s, hy - 18 * s);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#2a180c";
+    ctx.fillRect(hx - 5 * s, hy - 8 * s, 10 * s, 14 * s);
+  };
+  hutAt(w * 0.24, h * 0.6, 1.15);
+  hutAt(w * 0.3, h * 0.66, 0.9);
+  ctx.fillStyle = "#6a4a28";
+  for (let i = 0; i < 18; i++) {
+    const px = w * 0.16 + i * 11;
+    ctx.fillRect(px, h * 0.52, 5, 28);
+    ctx.beginPath();
+    ctx.moveTo(px, h * 0.52);
+    ctx.lineTo(px + 2.5, h * 0.5);
+    ctx.lineTo(px + 5, h * 0.52);
+    ctx.fill();
+  }
+
+  const shaft = ctx.createLinearGradient(w * 0.7, 0, w * 0.45, h);
+  shaft.addColorStop(0, "rgba(255, 220, 150, 0.12)");
+  shaft.addColorStop(1, "transparent");
+  ctx.fillStyle = shaft;
+  ctx.fillRect(0, 0, w, h);
+  const vig = ctx.createRadialGradient(w * 0.5, h * 0.4, 80, w * 0.5, h * 0.5, h * 0.72);
+  vig.addColorStop(0, "transparent");
+  vig.addColorStop(1, "rgba(0,0,0,0.4)");
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, w, h);
+}
+
 function paintMockMinimap(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext("2d");
   if (ctx === null) return;
+  const s = canvas.width;
   ctx.fillStyle = "#1c2a18";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillRect(0, 0, s, s);
   ctx.fillStyle = "#2a4a6a";
-  ctx.fillRect(70, 0, 28, canvas.height);
+  ctx.fillRect(s * 0.42, 0, s * 0.14, s);
   ctx.fillStyle = "#3a5a28";
-  for (let i = 0; i < 18; i++) {
-    ctx.fillRect((i * 37) % 160, (i * 53) % 160, 10, 8);
+  for (let i = 0; i < 22; i++) {
+    ctx.fillRect((i * 37) % (s - 12), (i * 53) % (s - 12), 10, 8);
   }
   ctx.fillStyle = "#c94a38";
-  ctx.fillRect(24, 40, 4, 4);
+  ctx.fillRect(24, 40, 5, 5);
   ctx.fillStyle = "#e5b432";
-  ctx.fillRect(130, 88, 4, 4);
+  ctx.fillRect(s - 70, 88, 5, 5);
   ctx.fillStyle = "#d4a054";
-  ctx.fillRect(36, 120, 8, 8);
+  ctx.fillRect(36, s - 70, 9, 9);
   ctx.fillStyle = "#c94a38";
-  ctx.fillRect(128, 36, 8, 8);
+  ctx.fillRect(s - 60, 36, 9, 9);
   ctx.strokeStyle = "#f0d78c";
-  ctx.strokeRect(48, 70, 42, 32);
+  ctx.strokeRect(s * 0.28, s * 0.38, s * 0.24, s * 0.18);
 }
 
 function mockStats(data: UiData): StatsScreenData {

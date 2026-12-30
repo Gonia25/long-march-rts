@@ -1,3 +1,5 @@
+import { ornateCornersSvg } from "./frames";
+import { applyMaterialTextures } from "./materials";
 import { cssVarsFor } from "./tokens";
 import { FONT_STYLE_ID, fontFaceCss, resolveBaseUrl } from "./fonts";
 import { THEME_CSS, THEME_STYLE_ID } from "./themeCss";
@@ -28,6 +30,8 @@ export function setThemeEra(root: HTMLElement, era: ThemeEraId): void {
   for (const [key, value] of Object.entries(vars)) {
     root.style.setProperty(key, value);
   }
+  applyMaterialTextures(root, era);
+  root.style.setProperty("--lm-frame-corners", `url("${ornateCornersSvg(era)}")`);
 }
 
 function ensureFonts(doc: Document, baseUrl: string): void {
