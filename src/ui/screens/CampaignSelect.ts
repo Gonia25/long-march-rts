@@ -13,6 +13,7 @@ export class CampaignSelectScreen implements ScreenMount {
   private root: HTMLElement | null = null;
   private tab: CampaignTab = "story";
   private selectedId: string | null = null;
+  private selectedCampaignId: string | null = null;
 
   constructor(data: UiData, events: CampaignSelectEvents, era: ThemeEraId = "medieval", documentRef?: Document) {
     this.data = data;
@@ -62,27 +63,54 @@ export class CampaignSelectScreen implements ScreenMount {
 
     const blurb = this.doc.createElement("p");
     blurb.dataset.testid = "campaign-blurb";
+    blurb.className = "lm-campaign-blurb";
     if (this.tab === "tutorial") blurb.textContent = this.data.tutorialTitle;
     else if (this.tab === "story") blurb.textContent = this.data.storySetting;
-    else blurb.textContent = this.data.historical?.setting ?? this.data.historical?.title ?? "";
+    else blurb.textContent = this.historicalBlurb();
     inner.append(blurb);
 
     const list = this.doc.createElement("div");
     list.dataset.testid = "campaign-mission-list";
-    for (const mission of this.missions()) {
-      const card = createPanel(this.doc, this.era, "lm-mission");
-      card.dataset.testid = `campaign-mission-${mission.id}`;
-      card.dataset.active = mission.id === this.selectedId ? "true" : "false";
-      const h = this.doc.createElement("h3");
-      h.textContent = mission.name;
-      const p = this.doc.createElement("p");
-      p.textContent = mission.detail;
-      card.append(h, p);
-      card.addEventListener("click", () => {
-        this.selectedId = mission.id;
-        this.render();
-      });
-      list.append(card);
+    list.className = "lm-campaign-list";
+    if (this.showingHistoricalCampaigns()) {
+      for (const campaign of this.data.historical?.campaigns ?? []) {
+        const card = createPanel(this.doc, this.era, "lm-mission");
+        card.classList.add("lm-campaign-card");
+        card.dataset.testid = `campaign-group-${campaign.id}`;
+        const h = this.doc.createElement("h3");
+        h.textContent = campaign.title;
+        const meta = this.doc.createElement("p");
+        meta.className = "lm-campaign-meta";
+        const bits = [campaign.subtitle, campaign.ages !== undefined ? `Ages ${campaign.ages}` : undefined].filter(
+          (bit): bit is string => bit !== undefined && bit.length > 0,
+        );
+        meta.textContent = bits.join(" · ");
+        const p = this.doc.createElement("p");
+        p.textContent = campaign.summary ?? "";
+        card.append(h, meta, p);
+        card.addEventListener("click", () => {
+          this.selectedCampaignId = campaign.id;
+          this.selectedId = campaign.missions[0]?.id ?? null;
+          this.render();
+        });
+        list.append(card);
+      }
+    } else {
+      for (const mission of this.missions()) {
+        const card = createPanel(this.doc, this.era, "lm-mission");
+        card.dataset.testid = `campaign-mission-${mission.id}`;
+        card.dataset.active = mission.id === this.selectedId ? "true" : "false";
+        const h = this.doc.createElement("h3");
+        h.textContent = mission.name;
+        const p = this.doc.createElement("p");
+        p.textContent = mission.detail;
+        card.append(h, p);
+        card.addEventListener("click", () => {
+          this.selectedId = mission.id;
+          this.render();
+        });
+        list.append(card);
+      }
     }
     inner.append(list);
 
@@ -90,13 +118,23 @@ export class CampaignSelectScreen implements ScreenMount {
     actions.className = "lm-screen-actions";
     const back = createButton(this.doc, "Back", { testId: "campaign-back" });
     back.addEventListener("click", () => this.events.onBack());
+    actions.append(back);
+    if (this.tab === "historical" && this.selectedCampaignId !== null) {
+      const campaigns = createButton(this.doc, "All Campaigns", { testId: "campaign-all-historical" });
+      campaigns.addEventListener("click", () => {
+        this.selectedCampaignId = null;
+        this.selectedId = null;
+        this.render();
+      });
+      actions.append(campaigns);
+    }
     const start = createButton(this.doc, "Begin Mission", { primary: true, testId: "campaign-start" });
     start.disabled = this.selectedId === null;
     start.addEventListener("click", () => {
       if (this.selectedId === null) return;
       this.events.onStartMission({ campaign: this.tab, missionId: this.selectedId });
     });
-    actions.append(back, start);
+    actions.append(start);
     inner.append(actions);
     screen.append(inner);
   }
@@ -105,10 +143,27 @@ export class CampaignSelectScreen implements ScreenMount {
     const btn = createButton(this.doc, label, { testId, primary: this.tab === tab });
     btn.addEventListener("click", () => {
       this.tab = tab;
-      this.selectedId = this.missions()[0]?.id ?? null;
+      this.selectedCampaignId = null;
+      this.selectedId = tab === "historical" ? null : (this.missions()[0]?.id ?? null);
       this.render();
     });
     return btn;
+  }
+
+  private showingHistoricalCampaigns(): boolean {
+    return this.tab === "historical" && (this.data.historical?.campaigns?.length ?? 0) > 0 && this.selectedCampaignId === null;
+  }
+
+  private historicalBlurb(): string {
+    const historical = this.data.historical;
+    if (historical === null) return "";
+    if (this.selectedCampaignId !== null) {
+      const campaign = historical.campaigns?.find((group) => group.id === this.selectedCampaignId);
+      if (campaign !== undefined) {
+        return campaign.summary ?? campaign.subtitle ?? campaign.title;
+      }
+    }
+    return historical.setting ?? historical.title;
   }
 
   private missions(): Array<{ id: string; name: string; detail: string }> {
@@ -120,10 +175,15 @@ export class CampaignSelectScreen implements ScreenMount {
       }));
     }
     if (this.tab === "historical" && this.data.historical !== null) {
-      return this.data.historical.missions.map((m) => ({
+      const source =
+        this.selectedCampaignId === null
+          ? this.data.historical.missions
+          : (this.data.historical.campaigns?.find((group) => group.id === this.selectedCampaignId)?.missions ??
+            this.data.historical.missions);
+      return source.map((m) => ({
         id: m.id,
         name: m.name,
-        detail: m.objective ?? m.ages ?? "",
+        detail: this.historicalMissionDetail(m),
       }));
     }
     return this.data.storyMissions.map((m) => ({
@@ -131,5 +191,20 @@ export class CampaignSelectScreen implements ScreenMount {
       name: m.name,
       detail: `${m.civ} · ${m.hero} · Ages ${m.ages}. ${m.objective}`,
     }));
+  }
+
+  private historicalMissionDetail(mission: {
+    ages?: string;
+    objective?: string;
+    date?: string;
+    location?: string;
+  }): string {
+    const bits = [
+      mission.date,
+      mission.location,
+      mission.ages !== undefined ? `Ages ${mission.ages}` : undefined,
+      mission.objective,
+    ].filter((bit): bit is string => bit !== undefined && bit.length > 0);
+    return bits.join(" · ");
   }
 }
