@@ -1,0 +1,35 @@
+{
+  "eraId": "ageXX",
+  "label": "Describe the era look target here",
+  "units": "meters",
+  "upAxis": "Y",
+  "forwardAxis": "-Z",
+  "targetFootprint": 1.0,
+  "warmGrade": {
+    "temperature": 0.1,
+    "saturation": 0.95,
+    "lift": [1.02, 1.0, 0.98]
+  },
+  "materials": {
+    "wood": { "base": [0.55, 0.4, 0.28], "teamMask": 0.0 },
+    "thatch": { "base": [0.72, 0.62, 0.36], "teamMask": 0.0 },
+    "fur": { "base": [0.5, 0.38, 0.3], "teamMask": 0.12 },
+    "foliage": { "base": [0.28, 0.52, 0.26], "teamMask": 0.0 },
+    "stone": { "base": [0.46, 0.44, 0.4], "teamMask": 0.0 },
+    "banner": { "base": [0.68, 0.32, 0.24], "teamMask": 1.0 }
+  },
+  "scaleByCategory": {
+    "tree": 7.0,
+    "rock": 1.5,
+    "fence": 1.2,
+    "prop": 1.0,
+    "bush": 1.1,
+    "unit": 1.8
+  },
+  "lod": {
+    "combatRatio": 0.4,
+    "strategicRatio": 0.15,
+    "quantizePosition": 14,
+    "quantizeNormal": 10
+  }
+}

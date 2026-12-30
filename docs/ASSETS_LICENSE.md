@@ -31,7 +31,23 @@ This file covers every asset present on `main` plus the Era V–VI procedural ki
 
 ## Procedural 3D meshes
 
-Wave 1 (`src/render/meshes.ts`) builds Age 1–3 silhouettes at runtime from Three.js primitives (`BoxGeometry`, `CylinderGeometry`, `ConeGeometry`, `SphereGeometry`, `PlaneGeometry`). No `.glb` / `.gltf` files are committed.
+Wave 1 (`src/render/meshes.ts`) builds Age 1–3 silhouettes at runtime from Three.js primitives (`BoxGeometry`, `CylinderGeometry`, `ConeGeometry`, `SphereGeometry`, `PlaneGeometry`). Era scatter can also use stylized `.glb` props produced by `tools/asset-pipeline/` (see below).
+
+## Bulk pipeline glTF (Age 1 Hearth)
+
+The reusable runner at `tools/asset-pipeline/run.mjs` downloads CC0 sources, applies era palette + team-mask vertex data, meshopt compression, and three LODs per prop. Outputs live under `public/assets/age1/pipeline/` with `manifest.json` for `src/assets/pipelineAssetLoader.ts`.
+
+| Output id | CC0 source | Author / pack | License | Notes |
+|---|---|---|---|---|
+| `tree_pine`, `tree_oak` | Kenney Nature Kit | Kenney (mirrored on syuhei176/ai-game-assets) | CC0 1.0 | Warm foliage grade |
+| `rock_large`, `rock_medium`, `rock_small` | Kenney Nature Kit | Kenney (syuhei176/ai-game-assets) | CC0 1.0 | Stone bucket |
+| `fence_simple`, `fence_corner`, `fence_gate` | Kenney Nature Kit | Kenney (Hidencod/tge-assets mirror) | CC0 1.0 | Wood bucket |
+| `plant_bush`, `plant_bush_detailed` | Kenney Nature Kit | Kenney (Hidencod/tge-assets) | CC0 1.0 | Scatter bushes |
+| `stump_round`, `log_stack` | Kenney Nature Kit | Kenney (Hidencod/tge-assets) | CC0 1.0 | Wood props |
+| `tree_conifer_quaternius` | Quaternius pine | Quaternius via mint.gg/free-low-poly-models | CC0 1.0 | Alternate conifer |
+| `villager_farmer` | Quaternius farmer | Quaternius via mint.gg/free-low-poly-models | CC0 1.0 | Placeholder villager mesh |
+
+Kenney: https://kenney.nl — donate/support encouraged. Quaternius: https://quaternius.com. Do not commit raw downloads; only processed `pipeline/glb` and `manifest.json`.
 
 Era V–VI (`src/render/era5_6/`) likewise builds Combat Walkers, swarm clusters, Grav-Skimmers, Orbital Gunships, Hover-Dreadnoughts, Singularity Core, the rest of the Age 13–18 roster, Era V–VI mercenaries, and Luminous-Cyber building skins from original procedural geometry. Kits expose `close` / `combat` / `strategic` LODs for InstancedMesh batching. Strategic LODs are team-tinted billboard impostors.
 

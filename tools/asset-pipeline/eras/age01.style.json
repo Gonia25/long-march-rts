@@ -1,0 +1,35 @@
+{
+  "eraId": "age01",
+  "label": "Hearth Age — warm village palette",
+  "units": "meters",
+  "upAxis": "Y",
+  "forwardAxis": "-Z",
+  "targetFootprint": 1.0,
+  "warmGrade": {
+    "temperature": 0.12,
+    "saturation": 0.92,
+    "lift": [1.04, 1.02, 0.96]
+  },
+  "materials": {
+    "wood": { "base": [0.62, 0.44, 0.28], "teamMask": 0.0 },
+    "thatch": { "base": [0.78, 0.66, 0.38], "teamMask": 0.0 },
+    "fur": { "base": [0.55, 0.42, 0.32], "teamMask": 0.15 },
+    "foliage": { "base": [0.32, 0.58, 0.28], "teamMask": 0.0 },
+    "stone": { "base": [0.48, 0.46, 0.42], "teamMask": 0.0 },
+    "banner": { "base": [0.72, 0.38, 0.28], "teamMask": 1.0 }
+  },
+  "scaleByCategory": {
+    "tree": 6.5,
+    "rock": 1.4,
+    "fence": 1.1,
+    "prop": 1.0,
+    "bush": 1.2,
+    "unit": 1.75
+  },
+  "lod": {
+    "combatRatio": 0.45,
+    "strategicRatio": 0.18,
+    "quantizePosition": 14,
+    "quantizeNormal": 10
+  }
+}
