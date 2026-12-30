@@ -64,14 +64,8 @@ async function fetchJson(baseUrl: string, fileName: string): Promise<unknown> {
   return response.json() as Promise<unknown>;
 }
 
-/**
- * Historical campaigns live in `/data/campaign_historical.json` when that file
- * is shipped. It is not on `main` yet, so this stays null and Campaign Select
- * hides the Historical tab. Once the file exists, fetch it here.
- */
 async function loadHistoricalCampaign(baseUrl: string): Promise<unknown | null> {
-  void baseUrl;
-  return null;
+  return fetchJson(baseUrl, "campaign_historical.json");
 }
 
 function parseCost(raw: unknown, path: string): ResourceCostView {
@@ -168,22 +162,93 @@ function parseControls(raw: unknown): ControlsUiData {
   };
 }
 
+function ageLabel(item: Record<string, unknown>): string | undefined {
+  if (typeof item.ages === "string") return item.ages;
+  if (typeof item.age_start === "number" && typeof item.age_end === "number") {
+    return item.age_start === item.age_end ? String(item.age_start) : `${item.age_start}–${item.age_end}`;
+  }
+  if (Array.isArray(item.ages) && item.ages.every((age) => typeof age === "number")) {
+    const ages = item.ages as number[];
+    if (ages.length === 0) return undefined;
+    const first = ages[0];
+    const last = ages[ages.length - 1];
+    if (first === undefined || last === undefined) return undefined;
+    return first === last ? String(first) : `${first}–${last}`;
+  }
+  return undefined;
+}
+
+function missionObjective(item: Record<string, unknown>): string | undefined {
+  if (typeof item.objective === "string") return item.objective;
+  if (isRecord(item.objectives) && Array.isArray(item.objectives.primary)) {
+    const first = item.objectives.primary.find((entry) => typeof entry === "string");
+    if (typeof first === "string") return first;
+  }
+  if (typeof item.briefing === "string") return item.briefing;
+  return undefined;
+}
+
+function parseHistoricalMission(
+  item: Record<string, unknown>,
+  fallbackId: string,
+  campaignAges?: string,
+): HistoricalCampaign["missions"][number] {
+  const id = typeof item.id === "string" ? item.id : fallbackId;
+  const name = typeof item.name === "string" ? item.name : typeof item.title === "string" ? item.title : id;
+  const mission: HistoricalCampaign["missions"][number] = { id, name };
+  const ages = ageLabel(item) ?? campaignAges;
+  if (ages !== undefined) mission.ages = ages;
+  const objective = missionObjective(item);
+  if (objective !== undefined) mission.objective = objective;
+  if (typeof item.date === "string") mission.date = item.date;
+  if (typeof item.location === "string") mission.location = item.location;
+  return mission;
+}
+
 function parseHistorical(raw: unknown): HistoricalCampaign | null {
   if (raw === null) return null;
   if (!isRecord(raw)) return null;
   const title = typeof raw.title === "string" ? raw.title : "Historical Campaigns";
-  const missionsRaw = Array.isArray(raw.missions) ? raw.missions : Array.isArray(raw.campaigns) ? raw.campaigns : [];
-  const missions = missionsRaw.flatMap((item, i) => {
-    if (!isRecord(item)) return [];
-    const id = typeof item.id === "string" ? item.id : `hist_${i + 1}`;
-    const name = typeof item.name === "string" ? item.name : typeof item.title === "string" ? item.title : id;
-    const mission: HistoricalCampaign["missions"][number] = { id, name };
-    if (typeof item.ages === "string") mission.ages = item.ages;
-    if (typeof item.objective === "string") mission.objective = item.objective;
-    return [mission];
-  });
+  const missions: HistoricalCampaign["missions"] = [];
+  const campaigns: NonNullable<HistoricalCampaign["campaigns"]> = [];
+
+  if (Array.isArray(raw.campaigns)) {
+    for (const [campaignIndex, campaign] of raw.campaigns.entries()) {
+      if (!isRecord(campaign) || !Array.isArray(campaign.missions)) continue;
+      const campaignId = typeof campaign.id === "string" ? campaign.id : `hist_campaign_${campaignIndex + 1}`;
+      const campaignTitle = typeof campaign.title === "string" ? campaign.title : campaignId;
+      const campaignAges = ageLabel(campaign);
+      const groupMissions: HistoricalCampaign["missions"] = [];
+      for (const [missionIndex, item] of campaign.missions.entries()) {
+        if (!isRecord(item)) continue;
+        const mission = parseHistoricalMission(item, `${campaignId}_${missionIndex + 1}`, campaignAges);
+        groupMissions.push(mission);
+        missions.push({
+          ...mission,
+          name: `${campaignTitle} · ${mission.name}`,
+        });
+      }
+      const group: NonNullable<HistoricalCampaign["campaigns"]>[number] = {
+        id: campaignId,
+        title: campaignTitle,
+        missions: groupMissions,
+      };
+      if (typeof campaign.subtitle === "string") group.subtitle = campaign.subtitle;
+      if (typeof campaign.summary === "string") group.summary = campaign.summary;
+      if (campaignAges !== undefined) group.ages = campaignAges;
+      campaigns.push(group);
+    }
+  } else if (Array.isArray(raw.missions)) {
+    for (const [i, item] of raw.missions.entries()) {
+      if (!isRecord(item)) continue;
+      missions.push(parseHistoricalMission(item, `hist_${i + 1}`));
+    }
+  }
+
   const campaign: HistoricalCampaign = { title, missions };
+  if (campaigns.length > 0) campaign.campaigns = campaigns;
   if (typeof raw.setting === "string") campaign.setting = raw.setting;
+  else if (campaigns.length > 0) campaign.setting = campaigns.map((group) => group.title).join(" · ");
   return campaign;
 }
 

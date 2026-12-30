@@ -103,10 +103,29 @@ export interface StoryMission {
   objective: string;
 }
 
+export interface HistoricalMission {
+  id: string;
+  name: string;
+  ages?: string;
+  objective?: string;
+  date?: string;
+  location?: string;
+}
+
+export interface HistoricalCampaignGroup {
+  id: string;
+  title: string;
+  subtitle?: string;
+  summary?: string;
+  ages?: string;
+  missions: HistoricalMission[];
+}
+
 export interface HistoricalCampaign {
   title: string;
   setting?: string;
-  missions: Array<{ id: string; name: string; ages?: string; objective?: string }>;
+  missions: HistoricalMission[];
+  campaigns?: HistoricalCampaignGroup[];
 }
 
 export interface ControlsUiData {

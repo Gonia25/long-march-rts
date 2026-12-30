@@ -550,7 +550,23 @@ export const THEME_CSS = `
 }
 .lm-mission[data-active="true"] { outline: 2px solid var(--lm-trim-bright); }
 .lm-mission h3 { margin: 0; font-size: 1.05rem; }
-.lm-mission p { margin: 0; color: var(--lm-ink-muted); }
+.lm-mission p {
+  margin: 0;
+  color: var(--lm-ink-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.lm-campaign-blurb { margin: 0 0 0.75rem; color: var(--lm-ink-muted); }
+.lm-campaign-list { display: grid; gap: 0.5rem; }
+.lm-campaign-card { min-height: 44px; }
+.lm-campaign-meta {
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--lm-trim-bright);
+}
 
 .lm-pause-card { width: min(24rem, 100%); margin: 8vh auto 0; padding: 1.2rem; }
 .lm-pause-card .lm-btn { width: 100%; margin-top: 0.4rem; }
