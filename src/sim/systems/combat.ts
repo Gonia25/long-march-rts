@@ -1,0 +1,325 @@
+/**
+ * Deterministic combat pipeline: 10×10 matrix, cross-age, high ground,
+ * ram-cart first-hit burst + knockback, assassin backstab / Twin Strike.
+ */
+
+import {
+  FX_PI,
+  fxAbs,
+  fxAdd,
+  fxAtan2,
+  fxDistSq,
+  fxDiv,
+  fxFloorToInt,
+  fxFromInt,
+  fxMul,
+  fxSub,
+  type Fixed,
+} from "../math/fixed";
+import { despawnEntity, type SimWorld } from "../worldState";
+import { fxRoundToInt, secondsFxToTicks } from "../pathing/fxUtil";
+import {
+  TARGET_BUILDING,
+  TARGET_UNIT,
+  getCombatPathing,
+  isStealthed,
+  markCombat,
+  playerAge,
+  type CombatPathingSession,
+} from "../pathing/session";
+import type { ContentCombatStats } from "../pathing/rules";
+import { breakStealth } from "./stealth";
+
+function wrapAngle(delta: Fixed): Fixed {
+  let d = delta | 0;
+  const twoPi = FX_PI * 2;
+  while (d > FX_PI) d -= twoPi;
+  while (d < -FX_PI) d += twoPi;
+  return d;
+}
+
+function inRearArc(session: CombatPathingSession, attacker: number, target: number, arcDeg: number): boolean {
+  if (arcDeg <= 0) return false;
+  const e = session.world.entities;
+  const facing = e.facing[target] ?? 0;
+  const rear = wrapAngle(fxAdd(facing, FX_PI));
+  const toAttacker = fxAtan2(
+    fxSub(e.posY[attacker] ?? 0, e.posY[target] ?? 0),
+    fxSub(e.posX[attacker] ?? 0, e.posX[target] ?? 0),
+  );
+  const delta = fxAbs(wrapAngle(fxSub(toAttacker, rear)));
+  const halfArc = fxDiv(fxMul(fxFromInt(arcDeg), FX_PI), fxFromInt(180 * 2));
+  return delta <= halfArc;
+}
+
+function isRanged(stats: ContentCombatStats): boolean {
+  return stats.rangeFx > fxFromInt(2);
+}
+
+function elevationOfUnit(session: CombatPathingSession, slot: number): number {
+  const e = session.world.entities;
+  return session.grid.elevationAt(fxFloorToInt(e.posX[slot] ?? 0), fxFloorToInt(e.posY[slot] ?? 0));
+}
+
+function attackRange(session: CombatPathingSession, attacker: number, targetElev: number): Fixed {
+  const stats = session.statsForSlot(attacker);
+  if (stats === undefined) return 0;
+  let range = stats.rangeFx;
+  if (isRanged(stats) && elevationOfUnit(session, attacker) > targetElev) {
+    range = fxAdd(range, session.rules.highGround.downhillRangeBonusFx);
+  }
+  return range;
+}
+
+function ageDamageFactor(session: CombatPathingSession, atkOwner: number, defOwner: number): Fixed {
+  const atkAge = playerAge(session, atkOwner);
+  const defAge = playerAge(session, defOwner);
+  const lead = atkAge - defAge;
+  if (lead > 0) {
+    let bonus = fxMul(session.rules.crossAge.leadBonusPerAgeFx, fxFromInt(lead));
+    if (bonus > session.rules.crossAge.leadBonusCapFx) bonus = session.rules.crossAge.leadBonusCapFx;
+    return fxAdd(fxFromInt(1), bonus);
+  }
+  if (lead < 0) {
+    let penalty = fxMul(session.rules.crossAge.takenPenaltyPerAgeFx, fxFromInt(-lead));
+    if (penalty > session.rules.crossAge.takenPenaltyCapFx) penalty = session.rules.crossAge.takenPenaltyCapFx;
+    return fxSub(fxFromInt(1), penalty);
+  }
+  return fxFromInt(1);
+}
+
+export function computeDamage(
+  session: CombatPathingSession,
+  attacker: number,
+  target: number,
+  targetIsBuilding: boolean,
+): number {
+  const atk = session.statsForSlot(attacker);
+  if (atk === undefined) return 0;
+  const defStats = targetIsBuilding ? session.buildingStats(target) : session.statsForSlot(target);
+  if (defStats === undefined) return 0;
+
+  let dmg = fxFromInt(atk.attack);
+  dmg = fxMul(dmg, session.registry.damageMultiplierFx(atk.damageClass, defStats.armorClass));
+  const defOwner = targetIsBuilding
+    ? (session.world.buildings.owner[target] ?? 0)
+    : (session.world.entities.owner[target] ?? 0);
+  dmg = fxMul(dmg, ageDamageFactor(session, session.world.entities.owner[attacker] ?? 0, defOwner));
+
+  if (isRanged(atk)) {
+    const atkElev = elevationOfUnit(session, attacker);
+    const defElev = targetIsBuilding
+      ? session.grid.elevationAt(
+          session.world.buildings.tileX[target] ?? 0,
+          session.world.buildings.tileY[target] ?? 0,
+        )
+      : elevationOfUnit(session, target);
+    if (atkElev < defElev) {
+      dmg = fxMul(dmg, session.rules.highGround.uphillDamageFactorFx);
+    }
+  }
+
+  if (!targetIsBuilding && atk.backstabArcDeg > 0 && inRearArc(session, attacker, target, atk.backstabArcDeg)) {
+    dmg = fxMul(dmg, atk.backstabMultiplierFx);
+  }
+
+  if (atk.ramCharge && (session.firstHitReady[attacker] ?? 0) === 1) {
+    dmg = fxMul(dmg, fxAdd(fxFromInt(1), session.rules.ramCharge.firstHitBonusFx));
+  }
+
+  const rounded = fxRoundToInt(dmg);
+  return rounded < 0 ? 0 : rounded;
+}
+
+function applyKnockback(session: CombatPathingSession, attacker: number, target: number): void {
+  const e = session.world.entities;
+  const dx = fxSub(e.posX[target] ?? 0, e.posX[attacker] ?? 0);
+  const dy = fxSub(e.posY[target] ?? 0, e.posY[attacker] ?? 0);
+  const stats = session.statsForSlot(attacker);
+  const push = stats?.rangeFx ?? fxFromInt(1);
+  const ax = dx === 0 && dy === 0 ? push : dx;
+  const ay = dx === 0 && dy === 0 ? 0 : dy;
+  const lenSq = fxDistSq(0, 0, ax, ay);
+  if (lenSq > 0n) {
+    const len = Number(
+      // integer length of the knockback vector
+      ((): bigint => {
+        let x0 = lenSq;
+        let x1 = (x0 + 1n) >> 1n;
+        while (x1 < x0) {
+          x0 = x1;
+          x1 = (x0 + lenSq / x0) >> 1n;
+        }
+        return x0;
+      })(),
+    );
+    if (len > 0) {
+      e.posX[target] = fxAdd(e.posX[target] ?? 0, fxDiv(fxMul(ax, push), len));
+      e.posY[target] = fxAdd(e.posY[target] ?? 0, fxDiv(fxMul(ay, push), len));
+    }
+  }
+  session.stunTicks[target] = secondsFxToTicks(session.rules.ramCharge.knockbackSecondsFx, session.rules.ticksPerSecond);
+}
+
+function killUnit(session: CombatPathingSession, slot: number): void {
+  session.world.entities.hp[slot] = 0;
+  despawnEntity(session.world, slot);
+}
+
+function applyTwinStrike(session: CombatPathingSession, attacker: number, primary: number): void {
+  const owner = session.world.entities.owner[attacker] ?? 0;
+  if ((session.twinStrike[owner] ?? 0) === 0) return;
+  const e = session.world.entities;
+  const radius = session.rules.twinStrike.radiusFx;
+  const rSq = BigInt(radius) * BigInt(radius);
+  let best = -1;
+  let bestSq = rSq + 1n;
+  for (let slot = 0; slot < e.count; slot++) {
+    if (slot === primary || e.alive[slot] !== 1) continue;
+    if ((e.owner[slot] ?? 0) === owner) continue;
+    const stats = session.statsForSlot(slot);
+    if (stats === undefined) continue;
+    if (stats.armorClass !== "light_bio" && stats.armorClass !== "heavy_bio" && stats.armorClass !== "stealth_bio") {
+      continue;
+    }
+    const dSq = fxDistSq(e.posX[primary] ?? 0, e.posY[primary] ?? 0, e.posX[slot] ?? 0, e.posY[slot] ?? 0);
+    if (dSq <= rSq && (dSq < bestSq || (dSq === bestSq && slot < best))) {
+      best = slot;
+      bestSq = dSq;
+    }
+  }
+  if (best >= 0) killUnit(session, best);
+}
+
+function cooldownTicks(session: CombatPathingSession, stats: ContentCombatStats): number {
+  return Math.max(1, secondsFxToTicks(stats.cooldownFx, session.rules.ticksPerSecond));
+}
+
+function canSeeTarget(session: CombatPathingSession, attacker: number, target: number): boolean {
+  if (!isStealthed(session, target)) return true;
+  const owner = session.world.entities.owner[attacker] ?? 0;
+  const tx = fxFloorToInt(session.world.entities.posX[target] ?? 0);
+  const ty = fxFloorToInt(session.world.entities.posY[target] ?? 0);
+  const det = session.detectors[owner];
+  if (det === undefined) return false;
+  return (det[session.grid.index(tx, ty)] ?? 0) !== 0;
+}
+
+function fireAtUnit(session: CombatPathingSession, attacker: number, target: number): void {
+  const e = session.world.entities;
+  const stats = session.statsForSlot(attacker);
+  if (stats === undefined) return;
+  const dmg = computeDamage(session, attacker, target, false);
+  e.hp[target] = (e.hp[target] ?? 0) - dmg;
+  e.facing[attacker] = fxAtan2(fxSub(e.posY[target] ?? 0, e.posY[attacker] ?? 0), fxSub(e.posX[target] ?? 0, e.posX[attacker] ?? 0));
+  markCombat(session, attacker);
+  markCombat(session, target);
+  if (stats.stealthCapable) breakStealth(session, attacker);
+  if (stats.ramCharge && (session.firstHitReady[attacker] ?? 0) === 1) {
+    applyKnockback(session, attacker, target);
+    session.firstHitReady[attacker] = 0;
+  }
+  e.cooldown[attacker] = cooldownTicks(session, stats);
+  const killed = (e.hp[target] ?? 0) <= 0;
+  if (killed) {
+    killUnit(session, target);
+    if (stats.damageClass === "assassin_blade") applyTwinStrike(session, attacker, target);
+  }
+}
+
+function fireAtBuilding(session: CombatPathingSession, attacker: number, target: number): void {
+  const stats = session.statsForSlot(attacker);
+  if (stats === undefined) return;
+  const dmg = computeDamage(session, attacker, target, true);
+  const b = session.world.buildings;
+  b.hp[target] = (b.hp[target] ?? 0) - dmg;
+  markCombat(session, attacker);
+  if (stats.stealthCapable) breakStealth(session, attacker);
+  if (stats.ramCharge) session.firstHitReady[attacker] = 0;
+  session.world.entities.cooldown[attacker] = cooldownTicks(session, stats);
+  if ((b.hp[target] ?? 0) <= 0) {
+    b.alive[target] = 0;
+  }
+}
+
+/** Resolve attacks, cooldowns, deaths, ram charges, and stealth breaks. */
+export function stepCombat(world: SimWorld): void {
+  const session = getCombatPathing(world);
+  const e = world.entities;
+
+  for (let slot = 0; slot < e.count; slot++) {
+    if (e.alive[slot] !== 1) continue;
+    if ((e.cooldown[slot] ?? 0) > 0) e.cooldown[slot] = (e.cooldown[slot] ?? 0) - 1;
+  }
+
+  for (let slot = 0; slot < e.count; slot++) {
+    if (e.alive[slot] !== 1) continue;
+    if ((session.stunTicks[slot] ?? 0) > 0) continue;
+    if ((e.cooldown[slot] ?? 0) > 0) continue;
+    const stats = session.statsForSlot(slot);
+    if (stats === undefined || stats.attack <= 0) continue;
+
+    const kind = session.targetKind[slot] ?? 0;
+    const target = e.orderTarget[slot] ?? -1;
+
+    if (kind === TARGET_UNIT && target >= 0 && e.alive[target] === 1) {
+      if (!canSeeTarget(session, slot, target)) continue;
+      const range = attackRange(session, slot, elevationOfUnit(session, target));
+      const dSq = fxDistSq(e.posX[slot] ?? 0, e.posY[slot] ?? 0, e.posX[target] ?? 0, e.posY[target] ?? 0);
+      if (dSq <= BigInt(range) * BigInt(range) && dSq >= BigInt(stats.minRangeFx) * BigInt(stats.minRangeFx)) {
+        fireAtUnit(session, slot, target);
+      }
+      continue;
+    }
+
+    if (kind === TARGET_BUILDING && target >= 0 && world.buildings.alive[target] === 1) {
+      const b = world.buildings;
+      const bx = fxFromInt(b.tileX[target] ?? 0);
+      const by = fxFromInt(b.tileY[target] ?? 0);
+      const range = stats.rangeFx;
+      const dSq = fxDistSq(e.posX[slot] ?? 0, e.posY[slot] ?? 0, bx, by);
+      if (dSq <= BigInt(range) * BigInt(range)) {
+        fireAtBuilding(session, slot, target);
+      }
+    }
+  }
+
+  const b = world.buildings;
+  for (let slot = 0; slot < b.count; slot++) {
+    if (b.alive[slot] !== 1) continue;
+    const stats = session.buildingStats(slot);
+    if (stats === undefined || stats.buildingAttack <= 0) continue;
+    // Towers auto-fire at the nearest visible enemy unit in range.
+    let best = -1;
+    let bestSq = BigInt(stats.buildingRangeFx) * BigInt(stats.buildingRangeFx) + 1n;
+    const cx = fxFromInt(b.tileX[slot] ?? 0);
+    const cy = fxFromInt(b.tileY[slot] ?? 0);
+    for (let u = 0; u < e.count; u++) {
+      if (e.alive[u] !== 1) continue;
+      if ((e.owner[u] ?? 0) === (b.owner[slot] ?? 0)) continue;
+      if (isStealthed(session, u) && !canSeeTargetBuilding(session, slot, u)) continue;
+      const dSq = fxDistSq(cx, cy, e.posX[u] ?? 0, e.posY[u] ?? 0);
+      if (dSq <= BigInt(stats.buildingRangeFx) * BigInt(stats.buildingRangeFx) && dSq < bestSq) {
+        best = u;
+        bestSq = dSq;
+      }
+    }
+    if (best >= 0) {
+      let dmg = fxFromInt(stats.buildingAttack);
+      const def = session.statsForSlot(best);
+      if (def !== undefined) {
+        dmg = fxMul(dmg, session.registry.damageMultiplierFx(stats.damageClass, def.armorClass));
+      }
+      e.hp[best] = (e.hp[best] ?? 0) - fxRoundToInt(dmg);
+      markCombat(session, best);
+      if ((e.hp[best] ?? 0) <= 0) killUnit(session, best);
+    }
+  }
+}
+
+function canSeeTargetBuilding(session: CombatPathingSession, buildingSlot: number, unitSlot: number): boolean {
+  const owner = session.world.buildings.owner[buildingSlot] ?? 0;
+  const tx = fxFloorToInt(session.world.entities.posX[unitSlot] ?? 0);
+  const ty = fxFloorToInt(session.world.entities.posY[unitSlot] ?? 0);
+  return (session.detectors[owner]?.[session.grid.index(tx, ty)] ?? 0) !== 0;
+}

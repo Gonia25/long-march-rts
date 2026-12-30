@@ -1,0 +1,251 @@
+/**
+ * Per-world combat/pathing/fog session.
+ * Kept off Wave 0 SimWorld so parallel slices stay additive.
+ */
+
+import type { DataRegistry } from "../data/registry";
+import { fxFromInt, type Fixed } from "../math/fixed";
+import {
+  EntityFlag,
+  SIM_WORLD_CAPACITY,
+  spawnBuilding,
+  spawnEntity,
+  type SimWorld,
+} from "../worldState";
+import { FlowFieldCache } from "./flowField";
+import { NavGrid } from "./navgrid";
+import {
+  loadCombatPathingRules,
+  lookupStats,
+  type CombatPathingRules,
+  type ContentCombatStats,
+} from "./rules";
+
+export const ORDER_NONE = 0;
+export const ORDER_MOVE = 1;
+export const ORDER_ATTACK = 2;
+export const ORDER_ATTACK_MOVE = 3;
+export const ORDER_HOLD = 4;
+export const ORDER_PERSIST_MOVE = 5;
+
+export const STANCE_AGGRESSIVE = 0;
+export const STANCE_DEFENSIVE = 1;
+export const STANCE_STAND_GROUND = 2;
+export const STANCE_HOLD = 3;
+
+export const FOG_UNEXPLORED = 0;
+export const FOG_SHROUD = 1;
+export const FOG_VISIBLE = 2;
+
+export const TARGET_NONE = 0;
+export const TARGET_UNIT = 1;
+export const TARGET_BUILDING = 2;
+
+export interface CombatPathingDocs {
+  gameDesignDocument: string;
+  buildPlan: string;
+}
+
+export interface AttachCombatPathingOptions {
+  width: number;
+  height: number;
+  docs: CombatPathingDocs;
+}
+
+export class CombatPathingSession {
+  readonly world: SimWorld;
+  readonly registry: DataRegistry;
+  readonly rules: CombatPathingRules;
+  readonly grid: NavGrid;
+  readonly flowCache = new FlowFieldCache();
+  readonly entityContentId: string[];
+  readonly buildingContentId: string[];
+  readonly lastCombatTick: Int32Array;
+  readonly oocTicks: Int32Array;
+  readonly escapeTicks: Int32Array;
+  readonly stunTicks: Int32Array;
+  readonly firstHitReady: Uint8Array;
+  readonly revealed: Uint8Array;
+  readonly engageX: Int32Array;
+  readonly engageY: Int32Array;
+  readonly corridorX: Int32Array;
+  readonly corridorY: Int32Array;
+  readonly lastTargetX: Int32Array;
+  readonly lastTargetY: Int32Array;
+  readonly targetKind: Uint8Array;
+  readonly persistHold: Uint8Array;
+  readonly movedThisTick: Uint8Array;
+  readonly twinStrike: Uint8Array;
+  readonly fog: Uint8Array[];
+  readonly detectors: Uint8Array[];
+  keenWatch = false;
+
+  constructor(world: SimWorld, registry: DataRegistry, options: AttachCombatPathingOptions) {
+    this.world = world;
+    this.registry = registry;
+    this.rules = loadCombatPathingRules(registry, options.docs);
+    this.grid = new NavGrid(options.width, options.height);
+    const cap = SIM_WORLD_CAPACITY;
+    this.entityContentId = Array.from({ length: cap }, () => "");
+    this.buildingContentId = Array.from({ length: cap }, () => "");
+    this.lastCombatTick = new Int32Array(cap);
+    this.oocTicks = new Int32Array(cap);
+    this.escapeTicks = new Int32Array(cap);
+    this.stunTicks = new Int32Array(cap);
+    this.firstHitReady = new Uint8Array(cap);
+    this.revealed = new Uint8Array(cap);
+    this.engageX = new Int32Array(cap);
+    this.engageY = new Int32Array(cap);
+    this.corridorX = new Int32Array(cap);
+    this.corridorY = new Int32Array(cap);
+    this.lastTargetX = new Int32Array(cap);
+    this.lastTargetY = new Int32Array(cap);
+    this.targetKind = new Uint8Array(cap);
+    this.persistHold = new Uint8Array(cap);
+    this.movedThisTick = new Uint8Array(cap);
+    this.twinStrike = new Uint8Array(world.players.capacity);
+    this.fog = [];
+    this.detectors = [];
+    const tiles = options.width * options.height;
+    for (let p = 0; p < world.players.capacity; p++) {
+      this.fog.push(new Uint8Array(tiles));
+      this.detectors.push(new Uint8Array(tiles));
+    }
+  }
+
+  statsForSlot(slot: number): ContentCombatStats | undefined {
+    const id = this.entityContentId[slot];
+    if (id === undefined || id.length === 0) return undefined;
+    return lookupStats(this.registry, id);
+  }
+
+  buildingStats(slot: number): ContentCombatStats | undefined {
+    const id = this.buildingContentId[slot];
+    if (id === undefined || id.length === 0) return undefined;
+    return lookupStats(this.registry, id);
+  }
+}
+
+const sessions = new WeakMap<SimWorld, CombatPathingSession>();
+
+export function attachCombatPathing(
+  world: SimWorld,
+  registry: DataRegistry,
+  options: AttachCombatPathingOptions,
+): CombatPathingSession {
+  const session = new CombatPathingSession(world, registry, options);
+  sessions.set(world, session);
+  return session;
+}
+
+export function getCombatPathing(world: SimWorld): CombatPathingSession {
+  const session = sessions.get(world);
+  if (session === undefined) {
+    throw new Error("CombatPathingSession is not attached to this SimWorld");
+  }
+  return session;
+}
+
+export function tryGetCombatPathing(world: SimWorld): CombatPathingSession | undefined {
+  return sessions.get(world);
+}
+
+export function spawnCatalogUnit(
+  session: CombatPathingSession,
+  params: { owner: number; contentId: string; x: Fixed; y: Fixed; facing?: Fixed },
+): number {
+  const stats = lookupStats(session.registry, params.contentId);
+  const slot = spawnEntity(session.world, {
+    owner: params.owner,
+    typeIndex: 0,
+    kind: stats.isMercenary ? 1 : 0,
+    x: params.x,
+    y: params.y,
+    facing: params.facing ?? 0,
+    hp: stats.hp,
+  });
+  if (slot < 0) return -1;
+  session.entityContentId[slot] = params.contentId;
+  session.firstHitReady[slot] = stats.ramCharge ? 1 : 0;
+  session.world.entities.stance[slot] = STANCE_AGGRESSIVE;
+  if (stats.stealthCapable) {
+    session.world.entities.stateFlags[slot] =
+      (session.world.entities.stateFlags[slot] ?? 0) | EntityFlag.Stealthed;
+  }
+  return slot;
+}
+
+export function spawnCatalogBuilding(
+  session: CombatPathingSession,
+  params: { owner: number; contentId: string; tileX: number; tileY: number },
+): number {
+  const stats = lookupStats(session.registry, params.contentId);
+  const slot = spawnBuilding(session.world, {
+    owner: params.owner,
+    typeIndex: 0,
+    tileX: params.tileX,
+    tileY: params.tileY,
+    hp: stats.hp,
+  });
+  if (slot < 0) return -1;
+  session.buildingContentId[slot] = params.contentId;
+  if (params.contentId === "wall_gate") {
+    const building = session.registry.buildingsById.get("wall_gate");
+    session.grid.addGate(slot, params.owner, params.tileX, params.tileY, building?.footprint ?? "3x1");
+  } else {
+    session.grid.blockRect(params.tileX, params.tileY, stats.footprintW, stats.footprintH);
+  }
+  return slot;
+}
+
+export function stanceFromName(stance: string): number {
+  switch (stance) {
+    case "aggressive":
+      return STANCE_AGGRESSIVE;
+    case "defensive":
+      return STANCE_DEFENSIVE;
+    case "standGround":
+      return STANCE_STAND_GROUND;
+    case "hold":
+      return STANCE_HOLD;
+    default:
+      return STANCE_AGGRESSIVE;
+  }
+}
+
+export function playerAge(session: CombatPathingSession, owner: number): number {
+  return session.world.players.age[owner] ?? 1;
+}
+
+export function isStealthed(session: CombatPathingSession, slot: number): boolean {
+  const flags = session.world.entities.stateFlags[slot] ?? 0;
+  return (flags & EntityFlag.Stealthed) !== 0;
+}
+
+export function setStealthed(session: CombatPathingSession, slot: number, stealthed: boolean): void {
+  const flags = session.world.entities.stateFlags[slot] ?? 0;
+  session.world.entities.stateFlags[slot] = stealthed
+    ? flags | EntityFlag.Stealthed
+    : flags & ~EntityFlag.Stealthed;
+}
+
+export function markCombat(session: CombatPathingSession, slot: number): void {
+  session.lastCombatTick[slot] = session.world.tick;
+  session.oocTicks[slot] = 0;
+}
+
+export function tileIndex(session: CombatPathingSession, tx: number, ty: number): number {
+  return session.grid.index(tx, ty);
+}
+
+export function fogAt(session: CombatPathingSession, playerId: number, tx: number, ty: number): number {
+  if (!session.grid.inBounds(tx, ty)) return FOG_UNEXPLORED;
+  return session.fog[playerId]?.[session.grid.index(tx, ty)] ?? FOG_UNEXPLORED;
+}
+
+export function isDetected(session: CombatPathingSession, playerId: number, tx: number, ty: number): boolean {
+  if (!session.grid.inBounds(tx, ty)) return false;
+  return (session.detectors[playerId]?.[session.grid.index(tx, ty)] ?? 0) !== 0;
+}
+
+export { fxFromInt };
