@@ -27,6 +27,9 @@ import { stepProduction } from "./systems/production";
 import { stepAgeUp } from "./systems/ageUp";
 import { stepTech } from "./systems/tech";
 import { stepVictory } from "./systems/victory";
+import { applyPowerGridDetection, bindModernSim, stepPowerGrid } from "./systems/powerGrid";
+import { stepAirUnits, stepNavalUnits } from "./systems/airNaval";
+import { stepWonders } from "./systems/wonders";
 import { syncSessionQueuesToMatch, type EconomySession } from "./world/session";
 
 export const SIM_STEP_ORDER = [
@@ -35,10 +38,15 @@ export const SIM_STEP_ORDER = [
   "production",
   "tech",
   "ageUp",
+  "powerGrid",
   "attackMove",
   "pathing",
+  "airUnits",
+  "navalUnits",
   "combat",
   "stealthFog",
+  "powerGridDetection",
+  "wonders",
   "victory",
   "tick",
 ] as const;
@@ -67,10 +75,16 @@ export function stepMatch(session: EconomySession, options: StepMatchOptions): v
   stepProduction(session);
   stepTech(session);
   stepAgeUp(session);
+  bindModernSim(session);
+  stepPowerGrid(session);
   stepAttackMove(session.world);
   stepPathing(session.world);
+  stepAirUnits(session);
+  stepNavalUnits(session);
   stepCombat(session.world);
   stepStealthAndFog(session.world);
+  applyPowerGridDetection(session);
+  stepWonders(session);
   stepVictory(session);
   syncSessionQueuesToMatch(session);
   session.world.tick += 1;

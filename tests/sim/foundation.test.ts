@@ -78,11 +78,11 @@ describe("DataRegistry", () => {
     expect(DATA_FILE_NAMES).toHaveLength(13);
     expect(counts.ages).toBe(18);
     expect(counts.resources).toBe(6);
-    expect(counts.buildings).toBe(34);
-    expect(counts.units).toBe(151);
+    expect(counts.buildings).toBe(49);
+    expect(counts.units).toBe(153);
     expect(counts.warriorHeroes).toBe(18);
     expect(counts.mercenaries).toBe(15);
-    expect(counts.technologies).toBe(63);
+    expect(counts.technologies).toBe(64);
     expect(counts.civilizations).toBe(15);
     expect(counts.mapTypesExcludingRandom).toBe(10);
     expect(counts.mapTypes).toBe(11);

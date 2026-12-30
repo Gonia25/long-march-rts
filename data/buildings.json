@@ -249,7 +249,7 @@
     "armor_class": "structure",
     "pop_provide": 0,
     "max_per_player": 0,
-    "function": "Generates +100 Grid Power for Era IV-VI powered turrets, radar, shield anchors, cyber fabs. Upgrades to Fusion (+220) & Antimatter (+400)."
+    "function": "Generates +100 Grid Power for Era IV-VI powered turrets, radar, shield anchors, cyber fabs. Upgrades to Fusion (+220) & Antimatter (+400). Low Power 50% turret fire rate and Radar radius."
   },
   {
     "id": "war_camp",
@@ -501,7 +501,7 @@
     "armor_class": "fortification",
     "pop_provide": 0,
     "max_per_player": 0,
-    "function": "Ranged defense (18 dmg, 7t range, 0 min range) + 9-tile Stealth Detection aura (12t with Keen Watch). Evolves to Gun/Laser Turret."
+    "function": "Ranged defense (18 dmg, 7t range, 0 min range) + 9-tile Stealth Detection aura (12t with Keen Watch). Evolves to Gun/Laser Turret. Hits ground; air at matrix reduced damage after aircraft exist."
   },
   {
     "id": "citadel_fort",
@@ -522,7 +522,7 @@
     "armor_class": "fortification",
     "pop_provide": 20,
     "max_per_player": 0,
-    "function": "Garrisonable stronghold (16 infantry, 11t detection aura, 14t with Keen Watch)."
+    "function": "Garrisonable stronghold (16 infantry, 11t detection aura, 14t with Keen Watch). Trains Age-appropriate infantry."
   },
   {
     "id": "flak_battery",
@@ -543,7 +543,7 @@
     "armor_class": "fortification",
     "pop_provide": 0,
     "max_per_player": 0,
-    "function": "Dedicated Anti-Air turret (11t range, 2.25x vs Air). Evolves to SAM Site & Laser Point-Defense."
+    "function": "Dedicated Anti-Air turret (68 anti-air dmg, 11t range, 2.25x vs Air). Requires 15 Power. Evolves to SAM Site & Laser Point-Defense."
   },
   {
     "id": "radar_array",
@@ -585,7 +585,7 @@
     "armor_class": "fortification",
     "pop_provide": 0,
     "max_per_player": 0,
-    "function": "Requires 50 Power. Launches Tactical Warheads (180s CD, 25s visible warning, interceptable by Shield Anchors)."
+    "function": "Requires 50 Power. Launches Tactical Warheads (180s CD, 25s visible warning, 800 siege dmg, 4t blast, interceptable by Shield Anchors)."
   },
   {
     "id": "shield_anchor",
@@ -712,5 +712,320 @@
     "pop_provide": 80,
     "max_per_player": 0,
     "function": "Ultimate Age-18 Wonder: hold intact for 5 minutes for Singularity Ascendance Victory."
+  },
+  {
+    "id": "palisade_wall",
+    "name": "Palisade Wall",
+    "age": 1,
+    "category": "defense",
+    "cost": {
+      "food": 0,
+      "water": 0,
+      "wood": 8,
+      "stone": 0,
+      "gold": 0,
+      "copper": 0
+    },
+    "hp": 400,
+    "build_time_s": 4,
+    "footprint": "1x1",
+    "armor_class": "fortification",
+    "pop_provide": 0,
+    "max_per_player": 0,
+    "function": "Age 1 timber palisade. Tap-and-drag wall line. Evolves toward Stone 600 HP walls."
+  },
+  {
+    "id": "concrete_wall",
+    "name": "Concrete Wall",
+    "age": 9,
+    "category": "defense",
+    "cost": {
+      "food": 0,
+      "water": 0,
+      "wood": 8,
+      "stone": 22,
+      "gold": 0,
+      "copper": 8
+    },
+    "hp": 2200,
+    "build_time_s": 6,
+    "footprint": "1x1",
+    "armor_class": "fortification",
+    "pop_provide": 0,
+    "max_per_player": 0,
+    "function": "Steam/Trench concrete wall (Concrete 2200 HP). Tap-and-drag wall line."
+  },
+  {
+    "id": "energy_wall",
+    "name": "Energy Barrier",
+    "age": 13,
+    "category": "defense",
+    "cost": {
+      "food": 0,
+      "water": 10,
+      "wood": 0,
+      "stone": 18,
+      "gold": 12,
+      "copper": 20
+    },
+    "hp": 3800,
+    "build_time_s": 7,
+    "footprint": "1x1",
+    "armor_class": "fortification",
+    "pop_provide": 0,
+    "max_per_player": 0,
+    "function": "Energy Barrier 3800 HP. Shield walls block air units that cross this tile."
+  },
+  {
+    "id": "guard_tower",
+    "name": "Guard Tower",
+    "age": 4,
+    "category": "defense",
+    "cost": {
+      "food": 0,
+      "water": 0,
+      "wood": 50,
+      "stone": 120,
+      "gold": 0,
+      "copper": 20
+    },
+    "hp": 1100,
+    "build_time_s": 26,
+    "footprint": "2x2",
+    "armor_class": "fortification",
+    "pop_provide": 0,
+    "max_per_player": 0,
+    "function": "Ranged defense (24 dmg, 8t range, 0 min range) + 10-tile Stealth Detection aura."
+  },
+  {
+    "id": "cannon_tower",
+    "name": "Cannon Tower",
+    "age": 7,
+    "category": "defense",
+    "cost": {
+      "food": 0,
+      "water": 0,
+      "wood": 40,
+      "stone": 140,
+      "gold": 40,
+      "copper": 50
+    },
+    "hp": 1400,
+    "build_time_s": 28,
+    "footprint": "2x2",
+    "armor_class": "fortification",
+    "pop_provide": 0,
+    "max_per_player": 0,
+    "function": "Ranged defense (42 dmg, 9t range, 0 min range) + 10-tile Stealth Detection aura."
+  },
+  {
+    "id": "mg_tower",
+    "name": "Machine-Gun Tower",
+    "age": 10,
+    "category": "defense",
+    "cost": {
+      "food": 0,
+      "water": 20,
+      "wood": 40,
+      "stone": 150,
+      "gold": 50,
+      "copper": 80
+    },
+    "hp": 1500,
+    "build_time_s": 28,
+    "footprint": "2x2",
+    "armor_class": "fortification",
+    "pop_provide": 0,
+    "max_per_player": 0,
+    "function": "Powered turret (36 dmg, 9.5t range). Requires 10 Power. Hits ground and air at 60% air damage."
+  },
+  {
+    "id": "missile_tower",
+    "name": "Missile Tower",
+    "age": 12,
+    "category": "defense",
+    "cost": {
+      "food": 0,
+      "water": 30,
+      "wood": 40,
+      "stone": 160,
+      "gold": 80,
+      "copper": 120
+    },
+    "hp": 1650,
+    "build_time_s": 30,
+    "footprint": "2x2",
+    "armor_class": "fortification",
+    "pop_provide": 0,
+    "max_per_player": 0,
+    "function": "Powered turret (70 dmg, 11t range). Requires 15 Power. Hits ground and air at 60% air damage."
+  },
+  {
+    "id": "laser_tower",
+    "name": "Laser Tower",
+    "age": 15,
+    "category": "defense",
+    "cost": {
+      "food": 0,
+      "water": 40,
+      "wood": 0,
+      "stone": 180,
+      "gold": 110,
+      "copper": 180
+    },
+    "hp": 1900,
+    "build_time_s": 32,
+    "footprint": "2x2",
+    "armor_class": "fortification",
+    "pop_provide": 0,
+    "max_per_player": 0,
+    "function": "Powered turret (110 dmg, 12t range). Requires 20 Power. Hits ground and air at 60% air damage."
+  },
+  {
+    "id": "timber_fort",
+    "name": "Timber Fort",
+    "age": 3,
+    "category": "defense",
+    "cost": {
+      "food": 0,
+      "water": 0,
+      "wood": 180,
+      "stone": 160,
+      "gold": 0,
+      "copper": 40
+    },
+    "hp": 2200,
+    "build_time_s": 50,
+    "footprint": "4x4",
+    "armor_class": "fortification",
+    "pop_provide": 10,
+    "max_per_player": 0,
+    "function": "Garrisonable fort (8 infantry, 9t detection aura). Trains Age 3 infantry."
+  },
+  {
+    "id": "castle_keep",
+    "name": "Castle",
+    "age": 6,
+    "category": "defense",
+    "cost": {
+      "food": 0,
+      "water": 0,
+      "wood": 160,
+      "stone": 480,
+      "gold": 140,
+      "copper": 150
+    },
+    "hp": 4000,
+    "build_time_s": 70,
+    "footprint": "4x4",
+    "armor_class": "fortification",
+    "pop_provide": 20,
+    "max_per_player": 0,
+    "function": "Garrisonable castle (16 infantry, 12t detection aura). Trains Age 6 infantry."
+  },
+  {
+    "id": "star_fort",
+    "name": "Star Fort",
+    "age": 8,
+    "category": "defense",
+    "cost": {
+      "food": 0,
+      "water": 0,
+      "wood": 140,
+      "stone": 520,
+      "gold": 180,
+      "copper": 200
+    },
+    "hp": 4600,
+    "build_time_s": 72,
+    "footprint": "4x4",
+    "armor_class": "fortification",
+    "pop_provide": 20,
+    "max_per_player": 0,
+    "function": "Garrisonable star fort (18 infantry, 12t detection aura). Trains gun infantry."
+  },
+  {
+    "id": "bunker_fort",
+    "name": "Bunker",
+    "age": 10,
+    "category": "defense",
+    "cost": {
+      "food": 0,
+      "water": 40,
+      "wood": 80,
+      "stone": 360,
+      "gold": 120,
+      "copper": 220
+    },
+    "hp": 4200,
+    "build_time_s": 60,
+    "footprint": "3x3",
+    "armor_class": "fortification",
+    "pop_provide": 12,
+    "max_per_player": 0,
+    "function": "Garrisonable bunker (12 infantry, 11t detection aura). Trains trench infantry. Requires 10 Power."
+  },
+  {
+    "id": "future_fortress",
+    "name": "Future Fortress",
+    "age": 14,
+    "category": "defense",
+    "cost": {
+      "food": 0,
+      "water": 80,
+      "wood": 0,
+      "stone": 500,
+      "gold": 240,
+      "copper": 360
+    },
+    "hp": 6200,
+    "build_time_s": 80,
+    "footprint": "4x4",
+    "armor_class": "fortification",
+    "pop_provide": 24,
+    "max_per_player": 0,
+    "function": "Garrisonable future fortress (20 infantry, 14t detection aura). Trains exo infantry. Requires 25 Power."
+  },
+  {
+    "id": "sam_site",
+    "name": "SAM Site",
+    "age": 11,
+    "category": "defense",
+    "cost": {
+      "food": 0,
+      "water": 50,
+      "wood": 70,
+      "stone": 160,
+      "gold": 90,
+      "copper": 220
+    },
+    "hp": 1250,
+    "build_time_s": 28,
+    "footprint": "2x2",
+    "armor_class": "fortification",
+    "pop_provide": 0,
+    "max_per_player": 0,
+    "function": "Dedicated Anti-Air turret (115 anti-air dmg, 13t range, 2.25x vs Air). Requires 20 Power."
+  },
+  {
+    "id": "laser_point_defense",
+    "name": "Laser Point-Defense",
+    "age": 15,
+    "category": "defense",
+    "cost": {
+      "food": 0,
+      "water": 70,
+      "wood": 0,
+      "stone": 180,
+      "gold": 140,
+      "copper": 280
+    },
+    "hp": 1500,
+    "build_time_s": 30,
+    "footprint": "2x2",
+    "armor_class": "fortification",
+    "pop_provide": 0,
+    "max_per_player": 0,
+    "function": "Point-defense hits both ground and air (155 anti-air dmg, 90 dmg, 14t range). Requires 25 Power."
   }
 ]
