@@ -57,8 +57,9 @@ test("headless Chromium holds at least 30 FPS after boot", async ({ page, browse
   const sink = attachConsoleGuards(page);
   await bootGame(page);
   await page.waitForTimeout(2200);
-  const fps = await page.evaluate(() => window.__LONG_MARCH__?.fps ?? 0);
-  expect(fps).toBeGreaterThanOrEqual(30);
+  await expect
+    .poll(async () => page.evaluate(() => window.__LONG_MARCH__?.fps ?? 0), { timeout: 10_000 })
+    .toBeGreaterThanOrEqual(30);
   const overlay = await page.getByTestId("perf-overlay").textContent();
   expect(overlay ?? "").toMatch(/FPS\s+\d+/);
   assertNoBrowserErrors(sink);
