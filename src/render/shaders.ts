@@ -80,9 +80,9 @@ export interface GraphicRimUniforms {
 export function createGraphicRimOutlineMaterial(_playerId = 0): THREE.ShaderMaterial {
   const material = new THREE.ShaderMaterial({
     uniforms: {
-      uSunDir: { value: new THREE.Vector3(0.45, 0.82, 0.35).normalize() },
-      uSunColor: { value: new THREE.Color(1.0, 0.96, 0.88) },
-      uAmbient: { value: new THREE.Color(0.38, 0.34, 0.3) },
+      uSunDir: { value: new THREE.Vector3(0.46, 0.78, 0.32).normalize() },
+      uSunColor: { value: new THREE.Color(1.0, 0.86, 0.66) },
+      uAmbient: { value: new THREE.Color(0.42, 0.36, 0.28) },
       uOpacity: { value: 1 },
       uRimPower: { value: 2.4 },
       uOutlineWidth: { value: 0.22 },
@@ -93,7 +93,7 @@ export function createGraphicRimOutlineMaterial(_playerId = 0): THREE.ShaderMate
     fog: false,
     vertexColors: true,
   });
-  material.toneMapped = false;
+  material.toneMapped = true;
   return material;
 }
 

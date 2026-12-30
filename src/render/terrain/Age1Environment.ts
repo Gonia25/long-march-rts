@@ -1,0 +1,319 @@
+/**
+ * Age 1 terrain, water, and instanced scatter. Reads sim tiles / buildings
+ * and never writes simulation state.
+ */
+
+import * as THREE from "three";
+import { usesBillboardImpostors } from "../lod";
+import type { GraphicsQualityPreset, LodConfig, LodTier, RenderCatalog, RenderSnapshot } from "../types";
+import { buildAge1EnvironmentLayout } from "./envLayout";
+import {
+  buildFernKit,
+  buildGrassKit,
+  buildLeafyTreeKit,
+  buildPineTreeKit,
+  buildReedKit,
+  buildRockKit,
+  createFoliageMaterial,
+  createLeafCardTexture,
+  disposeKit,
+  fillInstances,
+  geometryForLod,
+  setFoliageTime,
+  type EnvLod,
+  type FoliageKit,
+} from "./foliage";
+import { buildSplatMaps } from "./splatMap";
+import { bindSplatTextures, createTerrainMaterial, type TerrainMaterialHandles } from "./terrainMaterial";
+import { disposeTextureSet, loadTerrainTextures, makeDataTexture, type TerrainTextureSet } from "./textures";
+import type { BuildingStamp, TerrainMapView } from "./types";
+import { createWaterLayer, type WaterLayer } from "./water";
+
+interface ScatterBatch {
+  kit: FoliageKit;
+  mesh: THREE.InstancedMesh;
+  material: THREE.MeshLambertMaterial;
+  itemsKey: "leafyTrees" | "pineTrees" | "rocks" | "ferns" | "grassClumps" | "reeds";
+  castShadow: boolean;
+}
+
+const MAX_SCATTER = 4096;
+
+function envLod(tier: LodTier, zoomTiles: number, lod: LodConfig): EnvLod {
+  if (usesBillboardImpostors(zoomTiles, lod)) return "strategic";
+  return tier === "close" ? "close" : "combat";
+}
+
+export class Age1Environment {
+  readonly group = new THREE.Group();
+
+  private mapWidth: number;
+  private mapHeight: number;
+  private readonly quality: GraphicsQualityPreset;
+  private textures: TerrainTextureSet | null = null;
+  private terrainHandles: TerrainMaterialHandles | null = null;
+  private terrainMesh: THREE.Mesh | null = null;
+  private water: WaterLayer | null = null;
+  private splat0: THREE.DataTexture | null = null;
+  private splat1: THREE.DataTexture | null = null;
+  private heightTex: THREE.DataTexture | null = null;
+  private mapView: TerrainMapView | null = null;
+  private buildings: BuildingStamp[] = [];
+  private batches: ScatterBatch[] = [];
+  private readonly dummy = new THREE.Object3D();
+  private loaded = false;
+  private loadPromise: Promise<void> | null = null;
+  private currentLod: EnvLod = "combat";
+  private fallback: THREE.Mesh | null = null;
+
+  constructor(mapWidth: number, mapHeight: number, quality: GraphicsQualityPreset) {
+    this.mapWidth = Math.max(1, mapWidth);
+    this.mapHeight = Math.max(1, mapHeight);
+    this.quality = quality;
+    this.currentLod = quality === "low" ? "strategic" : "combat";
+    this.buildFallback();
+  }
+
+  startLoad(): Promise<void> {
+    if (this.loadPromise === null) this.loadPromise = this.load();
+    return this.loadPromise;
+  }
+
+  setMapSize(width: number, height: number): void {
+    this.mapWidth = Math.max(1, width);
+    this.mapHeight = Math.max(1, height);
+    this.rebuildTerrainMesh();
+  }
+
+  setMapView(view: TerrainMapView): void {
+    this.mapView = {
+      width: view.width,
+      height: view.height,
+      tiles: view.tiles.slice(),
+      elevation: view.elevation.slice(),
+      occupied: view.occupied.slice(),
+    };
+    this.mapWidth = view.width;
+    this.mapHeight = view.height;
+    this.rebuildWorld();
+  }
+
+  applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog): void {
+    const next: BuildingStamp[] = [];
+    for (const building of snapshot.buildings) {
+      const id = catalog.buildingIdByTypeIndex[building.typeIndex] ?? catalog.buildings[building.typeIndex]?.id;
+      const def = catalog.buildings.find((entry) => entry.id === id);
+      next.push({
+        tileX: building.tileX,
+        tileY: building.tileY,
+        footprintW: def?.footprintW ?? 1,
+        footprintH: def?.footprintH ?? 1,
+      });
+    }
+    const changed =
+      next.length !== this.buildings.length ||
+      next.some((stamp, i) => {
+        const prev = this.buildings[i];
+        return prev === undefined || prev.tileX !== stamp.tileX || prev.tileY !== stamp.tileY;
+      });
+    this.buildings = next;
+    if (changed && this.mapView !== null) this.rebuildWorld();
+  }
+
+  update(timeSec: number, zoomTiles: number, lodTier: LodTier, lod: LodConfig, yawDeg: number): void {
+    if (this.terrainHandles !== null) this.terrainHandles.uniforms.uTime.value = timeSec;
+    this.water?.update(timeSec);
+    const nextLod = this.quality === "low" ? "strategic" : envLod(lodTier, zoomTiles, lod);
+    if (nextLod !== this.currentLod) {
+      this.currentLod = nextLod;
+      this.applyLod();
+    }
+    for (const batch of this.batches) setFoliageTime(batch.material, timeSec);
+    if (nextLod === "strategic") this.orientBillboards(yawDeg);
+  }
+
+  drawCalls(): number {
+    let calls = this.terrainMesh !== null || this.fallback !== null ? 1 : 0;
+    if (this.water !== null) calls += 1;
+    for (const batch of this.batches) if (batch.mesh.count > 0) calls += 1;
+    return calls;
+  }
+
+  dispose(): void {
+    this.fallback?.geometry.dispose();
+    (this.fallback?.material as THREE.Material | undefined)?.dispose();
+    this.terrainMesh?.geometry.dispose();
+    this.terrainHandles?.material.dispose();
+    this.water?.dispose();
+    this.splat0?.dispose();
+    this.splat1?.dispose();
+    this.heightTex?.dispose();
+    if (this.textures !== null) disposeTextureSet(this.textures);
+    for (const batch of this.batches) {
+      batch.mesh.geometry.dispose();
+      batch.material.dispose();
+      disposeKit(batch.kit);
+    }
+  }
+
+  private async load(): Promise<void> {
+    this.textures = await loadTerrainTextures();
+    this.loaded = true;
+    this.rebuildTerrainMesh();
+    this.rebuildWorld();
+  }
+
+  private buildFallback(): void {
+    const geo = new THREE.PlaneGeometry(this.mapWidth, this.mapHeight, 1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshLambertMaterial({ color: 0x5d7a40 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(this.mapWidth * 0.5, 0, this.mapHeight * 0.5);
+    mesh.receiveShadow = true;
+    this.fallback = mesh;
+    this.group.add(mesh);
+  }
+
+  private rebuildTerrainMesh(): void {
+    if (this.fallback !== null) {
+      this.group.remove(this.fallback);
+      this.fallback.geometry.dispose();
+      (this.fallback.material as THREE.Material).dispose();
+      this.fallback = null;
+    }
+    if (!this.loaded || this.textures === null) {
+      this.buildFallback();
+      return;
+    }
+    if (this.terrainMesh !== null) {
+      this.group.remove(this.terrainMesh);
+      this.terrainMesh.geometry.dispose();
+    }
+    this.terrainHandles?.material.dispose();
+    const segments = this.quality === "low" ? 1 : Math.min(64, Math.max(this.mapWidth, this.mapHeight));
+    const geo = new THREE.PlaneGeometry(this.mapWidth, this.mapHeight, segments, segments);
+    geo.rotateX(-Math.PI / 2);
+    let material: THREE.Material;
+    if (this.quality === "low") {
+      const grass = this.textures.grassDiff.clone();
+      grass.wrapS = THREE.RepeatWrapping;
+      grass.wrapT = THREE.RepeatWrapping;
+      grass.repeat.set(this.mapWidth * 0.35, this.mapHeight * 0.35);
+      grass.needsUpdate = true;
+      material = new THREE.MeshLambertMaterial({ map: grass, color: 0xdde8c8 });
+      this.terrainHandles = null;
+    } else {
+      this.terrainHandles = createTerrainMaterial(this.textures, this.mapWidth, this.mapHeight);
+      const stub = makeDataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1, 4);
+      const stubH = makeDataTexture(new Uint8Array([107]), 1, 1, 1);
+      bindSplatTextures(this.terrainHandles, stub, stub, stubH, this.mapWidth, this.mapHeight);
+      material = this.terrainHandles.material;
+    }
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.position.set(this.mapWidth * 0.5, 0, this.mapHeight * 0.5);
+    mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    this.terrainMesh = mesh;
+    this.group.add(mesh);
+
+    if (this.water !== null) {
+      this.group.remove(this.water.mesh);
+      this.water.dispose();
+      this.water = null;
+    }
+    if (this.quality !== "low") {
+      this.water = createWaterLayer(this.mapWidth, this.mapHeight);
+      this.group.add(this.water.mesh);
+    }
+    this.ensureScatter();
+  }
+
+  private ensureScatter(): void {
+    if (this.textures === null || this.batches.length > 0) return;
+    const add = (
+      kit: FoliageKit,
+      itemsKey: ScatterBatch["itemsKey"],
+      wind: number,
+      map: THREE.Texture | undefined,
+      castShadow: boolean,
+      alphaMap?: THREE.Texture,
+    ): void => {
+      const material = createFoliageMaterial({
+        wind,
+        roughness: itemsKey === "rocks" ? 0.78 : 0.88,
+        ...(map !== undefined ? { map } : {}),
+        ...(alphaMap !== undefined ? { alphaMap } : {}),
+      });
+      const mesh = new THREE.InstancedMesh(kit.combat.clone(), material, MAX_SCATTER);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.count = 0;
+      mesh.frustumCulled = true;
+      mesh.castShadow = castShadow && this.quality !== "low";
+      mesh.receiveShadow = true;
+      mesh.visible = false;
+      this.group.add(mesh);
+      this.batches.push({ kit, mesh, material, itemsKey, castShadow });
+    };
+    const grassAlpha = typeof document !== "undefined" ? createLeafCardTexture("grass") : undefined;
+    const fernAlpha = typeof document !== "undefined" ? createLeafCardTexture("fern") : undefined;
+    const reedAlpha = typeof document !== "undefined" ? createLeafCardTexture("reed") : undefined;
+    const wind = this.quality === "low" ? 0 : 1;
+    add(buildLeafyTreeKit(), "leafyTrees", 0.045 * wind, undefined, true);
+    add(buildPineTreeKit(), "pineTrees", 0.03 * wind, undefined, true);
+    add(buildRockKit(), "rocks", 0, this.textures.rockMeshDiff, true);
+    add(buildFernKit(), "ferns", 0.08 * wind, undefined, false, fernAlpha);
+    add(buildGrassKit(), "grassClumps", 0.1 * wind, undefined, false, grassAlpha);
+    add(buildReedKit(), "reeds", 0.07 * wind, undefined, false, reedAlpha);
+  }
+
+  private rebuildWorld(): void {
+    if (!this.loaded || this.mapView === null) return;
+    if (this.terrainMesh === null) this.rebuildTerrainMesh();
+    if (this.quality === "low") {
+      for (const batch of this.batches) fillInstances(batch.mesh, [], this.dummy);
+      return;
+    }
+    const maps = buildSplatMaps(this.mapView, this.buildings);
+    this.splat0?.dispose();
+    this.splat1?.dispose();
+    this.heightTex?.dispose();
+    this.splat0 = makeDataTexture(maps.splat0, maps.width, maps.height, 4);
+    this.splat1 = makeDataTexture(maps.splat1, maps.width, maps.height, 4);
+    this.heightTex = makeDataTexture(maps.heightMap, maps.width, maps.height, 1);
+    if (this.terrainHandles !== null) {
+      bindSplatTextures(this.terrainHandles, this.splat0, this.splat1, this.heightTex, this.mapView.width, this.mapView.height);
+    }
+    this.water?.setMaps(this.splat1, this.mapView.width, this.mapView.height);
+    const layout = buildAge1EnvironmentLayout(this.mapView, this.buildings);
+    for (const batch of this.batches) {
+      fillInstances(batch.mesh, layout[batch.itemsKey], this.dummy);
+    }
+    this.applyLod();
+  }
+
+  private applyLod(): void {
+    for (const batch of this.batches) {
+      const source = geometryForLod(batch.kit, this.currentLod);
+      if (batch.mesh.geometry.getAttribute("position").count !== source.getAttribute("position").count) {
+        batch.mesh.geometry.dispose();
+        batch.mesh.geometry = source.clone();
+      }
+      batch.mesh.castShadow = batch.castShadow && this.currentLod !== "strategic" && this.quality !== "low";
+    }
+  }
+
+  private orientBillboards(yawDeg: number): void {
+    const yaw = THREE.MathUtils.degToRad(yawDeg);
+    for (const batch of this.batches) {
+      if (batch.itemsKey === "rocks") continue;
+      for (let i = 0; i < batch.mesh.count; i++) {
+        batch.mesh.getMatrixAt(i, this.dummy.matrix);
+        this.dummy.matrix.decompose(this.dummy.position, this.dummy.quaternion, this.dummy.scale);
+        this.dummy.rotation.set(0, yaw, 0);
+        this.dummy.updateMatrix();
+        batch.mesh.setMatrixAt(i, this.dummy.matrix);
+      }
+      batch.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+}
