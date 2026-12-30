@@ -251,9 +251,9 @@ export function createDioramaRuntime(canvas: HTMLCanvasElement, initial: ThemeEr
   const mMatFar = new THREE.MeshStandardMaterial({ color: 0xe8eef4, map: rockTexture(9), vertexColors: true, roughness: 0.94, metalness: 0.02 });
   const mMatFoot = new THREE.MeshStandardMaterial({ color: 0xffffff, map: rockTexture(4), vertexColors: true, roughness: 0.9, metalness: 0.03 });
   const mountains = new THREE.Group();
-  mountains.add(makeMountainRange(mMatFar, -48, 4, 15.4, 24, 0xb8c4d0, 0.08));
-  mountains.add(makeMountainRange(mMat, -33, 12, 10.2, 18, 0x7e8a78, 0.28));
-  mountains.add(makeMountainRange(mMatFoot, -24, 21, 3.1, 12, 0x6a7848, 0.82));
+  mountains.add(makeMountainRange(mMatFar, -50, 4, 16.8, 26, 0x9aabbc, 0.04));
+  mountains.add(makeMountainRange(mMat, -34, 12, 11.6, 20, 0x6e7a72, 0.18));
+  mountains.add(makeMountainRange(mMatFoot, -25, 21, 3.4, 13, 0x5e7044, 0.78));
   scene.add(mountains);
 
   const shafts = new THREE.Group();
@@ -619,8 +619,8 @@ function makeMountainRange(
   tint: number,
   grassMix: number,
 ): THREE.Mesh {
-  const cols = 140;
-  const rows = 36;
+  const cols = 196;
+  const rows = 40;
   const width = 130;
   const geo = new THREE.PlaneGeometry(width, depth, cols, rows);
   geo.rotateX(-Math.PI / 2);
@@ -629,15 +629,18 @@ function makeMountainRange(
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const localZ = pos.getZ(i);
-    const ridge = ridged(x * 0.034 + seed, seed * 0.27);
-    const mass = fbm2(x * 0.016 + seed, localZ * 0.034 + seed, 4);
-    const detail = fbm2(x * 0.05, localZ * 0.06 + seed, 3);
-    const envelope = Math.pow(Math.max(0, 1 - Math.abs(localZ) / (depth * 0.5)), 1.18);
-    const peakA = Math.exp(-Math.pow((x + 26 - seed) / 11, 2));
-    const peakB = Math.exp(-Math.pow((x - 4 - seed * 0.4) / 9, 2));
-    const peakC = Math.exp(-Math.pow((x - 32 + seed * 0.2) / 12, 2));
-    const peak = Math.min(1, ridge * 0.55 + Math.max(peakA, peakB, peakC) * 0.7);
-    const y = (0.04 + Math.pow(peak, 1.15) * 0.96) * (0.5 + mass * 0.5) * height * envelope + detail * height * 0.05 * envelope - 0.28;
+    const ridge = ridged(x * 0.062 + seed, seed * 0.31 + localZ * 0.02);
+    const jag = ridged(x * 0.13 + seed * 1.4, localZ * 0.05 + seed);
+    const mass = fbm2(x * 0.018 + seed, localZ * 0.04 + seed, 3);
+    const detail = fbm2(x * 0.08, localZ * 0.09 + seed, 3);
+    const envelope = Math.pow(Math.max(0, 1 - Math.abs(localZ) / (depth * 0.5)), 0.92);
+    const crest = Math.pow(Math.max(0, 1 - Math.abs(localZ) / (depth * 0.42)), 1.6);
+    const peakA = Math.exp(-Math.pow((x + 24 - seed) / 6.5, 2));
+    const peakB = Math.exp(-Math.pow((x - 2 - seed * 0.4) / 5.2, 2));
+    const peakC = Math.exp(-Math.pow((x - 30 + seed * 0.2) / 7.4, 2));
+    const peakD = Math.exp(-Math.pow((x + 8 + seed * 0.3) / 4.4, 2));
+    const peak = Math.min(1, ridge * 0.62 + jag * 0.28 + Math.max(peakA, peakB, peakC, peakD) * 0.55);
+    const y = (0.02 + Math.pow(peak, 1.45) * 1.08) * (0.42 + mass * 0.4) * height * envelope * (0.55 + crest * 0.55) + detail * height * 0.07 * envelope - 0.22;
     pos.setY(i, y);
   }
   geo.computeVertexNormals();
@@ -657,10 +660,10 @@ function makeMountainRange(
     const t = Math.max(0, Math.min(1, y / Math.max(0.001, height)));
     const ny = normals === undefined ? 1 : Math.max(0, normals.getY(i));
     const steep = 1 - ny;
-    const snow = t > 0.62 ? (t - 0.62) / 0.38 : 0;
-    const shade = 0.58 + t * 0.22 + ny * 0.28;
-    const col = base.clone().lerp(grass, grassMix * (1 - steep) * (1 - t));
-    col.lerp(rock, steep * 0.55);
+    const snow = t > 0.7 ? (t - 0.7) / 0.3 : 0;
+    const shade = 0.5 + t * 0.28 + ny * 0.32;
+    const col = base.clone().lerp(grass, grassMix * (1 - steep) * (1 - t * 0.7));
+    col.lerp(rock, 0.25 + steep * 0.6);
     colors[i * 3] = Math.min(1, col.r * shade + snow * 0.42);
     colors[i * 3 + 1] = Math.min(1, col.g * shade + snow * 0.42);
     colors[i * 3 + 2] = Math.min(1, col.b * shade + snow * 0.4);

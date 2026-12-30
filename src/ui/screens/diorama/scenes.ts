@@ -157,11 +157,11 @@ function makePineTree(): THREE.BufferGeometry {
   appendMesh(trunk, positions, colors, new THREE.Color(0x6a4424), matrix);
   trunk.dispose();
   const tiers: Array<[number, number, number, number]> = [
-    [0.38, 0.92, 0.48, 0x1e4a28],
-    [0.68, 0.76, 0.44, 0x276034],
-    [0.96, 0.6, 0.4, 0x2f743c],
-    [1.22, 0.42, 0.36, 0x3a8648],
-    [1.46, 0.24, 0.32, 0x4a9854],
+    [0.32, 1.05, 0.62, 0x163820],
+    [0.7, 0.86, 0.56, 0x1f4e2a],
+    [1.08, 0.66, 0.5, 0x2a6434],
+    [1.44, 0.46, 0.44, 0x367844],
+    [1.76, 0.26, 0.38, 0x4a9454],
   ];
   for (const [baseY, radius, height, hex] of tiers) {
     const skirt = new THREE.ConeGeometry(radius, height, 12, 2);
@@ -190,12 +190,13 @@ function makeOakTree(): THREE.BufferGeometry {
   appendMesh(trunk, positions, colors, new THREE.Color(0x5a3818), matrix);
   trunk.dispose();
   const lobes: Array<[number, number, number, number, number]> = [
-    [0, 1.22, 0, 0.7, 0x2c5c30],
-    [0.32, 1.1, -0.14, 0.5, 0x356830],
-    [-0.3, 1.14, 0.16, 0.48, 0x3a7040],
-    [0.1, 1.48, 0.12, 0.44, 0x45804a],
-    [-0.12, 1.4, -0.2, 0.4, 0x2f6234],
-    [0.18, 1.28, 0.22, 0.34, 0x3f7840],
+    [0, 1.28, 0, 0.78, 0x244e28],
+    [0.38, 1.12, -0.16, 0.56, 0x2f6230],
+    [-0.36, 1.16, 0.18, 0.54, 0x356c38],
+    [0.12, 1.58, 0.14, 0.5, 0x3f7c44],
+    [-0.16, 1.48, -0.24, 0.46, 0x2a582c],
+    [0.22, 1.34, 0.26, 0.4, 0x3a7440],
+    [-0.08, 1.72, -0.06, 0.34, 0x4a8a4c],
   ];
   for (const [x, y, z, scale, hex] of lobes) {
     const crown = makeOakCrown();
