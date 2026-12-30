@@ -110,6 +110,21 @@ function banner(x: number, z: number, h: number, detail: Age1Detail): Age1Part[]
   ];
 }
 
+function hutPosts(radius: number, wallH: number, detail: Age1Detail): Age1Part[] {
+  const count = detail === "close" ? 8 : 6;
+  const parts: Age1Part[] = [];
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2 + 0.2;
+    const x = Math.cos(a) * radius * 0.98;
+    const z = Math.sin(a) * radius * 0.98;
+    parts.push({
+      geometry: cyl(0.045, 0.055, wallH + 0.08, x, wallH * 0.5 + 0.1, z, segs(detail, 5, 4)),
+      tile: T.Timber,
+    });
+  }
+  return parts;
+}
+
 function roundHut(
   detail: Age1Detail,
   radius: number,
@@ -117,44 +132,59 @@ function roundHut(
   roofH: number,
   wallTile: T = T.Hide,
 ): Age1Part[] {
-  const s = segs(detail, 14, 10);
+  const s = segs(detail, 16, 12);
   const parts: Age1Part[] = [
-    { geometry: cyl(radius * 1.02, radius * 1.08, 0.12, 0, 0.08, 0, s), tile: T.Stone },
-    { geometry: cyl(radius, radius * 1.02, wallH, 0, wallH * 0.5 + 0.1, 0, s), tile: wallTile },
-    { geometry: cone(radius * 1.22, roofH, 0, wallH + roofH * 0.42 + 0.1, 0, s), tile: T.Thatch },
-    teamBand(radius * 1.06, wallH * 0.72 + 0.1, detail, 0.07),
-    ...door(radius * 0.42, wallH * 0.72, radius * 0.92),
+    { geometry: cyl(radius * 1.04, radius * 1.1, 0.14, 0, 0.08, 0, s), tile: T.Stone },
+    { geometry: cyl(radius, radius * 1.03, wallH, 0, wallH * 0.5 + 0.12, 0, s), tile: wallTile },
+    { geometry: cyl(radius * 1.05, radius * 1.07, 0.2, 0, wallH * 0.62 + 0.12, 0, s), tile: T.Cloth, team: true },
+    { geometry: cone(radius * 1.28, roofH * 0.72, 0, wallH + roofH * 0.38 + 0.12, 0, s), tile: T.Thatch },
+    { geometry: cone(radius * 0.92, roofH * 0.55, 0, wallH + roofH * 0.78 + 0.12, 0, s), tile: T.Thatch },
+    ...hutPosts(radius, wallH, detail),
+    ...door(radius * 0.4, wallH * 0.7, radius * 0.96),
+    { geometry: box(radius * 0.52, 0.08, 0.08, 0, wallH * 0.78, radius * 0.98), tile: T.Timber },
   ];
   if (detail === "close") {
-    parts.push({ geometry: cyl(0.05, 0.05, roofH * 0.35, 0, wallH + roofH + 0.12, 0, 6), tile: T.Timber });
-    parts.push({ geometry: box(radius * 0.18, 0.08, 0.08, radius * 0.55, wallH * 0.55, radius * 0.7), tile: T.Daub });
+    parts.push({ geometry: cyl(0.05, 0.05, roofH * 0.28, 0, wallH + roofH + 0.18, 0, 6), tile: T.Timber });
+    parts.push({ geometry: box(radius * 0.16, 0.1, 0.08, radius * 0.62, wallH * 0.5, radius * 0.55), tile: T.Daub });
+    parts.push(teamBand(radius * 1.08, wallH * 0.62 + 0.12, detail, 0.045));
   }
   return parts;
 }
 
 function lodgeHall(detail: Age1Detail, w: number, d: number, wallH: number, roofH: number): Age1Part[] {
-  const s = segs(detail, 12, 8);
+  const s = segs(detail, 14, 10);
+  const radius = Math.min(w, d) * 0.46;
   const parts: Age1Part[] = [
     pad(w, d, T.Stone),
-    { geometry: cyl(Math.min(w, d) * 0.42, Math.min(w, d) * 0.46, wallH, 0, wallH * 0.5 + 0.08, 0, s), tile: T.Hide },
-    { geometry: cone(Math.max(w, d) * 0.58, roofH, 0, wallH + roofH * 0.4, 0, s), tile: T.Thatch },
-    { geometry: box(w * 0.55, 0.12, 0.14, 0, wallH + 0.08, d * 0.38), tile: T.Timber },
-    teamBand(Math.min(w, d) * 0.44, wallH * 0.7, detail, 0.08),
-    ...door(w * 0.2, wallH * 0.72, Math.min(w, d) * 0.44),
+    { geometry: cyl(radius, radius * 1.04, wallH, 0, wallH * 0.5 + 0.1, -d * 0.04, s), tile: T.Hide },
+    { geometry: cyl(radius * 1.02, radius * 1.08, 0.28, 0, 0.22, -d * 0.04, s), tile: T.Stone },
+    { geometry: cone(Math.max(w, d) * 0.62, roofH * 0.7, 0, wallH + roofH * 0.32, 0, s), tile: T.Thatch },
+    { geometry: cone(Math.max(w, d) * 0.42, roofH * 0.55, 0, wallH + roofH * 0.72, 0, s), tile: T.Thatch },
+    { geometry: box(w * 0.42, wallH * 0.78, 0.1, 0, wallH * 0.42, radius * 0.92), tile: T.Char },
+    { geometry: box(w * 0.5, 0.12, 0.16, 0, wallH * 0.86, radius * 0.95), tile: T.Timber },
+    { geometry: box(0.12, wallH * 0.82, 0.12, -w * 0.2, wallH * 0.45, radius * 0.95), tile: T.Timber },
+    { geometry: box(0.12, wallH * 0.82, 0.12, w * 0.2, wallH * 0.45, radius * 0.95), tile: T.Timber },
+    teamBand(radius * 1.04, wallH * 0.68, detail, 0.07),
   ];
-  const posts = detail === "close" ? [-0.38, 0.38] : [-0.34, 0.34];
-  for (const px of posts) {
-    parts.push({ geometry: cyl(0.07, 0.08, wallH + 0.2, px * w, wallH * 0.5 + 0.1, d * 0.34, segs(detail, 6, 5)), tile: T.Timber });
+  const postCount = detail === "close" ? 8 : 6;
+  for (let i = 0; i < postCount; i++) {
+    const a = (i / postCount) * Math.PI * 2;
+    parts.push({
+      geometry: cyl(0.07, 0.085, wallH + 0.25, Math.cos(a) * radius * 1.02, wallH * 0.5 + 0.12, Math.sin(a) * radius * 1.02 - d * 0.04, segs(detail, 6, 5)),
+      tile: T.Timber,
+    });
   }
   if (detail === "close") {
-    parts.push({ geometry: box(w * 0.7, 0.08, 0.08, 0, wallH * 0.72, d * 0.36), tile: T.Rope });
-    parts.push({ geometry: cyl(0.08, 0.1, 0.45, 0, wallH + roofH + 0.05, 0, 6), tile: T.Char });
+    parts.push({ geometry: box(w * 0.62, 0.08, 0.08, 0, wallH * 0.55, radius * 0.98), tile: T.Rope });
+    parts.push({ geometry: cyl(0.1, 0.12, 0.5, 0, wallH + roofH + 0.08, 0, 6), tile: T.Char });
+    parts.push({ geometry: sphere(0.11, -w * 0.18, wallH + 0.15, radius * 0.7, 6), tile: T.Stone });
+    parts.push({ geometry: sphere(0.1, w * 0.2, wallH + 0.12, radius * 0.68, 6), tile: T.Stone });
   }
   return parts;
 }
 
 function palisadeSegment(detail: Age1Detail, length: number, depth: number): Age1Part[] {
-  const count = detail === "close" ? Math.max(5, Math.round(length * 6)) : Math.max(4, Math.round(length * 4));
+  const count = detail === "close" ? Math.max(6, Math.round(length * 7)) : Math.max(5, Math.round(length * 5));
   const parts: Age1Part[] = [pad(length * 0.96, depth * 0.9)];
   for (let i = 0; i < count; i++) {
     const t = count === 1 ? 0.5 : i / (count - 1);
@@ -183,8 +213,8 @@ function buildComplete(id: string, footprintW: number, footprintH: number, detai
       const parts = [
         pad(w, d, T.Stone),
         ...lodgeHall(detail, w, d, 1.7, 1.85),
-        ...firePit(detail, 1.55).map((part) => {
-          part.geometry.translate(0, 0, d * 0.22);
+        ...firePit(detail, 1.7).map((part) => {
+          part.geometry.translate(0, 0, d * 0.08);
           return part;
         }),
         ...banner(-w * 0.38, d * 0.38, 2.05, detail),

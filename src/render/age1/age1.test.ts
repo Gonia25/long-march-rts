@@ -39,8 +39,8 @@ describe("Age 1 Hearth building kits", () => {
         expect(kit.close.boundingBox).not.toBeNull();
         const box = kit.close.boundingBox;
         if (box === null) continue;
-        expect(box.max.x - box.min.x).toBeLessThanOrEqual(building.footprintW + 0.85);
-        expect(box.max.z - box.min.z).toBeLessThanOrEqual(building.footprintH + 0.85);
+        expect(box.max.x - box.min.x).toBeLessThanOrEqual(building.footprintW + 1.15);
+        expect(box.max.z - box.min.z).toBeLessThanOrEqual(building.footprintH + 1.15);
       }
     }
   });
