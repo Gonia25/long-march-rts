@@ -20,6 +20,7 @@ export class IsometricCameraController {
   private aspect: number;
   private viewWidth: number;
   private viewHeight: number;
+  private bounds: {width: number; height: number} | null = null;
   private readonly raycaster = new THREE.Raycaster();
   private readonly ndc = new THREE.Vector2();
   private readonly hit = new THREE.Vector3();
@@ -90,8 +91,11 @@ export class IsometricCameraController {
     const rightZ = -sin;
     const forwardX = sin;
     const forwardZ = cos;
-    this.targetX += (-dxPx * rightX + dyPx * forwardX) * worldPerPixel;
-    this.targetZ += (-dxPx * rightZ + dyPx * forwardZ) * worldPerPixel;
+    // A downward screen drag carries the ground downward. The projected
+    // depth axis is foreshortened by the sine of the camera pitch.
+    const depth = dyPx / Math.max(.1, Math.sin(THREE.MathUtils.degToRad(this.config.pitchDeg)));
+    this.targetX -= (dxPx * rightX + depth * forwardX) * worldPerPixel;
+    this.targetZ -= (dxPx * rightZ + depth * forwardZ) * worldPerPixel;
     this.syncCamera();
   }
 
@@ -147,7 +151,31 @@ export class IsometricCameraController {
     return { tileX: hit.tileX, tileY: hit.tileY };
   }
 
+  setBounds(width: number, height: number): void {
+    this.bounds = {width, height};
+    this.syncCamera();
+  }
+
+  private footprint:Array<{x:number;y:number}>|undefined;
+
+  /** Exact projected camera footprint. The minimap canvas clips edges at the map border. */
+  groundCorners(): Array<{x:number; y:number}> {
+    if(this.footprint)return this.footprint;
+    const corners = [];
+    for (const [x,y] of [[-1,1],[1,1],[1,-1],[-1,-1]] as const) {
+      const p = this.pickWorld({x,y});
+      if (p) corners.push({x:p.x,y:p.z});
+    }
+    this.footprint=corners;
+    return corners;
+  }
+
   private syncCamera(): void {
+    this.footprint=undefined;
+    if (this.bounds) {
+      this.targetX = THREE.MathUtils.clamp(this.targetX, 0, this.bounds.width);
+      this.targetZ = THREE.MathUtils.clamp(this.targetZ, 0, this.bounds.height);
+    }
     const halfW = this.zoomTiles * 0.5;
     const halfH = halfW / this.aspect;
     this.camera.left = -halfW;

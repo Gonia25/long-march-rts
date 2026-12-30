@@ -1,21 +1,28 @@
 /**
- * Conquest victory: a player is defeated when they have no remaining units or buildings.
- * The last undefeated player wins.
+ * The last player with a surviving force wins a conquest match.
+ * Standard Hearth games end when an abandoned village cannot field a unit.
  */
 
+import { getLobbyMatch } from "../serialization/matchRules";
 import type { EconomySession } from "../world/session";
 
 function playerHasForces(session: EconomySession, playerId: number): boolean {
   const e = session.world.entities;
   for (let i = 0; i < e.count; i++) {
     if (e.alive[i] === 1 && (e.owner[i] ?? 0) === playerId) return true;
-    if ((e.stateFlags[i] ?? 0) !== 0 && (e.owner[i] ?? 0) === playerId && e.alive[i] === 0) {
-      // garrisoned civilians are stored as not-alive; still count populated buildings below
-    }
   }
+  const lobby = getLobbyMatch(session.world)?.config;
+  const hearthConquest = lobby?.gameModeId === "standard" && lobby.endAge === 1;
   const b = session.world.buildings;
+  const cap = session.world.players.popCap[playerId] ?? 0;
   for (let i = 0; i < b.count; i++) {
-    if (b.alive[i] === 1 && (b.owner[i] ?? 0) === playerId) return true;
+    if (!b.alive[i] || b.owner[i] !== playerId) continue;
+    if (!hearthConquest || session.populated[i]) return true;
+    // Keep a viable training camp in play, including one awaiting tribute.
+    // A lone farm, wall or workshop without housing can never rebuild.
+    if (!cap || !session.buildingComplete[i]) continue;
+    const id = session.registry.buildings[b.typeIndex[i] ?? 0]?.id;
+    if (session.registry.units.some(unit => unit.age === 1 && unit.building_id === id && unit.pop <= cap)) return true;
   }
   return false;
 }

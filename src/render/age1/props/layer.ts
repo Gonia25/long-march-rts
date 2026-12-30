@@ -1,3 +1,4 @@
+import { isHerdSite } from "../../../sim/world/siteDisplay";
 import { timberKit } from "../supplies";
 import { canopyKit, canopyMaterials, loadCanopyAtlas } from "../../terrain/canopy";
 import { ScatterWindow } from "../../terrain/scatterWindow";
@@ -59,6 +60,19 @@ export class Age1PropsLayer {
   private mapView: TerrainMapView | null = null;
   private buildings: PropBuilding[] = [];
   private resources: PropResource[] = [];
+  private layout?: Age1PropLayout;
+
+  bakedLayout():Age1PropLayout|undefined {return this.layout;}
+
+  updateTiles(changes:readonly number[]):void {
+    const view=this.mapView;
+    if(!view || !changes.length) return;
+    for(let i=0;i<changes.length;i+=3){
+      view.tiles[changes[i]!]=changes[i+1]!;
+      view.occupied[changes[i]!]=changes[i+2]!;
+    }
+    this.rebuild();
+  }
   private currentLod: PropLod = "combat";
 
   constructor(quality: GraphicsQualityPreset, private readonly craft?: THREE.ShaderMaterial) {
@@ -95,7 +109,7 @@ export class Age1PropsLayer {
         owner: building.owner,
       });
     }
-    const nextResources: PropResource[] = snapshot.resources.map((site) => ({
+    const nextResources: PropResource[] = snapshot.resources.filter((r) => !isHerdSite(r.siteKind) && r.siteKind !== 8 && r.siteKind!==9 && r.remaining>0).map((site) => ({
       resourceIndex: site.resourceIndex,
       tileX: site.tileX,
       tileY: site.tileY,
@@ -103,6 +117,7 @@ export class Age1PropsLayer {
     const changed =
       nextBuildings.length !== this.buildings.length ||
       nextResources.length !== this.resources.length ||
+      nextResources.some((r,i) => r.resourceIndex!==this.resources[i]?.resourceIndex || r.tileX!==this.resources[i]?.tileX || r.tileY!==this.resources[i]?.tileY) ||
       nextBuildings.some((stamp, i) => {
         const prev = this.buildings[i];
         return prev === undefined || prev.tileX !== stamp.tileX || prev.tileY !== stamp.tileY || prev.id !== stamp.id;
@@ -249,7 +264,7 @@ export class Age1PropsLayer {
 
   private rebuild(): void {
     if (this.mapView === null) return;
-    const layout = buildAge1PropLayout(this.mapView, this.buildings, this.resources);
+    const layout = this.layout = buildAge1PropLayout(this.mapView, this.buildings, this.resources);
     for (const batch of this.batches) {
       const limited = this.quality === "low" && (batch.key === "grassTufts" || batch.key === "ferns");
       const items = limited ? layout[batch.key].slice(0, 48) : layout[batch.key];

@@ -26,6 +26,7 @@ import { fxRoundToInt } from "../pathing/fxUtil";
 import {
   getCombatPathing,
   isStealthed,
+  TARGET_BUILDING,
   type CombatPathingSession,
 } from "../pathing/session";
 import { despawnEntity, type SimWorld } from "../worldState";
@@ -260,7 +261,8 @@ export function antiquityIncomingFactorFx(
   if ((runtime.armorCrackTicks[defender] ?? 0) > 0) {
     const hero = runtime.registry.unitsById.get("hero_a1");
     const pct = hero === undefined ? 0 : requireCapturedNumber(heroAbility(hero), /-(\d+(?:\.\d+)?)% effective HP/i, "hero a1 crack");
-    factor = fxMul(factor, fxAdd(fxFromInt(1), fxFromJsonNumber(pct / 100)));
+    // A defender with 75% effective HP takes 4/3 normal damage.
+    factor = fxDiv(factor, fxFromJsonNumber(1 - pct / 100));
   }
   const shield = runtime.heroShieldHp[defender] ?? 0;
   if (shield > 0) {
@@ -281,12 +283,13 @@ export function applyHeroShield(world: SimWorld, defender: number, damage: numbe
   return damage - shield;
 }
 
-export function noteHeroStrike(world: SimWorld, attacker: number, target: number, killed: boolean): void {
+/** Returns true when the blow should knock back light infantry. */
+export function noteHeroStrike(world: SimWorld, attacker: number, target: number, killed: boolean): boolean {
   const session = getCombatPathing(world);
   const runtime = getAntiquity(world);
   const stats = session.statsForSlot(attacker);
   const unit = stats === undefined ? undefined : runtime.registry.unitsById.get(stats.id);
-  if (unit?.upgrade_line !== "hero_warrior") return;
+  if (unit?.upgrade_line !== "hero_warrior") return false;
   runtime.heroHitCount[attacker] = ((runtime.heroHitCount[attacker] ?? 0) + 1) & 0xff;
   runtime.heroFirstStrike[attacker] = 1;
   const text = heroAbility(unit);
@@ -294,7 +297,10 @@ export function noteHeroStrike(world: SimWorld, attacker: number, target: number
     const every = requireCapturedNumber(text, /every\s+(\d+)(?:rd|th|nd|st)/i, "hero a1 cadence");
     if (((runtime.heroHitCount[attacker] ?? 0) % every) === 0) {
       const seconds = requireCapturedNumber(text, /for\s+(\d+(?:\.\d+)?)s/i, "hero a1 duration");
+      runtime.heroHitCount[attacker] = 0;
+      if (killed) return false;
       runtime.armorCrackTicks[target] = antiquityTicks(fxFromJsonNumber(seconds));
+      return session.statsForSlot(target)?.armorClass === "light_bio";
     }
   }
   if (unit.id === "hero_a4") {
@@ -304,6 +310,7 @@ export function noteHeroStrike(world: SimWorld, attacker: number, target: number
     const shield = requireCapturedNumber(text, /(\d+)-HP plate shield/i, "hero a6 shield");
     runtime.heroShieldHp[attacker] = shield;
   }
+  return false;
 }
 
 function cleaveHeroA4(
@@ -460,7 +467,7 @@ function stepPriests(world: SimWorld, session: CombatPathingSession): void {
     const channel = convertChannelSeconds(unit);
     if (channel <= 0 && unit.id !== "hearth_shaman" && unit.id !== "field_chaplain") continue;
     const target = e.orderTarget[slot] ?? -1;
-    if (target < 0 || e.alive[target] !== 1) {
+    if (target < 0 || e.alive[target] !== 1 || session.targetKind[slot] === TARGET_BUILDING) {
       runtime.convertTarget[slot] = -1;
       runtime.convertTicks[slot] = 0;
       continue;

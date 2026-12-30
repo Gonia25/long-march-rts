@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { compileHearth, makeDistanceMesh } from "./hearth";
+import { compileHearth, makeDistanceMeshes } from "./hearth";
 import type { LoadedAge1Kit } from "./gltfKits";
 
 type P = [number, number, number];
@@ -113,8 +113,8 @@ export async function makeRamCart(): Promise<LoadedAge1Kit> {
   const {root,clips}=cartAssembly(texture);
   try {
     const {geo,vat}=compileHearth(root,clips,1.18);
-    const strategic=await makeDistanceMesh(geo,vat).catch(()=>geo.clone());
-    return {kit:{id:"spiked_ram_cart",rig:"cart",close:geo,combat:geo,strategic,impostorW:1.75,impostorH:1.18},vat};
+    const {combat,strategic}=await makeDistanceMeshes(geo,vat).catch(()=>({combat:geo,strategic:geo.clone()}));
+    return {kit:{id:"spiked_ram_cart",rig:"cart",close:geo,combat,strategic,impostorW:1.75,impostorH:1.18},vat};
   } finally {
     texture.dispose();
     root.traverse(obj=>{if(obj instanceof THREE.Mesh){obj.geometry.dispose();obj.material.dispose();}});

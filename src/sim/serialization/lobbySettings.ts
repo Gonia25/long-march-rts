@@ -214,3 +214,9 @@ export function defaultSkirmishLobbyConfig(registry: DataRegistry, seed = 1): Sk
 export function occupiedPlayerCount(config: SkirmishLobbyConfig): number {
   return config.slots.filter((slot) => slot.occupied && slot.kind !== "closed").length;
 }
+
+/** The simulation indexes active players densely even if the lobby has empty seats. */
+export function compactLobby(config:SkirmishLobbyConfig):SkirmishLobbyConfig {
+  const active=config.slots.filter(s=>s.occupied && s.kind!=="closed");
+  return {...config, slots:active.map((entry,slot)=>({...entry,slot}))};
+}

@@ -181,7 +181,8 @@ export function statsFromBuilding(building: BuildingDef): ContentCombatStats {
     rangeFx: guns.rangeFx,
     minRangeFx: 0,
     speedFx: 0,
-    visionFx: buildingDetectionFx(building) !== 0 ? buildingDetectionFx(building) : guns.rangeFx,
+    visionFx: building.id === "home_base" ? fxFromInt(15)
+      : Math.max(buildingDetectionFx(building), guns.rangeFx, building.age === 1 && building.category !== "wall" ? fxFromInt(7) : 0),
     armorClass: building.armor_class,
     damageClass: "ranged_arrow",
     age: building.age,
@@ -313,7 +314,25 @@ export function loadCombatPathingRules(
   };
 }
 
+// Definitions are immutable. Parse footprint, stealth and building text once per
+// catalog entry rather than once per actor per system on every simulation step.
+const statsByRegistry = new WeakMap<DataRegistry, Map<string, ContentCombatStats>>();
+
 export function lookupStats(registry: DataRegistry, contentId: string): ContentCombatStats {
+  let index = statsByRegistry.get(registry);
+  if (!index) {
+    index = new Map<string, ContentCombatStats>();
+    statsByRegistry.set(registry, index);
+  }
+  let stats = index.get(contentId);
+  if (!stats) {
+    stats = resolveStats(registry, contentId);
+    index.set(contentId, stats);
+  }
+  return stats;
+}
+
+function resolveStats(registry: DataRegistry, contentId: string): ContentCombatStats {
   const unit = registry.unitsById.get(contentId);
   if (unit !== undefined) return statsFromUnit(unit);
   const merc = registry.mercenariesById.get(contentId);

@@ -17,9 +17,13 @@ import {
   type Fixed,
 } from "../math/fixed";
 import type { SimWorld } from "../worldState";
-import { applyLocalAvoidance, clampToSpeed, tileOf } from "./avoidance";
-import { sampleFlow } from "./flowField";
+import { applyLocalAvoidance, clampToSpeed, indexUnits, tileOf } from "./avoidance";
+import { ContactPoints } from "./contact";
+import { routeStep } from "./route";
+import { buildingBox, nearestWall, perimeterPoint } from "./perimeter";
+import { EntityFlag } from "../worldState";
 import { clampWorld, fxLen, speedPerTick } from "./fxUtil";
+import { flankGoal, marchGoal } from "./formation";
 import { stepGates } from "./gates";
 import {
   ORDER_ATTACK,
@@ -28,6 +32,8 @@ import {
   ORDER_MOVE,
   ORDER_NONE,
   ORDER_PERSIST_MOVE,
+  TARGET_UNIT,
+  TARGET_BUILDING,
   STANCE_HOLD,
   STANCE_STAND_GROUND,
   getCombatPathing,
@@ -86,41 +92,73 @@ function rearOctant(angle: Fixed): { dx: number; dy: number } {
   return { dx: -1, dy: -1 };
 }
 
-function desiredGoal(session: CombatPathingSession, slot: number): { x: Fixed; y: Fixed } | undefined {
+/** On attack-move, a Hearth healer stops to tend injured escorts instead
+ * of walking past the front line. A direct move always overrides this. */
+function escortGoal(session: CombatPathingSession, id: number, reach: Fixed): { x: Fixed; y: Fixed } | undefined {
+  const { entities: e } = session.world;
+  const x = e.posX[id] ?? 0, y = e.posY[id] ?? 0;
+  let best = (reach + fxFromInt(3)) ** 2;
+  let target = -1;
+  for (let ally = 0; ally < e.count; ally++) {
+    if (ally === id || !e.alive[ally] || e.owner[id] !== e.owner[ally] || e.hp[ally] === e.hpMax[ally]) continue;
+    const d = ((e.posX[ally] ?? 0) - x) ** 2 + ((e.posY[ally] ?? 0) - y) ** 2;
+    if (d >= best) continue;
+    const armor = session.statsForSlot(ally)?.armorClass;
+    if (armor !== "light_bio" && armor !== "heavy_bio" && armor !== "cavalry" && armor !== "stealth_bio") continue;
+    best = d;
+    target = ally;
+  }
+  if (target < 0) return marchGoal(session, id);
+  if (best <= reach * reach) return;
+  return { x: e.posX[target] ?? 0, y: e.posY[target] ?? 0 };
+}
+
+function desiredGoal(session: CombatPathingSession, slot: number, contacts: ContactPoints): { x: Fixed; y: Fixed } | undefined {
   const e = session.world.entities;
   const order = e.orderType[slot] ?? ORDER_NONE;
   if (order === ORDER_HOLD || (e.stance[slot] ?? 0) === STANCE_HOLD) return undefined;
   if ((session.stunTicks[slot] ?? 0) > 0) return undefined;
 
-  if (order === ORDER_ATTACK) {
+  if (order === ORDER_ATTACK || order === ORDER_ATTACK_MOVE) {
     const target = e.orderTarget[slot] ?? -1;
     const kind = session.targetKind[slot] ?? 0;
-    if (kind === 1 && target >= 0 && e.alive[target] === 1) {
+    const x = e.posX[slot] ?? 0, y = e.posY[slot] ?? 0;
+    const stats = session.statsForSlot(slot);
+    const range = stats?.rangeFx ?? 0;
+    if (order === ORDER_ATTACK_MOVE && stats?.id === "hearth_shaman") return escortGoal(session, slot, range);
+    if (kind === TARGET_UNIT && target >= 0 && e.alive[target] === 1) {
+      const tx = e.posX[target] ?? 0, ty = e.posY[target] ?? 0;
+      const bonus = range > fxFromInt(2) &&
+        session.grid.elevationAt(tileOf(x), tileOf(y)) > session.grid.elevationAt(tileOf(tx), tileOf(ty))
+        ? session.rules.highGround.downhillRangeBonusFx : 0;
+      const d = (tx - x) ** 2 + (ty - y) ** 2;
+      if (order === ORDER_ATTACK_MOVE && range < fxFromInt(2) && d > fxFromInt(3) ** 2) {
+        const flank = flankGoal(session, slot, x, y, tx, ty);
+        if (flank) return flank;
+      }
+      if (range > 0 && d <= (range + bonus + fxFromInt(3)) ** 2 && !isStealthed(session, slot)) {
+        return contacts.approach(session, slot, target, x, y, tx, ty, range + bonus);
+      }
+      if (range > 0 && d <= (range + bonus) ** 2) return undefined;
       const rear = rearArcGoal(session, slot, target);
       if (rear !== undefined && isStealthed(session, slot)) return rear;
-      return { x: e.posX[target] ?? 0, y: e.posY[target] ?? 0 };
+      return { x: tx, y: ty };
     }
-    if (kind === 2 && target >= 0 && session.world.buildings.alive[target] === 1) {
-      const b = session.world.buildings;
-      return {
-        x: fxAdd(fxFromInt(b.tileX[target] ?? 0), fxFromInt(0)),
-        y: fxAdd(fxFromInt(b.tileY[target] ?? 0), fxFromInt(0)),
-      };
+    if (kind === TARGET_BUILDING && target >= 0 && session.world.buildings.alive[target] === 1) {
+      const def = session.buildingStats(target);
+      const box = buildingBox(session.world, target, def?.footprintW ?? 1, def?.footprintH ?? 1);
+      const wall = nearestWall(box, x, y);
+      if (range > 0 && (wall.x - x) ** 2 + (wall.y - y) ** 2 <= (range + fxFromInt(3)) ** 2) {
+        return contacts.approach(session, slot, target, x, y, wall.x, wall.y, range, box);
+      }
+      return perimeterPoint(session.world, box, x, y);
     }
+    if (order === ORDER_ATTACK_MOVE) return marchGoal(session, slot);
     return { x: session.lastTargetX[slot] ?? 0, y: session.lastTargetY[slot] ?? 0 };
   }
 
-  if (order === ORDER_ATTACK_MOVE) {
-    const target = e.orderTarget[slot] ?? -1;
-    if (target >= 0 && e.alive[target] === 1 && (session.targetKind[slot] ?? 0) === 1) {
-      return { x: e.posX[target] ?? 0, y: e.posY[target] ?? 0 };
-    }
-    return { x: e.orderX[slot] ?? 0, y: e.orderY[slot] ?? 0 };
-  }
-
-  if (order === ORDER_MOVE || order === ORDER_PERSIST_MOVE) {
-    return { x: e.orderX[slot] ?? 0, y: e.orderY[slot] ?? 0 };
-  }
+  if (order === ORDER_MOVE) return marchGoal(session, slot);
+  if (order === ORDER_PERSIST_MOVE) return marchGoal(session, slot);
 
   if (order >= 10) {
     return { x: e.orderX[slot] ?? 0, y: e.orderY[slot] ?? 0 };
@@ -151,11 +189,14 @@ function tryStep(
   const owner = session.world.entities.owner[slot] ?? 0;
   const tx = fxFloorToInt(nextX);
   const ty = fxFloorToInt(nextY);
-  if (session.grid.isWalkable(tx, ty, owner)) {
-    return { x: nextX, y: nextY };
-  }
   const curX = session.world.entities.posX[slot] ?? 0;
   const curY = session.world.entities.posY[slot] ?? 0;
+  // A separation impulse must respect the same corner rule as the flow search.
+  if (session.grid.isWalkable(tx, ty, owner) &&
+      (tx === tileOf(curX) || ty === tileOf(curY) ||
+      (session.grid.isWalkable(tx, tileOf(curY), owner) && session.grid.isWalkable(tileOf(curX), ty, owner)))) {
+    return { x: nextX, y: nextY };
+  }
   if (session.grid.isWalkable(fxFloorToInt(nextX), fxFloorToInt(curY), owner)) {
     return { x: nextX, y: curY };
   }
@@ -177,18 +218,32 @@ export function stepPathing(world: SimWorld): void {
   });
   stepGates(session);
   const e = world.entities;
-  session.movedThisTick.fill(0);
+  const nearby = indexUnits(world);
+  const contacts = new ContactPoints();
 
   for (let slot = 0; slot < e.count; slot++) {
+    const moved = session.movedThisTick[slot];
+    session.movedThisTick[slot] = 0;
     if (e.alive[slot] !== 1) continue;
     if ((session.stunTicks[slot] ?? 0) > 0) {
       session.stunTicks[slot] = (session.stunTicks[slot] ?? 0) - 1;
       continue;
     }
+    const owner = e.owner[slot] ?? 0;
+    const previousX = tileOf(e.posX[slot] ?? 0), previousY = tileOf(e.posY[slot] ?? 0);
+    // A foundation may be laid around a worker. Push that worker onto its
+    // perimeter once, rather than leaving the unit trapped inside a new wall.
+    if (world.match.occupied[session.grid.index(previousX, previousY)] &&
+        !session.grid.isWalkable(previousX, previousY, owner)) {
+      const tile = session.grid.nearestWalkable(previousX, previousY, owner);
+      nearby?.moved(slot, e.posX[slot] ?? 0, e.posY[slot] ?? 0, fxFromInt(tile.x), fxFromInt(tile.y));
+      e.posX[slot] = fxFromInt(tile.x) + 32768;
+      e.posY[slot] = fxFromInt(tile.y) + 32768;
+    }
     const stance = e.stance[slot] ?? 0;
     if (stance === STANCE_HOLD || stance === STANCE_STAND_GROUND) continue;
 
-    const goal = desiredGoal(session, slot);
+    const goal = desiredGoal(session, slot, contacts);
     if (goal === undefined) continue;
 
     const stats = session.statsForSlot(slot);
@@ -196,62 +251,67 @@ export function stepPathing(world: SimWorld): void {
 
     const px = e.posX[slot] ?? 0;
     const py = e.posY[slot] ?? 0;
-    const arriveSq = fxDistSq(px, py, goal.x, goal.y);
-    const arriveRange = stats.rangeFx > 0 ? stats.rangeFx : fxFromInt(0);
-    if ((e.orderType[slot] ?? 0) === ORDER_ATTACK && arriveSq <= BigInt(arriveRange) * BigInt(arriveRange)) {
-      continue;
-    }
-
-    const owner = e.owner[slot] ?? 0;
-    const gx = tileOf(goal.x);
-    const gy = tileOf(goal.y);
-    const field = session.flowCache.get(session.grid, gx, gy, owner);
-    const tx = tileOf(px);
-    const ty = tileOf(py);
-    const flow = sampleFlow(session.grid, field, tx, ty);
-
-    let dirX: Fixed;
-    let dirY: Fixed;
-    if (flow.dx === 0 && flow.dy === 0) {
-      dirX = fxSub(goal.x, px);
-      dirY = fxSub(goal.y, py);
-    } else {
-      dirX = fxFromInt(flow.dx);
-      dirY = fxFromInt(flow.dy);
-    }
+    if ((e.orderType[slot] ?? 0) >= 10 && px === goal.x && py === goal.y) continue;
+    const waypoint = routeStep(session, owner, px, py, goal.x, goal.y);
+    const dirX = fxSub(waypoint.x, px);
+    const dirY = fxSub(waypoint.y, py);
 
     const len = fxLen(dirX, dirY);
-    const step = speedPerTick(currentSpeed(session, slot), session.rules.ticksPerSecond);
+    let step = speedPerTick(currentSpeed(session, slot), session.rules.ticksPerSecond);
+    // Shorten the last few strides into melee. Preserve full marching
+    // speed and the longer wind-up of a charging ram.
+    if (session.targetKind[slot] === TARGET_UNIT && !stats.ramCharge && stats.rangeFx < fxFromInt(2)) {
+      step = Math.min(step, Math.max(Math.floor(step * 2 / 3), len >> 2));
+    }
     let vx = 0;
     let vy = 0;
-    if (len > 0) {
+    if (len > 0 && len <= step) {
+      vx = dirX;
+      vy = dirY;
+    } else if (len > 0) {
       vx = fxDiv(fxMul(dirX, step), len);
       vy = fxDiv(fxMul(dirY, step), len);
     }
 
-    const avoided = applyLocalAvoidance(world, slot, vx, vy);
+    const heading = moved && session.targetKind[slot] ? rearOctant(e.facing[slot] ?? 0) : undefined;
+    const avoided = applyLocalAvoidance(world, slot, vx, vy, nearby, stats.rangeFx, heading);
     const clamped = clampToSpeed(avoided.x, avoided.y, step);
     const nextX = clampWorld(fxAdd(px, clamped.x), session.grid.width);
     const nextY = clampWorld(fxAdd(py, clamped.y), session.grid.height);
-    const placed = tryStep(session, slot, nextX, nextY);
+    let placed = tryStep(session, slot, nextX, nextY);
+    if (placed.x !== nextX || placed.y !== nextY) {
+      // A neighbour's separation force can aim into a corner, then slide
+      // backwards along the wall forever. Fall back to the unobstructed
+      // component of the original path when that makes better progress.
+      const direct = tryStep(session, slot, clampWorld(px + vx, session.grid.width), clampWorld(py + vy, session.grid.height));
+      if ((direct.x - placed.x) * dirX + (direct.y - placed.y) * dirY > 0) placed = direct;
+    }
     if (placed.x !== px || placed.y !== py) {
       e.facing[slot] = fxAtan2(fxSub(placed.y, py), fxSub(placed.x, px));
+      nearby?.moved(slot, px, py, placed.x, placed.y);
       e.posX[slot] = placed.x;
       e.posY[slot] = placed.y;
       session.movedThisTick[slot] = 1;
-      if (stats.ramCharge) session.firstHitReady[slot] = 1;
+      // Following a knocked-back target during recovery is not a new charge.
+      if (stats.ramCharge && !e.cooldown[slot]) session.firstHitReady[slot] = 1;
     }
 
     const order = e.orderType[slot] ?? 0;
-    if (order === ORDER_MOVE || order === ORDER_PERSIST_MOVE) {
+    if (order === ORDER_MOVE || order === ORDER_PERSIST_MOVE ||
+        (order === ORDER_ATTACK_MOVE && (e.orderTarget[slot] ?? -1) < 0)) {
       const distSq = fxDistSq(e.posX[slot] ?? 0, e.posY[slot] ?? 0, goal.x, goal.y);
-      if (distSq <= BigInt(fxFromInt(0) + 4096) * BigInt(fxFromInt(0) + 4096) || distSq <= BigInt(step) * BigInt(step)) {
+      if (distSq <= BigInt(step) * BigInt(step) || len === 0) {
         if (order === ORDER_PERSIST_MOVE) {
           e.orderType[slot] = ORDER_HOLD;
           e.stance[slot] = 0;
           session.persistHold[slot] = 1;
+          session.targetKind[slot] = 0;
+          e.orderTarget[slot] = -1;
+          world.match.formationCell[slot] = -1;
         } else {
           e.orderType[slot] = ORDER_NONE;
+          world.match.formationCell[slot] = -1;
+          e.stateFlags[slot] = (e.stateFlags[slot] ?? 0) | EntityFlag.Idle;
         }
       }
     }

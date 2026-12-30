@@ -100,97 +100,93 @@ class MinHeap {
   }
 }
 
-export function buildFlowField(grid: NavGrid, goalX: number, goalY: number, owner: number): FlowField {
-  const n = grid.width * grid.height;
-  const integration = new Int32Array(n);
-  integration.fill(UNREACHABLE);
-  const flowX = new Int8Array(n);
-  const flowY = new Int8Array(n);
-  const goal = grid.nearestWalkable(goalX, goalY, owner);
-  const goalIdx = grid.index(goal.x, goal.y);
-  integration[goalIdx] = 0;
+/**
+ * A shared reverse search. A single worker turning a corner should not run
+ * Dijkstra over the entire map. Stop when the requesting tile is settled,
+ * then expand the same frontier for the next unit marching to this goal.
+ * Only settled costs may be sampled, so cache eviction never affects orders.
+ */
+class FlowSearch {
+  readonly field: FlowField;
+  private readonly heap = new MinHeap();
+  private readonly settled: Uint8Array;
 
-  const heap = new MinHeap();
-  heap.push(0, goalIdx);
-
-  while (heap.size > 0) {
-    const node = heap.pop();
-    if (node === undefined) break;
-    const idx = node.val;
-    const cost = node.key;
-    if (cost !== (integration[idx] ?? UNREACHABLE)) continue;
-    const tx = idx % grid.width;
-    const ty = (idx / grid.width) | 0;
-    for (const dir of DIRS) {
-      const nx = tx + dir.dx;
-      const ny = ty + dir.dy;
-      if (!grid.isWalkable(nx, ny, owner)) continue;
-      if (dir.dx !== 0 && dir.dy !== 0) {
-        if (!grid.isWalkable(tx + dir.dx, ty, owner) || !grid.isWalkable(tx, ty + dir.dy, owner)) {
-          continue;
-        }
-      }
-      const nIdx = grid.index(nx, ny);
-      const nextCost = cost + dir.cost;
-      if (nextCost < (integration[nIdx] ?? UNREACHABLE)) {
-        integration[nIdx] = nextCost;
-        heap.push(nextCost, nIdx);
-      }
-    }
+  constructor(private readonly grid: NavGrid, goalX: number, goalY: number, owner: number) {
+    const n = grid.width * grid.height;
+    const goal = grid.nearestWalkable(goalX, goalY, owner);
+    const index = grid.index(goal.x, goal.y);
+    const integration = new Int32Array(n).fill(UNREACHABLE);
+    integration[index] = 0;
+    this.settled = new Uint8Array(n);
+    this.field = {
+      goalX: goal.x, goalY: goal.y, owner, costVersion: grid.costVersion,
+      integration, flowX: new Int8Array(n), flowY: new Int8Array(n),
+    };
+    this.heap.push(0, index);
   }
 
-  for (let ty = 0; ty < grid.height; ty++) {
-    for (let tx = 0; tx < grid.width; tx++) {
-      const idx = grid.index(tx, ty);
-      const here = integration[idx] ?? UNREACHABLE;
-      if (here >= UNREACHABLE) continue;
-      let best = here;
-      let bestDx = 0;
-      let bestDy = 0;
-      let bestIdx = idx;
+  expandTo(origin = -1): FlowField {
+    const { grid, heap, field, settled } = this;
+    const { integration, flowX, flowY, owner } = field;
+    if (settled[origin]) return field;
+    while (heap.size > 0) {
+      const node = heap.pop();
+      if (!node) break;
+      const idx = node.val;
+      if (settled[idx] || node.key !== integration[idx]) continue;
+      settled[idx] = 1;
+      const tx = idx % grid.width, ty = (idx / grid.width) | 0;
       for (const dir of DIRS) {
-        const nx = tx + dir.dx;
-        const ny = ty + dir.dy;
+        const nx = tx + dir.dx, ny = ty + dir.dy;
         if (!grid.isWalkable(nx, ny, owner)) continue;
-        const nIdx = grid.index(nx, ny);
-        const nCost = integration[nIdx] ?? UNREACHABLE;
-        if (nCost < best || (nCost === best && nIdx < bestIdx && (dir.dx !== 0 || dir.dy !== 0))) {
-          best = nCost;
-          bestDx = dir.dx;
-          bestDy = dir.dy;
-          bestIdx = nIdx;
-        }
+        const next = grid.index(nx, ny);
+        if (settled[next]) continue;
+        const cost = node.key + dir.cost;
+        if (cost >= (integration[next] ?? UNREACHABLE)) continue;
+        if (dir.dx && dir.dy &&
+            (!grid.isWalkable(tx, ny, owner) || !grid.isWalkable(nx, ty, owner))) continue;
+        // Record the incoming step during relaxation. The deterministic
+        // cost/index heap resolves ties and no diagonal can cross a wall.
+        integration[next] = cost;
+        flowX[next] = -dir.dx;
+        flowY[next] = -dir.dy;
+        heap.push(cost, next);
       }
-      flowX[idx] = bestDx;
-      flowY[idx] = bestDy;
+      if (idx === origin) break;
     }
+    return field;
   }
+}
 
-  return {
-    goalX: goal.x,
-    goalY: goal.y,
-    owner,
-    costVersion: grid.costVersion,
-    integration,
-    flowX,
-    flowY,
-  };
+export function buildFlowField(grid: NavGrid, goalX: number, goalY: number, owner: number): FlowField {
+  return new FlowSearch(grid, goalX, goalY, owner).expandTo();
 }
 
 export class FlowFieldCache {
-  private readonly fields = new Map<string, FlowField>();
+  private readonly fields = new Map<number, FlowSearch>();
+  private grid?: NavGrid;
+  private version = -1;
 
-  get(grid: NavGrid, goalX: number, goalY: number, owner: number): FlowField {
-    const key = `${goalX},${goalY},${owner},${grid.costVersion}`;
-    const cached = this.fields.get(key);
-    if (cached !== undefined) return cached;
-    const built = buildFlowField(grid, goalX, goalY, owner);
-    this.fields.set(key, built);
-    if (this.fields.size > 64) {
-      const first = this.fields.keys().next().value;
-      if (first !== undefined) this.fields.delete(first);
+  get(grid: NavGrid, goalX: number, goalY: number, owner: number, origin = -1): FlowField {
+    if (grid !== this.grid || grid.costVersion !== this.version) {
+      this.clear();
+      this.grid = grid;
+      this.version = grid.costVersion;
     }
-    return built;
+    const cells = grid.width * grid.height;
+    const key = owner * cells + grid.index(goalX, goalY);
+    let search = this.fields.get(key);
+    if (!search) {
+      search = new FlowSearch(grid, goalX, goalY, owner);
+      this.fields.set(key, search);
+      // Bound the integration arrays to ~24 MiB for very large maps.
+      const limit = Math.max(4, Math.min(64, Math.floor(24 * 1024 * 1024 / (7 * cells))));
+      if (this.fields.size > limit) {
+        const first = this.fields.keys().next().value;
+        if (first !== undefined) this.fields.delete(first);
+      }
+    }
+    return search.expandTo(origin);
   }
 
   clear(): void {

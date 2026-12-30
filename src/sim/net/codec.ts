@@ -105,6 +105,8 @@ const TYPE_BY_CODE: Record<number, PlayerCommand["type"]> = {
   12: "ageUp",
   13: "rally",
   14: "stance",
+  15: "cancelLast",
+  16: "deliver",
 };
 
 const KIND_BY_CODE: Record<number, EntityKind> = {
@@ -166,6 +168,7 @@ export function encodeCommand(writer: ByteWriter, command: PlayerCommand): void 
       writer.i32(command.x);
       writer.i32(command.y);
       break;
+    case "deliver":
     case "repair":
     case "populate":
       writeEntityIds(writer, command.entityIds);
@@ -190,6 +193,10 @@ export function encodeCommand(writer: ByteWriter, command: PlayerCommand): void 
       writer.i32(command.buildingSlot);
       writer.i32(command.x);
       writer.i32(command.y);
+      break;
+    case "cancelLast":
+      writer.i32(command.buildingSlot);
+      writer.i32(command.expectedLength);
       break;
     case "stance":
       writeEntityIds(writer, command.entityIds);
@@ -225,6 +232,7 @@ export function decodeCommand(reader: ByteReader): PlayerCommand {
       const buildingId = reader.utf8();
       return { type, tick, playerId, entityIds, buildingId, x: reader.i32(), y: reader.i32() };
     }
+    case "deliver":
     case "repair":
     case "populate":
       return {
@@ -252,6 +260,8 @@ export function decodeCommand(reader: ByteReader): PlayerCommand {
         x: reader.i32(),
         y: reader.i32(),
       };
+    case "cancelLast":
+      return { type, tick, playerId, buildingSlot: reader.i32(), expectedLength: reader.i32() };
     case "stance": {
       const entityIds = readEntityIds(reader);
       const stance = STANCE_BY_CODE[reader.u8()];

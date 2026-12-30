@@ -6,6 +6,7 @@
  * Positions stay Fixed 16.16 on the wire and convert to tile floats here.
  */
 
+import { countSiteWorkers } from "../sim/world/siteDisplay";
 import { SCALE } from "../sim/math/fixed";
 import { RESOURCE_SITE_CAPACITY, SIM_WORLD_CAPACITY, type SimWorld } from "../sim/worldState";
 import { packEntityAnimWord, unpackEntityAnimWord } from "./age1/units/animState";
@@ -114,7 +115,7 @@ export function encodeDecodedSnapshot(snapshot: RenderSnapshot): ArrayBuffer {
     o += 2;
     view.setUint8(o, r.resourceIndex);
     o += 1;
-    view.setUint8(o, 0);
+    view.setUint8(o, r.siteKind ?? 0);
     o += 1;
     view.setInt32(o, r.tileX, true);
     o += 4;
@@ -122,7 +123,7 @@ export function encodeDecodedSnapshot(snapshot: RenderSnapshot): ArrayBuffer {
     o += 4;
     view.setInt32(o, r.remaining, true);
     o += 4;
-    view.setInt32(o, 0, true);
+    view.setInt32(o, r.workers ?? 0, true);
     o += 4;
   }
   for (const civ of snapshot.playerCivIndex) {
@@ -133,6 +134,7 @@ export function encodeDecodedSnapshot(snapshot: RenderSnapshot): ArrayBuffer {
 }
 
 export function encodeRenderSnapshot(world: SimWorld): ArrayBuffer {
+  const gatherers = countSiteWorkers(world);
   const entities: SnapshotEntity[] = [];
   const buildings: SnapshotBuilding[] = [];
   const resources: SnapshotResource[] = [];
@@ -172,6 +174,8 @@ export function encodeRenderSnapshot(world: SimWorld): ArrayBuffer {
     resources.push({
       slot: i,
       resourceIndex: world.resourceSites.resourceIndex[i] ?? 0,
+      siteKind: world.match.siteKind[i] ?? 0,
+      workers: gatherers[i] ?? 0,
       tileX: world.resourceSites.tileX[i] ?? 0,
       tileY: world.resourceSites.tileY[i] ?? 0,
       remaining: world.resourceSites.remaining[i] ?? 0,
@@ -254,7 +258,7 @@ export function encodeRenderSnapshot(world: SimWorld): ArrayBuffer {
     o += 2;
     view.setUint8(o, r.resourceIndex);
     o += 1;
-    view.setUint8(o, 0);
+    view.setUint8(o, r.siteKind ?? 0);
     o += 1;
     view.setInt32(o, r.tileX, true);
     o += 4;
@@ -262,7 +266,7 @@ export function encodeRenderSnapshot(world: SimWorld): ArrayBuffer {
     o += 4;
     view.setInt32(o, r.remaining, true);
     o += 4;
-    view.setInt32(o, 0, true);
+    view.setInt32(o, r.workers ?? 0, true);
     o += 4;
   }
   for (let p = 0; p < playerCount; p++) {
@@ -331,6 +335,8 @@ export function decodeRenderSnapshot(buf: ArrayBuffer): RenderSnapshot {
     resources.push({
       slot: view.getUint16(o, true),
       resourceIndex: view.getUint8(o + 2),
+      siteKind: view.getUint8(o + 3),
+      workers: view.getInt32(o + 16, true),
       tileX: view.getInt32(o + 4, true),
       tileY: view.getInt32(o + 8, true),
       remaining: view.getInt32(o + 12, true),

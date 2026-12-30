@@ -4,6 +4,7 @@
  */
 
 import { fxDiv, fxFromInt, type Fixed } from "../math/fixed";
+import { QUEUE_SLOT_CAP } from "../world/matchState";
 import { SIM_TICK_HZ } from "../world/clock";
 import { canAfford, deductCost, syncSessionQueuesToMatch, type EconomySession, type QueueItem } from "../world/session";
 
@@ -29,6 +30,14 @@ export function canResearch(
   }
   if (tech.age > (session.world.players.age[playerId] ?? 0)) return { ok: false, reason: "age too low" };
   if (session.researched[playerId]?.has(techId) === true) return { ok: false, reason: "already researched" };
+  const queue = session.queues[buildingSlot];
+  if (!queue || queue.length >= QUEUE_SLOT_CAP) return { ok: false, reason: "queue full" };
+  for (let i = 0; i < b.count; i++) {
+    if (b.alive[i] !== 1 || b.owner[i] !== playerId) continue;
+    if (session.queues[i]?.some((item) => item.kind === "tech" && item.id === techId)) {
+      return { ok: false, reason: "already researching" };
+    }
+  }
   if (!canAfford(session, playerId, tech.cost)) return { ok: false, reason: "cannot afford" };
   return { ok: true };
 }
@@ -55,6 +64,10 @@ export function beginResearch(
 function processResearchCommands(session: EconomySession): void {
   const kept = [];
   for (const command of session.world.commandQueue.commands) {
+    if (command.tick > session.world.tick) {
+      kept.push(command);
+      continue;
+    }
     if (command.type === "research") {
       beginResearch(session, command.playerId, command.buildingSlot, command.techId);
       continue;
@@ -65,7 +78,7 @@ function processResearchCommands(session: EconomySession): void {
   session.world.commandQueue.count = kept.length;
 }
 
-export function stepTech(session: EconomySession): void {
+export function stepTech(session: EconomySession, persist = true): void {
   processResearchCommands(session);
   const dt = fxDiv(fxFromInt(1), ticksPerSecondFx());
   const b = session.world.buildings;
@@ -82,7 +95,7 @@ export function stepTech(session: EconomySession): void {
     const owner = b.owner[slot] ?? 0;
     session.researched[owner]?.add(head.id);
   }
-  syncSessionQueuesToMatch(session);
+  if (persist) syncSessionQueuesToMatch(session);
 }
 
 /** Age 1–3 economy techs whose costs include Copper and Food, loaded from data. */

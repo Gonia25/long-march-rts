@@ -7,6 +7,9 @@
  * Wires Wave 1B combat/pathing, Wave 1C economy/map, and Wave 1E AI.
  */
 
+import type { SlingRelease } from "../render/types";
+import { ledgerFor, playerReport, restoreProduction, startLedger, type MatchHistory, type PlayerReport } from "./world/playerLedger";
+import { countSiteWorkers, ObservedTiles } from "./world/siteDisplay";
 import { DataRegistry, DATA_FILE_NAMES, type DataFileName } from "./data/index";
 import type { PlayerCommand } from "./types";
 import { fxFromInt } from "./math/fixed";
@@ -24,6 +27,7 @@ import {
 } from "./pathing/session";
 import { bindAIRuntime, createEmptyRuntime } from "./ai/runtime";
 import type { AIDifficulty, AIRuntime } from "./ai/types";
+import { addHearthFords } from "./world/maps/hearthFords";
 import { applyStandardStart, createEconomySession, type EconomySession } from "./world/session";
 import {
   applyLobbyMatchSetup,
@@ -31,6 +35,7 @@ import {
   bindScenarioTriggers,
   collectMatchStatistics,
   generatedFromScenario,
+  getLobbyMatch,
   importScenarioJson,
   loadWorldBinary,
   lobbyConfigFromSetup,
@@ -42,6 +47,7 @@ import {
   statsScreenPayload,
   type SkirmishLobbyConfig,
 } from "./serialization/index";
+import { compactLobby } from "./serialization/lobbySettings";
 import { parseFootprint } from "./world/dataAccess";
 import { Terrain, terrainAt } from "./world/tileMap";
 import { stepMatch } from "./step";
@@ -96,6 +102,7 @@ export interface HudPayload {
   playerCount: number;
   winner: number;
   idleCivilians: number;
+  report?: PlayerReport;
 }
 
 export interface SnapshotPacket {
@@ -122,6 +129,7 @@ export interface DawnRuntime {
   placeTileX: number;
   placeTileY: number;
   pendingEvents: number[];
+  slingReleases:SlingRelease[];
   lastHp: Int32Array;
   lastAge: Int32Array;
   blockedBuildings: Uint8Array;
@@ -152,6 +160,10 @@ interface WorkerInbound {
   stance?: { playerId: number; stance: string };
   scenarioJson?: string;
   save?: ArrayBuffer;
+  history?: MatchHistory;
+  recovery?: boolean;
+  practice?: boolean;
+  waitForDisplay?: boolean;
 }
 
 export interface MatchSetupOptions {
@@ -232,14 +244,18 @@ function syncCombatContent(runtime: DawnRuntime): void {
   const { world, registry, session } = runtime;
   for (let i = 0; i < world.entities.count; i++) {
     if (world.entities.alive[i] !== 1) continue;
-    if ((session.entityContentId[i] ?? "").length > 0) continue;
     const id = contentIdForUnit(registry, world.entities.typeIndex[i] ?? 0);
+    if (session.entityContentId[i] === id) continue;
     session.entityContentId[i] = id;
     const stats = session.statsForSlot(i);
     if (stats?.ramCharge === true) session.firstHitReady[i] = 1;
   }
   for (let i = 0; i < world.buildings.count; i++) {
-    if (world.buildings.alive[i] !== 1) continue;
+    if (world.buildings.alive[i] !== 1) {
+      runtime.blockedBuildings[i] = 0;
+      session.buildingContentId[i] = "";
+      continue;
+    }
     const id = contentIdForBuilding(registry, world.buildings.typeIndex[i] ?? 0);
     session.buildingContentId[i] = id;
     if ((runtime.blockedBuildings[i] ?? 0) === 1) continue;
@@ -284,7 +300,7 @@ export function createDawnRuntime(
   playerCount = 2,
   setup: Partial<MatchSetupOptions> = {},
 ): DawnRuntime {
-  const lobby = setup.lobby !== undefined ? lobbyConfigFromSetup(registry, setup.lobby) : undefined;
+  const lobby = setup.lobby !== undefined ? compactLobby(lobbyConfigFromSetup(registry, setup.lobby)) : undefined;
   const popCap = setup.popCap ?? lobby?.populationCap ?? registry.modes.population_per_player_default;
   const resolvedPlayers = lobby !== undefined ? playerCountFromLobby(lobby) : (setup.playerCount ?? playerCount);
   const scenario =
@@ -304,6 +320,7 @@ export function createDawnRuntime(
   if (economy.generated !== undefined) {
     applyStandardStart(economy, economy.generated);
     if (lobby !== undefined) applyLobbyMatchSetup(economy, lobby);
+    if(lobby?.endAge===1 && !scenario) addHearthFords(economy.map,economy.generated);
     if (setup.scenarioJson !== undefined) {
       if (lobby === undefined) applyLobbyMatchSetup(economy, lobbyConfigFromSetup(registry, { seed }));
       bindScenarioTriggers(economy.world, importScenarioJson(setup.scenarioJson).triggers);
@@ -336,12 +353,20 @@ export function createDawnRuntime(
     placeTileX: (start?.tileX ?? 8) + 6,
     placeTileY: (start?.tileY ?? 8) + 6,
     pendingEvents: [],
+    slingReleases:[],
     lastHp: new Int32Array(world.entities.capacity),
     lastAge: new Int32Array(world.players.capacity),
     blockedBuildings: new Uint8Array(world.buildings.capacity),
     difficulty: setup.difficulty ?? "normal",
     timeline: [],
   };
+  // Combat runs before the simulation increments its clock. Publish the
+  // completed tick of release and arrival alongside the corresponding packet.
+  session.onSlingRelease=(from,target,building,due)=>{
+    runtime.slingReleases.push({from,target,building,tick:world.tick+1,due:due+1});
+  };
+  startLedger(economy);
+  session.onLoss=(owner,building)=>ledgerFor(economy).losses(owner,building);
   blockWaterTiles(runtime);
   choosePlaceTile(runtime);
   syncCombatContent(runtime);
@@ -377,7 +402,7 @@ function collectCombatAudio(runtime: DawnRuntime): void {
   if (damaged) runtime.pendingEvents.push(AudioEventCode.AlertPing);
   for (let p = 0; p < world.players.count; p++) {
     const age = world.players.age[p] ?? 1;
-    if (age > (runtime.lastAge[p] ?? 1)) {
+    if (p === 0 && age > (runtime.lastAge[p] ?? 1)) {
       runtime.pendingEvents.push(AudioEventCode.AgeUpChime);
     }
     runtime.lastAge[p] = age;
@@ -423,10 +448,14 @@ export function stepDawnRuntime(
   difficulty: AIDifficulty | string = "normal",
 ): void {
   runtime.pendingEvents = [];
+  runtime.slingReleases=[];
   syncCombatContent(runtime);
   syncAiAdapters(runtime);
   stepMatch(runtime.economy, { aiMode, difficulty });
-  if (runtime.world.tick % SIM_TICK_HZ === 0) runtime.timeline.push(sampleTimelinePoint(runtime.world));
+  if (runtime.world.tick % SIM_TICK_HZ === 0) {
+    runtime.timeline.push(sampleTimelinePoint(runtime.world));
+    ledgerFor(runtime.economy).sample(runtime.world.players.pop);
+  }
   syncCombatContent(runtime);
   syncAiAdapters(runtime);
   collectCombatAudio(runtime);
@@ -440,7 +469,7 @@ function hudPayload(runtime: DawnRuntime): HudPayload {
     const key = RESOURCE_KEYS[r];
     if (key === undefined) continue;
     stocks[key] = getPlayerStock(world, 0, r);
-    incomePerMin[key] = 0;
+    incomePerMin[key] = ledgerFor(runtime.economy).income(world.tick, r);
   }
   return {
     tick: world.tick,
@@ -452,6 +481,7 @@ function hudPayload(runtime: DawnRuntime): HudPayload {
     playerCount: world.players.count,
     winner: world.match.winner,
     idleCivilians: countIdleCivilians(runtime),
+    report: playerReport(runtime.economy),
   };
 }
 
@@ -475,7 +505,7 @@ function packPresentationTrailer(world: SimWorld, slot: number): number {
   const workResRaw = carryResRaw >= 0 ? carryResRaw : lastResRaw;
   const carryResource = workResRaw < 0 ? 255 : Math.min(254, workResRaw);
   const carryAmount = Math.max(0, Math.min(255, world.match.carryAmount[slot] ?? 0));
-  let animBits = 0;
+  let animBits = ((world.entities.stance[slot]??0)&3)<<3;
   if ((world.match.movedThisTick[slot] ?? 0) !== 0) animBits |= 1;
   if ((world.entities.cooldown[slot] ?? 0) > 0) animBits |= 2;
   const hp = world.entities.hp[slot] ?? 0;
@@ -571,12 +601,13 @@ export function encodeLmr1Snapshot(world: SimWorld): ArrayBuffer {
     view.setInt32(o, 0, true);
     o += 4;
   }
+  const gatherers = countSiteWorkers(world);
   for (const i of resources) {
     view.setUint16(o, i, true);
     o += 2;
     view.setUint8(o, world.resourceSites.resourceIndex[i] ?? 0);
     o += 1;
-    view.setUint8(o, 0);
+    view.setUint8(o, world.match.siteKind[i] ?? 0);
     o += 1;
     view.setInt32(o, world.resourceSites.tileX[i] ?? 0, true);
     o += 4;
@@ -584,7 +615,7 @@ export function encodeLmr1Snapshot(world: SimWorld): ArrayBuffer {
     o += 4;
     view.setInt32(o, world.resourceSites.remaining[i] ?? 0, true);
     o += 4;
-    view.setInt32(o, 0, true);
+    view.setInt32(o, gatherers[i] ?? 0, true);
     o += 4;
   }
   for (let p = 0; p < playerCount; p++) {
@@ -594,15 +625,16 @@ export function encodeLmr1Snapshot(world: SimWorld): ArrayBuffer {
   return buffer;
 }
 
-let cachedHashTick = -1;
-let cachedHash = 0n;
+const hashes = new WeakMap<DawnRuntime, {tick:number;hash:bigint}>();
 
 export function serializeSnapshot(runtime: DawnRuntime): SnapshotPacket {
-  if (runtime.world.tick !== cachedHashTick && runtime.world.tick % 20 === 0) {
-    cachedHash = computeSimStateHash64(runtime.world);
-    cachedHashTick = runtime.world.tick;
+  let cached = hashes.get(runtime);
+  const tick = runtime.world.tick;
+  if (!cached || (tick !== cached.tick && tick % SIM_TICK_HZ === 0)) {
+    cached = {tick, hash: computeSimStateHash64(runtime.world)};
+    hashes.set(runtime,cached);
   }
-  const hash = cachedHash;
+  const {hash} = cached;
   const hashLo = Number(hash & 0xffffffffn);
   const hashHi = Number((hash >> 32n) & 0xffffffffn);
   return {
@@ -647,6 +679,78 @@ async function loadRegistryFromNetwork(baseUrl: string): Promise<DataRegistry> {
   });
 }
 
+export function saveHistory(runtime: DawnRuntime, observed?: ObservedTiles): MatchHistory {
+  const lobby=getLobbyMatch(runtime.world);
+  return {
+    ...(lobby ? {rules:{
+      holdTicks:Array.from(lobby.holdTicks),
+      stances:lobby.config.slots.map(slot=>slot.stance),
+      firedTriggers:[...lobby.firedTriggers],
+    }}:{}),
+    timeline: runtime.timeline.slice(),
+    totals:ledgerFor(runtime.economy).players.map(row=>({...row,delivered:row.delivered.slice()})),
+    deliveries: ledgerFor(runtime.economy).recent(runtime.world.tick),
+    ...observed?.snapshot(),
+  };
+}
+
+/** Load into a freshly initialized session using the saved map and lobby settings.
+ * Rebuild derived indices before any input, sound or AI observes the restored tick. */
+export function restoreDawnGame(runtime: DawnRuntime, save: ArrayBuffer, history?: MatchHistory): void {
+  const {world,session}=runtime;
+  const header = new DataView(save);
+  if (save.byteLength < 48 || header.getInt32(32, true)!==runtime.mapWidth ||
+    header.getInt32(36, true)!==runtime.mapHeight || header.getInt32(28,true)!==world.players.count) {
+    throw new Error("Save and map dimensions differ.");
+  }
+  loadWorldBinary(save,world);
+  restoreProduction(runtime.economy);
+  session.grid.manualBlocked.fill(0);
+  session.grid.gates.length=0;
+  session.grid.gateOwner.fill(-1);
+  session.grid.syncFromTileMap(runtime.economy.map);
+  runtime.blockedBuildings.fill(0);
+  session.entityContentId.fill("");
+  session.buildingContentId.fill("");
+  // Do not re-arm an already discharged ram on restore.
+  for(let i=0;i<world.entities.count;i++) {
+    if (world.entities.alive[i]) session.entityContentId[i]=contentIdForUnit(runtime.registry,world.entities.typeIndex[i]??0);
+  }
+  runtime.lastHp.set(world.entities.hp);
+  runtime.lastAge.set(world.players.age);
+  runtime.timeline.length=0;
+  runtime.pendingEvents.length=0;
+  hashes.delete(runtime);
+  const log=startLedger(runtime.economy);
+  if (history) {
+    for (const point of history.timeline) runtime.timeline.push(point);
+    const lobby=getLobbyMatch(world);
+    if(lobby && history.rules){
+      const rules=history.rules;
+      lobby.holdTicks.set(rules.holdTicks.slice(0,lobby.holdTicks.length));
+      lobby.firedTriggers=new Set(rules.firedTriggers);
+      lobby.config.slots.forEach((slot,index)=>{slot.stance=rules.stances[index]??slot.stance;});
+    }
+    history.totals?.slice(0,world.players.count).forEach((row,index)=>{
+      log.players[index]={...row,delivered:row.delivered.slice()};
+    });
+    for(const entry of history.deliveries) {
+      if (entry.tick<=world.tick && entry.tick>world.tick-60*SIM_TICK_HZ) {
+        log.record(entry.tick,entry.index,entry.amount,entry.building);
+      }
+    }
+  }
+  syncCombatContent(runtime);
+  syncAiAdapters(runtime);
+  choosePlaceTile(runtime);
+}
+
+/** Offline play ends for the local player as soon as their own side falls.
+ * A multi-opponent simulation may have no global victor for many more ticks. */
+export function localMatchEnded(world:SimWorld):boolean {
+  return world.match.winner>=0 || world.players.defeated[0]===1;
+}
+
 function runningAsSimWorker(): boolean {
   const nodeVersion = (globalThis as { process?: { versions?: { node?: string } } }).process?.versions?.node;
   return typeof window === "undefined" && nodeVersion === undefined;
@@ -655,16 +759,38 @@ function runningAsSimWorker(): boolean {
 function startWorkerLoop(): void {
   let runtime: DawnRuntime | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
+  let observed: ObservedTiles | undefined;
+  let paused = false;
+  let finished = false;
+  let practice = false;
+  let tickInterval: number = SIM_TICK_MS;
   const scope = globalThis as unknown as {
     onmessage: ((event: MessageEvent<WorkerInbound>) => void) | null;
     postMessage: (message: unknown, transfer?: Transferable[]) => void;
   };
 
+  const finalReport = (game:DawnRuntime, resigned=false) => {
+    const log=ledgerFor(game.economy);
+    log.sample(game.world.players.pop);
+    const report = statsScreenPayload(collectMatchStatistics(game.world,game.registry,
+      [...game.timeline,sampleTimelinePoint(game.world)],log.players,resigned),0);
+    const mode = getLobbyMatch(game.world)?.config.gameModeId;
+    if (resigned) return {...report, conclusion:"You surrendered"};
+    const survivors=game.world.players.defeated.subarray(0,game.world.players.count);
+    if(game.world.match.winner<0 && survivors.every(flag=>flag===1)) {
+      return {...report,outcome:"draw" as const,title:"Draw",conclusion:mode==="sovereign_hero"?"All sovereigns fell":"No forces remain"};
+    }
+    if (mode === "sovereign_hero") return {
+      ...report, conclusion:report.outcome==="victory" ? "The enemy sovereign fell" : "Your sovereign fell",
+    };
+    return report;
+  };
   const postSnapshot = (): void => {
-    if (runtime === undefined) return;
+    if (runtime === undefined || paused || finished) return;
     try {
-      stepDawnRuntime(runtime, "opponent", runtime.difficulty);
+      stepDawnRuntime(runtime, practice?"none":"opponent", runtime.difficulty);
       const packet = serializeSnapshot(runtime);
+      finished = localMatchEnded(runtime.world);
       const events = packet.events.buffer.slice(
         packet.events.byteOffset,
         packet.events.byteOffset + packet.events.byteLength,
@@ -674,13 +800,16 @@ function startWorkerLoop(): void {
         {
           type: "snapshot",
           tick: packet.tick,
+          tickInterval,
           hashLo: packet.hashLo,
           hashHi: packet.hashHi,
           snapshot: packet.snapshot,
           events,
           fog,
           hud: packet.hud,
-          stats: statsScreenPayload(collectMatchStatistics(runtime.world, runtime.registry, runtime.timeline), 0),
+          slingReleases: runtime.slingReleases,
+          tileChanges: packet.tick%4===0 ? observed?.changes(runtime.world.match,new Uint8Array(fog)) : undefined,
+          stats: finished ? finalReport(runtime) : undefined,
         },
         [packet.snapshot, events, fog],
       );
@@ -694,6 +823,11 @@ function startWorkerLoop(): void {
 
   scope.onmessage = (event: MessageEvent<WorkerInbound>) => {
     const message = event.data;
+    if (message.type === "pause" || message.type === "resume") {
+      paused = message.type === "pause";
+      scope.postMessage({type: "clock", paused, tick: runtime?.world.tick});
+      return;
+    }
     if (message.type === "init") {
       const baseUrl = message.baseUrl ?? "/";
       const seed = message.seed ?? 1;
@@ -709,8 +843,18 @@ function startWorkerLoop(): void {
             ...(message.lobby !== undefined ? { lobby: message.lobby } : {}),
             ...(message.scenarioJson !== undefined ? { scenarioJson: message.scenarioJson } : {}),
           });
-          const tiles = runtime.world.match.tiles;
-          const occupied = runtime.world.match.occupied;
+          // On resume keep the terrain as the local player last saw it. The next
+          // visibility update will refresh nearby tiles without disclosing enemy work.
+          const h=message.history;
+          const n=runtime.mapWidth*runtime.mapHeight;
+          observed=new ObservedTiles(h?.tiles?.length===n && h.occupied?.length===n
+            ? {tiles:h.tiles,occupied:h.occupied} : runtime.world.match);
+          if (message.save instanceof ArrayBuffer) {
+            restoreDawnGame(runtime, message.save, h);
+          }
+          practice=message.practice===true;
+          finished = false;
+          const {tiles,occupied}=observed.snapshot();
           const elevation = runtime.world.match.elevation;
           scope.postMessage({
             type: "ready",
@@ -733,6 +877,12 @@ function startWorkerLoop(): void {
             runtime !== undefined && message.lobby !== undefined
               ? lobbyTickIntervalMs(lobbyConfigFromSetup(registry, message.lobby), SIM_TICK_MS)
               : SIM_TICK_MS;
+          tickInterval=tickMs;
+          // A slow first WebGL frame must not cost the human a head start.
+          if(message.waitForDisplay) {
+            postSnapshot();
+            paused=true;
+          }
           timer = setInterval(postSnapshot, tickMs);
         })
         .catch((error: unknown) => {
@@ -743,6 +893,12 @@ function startWorkerLoop(): void {
         });
       return;
     }
+    if (message.type==="surrender" && runtime && !finished) {
+      finished=true;
+      scope.postMessage({type:"resigned",stats:finalReport(runtime,true)});
+      return;
+    }
+    if ((paused || finished) && message.type !== "save" && message.type !== "load") return;
     if (message.type === "commands" && runtime !== undefined && message.commands !== undefined) {
       for (const command of message.commands) enqueueCommand(runtime.world, command);
     }
@@ -750,23 +906,27 @@ function startWorkerLoop(): void {
       spawnDebugArmy(runtime, message.count ?? 40, message.unitId ?? "clubman");
     }
     if (message.type === "tribute" && runtime !== undefined && message.tribute !== undefined) {
-      applyTribute(
+      const ok=applyTribute(
         runtime.world,
         message.tribute.fromPlayer,
         message.tribute.toPlayer,
         message.tribute.resourceIndex,
         message.tribute.amount,
       );
+      scope.postMessage({type:"tributeResult",ok});
     }
     if (message.type === "stance" && runtime !== undefined && message.stance !== undefined) {
-      setPlayerStance(runtime.world, message.stance.playerId, message.stance.stance);
+      const {playerId,stance}=message.stance;
+      const ok=setPlayerStance(runtime.world, playerId, stance);
+      scope.postMessage({type:"stanceResult",playerId,stance,ok});
     }
     if (message.type === "save" && runtime !== undefined) {
       const buffer = saveWorldBinary(runtime.world);
-      scope.postMessage({ type: "saved", save: buffer }, [buffer]);
+      scope.postMessage({ type: "saved", recovery:message.recovery===true, save: buffer, tick: runtime.world.tick, history:saveHistory(runtime,observed) }, [buffer]);
     }
     if (message.type === "load" && runtime !== undefined && message.save instanceof ArrayBuffer) {
-      loadWorldBinary(message.save, runtime.world);
+      restoreDawnGame(runtime, message.save);
+      finished = false;
     }
   };
 }

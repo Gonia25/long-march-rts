@@ -5,6 +5,7 @@
 
 import type { DataRegistry } from "../../data/registry";
 import type { MapSizeDef, MapTypeDef } from "../../data/schema";
+import { establishOpenings } from "./openings";
 import { DeterministicRng } from "../../math/rng";
 import { foragePatchRange, parseFootprint, resourceIndexOf } from "../dataAccess";
 import {
@@ -324,38 +325,6 @@ export function placeForage(canvas: MapCanvas, registry: DataRegistry, count: nu
   }
 }
 
-export function placeWoodClusters(canvas: MapCanvas, registry: DataRegistry): void {
-  const wood = resourceDef(registry, "wood");
-  const woodPerTree = wood.site_capacity;
-  for (let y = 0; y < canvas.height; y++) {
-    for (let x = 0; x < canvas.width; x++) {
-      if (terrainAt(canvas.map, x, y) !== Terrain.Forest) continue;
-      canvas.woodRemaining[tileIndex(canvas.map, x, y)] = woodPerTree;
-    }
-  }
-  const cluster = 4;
-  for (let cy = 0; cy < canvas.height; cy += cluster) {
-    for (let cx = 0; cx < canvas.width; cx += cluster) {
-      let remaining = 0;
-      let siteX = -1;
-      let siteY = -1;
-      for (let y = cy; y < Math.min(canvas.height, cy + cluster); y++) {
-        for (let x = cx; x < Math.min(canvas.width, cx + cluster); x++) {
-          const amount = canvas.woodRemaining[tileIndex(canvas.map, x, y)] ?? 0;
-          if (amount <= 0) continue;
-          remaining += amount;
-          if (siteX < 0 && (canvas.map.occupied[tileIndex(canvas.map, x, y)] ?? 0) === 0) {
-            siteX = x;
-            siteY = y;
-          }
-        }
-      }
-      if (remaining <= 0 || siteX < 0) continue;
-      addSite(canvas, registry, "wood", siteX, siteY, remaining, "wood");
-    }
-  }
-}
-
 export function isLandStart(canvas: MapCanvas, x: number, y: number, footprint: { w: number; h: number }): boolean {
   for (let dy = 0; dy < footprint.h; dy++) {
     for (let dx = 0; dx < footprint.w; dx++) {
@@ -434,11 +403,10 @@ export function finishResources(canvas: MapCanvas, registry: DataRegistry): void
   placeInlandResource(canvas, registry, "gold", "gold", perPlayer * 2, true);
   placeInlandResource(canvas, registry, "copper", "copper", perPlayer * 2, true);
   placeForage(canvas, registry, perPlayer * 3);
-  placeWoodClusters(canvas, registry);
 }
 
-export function toGeneratedMap(canvas: MapCanvas): GeneratedMap {
-  return {
+export function toGeneratedMap(canvas: MapCanvas, registry: DataRegistry): GeneratedMap {
+  return establishOpenings({
     seed: canvas.seed,
     sizeId: canvas.size.id,
     typeId: canvas.mapType.id,
@@ -450,7 +418,7 @@ export function toGeneratedMap(canvas: MapCanvas): GeneratedMap {
     aquiferNodes: canvas.aquiferNodes,
     starts: canvas.starts,
     fordTiles: canvas.fordTiles,
-  };
+  }, registry);
 }
 
 export function hashGeneratedMap(generated: GeneratedMap): string {

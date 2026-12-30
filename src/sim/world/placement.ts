@@ -2,6 +2,7 @@
  * Building placement, Multi-build queues, and tap-and-drag wall traces.
  */
 
+import { refreshHutBlockers } from "./hutBlockers";
 import { fxFromInt } from "../math/fixed";
 import { spawnBuilding, spawnResourceSite } from "../worldState";
 import {
@@ -18,6 +19,7 @@ import {
   type EconomySession,
 } from "./session";
 import {
+  HUT_BLOCKER,
   Terrain,
   inBounds,
   isLandTerrain,
@@ -124,7 +126,7 @@ export function validateBuildingPlacement(
   if (!footprintFitsLand(session, tileX, tileY, fp.w, fp.h, shore)) {
     return { ok: false, reason: "invalid terrain" };
   }
-  if (rectOccupied(session.map, tileX, tileY, fp.w, fp.h)) {
+  if (rectOccupied(session.map, tileX, tileY, fp.w, fp.h, HUT_BLOCKER)) {
     return { ok: false, reason: "occupied" };
   }
   if (findBuildingAt(session, tileX, tileY) >= 0) {
@@ -171,6 +173,7 @@ export function placeBuildingFoundation(
   session.buildingComplete[slot] = 0;
   const fp = parseFootprint(def.footprint);
   markOccupiedRect(session.map, tileX, tileY, fp.w, fp.h, 1);
+  refreshHutBlockers(session.world, session.registry);
 
   if (buildingId === "farm_plot") {
     const silo = nearestCompletedSilo(session, playerId, tileX, tileY);

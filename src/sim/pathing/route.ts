@@ -1,0 +1,65 @@
+import { fxFromInt, type Fixed } from "../math/fixed";
+import { tileCenter, tileOf } from "./avoidance";
+import { sampleFlow } from "./flowField";
+import type { NavGrid } from "./navgrid";
+import type { CombatPathingSession } from "./session";
+
+/** Fixed-point grid traversal. Check both edges at an exact corner. */
+export function clearRoute(
+  grid: NavGrid, owner: number, x: Fixed, y: Fixed, gx: Fixed, gy: Fixed,
+): boolean {
+  const endX = tileOf(gx), endY = tileOf(gy);
+  let tx = tileOf(x), ty = tileOf(y);
+  const sx = gx > x ? 1 : -1, sy = gy > y ? 1 : -1;
+  const dx = Math.abs(gx - x), dy = Math.abs(gy - y);
+  let xCross = Math.abs(fxFromInt(tx + (sx > 0 ? 1 : 0)) - x) * dy;
+  let yCross = Math.abs(fxFromInt(ty + (sy > 0 ? 1 : 0)) - y) * dx;
+  while (tx !== endX || ty !== endY) {
+    const moveX = tx !== endX && (ty === endY || xCross <= yCross);
+    const moveY = ty !== endY && (tx === endX || yCross <= xCross);
+    if (moveX && moveY && (!grid.isWalkable(tx + sx, ty, owner) || !grid.isWalkable(tx, ty + sy, owner))) return false;
+    if (moveX) {
+      tx += sx;
+      xCross += fxFromInt(1) * dy;
+    }
+    if (moveY) {
+      ty += sy;
+      yCross += fxFromInt(1) * dx;
+    }
+    if (!grid.isWalkable(tx, ty, owner)) return false;
+  }
+  return true;
+}
+
+/** Skip the full flow-field calculation when there is a direct route.
+ * For longer paths aim at the furthest reachable waypoint in the next few
+ * cells. This removes most of the visible zig-zagging on diagonal marches. */
+export function routeStep(
+  session: CombatPathingSession, owner: number, px: Fixed, py: Fixed, x: Fixed, y: Fixed,
+): { x: Fixed; y: Fixed } {
+  const grid = session.grid;
+  let gx = tileOf(x), gy = tileOf(y);
+  const tx = tileOf(px), ty = tileOf(py);
+  if (!grid.isWalkable(gx, gy, owner)) {
+    const near = grid.nearestWalkable(gx, gy, owner);
+    gx = near.x;
+    gy = near.y;
+    x = tileCenter(gx);
+    y = tileCenter(gy);
+  }
+  if (clearRoute(grid, owner, px, py, x, y)) return { x, y };
+  const flow = session.flowCache.get(grid, gx, gy, owner, grid.index(tx, ty));
+  let wx = tx, wy = ty;
+  let goalX = tileCenter(tx), goalY = tileCenter(ty);
+  for (let i = 0; i < 5; i++) {
+    const step = sampleFlow(grid, flow, wx, wy);
+    if (!step.dx && !step.dy) break;
+    wx += step.dx;
+    wy += step.dy;
+    const nextX = tileCenter(wx), nextY = tileCenter(wy);
+    if (!clearRoute(grid, owner, px, py, nextX, nextY)) break;
+    goalX = nextX;
+    goalY = nextY;
+  }
+  return { x: goalX, y: goalY };
+}

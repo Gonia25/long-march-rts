@@ -9,7 +9,7 @@ import { SPLAT_SCALE } from "./splatMap";
 import type { Age1EnvironmentLayout, BuildingStamp, ScatterInstance, SplatMaps } from "./types";
 
 export function bakeGroundContact(
-  maps: SplatMaps, buildings: readonly BuildingStamp[], layout: Age1EnvironmentLayout,
+  maps: Pick<SplatMaps,"splat1"|"width"|"height">, buildings: readonly BuildingStamp[], layout: Age1EnvironmentLayout,
   props?: Age1PropLayout,
 ): void {
   // Overlapping canopy shadows should not multiply to pitch black. Take the

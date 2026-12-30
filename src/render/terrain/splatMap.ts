@@ -56,7 +56,7 @@ function waterMask(terrain: number): number {
   return 0;
 }
 
-function sampleWaterField(map: TerrainMapView, fx: number, fy: number): number {
+export function sampleWaterField(map: TerrainMapView, fx: number, fy: number): number {
   const x0 = Math.floor(fx);
   const y0 = Math.floor(fy);
   const tx = fx - x0;

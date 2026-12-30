@@ -5,15 +5,8 @@ import { MeshoptSimplifier } from "meshoptimizer/simplifier";
 
 const smooth = THREE.MathUtils.smoothstep;
 
-/** Compensate for the original unit material's contrast curve so that
- * chestnut and grey fur retain their colour in shade. */
 function dye(hex: number): THREE.Color {
-  const c = new THREE.Color(hex);
-  return c.setRGB(
-    Math.pow(c.r + .037, .76),
-    Math.pow(c.g + .042, .76),
-    Math.pow(c.b + .049, .76),
-  );
+  return new THREE.Color(hex);
 }
 
 function coat(species: string, part: string, x: number, y: number, z: number) {
@@ -28,13 +21,14 @@ function coat(species: string, part: string, x: number, y: number, z: number) {
     if (part === "eye_lighter") return dye(0x673d1e);
     if (part === "main_dark") return dye(0x77482a);
     if (part === "main_light") return dye(0xe4c898).multiplyScalar(hair);
-    const c = dye(0x995628);
+    const c = dye(0x845126);
     // Fawn flanks, a darker back and a buff rump. The markings follow
     // bind-pose vertices and move with their original skin weights.
     const back = (1 - smooth(side, .05, .57)) * smooth(y, .57, .72);
-    c.lerp(dye(0x613720), back * .72);
-    c.lerp(dye(0xe2bb80), (1 - smooth(z, .045, .141)) * smooth(y, .36, .57));
-    c.lerp(dye(0x5c3524), 1 - smooth(y, .12, .39));
+    c.lerp(dye(0x432d20), back * .91);
+    c.lerp(dye(0xedd7b1), (1 - smooth(z, .05, .159)) * smooth(y, .36, .57));
+    c.lerp(dye(0xd7b685), (1 - smooth(y, .41, .47)) * smooth(y, .3, .39) * smooth(z, .2, .37));
+    c.lerp(dye(0x39211a), 1 - smooth(y, .18, .39));
     const flank = smooth(side, .42, .84) * smooth(y, .43, .6) * (1 - smooth(z, .57, .72));
     c.lerp(dye(0xf6d29a), flank * smooth(variation, .79, .98) * .79);
     return c.multiplyScalar(hair);
@@ -58,8 +52,9 @@ function coat(species: string, part: string, x: number, y: number, z: number) {
   return c.multiplyScalar(.79 + .42 * variation);
 }
 
-/** Keep the boar eyes, nostrils and tusks attached to the animated head. */
-function boarFeatures(root: THREE.Object3D) {
+/** Features are placed in the source model's bind coordinates and attached
+ * to the animated skull before baking the same instanced texture. */
+function headFeatures(root: THREE.Object3D, species: "deer" | "boar") {
   const head = root.getObjectByName("Head");
   if (!head) return;
   const add = (g: THREE.BufferGeometry, tint: number) => {
@@ -71,6 +66,33 @@ function boarFeatures(root: THREE.Object3D) {
     g.setAttribute("teamMask", new THREE.BufferAttribute(new Float32Array(count), 1));
     head.attach(new THREE.Mesh(g));
   };
+  if (species === "deer") {
+    const up = new THREE.Vector3(0, 1, 0);
+    for (const sign of [-1, 1]) {
+      const beam = (x: number, y: number, z: number) => new THREE.Vector3(-.06 + sign * x, y, z);
+      const twig = (a: THREE.Vector3, b: THREE.Vector3, r: number, tip: number, tint: number) => {
+        const axis = b.clone().sub(a);
+        const length = axis.length();
+        const piece = new THREE.CylinderGeometry(tip, r, length + .014, 5, 1, true);
+        piece.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, axis.normalize()));
+        piece.translate((a.x + b.x) * .5, (a.y + b.y) * .5, (a.z + b.z) * .5);
+        add(piece, tint);
+      };
+      // Short paired beams taper to two lighter tines. Both silhouette
+      // and the glint on the tips remain legible at normal match scale.
+      const base = beam(.138, 4.015, 1.92);
+      const fork = beam(.253, 4.424, 1.877);
+      const bend = beam(.47, 4.636, 1.674);
+      const crown = beam(.575, 4.846, 1.585);
+      twig(base, fork, .076, .067, 0x624125);
+      twig(fork, bend, .07, .054, 0x986941);
+      twig(bend, crown, .055, .043, 0x9d764d);
+      twig(crown, beam(.57, 5.185, 1.56), .046, .004, 0xe4c89d);
+      twig(fork, beam(.22, 4.71, 2.04), .041, .004, 0xc49961);
+      twig(bend, beam(.455, 5.018, 1.86), .042, .004, 0xcda873);
+    }
+    return;
+  }
   for (const sign of [-1, 1]) {
     const eye = new THREE.IcosahedronGeometry(.15, 0);
     eye.scale(.75, .83, 1.15).translate(.739 * sign, 2.98, 3.64);
@@ -135,18 +157,11 @@ export async function dressFauna(root: THREE.Object3D, meshes: THREE.Mesh[], spe
     g.setIndex(new THREE.BufferAttribute(result,1));
     g.deleteAttribute("normal");
     g.computeVertexNormals();
-    // Soften the blue edge of the shared player rim on neutral animals.
-    const sky = new THREE.Vector3(0,1,0).transformDirection(mesh.matrixWorld.clone().invert());
-    const normals = g.getAttribute("normal");
-    for (const i of new Set(result)) {
-      point.fromBufferAttribute(normals,i).addScaledVector(sky,.24).normalize();
-      normals.setXYZ(i,point.x,point.y,point.z);
-    }
     if (mesh instanceof THREE.SkinnedMesh && (part === "main" || part === "material.003")) {
       furTips(mesh,species,bounds);
     }
   }
-  if (species === "boar") boarFeatures(root);
+  if (species === "boar" || species === "deer") headFeatures(root, species);
   root.updateMatrixWorld(true);
 }
 

@@ -42,7 +42,7 @@ export interface Age1PropLayout {
 const MAX_PALISADE = 96;
 const MAX_LOGS = 48;
 const MAX_STONES = 48;
-const MAX_BERRIES = 80;
+const MAX_BERRIES = 1024;
 const MAX_RACKS = 24;
 const MAX_ROCKS = 180;
 const MAX_FERNS = 260;
@@ -122,20 +122,13 @@ export function buildAge1PropLayout(
         null,
       );
       for (const [index, hut] of huts.entries()) {
-        push(berryBushes, MAX_BERRIES, { x: hut.tileX + 2.3, z: hut.tileY + 0.4, yaw: hut.yaw, scale: 1.36 });
         if (index===0 || index===2) push(logPiles, MAX_LOGS, { x: hut.tileX - 0.4, z: hut.tileY + 2.2, yaw: hut.yaw + 0.6, scale: .98 });
       }
       push(logPiles, MAX_LOGS, { x: c.x - 1.23, z: c.z + 3.02, yaw: 1.1, scale: 0.88 });
-      push(stonePiles, MAX_STONES, { x: c.x + 4.65, z: c.z + 1.30, yaw: 0.2, scale: 1 });
+      push(stonePiles, MAX_STONES, { x: c.x + 4.84, z: c.z + 1.10, yaw: 0.2, scale: .88 });
       push(hideRacks, MAX_RACKS, { x: c.x - 3.92, z: c.z - 2.65, yaw: 0.16, scale: 1 });
-      push(berryBushes, MAX_BERRIES, { x: c.x - 1.6, z: c.z - 2.2, yaw: 0.5, scale: 1.05 });
-      push(berryBushes, MAX_BERRIES, { x: c.x - 0.6, z: c.z + 3.3, yaw: 1.4, scale: 1.15 });
       push(logPiles, MAX_LOGS, { x: c.x + .64, z: c.z - 3.43, yaw: 1.19, scale: .98 });
-      push(stonePiles, MAX_STONES, { x: c.x + 1.2, z: c.z + 4.5, yaw: 0.6, scale: 1.05 });
-      for(let j=0;j<12;j++){
-        const a=j*2.39;
-        push(berryBushes,MAX_BERRIES,{x:c.x+3.72+Math.cos(a)*(.12+j*.069),z:c.z+3.68+Math.sin(a)*(.17+j*.063),yaw:a,scale:1.75-j*.035});
-      }
+      push(stonePiles, MAX_STONES, { x: c.x + 1.16, z: c.z + 4.48, yaw: 0.94, scale: 1.04 });
       for(let i=0;i<64;i++){
         const a=i*2.39,r=3.0+hash2(i,13,16)*6.7;
         const x=c.x+Math.cos(a)*r,z=c.z+Math.sin(a)*r;
@@ -150,31 +143,21 @@ export function buildAge1PropLayout(
         yaw: hash2(seed, 2, 9) * Math.PI,
         scale: 0.85,
       });
-      push(berryBushes, MAX_BERRIES, {
-        x: c.x - 1.4,
-        z: c.z + 1.3,
-        yaw: hash2(seed, 4, 11) * Math.PI * 2,
-        scale: 0.9,
-      });
     }
   }
 
+  // Red fruit means a real, clickable food source. Keep a gap on the
+  // near side of the patch for the picker and its gathering basket.
   for (const site of resources) {
     if (site.resourceIndex !== 0) continue;
-    const hx = hash2(site.tileX, site.tileY, 21);
-    push(berryBushes, MAX_BERRIES, {
-      x: site.tileX + 0.5 + (hx - 0.5) * 0.4,
-      z: site.tileY + 0.5 + (hash2(site.tileX, site.tileY, 22) - 0.5) * 0.4,
-      yaw: hx * Math.PI * 2,
-      scale: 1.05 + hx * 0.2,
-    });
-    if (hash2(site.tileX, site.tileY, 23) > 0.45) {
-      push(berryBushes, MAX_BERRIES, {
-        x: site.tileX + 1.1,
-        z: site.tileY + 0.2,
-        yaw: hx * 3,
-        scale: 0.85,
-      });
+    const seed=hash2(site.tileX,site.tileY,21);
+    for(let i=0;i<7;i++) {
+      const yaw=2.39*i+seed*3.14;
+      const radius=.24+.118*i;
+      const x=site.tileX+.37+Math.cos(yaw)*radius;
+      const z=site.tileY+.36+Math.sin(yaw)*radius*.84;
+      if(i>1 && (tileAt(map,Math.floor(x),Math.floor(z))===TerrainId.Water || nearBuilding(buildings,x,z,.15))) continue;
+      push(berryBushes,MAX_BERRIES,{x,z,yaw,scale:1.75+seed*.26-.086*i});
     }
   }
 
@@ -208,7 +191,33 @@ export function buildAge1PropLayout(
     }
   }
 
-  return { palisades, logPiles, stonePiles, berryBushes, hideRacks, rocks, ferns, grassTufts };
+  // Keep the decorative village perimeter clear of working deposits,
+  // stream crossings and later construction. Test along the whole beam.
+  function clear(item:PropInstance,halfLength:number):boolean{
+    const dx=Math.cos(item.yaw)*halfLength*item.scale,dz=-Math.sin(item.yaw)*halfLength*item.scale;
+    for(const t of [-1,-.5,0,.5,1]){
+      const x=item.x+dx*t,z=item.z+dz*t;
+      const tile=tileAt(map,Math.floor(x),Math.floor(z));
+      if(tile===TerrainId.Water || tile===TerrainId.Ford || nearBuilding(buildings,x,z,.13))return false;
+      for(const src of resources){
+        if((x-src.tileX-.5)**2+(z-src.tileY-.5)**2<(src.resourceIndex===0?1.32:1.04))return false;
+      }
+    }
+    return true;
+  }
+  return {
+    palisades:palisades.filter(p=>clear(p,1.17)),
+    logPiles:logPiles.filter(p=>clear(p,.55)),
+    stonePiles:stonePiles.filter(p=>clear(p,.42)),
+    hideRacks:hideRacks.flatMap(item=>{
+      for(const [x,z] of [[0,0],[.6,-.4],[-1.2,.7],[1.8,-1.9],[-.83,-1.31]] as const) {
+        const test={...item,x:item.x+x,z:item.z+z};
+        if(clear(test,.80))return [test];
+      }
+      return [];
+    }),
+    berryBushes,rocks,ferns,grassTufts,
+  };
 }
 
 export function propLayoutCounts(layout: Age1PropLayout): Record<string, number> {

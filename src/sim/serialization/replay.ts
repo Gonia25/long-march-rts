@@ -47,6 +47,8 @@ const COMMAND_TYPES = [
   "ageUp",
   "rally",
   "stance",
+  "cancelLast",
+  "deliver",
 ] as const;
 
 const STANCES: UnitStance[] = ["aggressive", "defensive", "standGround", "hold"];
@@ -108,6 +110,7 @@ export function encodeReplay(replay: RecordedReplay): ArrayBuffer {
         writer.i32(command.x);
         writer.i32(command.y);
         break;
+      case "deliver":
       case "repair":
       case "populate":
         writeIds(writer, command.entityIds);
@@ -132,6 +135,10 @@ export function encodeReplay(replay: RecordedReplay): ArrayBuffer {
         writer.i32(command.buildingSlot);
         writer.i32(command.x);
         writer.i32(command.y);
+        break;
+      case "cancelLast":
+        writer.i32(command.buildingSlot);
+        writer.i32(command.expectedLength);
         break;
       case "stance":
         writeIds(writer, command.entityIds);
@@ -193,6 +200,7 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
           y: reader.i32(),
         });
         break;
+      case "deliver":
       case "repair":
       case "populate":
         commands.push({ type, tick, playerId, entityIds: readIds(reader), buildingSlot: reader.i32() });
@@ -212,6 +220,9 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
         break;
       case "rally":
         commands.push({ type, tick, playerId, buildingSlot: reader.i32(), x: reader.i32(), y: reader.i32() });
+        break;
+      case "cancelLast":
+        commands.push({ type, tick, playerId, buildingSlot: reader.i32(), expectedLength: reader.i32() });
         break;
       case "stance": {
         const entityIds = readIds(reader);

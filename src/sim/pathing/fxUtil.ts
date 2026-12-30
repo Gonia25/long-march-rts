@@ -18,8 +18,22 @@ import {
 
 /** Euclidean length of a 16.16 vector, returned as 16.16. */
 export function fxLen(dx: Fixed, dy: Fixed): Fixed {
-  const sq = fxDistSq(FX_ZERO, FX_ZERO, dx, dy);
-  return Number(fxSqrtInt(sq));
+  const sq = dx * dx + dy * dy;
+  if (!Number.isSafeInteger(sq)) return Number(fxSqrtInt(fxDistSq(FX_ZERO, FX_ZERO, dx, dy)));
+  if (sq < 2) return sq;
+  // A power-of-two upper bound cuts Newton iteration to a handful of
+  // divisions for normal 16.16 movement vectors. Use exact integer floors
+  // and verify both adjacent squares before returning.
+  const bits = sq > 0xffffffff ? 64 - Math.clz32(Math.floor(sq / 4294967296)) : 32 - Math.clz32(sq);
+  let length = 2 ** Math.ceil(bits / 2);
+  for (;;) {
+    const next = Math.floor((length + Math.floor(sq / length)) / 2);
+    if (next >= length) break;
+    length = next;
+  }
+  while (length * length > sq) length--;
+  while ((length + 1) * (length + 1) <= sq) length++;
+  return length;
 }
 
 /** Round a 16.16 value to the nearest integer. */

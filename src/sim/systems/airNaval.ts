@@ -210,8 +210,8 @@ export function stepAirUnits(session: EconomySession): void {
   const e = session.world.entities;
   for (let slot = 0; slot < e.count; slot++) {
     if (e.alive[slot] !== 1) continue;
-    if ((e.cooldown[slot] ?? 0) > 0) e.cooldown[slot] = (e.cooldown[slot] ?? 0) - 1;
     if (!isAirUnit(session, slot)) continue;
+    if ((e.cooldown[slot] ?? 0) > 0) e.cooldown[slot] = (e.cooldown[slot] ?? 0) - 1;
     const unit = unitDefAtSlot(session, slot);
     if (unit === undefined) continue;
     const owner = e.owner[slot] ?? 0;
@@ -268,6 +268,7 @@ function fireInfantryAa(session: EconomySession): void {
     if (unit === undefined) continue;
     if (unit.damage_class !== "anti_air") continue;
     if (unit.armor_class === "air_unit" || unit.armor_class === "naval_hull") continue;
+    if ((e.cooldown[slot] ?? 0) > 0) e.cooldown[slot] = (e.cooldown[slot] ?? 0) - 1;
     const owner = e.owner[slot] ?? 0;
     if ((session.world.players.age[owner] ?? 0) < firstAir) continue;
     if ((e.cooldown[slot] ?? 0) > 0) continue;

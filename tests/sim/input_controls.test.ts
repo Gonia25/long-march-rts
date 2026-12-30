@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { SCALE } from "../../src/sim/math/fixed";
 import { DataRegistry, DATA_FILE_NAMES, type DataBundleInput } from "../../src/sim/data/registry";
 import { loadControlsConfig } from "../../src/input/controlsConfig";
+import { villageReport } from "../../src/ui/village";
 import { InputController } from "../../src/input/InputController";
 import { CameraStub, OrthoPickStub, PlacementStub } from "../../src/input/stubs";
 import type { InputBuildingView, InputEntityView, InputWorldView, PointerSample } from "../../src/input/types";
@@ -37,6 +38,7 @@ function pointer(
 
 interface Harness {
   registry: DataRegistry;
+  camera: CameraStub;
   controller: InputController;
   world: InputWorldView;
   pick: OrthoPickStub;
@@ -92,7 +94,7 @@ function makeHarness(world: InputWorldView): Harness {
     controller.pointerUp(pointer({ x: s1.x, y: s1.y, timeMs: t0 + points.length * 8, buttons: 0 }));
   };
 
-  return { registry, controller, world, pick, tap, drag };
+  return { registry, camera, controller, world, pick, tap, drag };
 }
 
 function unit(
@@ -333,7 +335,125 @@ describe("wall drag, multi-build, and idle multi-select", () => {
   });
 });
 
+describe("village overview",()=>{
+  it("finds a surviving worker after the Hearth falls and preserves their orders",()=>{
+    const busy=unit(4,"civilian",20,22,0,false);
+    const free=unit(5,"civilian",32,30);
+    const enemy=unit(3,"civilian",23,21,1);
+    const army=unit(2,"clubman",10,8);
+    const h=makeHarness(baseWorld([army,enemy,busy,free]));
+    h.controller.hudAction({type:"home"});
+    expect(h.controller.getState().selectedUnits).toEqual([5]);
+    expect(h.camera.getLookAt()).toEqual({x:32,y:30});
+    free.alive=false;
+    h.controller.hudAction({type:"home"});
+    expect(h.controller.getState().selectedUnits).toEqual([4]);
+    h.controller.hudAction({type:"focusUnit",slot:enemy.slot});
+    expect(h.controller.getState().selectedUnits).toEqual([4]);
+    busy.alive=false;
+    h.controller.hudAction({type:"home"});
+    expect(h.controller.getState().selectedUnits).toEqual([2]);
+    expect(h.controller.drainCommands()).toEqual([]);
+  });
+
+  it("separates carried goods from delivered income and counts only local survivors",()=>{
+    const returning={...unit(0,"civilian",21,24,0,false),carryAmount:9,carryResource:2,orderType:12};
+    const builder={...unit(5,"civilian",20,20,0,false),orderType:11};
+    const h=makeHarness(baseWorld([returning,builder,unit(8,"civilian",19,21),unit(3,"hero_a1",17,18),
+      {...returning,owner:1,slot:2},{...returning,alive:false,slot:6}]));
+    h.world.report={jobs:{0:2},workshops:{0:{ready:true,occupants:2,queue:[
+      {kind:"unit",id:"hero_a1",left:3,seconds:10},
+    ]}},learned:[]};
+    const view=villageReport(h.registry,h.world);
+    expect(view.teams.get("wood")).toEqual([0]);
+    expect(view.cargo.wood).toBe(9);
+    expect(view.count("workers")).toBe(3);
+    expect(view.count("builders")).toBe(1);
+    expect(view.count("army")).toBe(1);
+    expect(view.count("idle")).toBe(1);
+    expect(view.residents).toBe(2);
+    expect(view.reserved).toBe(3);
+    expect(view.tip).toContain("Hearth");
+    expect(h.world.stocks.wood).toBe(0);
+  });
+});
+
 describe("context tap commands", () => {
+  it("keeps pinch zoom level until a deliberate twist, and lets Home cancel an in-progress turn",()=>{
+    const h=makeHarness(baseWorld([]));
+    const finger=(x:number,y:number,timeMs:number,pointerId=2)=>pointer({x,y,timeMs,pointerId});
+    h.controller.pointerDown(finger(200,280,0,1));
+    h.controller.pointerDown(finger(400,280,1));
+    const zoom=h.camera.getZoomTiles();
+    h.controller.pointerMove(finger(450,296,20));
+    expect(h.camera.northRadians).toBe(0);
+    expect(h.camera.getZoomTiles()).toBeLessThan(zoom);
+    h.controller.pointerMove(finger(360,410,40));
+    h.controller.pointerMove(finger(320,480,60));
+    expect(h.camera.northRadians).toBeGreaterThan(.1);
+    h.controller.pointerUp(finger(320,480,70));
+    h.controller.pointerUp(finger(200,280,80,1));
+    const key=(name:string)=>({key:name,code:name,repeat:false,timeMs:110,altKey:false,metaKey:false,ctrlKey:false,shiftKey:false});
+    h.controller.keyDown(key("Home"));
+    h.controller.keyDown(key("e"));
+    h.controller.advanceTime(160,50);
+    expect(h.camera.northRadians).toBeGreaterThan(0);
+    h.controller.keyDown(key("Home"));
+    h.controller.advanceTime(210,50);
+    expect(h.camera.northRadians).toBe(0);
+    expect(h.controller.drainCommands()).toHaveLength(0);
+  });
+  it("inspects visible rivals without issuing orders and forgets them outside sight",()=>{
+    const rival=unit(4,"rock_slinger",29,18,1);
+    const hut=building(3,"dwelling",31,18,1);
+    const world=baseWorld([unit(0,"civilian",18,18),rival],[hut]);
+    const h=makeHarness(world);
+    h.tap(29,18,10);
+    expect(h.controller.getState().observed).toMatchObject({kind:"unit",slot:4,owner:1});
+    expect(h.controller.getState().selectedUnits).toHaveLength(0);
+    expect(h.controller.drainCommands()).toHaveLength(0);
+    world.entities=world.entities.filter(e=>e.owner===0);
+    world.tick++;
+    expect(h.controller.getState().observed).toBeNull();
+    h.tap(31.3,18.3,500);
+    expect(h.controller.getState().observed).toMatchObject({kind:"building",slot:3});
+    expect(h.controller.getState().selectedBuildings).toHaveLength(0);
+    h.tap(18,18,1000);
+    expect(h.controller.getState().observed).toBeNull();
+    h.tap(31.3,18.3,1250);
+    expect(h.controller.drainCommands()[0]).toMatchObject({type:"attack",targetKind:"building",targetId:3});
+  });
+  it("accepts right-click delivery at a supply outpost",()=>{
+    const worker={...unit(0,"civilian",18,18),carryAmount:4,carryResource:0};
+    const world=baseWorld([worker],[building(1,"supply_outpost",12,12)]);
+    world.report={workshops:{},learned:[]};
+    const h=makeHarness(world);
+    h.tap(18,18,0);
+    const event=pointer({...h.pick.project(12.2,12.2),pointerType:"mouse",timeMs:60,button:2});
+    h.controller.pointerDown(event);
+    h.controller.pointerUp({...event,timeMs:80,buttons:0});
+    expect(h.controller.drainCommands()).toMatchObject([{type:"deliver",buildingSlot:1,entityIds:[0]}]);
+  });
+
+  it("can request an early load without permanently settling the worker",()=>{
+    const worker={...unit(0,"civilian",18,18),carryAmount:4,carryResource:0};
+    const w=baseWorld([worker],[building(1,"home_base",12,12),building(2,"timber_yard",20,18)]);
+    w.report={workshops:{},learned:[]};
+    const h=makeHarness(w);
+    h.tap(18,18,0);
+    worker.carryResource=h.registry.resources.types.findIndex(r=>r.id==="food");
+    h.controller.hudAction({type:"deliver"});
+    expect(h.controller.drainCommands()[0]).toMatchObject({type:"deliver",buildingSlot:1,entityIds:[0]});
+    worker.carryResource=h.registry.resources.types.findIndex(r=>r.id==="wood");
+    h.controller.hudAction({type:"deliver"});
+    expect(h.controller.drainCommands()[0]).toMatchObject({type:"deliver",buildingSlot:2,entityIds:[0]});
+    worker.carryAmount=0;
+    const point=h.pick.project(12.2,12.2);
+    const event=pointer({...point,pointerType:"mouse",timeMs:60,button:2});
+    h.controller.pointerDown(event);
+    h.controller.pointerUp({...event,timeMs:80,buttons:0});
+    expect(h.controller.drainCommands().some(c=>c.type==="populate")).toBe(false);
+  });
   it("issues move, attack, gather, repair, and populate from context taps", () => {
     const registry = DataRegistry.fromBundle(loadBundleFromDisk());
     const dwelling = registry.buildingsById.get("dwelling");

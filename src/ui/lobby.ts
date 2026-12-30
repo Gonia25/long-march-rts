@@ -20,6 +20,13 @@ import { TEAM_COLORS_HEX } from "../render/teamColors";
 import { loadUiData, maxLobbySlots } from "./screens/loadUiData";
 import type { ScreenMount, UiData } from "./screens/types";
 
+/** Choose outside the simulation. The exact number travels with settings,
+ * saves and replays, so players can revisit a specific valley. */
+export function newMapSeed(current:number):number {
+  const rolled=1+Math.floor(Math.random()*999999);
+  return rolled===current ? 1+rolled%999999 : rolled;
+}
+
 export type { SkirmishLobbyConfig, SkirmishSlotConfig };
 export {
   clampAgeBracket,
@@ -141,36 +148,54 @@ export class LobbyScreen implements ScreenMount {
   }
 
   getSettings(): SkirmishLobbyConfig {
-    return structuredClone(this.settings);
+    // Keep unavailable seats in the editor when switching maps, but never
+    // start a match with hidden players from a larger map.
+    const config = structuredClone(this.settings);
+    const limit = this.maxPlayers();
+    for (const slot of config.slots) {
+      if (slot.slot >= limit) {
+        slot.kind = "closed";
+        slot.occupied = false;
+      }
+    }
+    return config;
+  }
+
+  private maxPlayers(): number {
+    const size = this.data.mapSizes.find((entry) => entry.id === this.settings.mapSizeId);
+    return Math.min(size?.max_players ?? this.settings.slots.length, this.settings.slots.length);
   }
 
   mount(host: HTMLElement): void {
     this.unmount();
     applyTheme({ document: this.doc, era: this.era });
     const screen = this.doc.createElement("section");
-    screen.className = "lm-screen";
+    screen.className = "lm-screen lm-skirmish";
     screen.dataset.testid = "screen-skirmish-lobby";
     const inner = this.doc.createElement("div");
     inner.className = "lm-screen-inner";
     const title = this.doc.createElement("h1");
     title.className = "lm-display";
-    title.textContent = "Skirmish Lobby";
-    inner.append(title);
+    title.textContent = "Skirmish";
+    const suffix = this.doc.createElement("span");
+    suffix.textContent = " Lobby";
+    title.append(suffix);
 
     const grid = this.doc.createElement("div");
     grid.className = "lm-lobby";
-    grid.append(this.renderSlots(), this.renderOptions());
-    inner.append(grid);
-    inner.append(this.renderCampaigns());
-
+    grid.append(this.renderSlots(), ...this.renderOptions());
     const actions = this.doc.createElement("div");
     actions.className = "lm-lobby-actions";
     const back = createButton(this.doc, "Back", { testId: "lobby-back" });
     back.addEventListener("click", () => this.events.onBack());
     const start = createButton(this.doc, "Start Match", { primary: true, testId: "lobby-start" });
     start.addEventListener("click", () => this.events.onStart(this.getSettings()));
-    actions.append(back, start);
-    inner.append(actions);
+    actions.append(back, title, start);
+    const campaigns = this.doc.createElement("details");
+    const summary = this.doc.createElement("summary");
+    summary.textContent = "Tutorial and campaign guide";
+    campaigns.append(summary, this.renderCampaigns());
+    inner.append(actions, grid, campaigns);
     screen.append(inner);
     host.append(screen);
     this.root = screen;
@@ -182,16 +207,21 @@ export class LobbyScreen implements ScreenMount {
   }
 
   private renderSlots(): HTMLElement {
-    const panel = createPanel(this.doc, this.era);
+    const panel = createPanel(this.doc, this.era, "lm-players");
     const heading = this.doc.createElement("h2");
     heading.textContent = "Players";
-    panel.append(heading);
-    const size = this.data.mapSizes.find((entry) => entry.id === this.settings.mapSizeId);
-    const maxPlayers = size?.max_players ?? maxLobbySlots(this.data.mapSizes);
-    for (const slot of this.settings.slots) {
-      if (slot.slot >= maxPlayers) continue;
-      panel.append(this.renderSlot(slot));
-    }
+    const count = this.doc.createElement("small");
+    heading.append(count);
+    const seats = this.doc.createElement("div");
+    seats.className = "lm-seats";
+    const slots = this.settings.slots.slice(0, this.maxPlayers());
+    const updateCount = () => {
+      count.textContent = `${slots.filter((s) => s.occupied).length} / ${slots.length}`;
+    };
+    for (const slot of slots) seats.append(this.renderSlot(slot));
+    seats.addEventListener("change", updateCount);
+    updateCount();
+    panel.append(heading, seats);
     return panel;
   }
 
@@ -199,11 +229,13 @@ export class LobbyScreen implements ScreenMount {
     const row = this.doc.createElement("div");
     row.className = "lm-slot";
     row.dataset.testid = `wave4-lobby-slot-${slot.slot}`;
+    row.dataset.kind = slot.kind;
 
     const idx = this.doc.createElement("strong");
     idx.textContent = String(slot.slot + 1);
 
     const kind = this.doc.createElement("select");
+    kind.className = "lm-seat-kind";
     kind.dataset.testid = `wave4-lobby-kind-${slot.slot}`;
     for (const value of ["human", "ai", "closed"] as const) {
       const opt = this.doc.createElement("option");
@@ -215,9 +247,11 @@ export class LobbyScreen implements ScreenMount {
     kind.addEventListener("change", () => {
       slot.kind = kind.value as SkirmishSlotConfig["kind"];
       slot.occupied = slot.kind !== "closed";
+      row.dataset.kind = slot.kind;
     });
 
     const civ = this.doc.createElement("select");
+    civ.className = "lm-seat-civ";
     civ.dataset.testid = `wave4-lobby-civ-${slot.slot}`;
     for (const option of this.data.civilizations) {
       const el = this.doc.createElement("option");
@@ -231,6 +265,7 @@ export class LobbyScreen implements ScreenMount {
     });
 
     const team = this.doc.createElement("select");
+    team.className = "lm-seat-team";
     team.dataset.testid = `wave4-lobby-team-${slot.slot}`;
     for (let t = 1; t <= 4; t++) {
       const el = this.doc.createElement("option");
@@ -244,6 +279,7 @@ export class LobbyScreen implements ScreenMount {
     });
 
     const stance = this.doc.createElement("select");
+    stance.className = "lm-seat-stance";
     stance.dataset.testid = `wave4-lobby-stance-${slot.slot}`;
     for (const label of this.data.lobby.diplomacy.stances) {
       const el = this.doc.createElement("option");
@@ -259,6 +295,7 @@ export class LobbyScreen implements ScreenMount {
     const colorWrap = this.doc.createElement("div");
     colorWrap.className = "lm-slot-color";
     const color = this.doc.createElement("select");
+    color.dataset.testid = `wave4-lobby-color-${slot.slot}`;
     this.data.teamColors.forEach((_hex, i) => {
       const el = this.doc.createElement("option");
       el.value = String(i);
@@ -276,6 +313,7 @@ export class LobbyScreen implements ScreenMount {
     colorWrap.append(swatch, color);
 
     const diff = this.doc.createElement("select");
+    diff.className = "lm-seat-diff";
     diff.dataset.testid = `wave4-lobby-diff-${slot.slot}`;
     for (const label of this.data.lobby.ai_difficulties) {
       const el = this.doc.createElement("option");
@@ -288,6 +326,10 @@ export class LobbyScreen implements ScreenMount {
       slot.aiDifficulty = diff.value;
     });
 
+    const balance = this.doc.createElement("label");
+    balance.className = "lm-seat-balance";
+    balance.textContent = "Handicap";
+    const value = this.doc.createElement("span");
     const handicap = this.doc.createElement("input");
     handicap.type = "range";
     handicap.min = String(this.data.lobby.handicap_pct.min);
@@ -295,21 +337,44 @@ export class LobbyScreen implements ScreenMount {
     handicap.step = String(this.data.lobby.handicap_pct.step);
     handicap.value = String(slot.handicapPct);
     handicap.dataset.testid = `wave4-lobby-handicap-${slot.slot}`;
-    handicap.addEventListener("input", () => {
+    const updateHandicap = () => {
       slot.handicapPct = Number(handicap.value);
-    });
+      value.textContent = `${handicap.value}%`;
+      handicap.setAttribute("aria-valuetext", value.textContent);
+    };
+    handicap.addEventListener("input", updateHandicap);
+    updateHandicap();
+    balance.append(handicap, value);
 
-    row.append(idx, kind, civ, team, stance, colorWrap, diff, handicap);
+    const label = (control: HTMLElement, name: string) => {
+      control.setAttribute("aria-label", `Player ${slot.slot + 1} ${name}`);
+      control.title = name;
+    };
+    label(kind, "Type");
+    label(civ, "Civilization");
+    label(team, "Team");
+    label(stance, "Diplomatic stance");
+    label(color, "Color");
+    label(diff, "AI difficulty");
+    label(handicap, "Handicap");
+    const level = this.doc.createElement("div");
+    level.className = "lm-seat-level";
+    level.append(diff, balance);
+    row.append(idx, kind, civ, team, stance, colorWrap, level);
     return row;
   }
 
-  private renderOptions(): HTMLElement {
-    const panel = createPanel(this.doc, this.era);
+  private renderOptions(): [HTMLElement, HTMLElement] {
+    const panel = createPanel(this.doc, this.era, "lm-match");
     const heading = this.doc.createElement("h2");
     heading.textContent = "Match";
     panel.append(heading);
     const fields = this.doc.createElement("div");
     fields.className = "lm-fields";
+    const syncAges = () => {
+      fields.querySelector<HTMLSelectElement>("#wave4-lobby-start-age")!.value = String(this.settings.startAge);
+      fields.querySelector<HTMLSelectElement>("#wave4-lobby-end-age")!.value = String(this.settings.endAge);
+    };
 
     fields.append(
       this.selectField(
@@ -339,9 +404,44 @@ export class LobbyScreen implements ScreenMount {
         this.settings.mapSizeId,
         (id) => {
           this.settings.mapSizeId = id;
+          const previous = this.root?.querySelector(".lm-players");
+          if (previous && this.root) {
+            const top = fields.getBoundingClientRect().top;
+            previous.replaceWith(this.renderSlots());
+            // In portrait, seats sit above the map controls. Keep the
+            // field under the player's finger as seats appear or disappear.
+            this.root.scrollTop += fields.getBoundingClientRect().top - top;
+          }
         },
       ),
     );
+    const seed=this.doc.createElement("div");
+    seed.className="lm-field";
+    const label=this.doc.createElement("label");
+    label.textContent="Map seed";
+    const editor=this.doc.createElement("div");
+    editor.className="lm-map-seed";
+    const input=this.doc.createElement("input");
+    input.type="text";
+    input.inputMode="numeric";
+    input.id=input.dataset.testid="lobby-seed";
+    input.maxLength=10;
+    input.value=String(this.settings.seed);
+    label.htmlFor=input.id;
+    input.addEventListener("input",()=>{
+      const value=input.value.replace(/\D/g,"").slice(0,10);
+      if(value!==input.value)input.value=value;
+      this.settings.seed=Math.min(2147483647,Math.max(1,Number(value)));
+    });
+    input.addEventListener("blur",()=>{input.value=String(this.settings.seed);});
+    const roll=createButton(this.doc,"Shuffle",{testId:"lobby-shuffle"});
+    roll.addEventListener("click",()=>{
+      this.settings.seed=newMapSeed(this.settings.seed);
+      input.value=String(this.settings.seed);
+    });
+    editor.append(input,roll);
+    seed.append(label,editor);
+    fields.append(seed);
     fields.append(
       this.selectField(
         "Population cap",
@@ -379,6 +479,7 @@ export class LobbyScreen implements ScreenMount {
           });
           this.settings.startAge = next.startAge;
           this.settings.endAge = next.endAge;
+          syncAges();
         },
       ),
     );
@@ -408,6 +509,7 @@ export class LobbyScreen implements ScreenMount {
           });
           this.settings.startAge = next.startAge;
           this.settings.endAge = next.endAge;
+          syncAges();
         },
       ),
     );
@@ -428,11 +530,7 @@ export class LobbyScreen implements ScreenMount {
         "wave4-lobby-mode",
         this.data.gameModes.map((m) => ({ id: m.id, name: m.name })),
         this.settings.gameModeId,
-        (id) => {
-          this.settings.gameModeId = id;
-          const mode = this.data.gameModes.find((m) => m.id === id);
-          modeBlurb.textContent = mode?.description ?? "";
-        },
+        (id) => chooseMode(id),
       ),
     );
     fields.append(
@@ -446,25 +544,44 @@ export class LobbyScreen implements ScreenMount {
         },
       ),
     );
-    fields.append(
-      this.selectField(
-        "Starting units",
-        "wave4-lobby-start-units",
-        this.data.lobby.starting_units.map((s) => ({ id: s, name: s })),
-        this.settings.startingUnits,
-        (id) => {
-          this.settings.startingUnits = id;
-        },
-      ),
+    // Keep unit counts readable when a native phone select is too narrow
+    // for the full option. The values sent to the simulation stay unchanged.
+    const roster = this.doc.createElement("small");
+    roster.id = "lm-starting-roster";
+    const rosterText = (id: string) => id.match(/\((.+)\)$/)?.[1] ?? "";
+    roster.textContent = rosterText(this.settings.startingUnits);
+    const startingUnits = this.selectField(
+      "Starting units",
+      "wave4-lobby-start-units",
+      this.data.lobby.starting_units.map((s) => ({ id: s, name: s.replace(/\s*\(.+\)$/, "") })),
+      this.settings.startingUnits,
+      (id) => {
+        this.settings.startingUnits = id;
+        roster.textContent = rosterText(id);
+      },
     );
+    startingUnits.querySelector("select")?.setAttribute("aria-describedby", roster.id);
+    startingUnits.append(roster);
+    fields.append(startingUnits);
 
+    const resources = this.doc.createElement("div");
+    resources.className = "lm-starting-stock";
+    resources.dataset.testid = "lobby-starting-resources";
+    const stockTitle = this.doc.createElement("h3");
+    stockTitle.textContent = "Starting resources";
+    const baseline = this.doc.createElement("small");
+    baseline.textContent = `At ${this.data.lobby.handicap_pct.default}% handicap`;
+    stockTitle.append(baseline);
     const modeBlurb = this.doc.createElement("p");
     modeBlurb.dataset.testid = "wave4-lobby-win-conditions";
-    modeBlurb.textContent = this.data.gameModes.find((m) => m.id === this.settings.gameModeId)?.description ?? "";
 
     const tribute = this.doc.createElement("p");
     tribute.dataset.testid = "wave4-lobby-tribute";
-    tribute.textContent = `Tribute tax ${this.settings.tributeTaxPct}% · Shared vision ${this.settings.sharedVision ? "on" : "off"}`;
+    const updateDiplomacy = () => {
+      const tax = this.settings.tribute ? `Tribute tax ${this.settings.tributeTaxPct}%` : "Tribute off";
+      tribute.textContent = `${tax} · Shared vision ${this.settings.sharedVision ? "on" : "off"}`;
+    };
+    updateDiplomacy();
 
     const toggles = this.doc.createElement("div");
     toggles.className = "lm-toggles";
@@ -474,9 +591,11 @@ export class LobbyScreen implements ScreenMount {
       }),
       this.toggle("Tribute", "wave4-lobby-tribute-toggle", this.settings.tribute, (on) => {
         this.settings.tribute = on;
+        updateDiplomacy();
       }),
       this.toggle("Shared vision", "wave4-lobby-shared-vision", this.settings.sharedVision, (on) => {
         this.settings.sharedVision = on;
+        updateDiplomacy();
       }),
       this.toggle("Lock teams", "wave4-lobby-lock-teams", this.settings.lockTeams, (on) => {
         this.settings.lockTeams = on;
@@ -492,17 +611,44 @@ export class LobbyScreen implements ScreenMount {
       }),
     );
 
+    const modes = this.doc.createElement("div");
+    modes.className = "lm-toggles";
+    const chooseMode = (id: string) => {
+      this.settings.gameModeId = id;
+      fields.querySelector<HTMLSelectElement>("#wave4-lobby-mode")!.value = id;
+      const mode = this.data.gameModes.find((m) => m.id === id);
+      modeBlurb.textContent = mode?.description ?? "";
+      resources.replaceChildren(...this.data.resources.map((resource) => {
+        const chip = this.doc.createElement("span");
+        const icon = this.doc.createElement("img");
+        icon.alt = "";
+        icon.src = import.meta.env.BASE_URL + "assets/age1/portraits/" + resource.id + ".webp";
+        const amount = this.doc.createElement("strong");
+        amount.textContent = String(mode?.starting_resources[resource.id as keyof typeof mode.starting_resources] ?? 0);
+        chip.append(icon, resource.name, amount);
+        return chip;
+      }));
+      for (const button of modes.querySelectorAll("button")) {
+        const active = String(button.dataset.mode === id);
+        button.dataset.on = active;
+        button.setAttribute("aria-pressed", active);
+      }
+    };
     for (const mode of this.data.gameModes) {
-      toggles.append(
-        this.toggle(mode.name, `wave4-lobby-win-${mode.id}`, this.settings.gameModeId === mode.id, (on) => {
-          if (on) this.settings.gameModeId = mode.id;
-        }),
-      );
+      const button = this.toggle(mode.name, `wave4-lobby-win-${mode.id}`, this.settings.gameModeId === mode.id,
+        () => chooseMode(mode.id));
+      button.dataset.mode = mode.id;
+      modes.append(button);
     }
-
-    fields.append(mapBlurb, modeBlurb, tribute, toggles);
-    panel.append(fields);
-    return panel;
+    chooseMode(this.settings.gameModeId);
+    panel.append(fields, mapBlurb, stockTitle, resources);
+    const rules = createPanel(this.doc, this.era, "lm-rules");
+    const rulesHeading = this.doc.createElement("h2");
+    rulesHeading.textContent = "Rules";
+    const winHeading = this.doc.createElement("h3");
+    winHeading.textContent = "Win condition";
+    rules.append(rulesHeading, toggles, tribute, winHeading, modes, modeBlurb);
+    return [panel, rules];
   }
 
   private renderCampaigns(): HTMLElement {
@@ -547,8 +693,10 @@ export class LobbyScreen implements ScreenMount {
     wrap.className = "lm-field";
     const lab = this.doc.createElement("label");
     lab.textContent = label;
+    lab.htmlFor = testId;
     const select = this.doc.createElement("select");
     select.dataset.testid = testId;
+    select.id = testId;
     for (const option of options) {
       const el = this.doc.createElement("option");
       el.value = option.id;
@@ -567,10 +715,12 @@ export class LobbyScreen implements ScreenMount {
     btn.className = "lm-toggle";
     btn.dataset.testid = testId;
     btn.dataset.on = on ? "true" : "false";
+    btn.setAttribute("aria-pressed", String(on));
     btn.textContent = label;
     btn.addEventListener("click", () => {
       const next = btn.dataset.on !== "true";
       btn.dataset.on = next ? "true" : "false";
+      btn.setAttribute("aria-pressed", String(next));
       onChange(next);
     });
     return btn;

@@ -3,31 +3,163 @@
  * Pairwise separation uses slot order so lockstep peers stay bit-identical.
  */
 
-import { FX_HALF, fxAdd, fxDistSq, fxDiv, fxFromInt, fxMul, type Fixed } from "../math/fixed";
+import { FX_HALF, fxAdd, fxDiv, fxFromInt, fxMul, type Fixed } from "../math/fixed";
+import { ORDER_ATTACK, ORDER_ATTACK_MOVE } from "./session";
 import type { SimWorld } from "../worldState";
 import { fxLen } from "./fxUtil";
 
 const SEPARATION_FX: Fixed = FX_HALF;
 
-export function applyLocalAvoidance(world: SimWorld, slot: number, desiredX: Fixed, desiredY: Fixed): {
+/** Linked buckets are rebuilt once per tick, then updated as each actor
+ * steps. This preserves the same sequential positions as a full scan.
+ * Bucket indices use zero for empty, and slot + 1 for an occupant. */
+class NearbyUnits {
+  readonly heads: Int32Array;
+  readonly next: Int32Array;
+  readonly candidates: Int32Array;
+  constructor(readonly width: number, readonly height: number, capacity: number) {
+    this.heads = new Int32Array(width * height);
+    this.next = new Int32Array(capacity);
+    this.candidates = new Int32Array(capacity);
+  }
+
+  add(slot: number, cell: number): void {
+    this.next[slot] = this.heads[cell] ?? 0;
+    this.heads[cell] = slot + 1;
+  }
+
+  moved(slot: number, x: Fixed, y: Fixed, nx: Fixed, ny: Fixed): void {
+    const before = tileOf(y) * this.width + tileOf(x);
+    const after = tileOf(ny) * this.width + tileOf(nx);
+    if (before === after) return;
+    let head = this.heads[before] ?? 0;
+    if (head === slot + 1) this.heads[before] = this.next[slot] ?? 0;
+    else {
+      while (head && this.next[head - 1] !== slot + 1) head = this.next[head - 1] ?? 0;
+      if (head) this.next[head - 1] = this.next[slot] ?? 0;
+    }
+    this.add(slot, after);
+  }
+
+  collect(x: Fixed, y: Fixed, radius = SEPARATION_FX): number {
+    let count = 0;
+    const minX = Math.max(0, tileOf(x - radius)), maxX = Math.min(this.width - 1, tileOf(x + radius));
+    const minY = Math.max(0, tileOf(y - radius)), maxY = Math.min(this.height - 1, tileOf(y + radius));
+    for (let j = minY; j <= maxY; j++) {
+      for (let i = minX; i <= maxX; i++) {
+        let head = this.heads[j * this.width + i] ?? 0;
+        while (head) {
+          this.candidates[count++] = head - 1;
+          head = this.next[head - 1] ?? 0;
+        }
+      }
+    }
+    return count;
+  }
+}
+
+const buckets = new WeakMap<SimWorld, NearbyUnits>();
+
+export function indexUnits(world: SimWorld): NearbyUnits | undefined {
+  const { entities: e, match } = world;
+  if (e.count < 64) return;
+  let index = buckets.get(world);
+  if (!index || index.width !== match.mapWidth || index.height !== match.mapHeight) {
+    index = new NearbyUnits(match.mapWidth, match.mapHeight, e.capacity);
+    buckets.set(world, index);
+  } else index.heads.fill(0);
+  for (let i = 0; i < e.count; i++) {
+    if (e.alive[i]) index.add(i, tileOf(e.posY[i] ?? 0) * match.mapWidth + tileOf(e.posX[i] ?? 0));
+  }
+  return index;
+}
+
+const BODY = Math.floor(fxFromInt(1) * 0.82);
+const COS_30 = 56756; // sqrt(3)/2 in 16.16
+
+/** When closing for combat, choose a short sidestep or yield to a soldier
+ * already in front. Do not let a second row march straight through them. */
+function steerBattle(
+  world: SimWorld, slot: number, vx: Fixed, vy: Fixed, body: Fixed, nearby?: NearbyUnits,
+  heading?: { dx: number; dy: number },
+): { x: Fixed; y: Fixed } {
+  const e = world.entities;
+  const x = e.posX[slot] ?? 0, y = e.posY[slot] ?? 0;
+  const radius = body + Math.abs(vx) + Math.abs(vy);
+  const count = nearby?.collect(x, y, radius) ?? e.count;
+  const offsets: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const other = nearby?.candidates[i] ?? i;
+    if (other === slot || !e.alive[other]) continue;
+    const dx = (e.posX[other] ?? 0) - x, dy = (e.posY[other] ?? 0) - y;
+    if (dx * dx + dy * dy < radius * radius) offsets.push(dx, dy);
+  }
+  if (!offsets.length) return { x: vx, y: vy };
+  let best = Infinity, dx = vx, dy = vy;
+  function consider(sx: Fixed, sy: Fixed, stopped = false): void {
+    let cost = (vx - sx) ** 2 + (vy - sy) ** 2;
+    if (stopped) cost *= heading ? 1.8 : 1.02;
+    if (heading) {
+      const reverse = -heading.dx * sx - heading.dy * sy;
+      if (reverse > 0) cost += reverse * reverse * 4;
+    }
+    for (let j = 0; j < offsets.length; j += 2) {
+      const px = offsets[j]! - sx, py = offsets[j + 1]! - sy;
+      cost += Math.max(0, body * body - px * px - py * py);
+      if (cost >= best) return;
+    }
+    best = cost;
+    dx = sx;
+    dy = sy;
+  }
+  consider(vx, vy);
+  if (best) {
+    const u = fxMul(vx, COS_30), v = fxMul(vy, COS_30);
+    const hx = vx >> 1, hy = vy >> 1;
+    consider(u - hy, v + hx);
+    consider(u + hy, v - hx);
+    consider(hx, hy);
+    consider(hx - v, hy + u);
+    consider(hx + v, hy - u);
+    consider(-hy, hx);
+    consider(hy, -hx);
+    consider(0, 0, true);
+    consider(-vy, vx);
+    consider(vy, -vx);
+  }
+  return { x: dx, y: dy };
+}
+
+export function applyLocalAvoidance(
+  world: SimWorld, slot: number, desiredX: Fixed, desiredY: Fixed, nearby?: NearbyUnits, reach?: Fixed,
+  heading?: { dx: number; dy: number },
+): {
   x: Fixed;
   y: Fixed;
 } {
   const e = world.entities;
+  if ((e.orderType[slot] === ORDER_ATTACK || e.orderType[slot] === ORDER_ATTACK_MOVE) &&
+      (e.orderTarget[slot] ?? -1) >= 0) {
+    // Even the short reach of an armed worker must remain attainable.
+    const body = reach ? Math.min(BODY, reach - (fxFromInt(1) >> 4)) : BODY;
+    return steerBattle(world, slot, desiredX, desiredY, body, nearby, heading);
+  }
   let pushX = 0;
   let pushY = 0;
   const ax = e.posX[slot] ?? 0;
   const ay = e.posY[slot] ?? 0;
-  const sepSq = BigInt(SEPARATION_FX) * BigInt(SEPARATION_FX);
+  const sepSq = SEPARATION_FX * SEPARATION_FX;
 
-  for (let other = 0; other < e.count; other++) {
+  const count = nearby?.collect(ax, ay) ?? e.count;
+  for (let i = 0; i < count; i++) {
+    const other = nearby?.candidates[i] ?? i;
     if (other === slot || e.alive[other] !== 1) continue;
     const bx = e.posX[other] ?? 0;
     const by = e.posY[other] ?? 0;
-    const distSq = fxDistSq(ax, ay, bx, by);
-    if (distSq === 0n || distSq > sepSq) continue;
     const dx = ax - bx;
     const dy = ay - by;
+    if (dx > SEPARATION_FX || dx < -SEPARATION_FX || dy > SEPARATION_FX || dy < -SEPARATION_FX) continue;
+    if (dx * dx + dy * dy > sepSq) continue;
     const len = fxLen(dx, dy);
     if (len <= 0) {
       // Identical positions: lower slot pushes +X, higher slot pushes -X.
@@ -40,10 +172,12 @@ export function applyLocalAvoidance(world: SimWorld, slot: number, desiredX: Fix
     pushY = fxAdd(pushY, fxDiv(fxMul(dy, overlap), len));
   }
 
-  return {
-    x: fxAdd(desiredX, pushX),
-    y: fxAdd(desiredY, pushY),
-  };
+  if (pushX === 0 && pushY === 0) return { x: desiredX, y: desiredY };
+  // Separation may bend a route but it may never reverse it, even where
+  // several workers are queued at the same narrow drop-off point.
+  const limit = Math.max(Math.abs(desiredX), Math.abs(desiredY)) >> 1;
+  const push = clampToSpeed(pushX, pushY, limit);
+  return { x: fxAdd(desiredX, push.x), y: fxAdd(desiredY, push.y) };
 }
 
 export function clampToSpeed(dx: Fixed, dy: Fixed, maxStep: Fixed): { x: Fixed; y: Fixed } {

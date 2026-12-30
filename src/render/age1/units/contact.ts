@@ -40,6 +40,13 @@ export class GroundContacts {
         }
         void main(){
           vec2 forward=vPose.xy, side=vec2(-forward.y,forward.x);
+          if(vPose.w< -1.5){
+            float ground=length(vPoint*vec2(.94,1.1));
+            float castDistance=length((vPoint-vec2(.38,-.16))*vec2(.96,1.22));
+            gl_FragColor=vec4(vec3(.016,.01,.004),max(.70*(1.-smoothstep(.38,.93,ground)),.39*(1.-smoothstep(.58,.93,castDistance))));
+            #include <colorspace_fragment>
+            return;
+          }
           if(vPose.w<-.5){
             float ground=length(vec2(dot(vPoint,forward)*1.06,dot(vPoint,side)*1.92));
             float projected=length(vec2(dot(vPoint-vec2(.55,-.28),forward)*1.12,dot(vPoint-vec2(.55,-.28),side)*1.76));
@@ -87,6 +94,14 @@ export class GroundContacts {
     const { r, g, b } = teamColorRgb(owner);
     this.tint.setXYZ(i, r, g, b);
     this.pose.setXYZW(i,Math.cos(facing),Math.sin(facing),stride,animal?-1:cart?1:0);
+    this.mesh.count++;
+  }
+  addOutcrop(x:number,z:number):void {
+    const i=this.mesh.count;
+    if(i>=this.tint.count) return;
+    this.mesh.setMatrixAt(i,this.matrix.makeTranslation(x,.095,z));
+    this.tint.setXYZ(i,0,0,0);
+    this.pose.setXYZW(i,0,0,0,-2);
     this.mesh.count++;
   }
   flush(): void {

@@ -9,7 +9,7 @@ import { bakeVat, sampleVatPosition, vatLayout } from "./bake";
 import { Age1Clip, AGE1_VAT_ROWS } from "./clips";
 import { age1IdleSpread, resetAge1Spread, tickAge1Spread } from "./spread";
 import { AGE1_UNIT_IDS, buildAge1UnitKit, isAge1RenderedUnit, teamMaskCoverageAge1 } from "./meshes";
-import { selectAge1Clip } from "./selectAnim";
+import { isAge1Wildlife, selectAge1Clip } from "./selectAnim";
 import { ANIMAL_CLIP_MAP, HUMAN_CLIP_MAP } from "./bakeSkinned";
 import { age1GltfVisualIds } from "./gltfKits";
 import { decodeRenderSnapshot, encodeRenderSnapshot } from "../../snapshot";
@@ -34,17 +34,14 @@ describe("Age 1 units and VAT animation", () => {
     }
   });
 
-  it("eases away the starting offset on the first order without snapping back on idle", () => {
+  it("keeps all six opening workers on their true tiles before and after the first command", () => {
     resetAge1Spread();
-    const idle = age1IdleSpread("civilian", 0, 0, 0);
-    expect(idle.dx).toBeGreaterThan(0);
-    expect(age1IdleSpread("civilian", 0, 1, ANIM_BIT_MOVING)).toEqual(idle);
-    for (let i = 0; i < 4; i++) tickAge1Spread(0.08);
-    const halfway = age1IdleSpread("civilian", 0, 1, ANIM_BIT_MOVING);
-    expect(halfway.dx).toBeGreaterThan(0);
-    expect(halfway.dx).toBeLessThan(idle.dx);
-    for (let i = 0; i < 6; i++) tickAge1Spread(0.08);
-    expect(age1IdleSpread("civilian", 0, 0, 0)).toEqual({ dx: 0, dz: 0 });
+    for(let i=0;i<6;i++) {
+      expect(age1IdleSpread("civilian",i,0,0)).toEqual({dx:0,dz:0});
+      expect(age1IdleSpread("civilian",i,1,ANIM_BIT_MOVING)).toEqual({dx:0,dz:0});
+    }
+    for (let i=0;i<10;i++) tickAge1Spread(.08);
+    for(let i=0;i<6;i++) expect(age1IdleSpread("civilian",i,0,0)).toEqual({dx:0,dz:0});
     resetAge1Spread();
   });
 
@@ -54,7 +51,9 @@ describe("Age 1 units and VAT animation", () => {
       expect(kit.close.getAttribute("position").count).toBeGreaterThan(24);
       expect(kit.close.getAttribute("boneIndex")).toBeDefined();
       expect(kit.strategic.getAttribute("position").count).toBeGreaterThan(0);
-      if (id !== "deer" && id !== "boar" && id !== "wolf") {
+      if (isAge1Wildlife(id)) {
+        expect(teamMaskCoverageAge1(kit.close)).toBe(0);
+      } else {
         expect(teamMaskCoverageAge1(kit.close)).toBeGreaterThan(0.04);
       }
     }

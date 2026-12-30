@@ -1,5 +1,5 @@
 import { makeRamCart } from "./ramCart";
-import { HEARTH_ASSETS, compileHearth, makeDistanceMesh } from "./hearth";
+import { HEARTH_ASSETS, compileHearth, makeDistanceMeshes } from "./hearth";
 /**
  * Load CC0 Quaternius GLBs, restyle to Age 1 fur/hide + team cloth, attach
  * tools, normalize scale, and bake VAT kits for the instanced unit layer.
@@ -38,7 +38,7 @@ const SPECS: readonly KitSpec[] = [
   { visualId: "trail_scout", url: "warrior_m.glb", height: 1.24, tool: "spear", fur: 0x3f5a3a, hide: 0x5a4a32 },
   { visualId: "hearth_shaman", url: "civilian_f.glb", height: 1.26, tool: "staff", fur: 0xa34b32, hide: 0xc4a574 },
   { visualId: "hero_a1", url: "warrior_m.glb", height: 1.42, tool: "club", fur: 0x6a4030, hide: 0x8a3030, scaleBoost: 1.08 },
-  { visualId: "deer", url: "deer.glb", height: 1.28, animal: true, fur: 0xa07848, hide: 0xd8c4a0 },
+  { visualId: "deer", url: "deer.glb", height: 1.55, animal: true, fur: 0xa07848, hide: 0xd8c4a0 },
   { visualId: "boar", url: "boar.glb", height: 0.82, animal: true, fur: 0x5a4030, hide: 0x6a5040 },
   { visualId: "wolf", url: "wolf.glb", height: 0.88, animal: true, fur: 0x6a6a62, hide: 0x8a8a80 },
 ];
@@ -238,10 +238,10 @@ export async function loadAge1GltfKit(visualId: string): Promise<LoadedAge1Kit |
     const { scene, animations } = await loader.loadAsync(BASE + authored);
     const height = spec.height * (spec.scaleBoost ?? 1);
     const { geo, vat } = compileHearth(scene, animations, height);
-    const strategic = await makeDistanceMesh(geo, vat).catch(() => geo.clone());
+    const {combat,strategic} = await makeDistanceMeshes(geo, vat).catch(() => ({combat:geo,strategic:geo.clone()}));
     return {
       kit: {
-        id: visualId, rig: "humanoid", close: geo, combat: geo,
+        id: visualId, rig: "humanoid", close: geo, combat,
         strategic, impostorW: .70, impostorH: height,
       }, vat,
     };

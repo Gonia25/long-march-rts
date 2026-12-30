@@ -123,13 +123,23 @@ void main() {
     ao *= .28 + .72*smoothstep(.04,.40,t.y);
   }
   if(id==2)ao*=.76;
+  // The walls and eaves of a roundhouse shelter the earth and timber even in
+  // broad sunlight. Avoid extra draw calls or a second light in the doorway.
+  if(id==1 || id==9 || id==15) {
+    float base=smoothstep(.03,.34,vLocal.y);
+    ao*=mix(.54,.91,base);
+  }
   vec3 rgb=albedo*light*ao*vGrain;
   #ifdef USE_COLOR
     rgb *= vColor.rgb;
     if(id==3 && vColor.r<.025 && vColor.b>.98) {
-      rgb = vec3(.010,.102,.164)+vec3(.22,.32,.32)*pow(abs(sin(t.y*10.+t.x*2.+sin(t.x*7.+uTime*1.6)+uTime*1.6)),32.)*(.44+.43*sin(t.x*12.));
+      rgb = mix(vec3(.011,.074,.112),vec3(.093,.191,.21),smoothstep(.15,.43,length(t-.5)));
+      float ripple=abs(sin(t.y*13.+t.x*3.+sin(t.x*7.+uTime*1.4)+uTime*1.6));
+      rgb+=vec3(.37,.49,.5)*pow(ripple,36.)*(.51+.46*sin(t.x*12.));
     } else if(id==3 && vColor.r>.86 && vColor.b<.2) {
-      rgb *= vec3(2.24,1.82,1.01);
+      rgb *= vec3(1.95,1.53,.92);
+      float facet = dot(N,normalize(vec3(-.26,.9,.42)));
+      rgb+=vec3(.54,.42,.23)*pow(max(0.,facet),9.);
     }
   #endif
   // Local firelight covers only the doorway and front beams of the great hall.

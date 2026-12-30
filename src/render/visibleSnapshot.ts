@@ -49,9 +49,14 @@ export function applyFogToSnapshot(
   // cross this boundary, never hidden positions or a list of hidden units.
   const confirmedDeaths = new Set(previousVisible?.entities.map(entity => entity.slot));
   for (const entity of snapshot.entities) confirmedDeaths.delete(entity.slot);
-  return {
+  const destroyedBuildings=new Set(previousVisible?.buildings.map(b=>b.slot));
+  for(const b of snapshot.buildings) destroyedBuildings.delete(b.slot);
+  for (const b of previousVisible?.buildings??[]) {
+    if (b.owner!==localPlayer && fogAt(fog,mapWidth,b.tileX,b.tileY)!==FOG_VISIBLE) destroyedBuildings.delete(b.slot);
+  }
+  const visible:RenderSnapshot = {
     ...snapshot,
-    confirmedDeaths,
+    confirmedDeaths, destroyedBuildings,
     entities: snapshot.entities.filter((entity) => {
       if (entity.owner === localPlayer) return true;
       const tx = Math.floor(fxToTiles(entity.posX));
@@ -64,4 +69,11 @@ export function applyFogToSnapshot(
     }),
     resources: snapshot.resources.filter((site) => fogAt(fog, mapWidth, site.tileX, site.tileY) === FOG_VISIBLE),
   };
+  if(snapshot.slingReleases?.length){
+    const units=new Set(visible.entities.map(e=>e.slot));
+    const buildings=new Set(visible.buildings.map(b=>b.slot));
+    visible.slingReleases=snapshot.slingReleases.filter(r=>units.has(r.from) &&
+      (r.building?buildings:units).has(r.target));
+  }
+  return visible;
 }

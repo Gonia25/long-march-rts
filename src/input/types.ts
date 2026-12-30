@@ -67,11 +67,16 @@ export interface InputEntityView {
   y: number;
   hp: number;
   hpMax: number;
+  carryAmount?:number;
+  carryResource?:number;
+  orderType?:number;
+  stance?:number;
   idle: boolean;
   alive: boolean;
 }
 
 export interface InputBuildingView {
+  progress?:number;
   slot: number;
   owner: number;
   typeId: string;
@@ -83,6 +88,8 @@ export interface InputBuildingView {
 }
 
 export interface InputResourceView {
+  siteKind?: number;
+  workers?: number;
   slot: number;
   resourceId: string;
   tileX: number;
@@ -92,6 +99,12 @@ export interface InputResourceView {
 }
 
 export interface InputWorldView {
+  playerCivs?: readonly number[];
+  sovereign?:boolean;
+  report?: import("../sim/world/playerLedger").PlayerReport;
+  endAge?: number;
+  exploration?: import("./exploration").Exploration;
+  viewport?: readonly import("./exploration").MapPoint[];
   tick: number;
   playerId: number;
   mapWidth: number;
@@ -110,6 +123,7 @@ export interface InputWorldView {
 }
 
 export interface PickAdapter {
+  ground?(screenX:number,screenY:number): PickHit;
   pick(screenX: number, screenY: number): PickHit;
   project(worldX: number, worldY: number): ScreenPoint;
   isOnScreen(worldX: number, worldY: number): boolean;
@@ -130,11 +144,14 @@ export interface PlacementPreview {
   buildingId: string;
   tiles: readonly TilePoint[];
   valid: readonly boolean[];
+  /** Sum of the proposed buildings' costs, including mixed plans. */
+  total?: Readonly<Record<string,number>>;
   stoneCost: number;
   woodCost: number;
 }
 
 export interface PlacementValidator {
+  problem?(proposal:QueuedFoundation, previous:readonly QueuedFoundation[],world:InputWorldView):string;
   validateBuildingPlacement(
     buildingId: string,
     tileX: number,
@@ -152,14 +169,25 @@ export type CameraIntent =
 
 export type HudAction =
   | { type: "filter"; filter: SelectionFilter }
+  | { type: "keepSelection"; filter:SelectionFilter }
   | { type: "toggleLasso" }
   | { type: "toggleMultiSelectIdle" }
   | { type: "toggleMultiBuild" }
   | { type: "cancelDeselect" }
+  | { type:"staff"; buildingSlot:number; entitySlot:number }
+  | { type:"assignIdle"; siteId:number }
+  | { type:"populate" }
+  | { type:"deliver" }
+  | { type:"home" }
+  | { type:"focusUnit"; slot:number }
+  | { type:"dismissSite" }
+  | { type:"locate"; resourceId:string }
   | { type: "attackMove" }
   | { type: "idleCiv" }
   | { type: "idleMil" }
   | { type: "alert" }
+  | { type: "selectType"; typeId:string }
+  | { type: "cancelGroupPress" }
   | { type: "groupDown"; slot: number; timeMs: number }
   | { type: "groupUp"; slot: number; timeMs: number }
   | { type: "beginPlace"; buildingId: string }
@@ -169,9 +197,11 @@ export type HudAction =
   | { type: "commandSlot"; index: number }
   | { type: "train"; unitId: string }
   | { type: "research"; techId: string }
+  | { type: "cancelLast"; expectedLength: number }
   | { type: "ageUp" }
   | { type: "stop" }
   | { type: "hold" }
+  | { type: "stance"; stance:"aggressive"|"defensive" }
   | { type: "pauseMenu" }
   | { type: "minimapTap"; nx: number; ny: number }
   | { type: "minimapDrag"; nx: number; ny: number };
@@ -183,6 +213,10 @@ export interface QueuedFoundation {
 }
 
 export interface InputHudState {
+  selectedSite?: number | null;
+  observed?: {kind:"unit"|"building";slot:number;owner:number;typeId:string} | null;
+  dragPath?: readonly ScreenPoint[];
+  placementError?: string;
   filter: SelectionFilter;
   lassoMode: boolean;
   multiSelectIdle: boolean;
@@ -208,6 +242,7 @@ export interface InputControllerOptions {
   pick: PickAdapter;
   camera: CameraAdapter;
   placement?: PlacementValidator;
+  requestSettlement?:()=>void;
 }
 
 export function toFixed(n: number): Fixed {

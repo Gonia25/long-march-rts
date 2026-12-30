@@ -3,6 +3,7 @@
  * Unseen, shrouded, and undetected cloaked enemies are omitted.
  */
 
+import { arePlayersHostile } from "../serialization/matchRules";
 import { EntityFlag, type SimWorld } from "../worldState";
 import {
   buildingByTypeIndex,
@@ -46,6 +47,7 @@ export function perceiveWorld(world: SimWorld, playerId: number): AIPerception {
       }
       continue;
     }
+    if (!arePlayersHostile(world, playerId, owner)) continue;
     if (!isEnemyUnitVisibleToAI(world, playerId, slot, auras)) continue;
     const unit = unitByTypeIndex(registry, typeIndex);
     const merc = unit === undefined ? mercenaryByTypeIndex(registry, typeIndex) : undefined;
@@ -75,6 +77,7 @@ export function perceiveWorld(world: SimWorld, playerId: number): AIPerception {
       ownBuildings.push(slot);
       continue;
     }
+    if (!arePlayersHostile(world, playerId, buildings.owner[slot] ?? 0)) continue;
     if (!isEnemyBuildingVisibleToAI(world, playerId, slot)) continue;
     const def = buildingByTypeIndex(registry, buildings.typeIndex[slot] ?? 0);
     if (def === undefined) continue;

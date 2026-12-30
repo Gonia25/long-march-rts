@@ -32,6 +32,9 @@ for (const viewport of IPAD_VIEWPORTS) {
       await page.touchscreen.tap(box.x + box.width * 0.58, box.y + box.height * 0.48);
       await expect.poll(async () => page.evaluate(() => window.__LONG_MARCH__?.lastCommandType ?? "")).toBe("attackMove");
 
+      // The second drag must select moving units afresh.
+      await page.getByTestId("cancel-deselect").tap();
+      await expect.poll(() => page.evaluate(() => window.__LONG_MARCH__?.selectedIds.length)).toBe(0);
       await dragSelectStartingUnits(page);
       const before = await page.evaluate(() => window.__LONG_MARCH__?.buildingCount ?? 0);
       await clickHud(page, "build-dwelling");

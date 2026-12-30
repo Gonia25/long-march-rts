@@ -145,6 +145,7 @@ export function projectileArc(t: number, fromX: number, fromZ: number, toX: numb
 }
 
 export interface SlingShot {
+  flight?: import('../types').SlingRelease;
   from: SnapshotEntity;
   victim: SnapshotEntity | undefined;
   x: number;
@@ -152,14 +153,33 @@ export interface SlingShot {
 }
 
 /**
- * The combat worker applies damage immediately and turns to face the target.
- * A cooldown reset authorizes exactly one visible release. There is no target
- * ID on the render wire, so match the facing ray to a *visible* HP loss or
- * confirmed death. Never launch from a bystander simply because it was close.
+ * Live worker packets explicitly identify releases, including structure hits.
+ * Older, unannotated recordings used instant damage. Match facing to a visible
+ * HP loss in those recordings only. An empty annotation forbids inference.
  */
 export function detectSlingShots(
   prev: RenderSnapshot | null, curr: RenderSnapshot, slingerIndex: number,
+  definitions?:readonly {footprintW:number;footprintH:number}[],
 ): SlingShot[] {
+  if (curr.slingReleases) {
+    const result:SlingShot[]=[];
+    for (const flight of curr.slingReleases) {
+      if(flight.tick!==curr.tick || flight.due<=flight.tick) continue;
+      const from=curr.entities.find(e=>e.slot===flight.from && e.typeIndex===slingerIndex);
+      if(!from) continue;
+      if(flight.building) {
+        const b=curr.buildings.find(b=>b.slot===flight.target && b.owner!==from.owner);
+        if(b){
+          const def=definitions?.[b.typeIndex];
+          result.push({flight,from,victim:undefined,x:b.tileX+(def?.footprintW??1)/2,z:b.tileY+(def?.footprintH??1)/2});
+        }
+      } else {
+        const victim=curr.entities.find(e=>e.slot===flight.target && e.owner!==from.owner);
+        if(victim) result.push({flight,from,victim,...entityTile(victim)});
+      }
+    }
+    return result;
+  }
   if (!prev || curr.tick <= prev.tick || slingerIndex < 0 ||
       !curr.entities.some(e => e.typeIndex === slingerIndex && (e.cooldownTicks ?? 0) > 0)) return [];
   const previous = new Map(prev.entities.map(e => [e.slot, e]));

@@ -278,6 +278,8 @@ describe("lockstep codec and signaling", () => {
       { type: "ageUp", tick: 9, playerId: 1, buildingSlot: 0 },
       { type: "rally", tick: 9, playerId: 1, buildingSlot: 0, x: fxFromInt(1), y: fxFromInt(2) },
       { type: "stance", tick: 10, playerId: 0, entityIds: [2], stance: "hold" },
+      { type: "cancelLast", tick: 11, playerId: 0, buildingSlot: 2, expectedLength: 3 },
+      { type: "deliver", tick: 11, playerId: 0, entityIds: [1, 2, 5], buildingSlot: 3 },
     ];
     expect(decodeCommandBatch(encodeCommandBatch(commands))).toEqual(commands);
     const packet = encodePacket({

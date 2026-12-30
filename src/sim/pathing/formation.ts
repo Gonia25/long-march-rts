@@ -1,0 +1,103 @@
+/** Deterministic landing places for a group order. Members share the same
+ * long-haul route, then file into separate ranks near the destination. */
+import { fxFromInt, type Fixed } from "../math/fixed";
+import { tileCenter, tileOf } from "./avoidance";
+import { clearRoute } from "./route";
+import type { CombatPathingSession } from "./session";
+
+export function formRanks(
+  session: CombatPathingSession, ids: readonly number[], owner: number, x: Fixed, y: Fixed,
+): void {
+  const { grid, world } = session;
+  const { entities: e, match } = world;
+  let sx = 0, sy = 0;
+  const group: { id: number; rank: number; side: number; depth: number }[] = [];
+  for (const id of ids) {
+    match.formationCell[id] = -1;
+    const stats = session.statsForSlot(id);
+    if (!stats || stats.armorClass === "air_unit" || stats.armorClass === "naval_hull") continue;
+    sx += e.posX[id] ?? 0;
+    sy += e.posY[id] ?? 0;
+    group.push({ id, rank: stats.attack === 0 ? 2 : stats.rangeFx > fxFromInt(2) ? 1 : 0, side: 0, depth: 0 });
+  }
+  if (group.length < 2) return;
+
+  // Arrange across the march axis. Preserve lateral order within each rank
+  // so two columns of infantry do not cross through each other on arrival.
+  const dx = x - Math.floor(sx / group.length), dy = y - Math.floor(sy / group.length);
+  const ax = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? -1 : 1) : 0;
+  const ay = ax === 0 ? (dy < 0 ? -1 : 1) : 0;
+  const cx = Math.floor(sx / group.length), cy = Math.floor(sy / group.length);
+  for (const unit of group) {
+    const u = (e.posX[unit.id] ?? 0) - cx, v = (e.posY[unit.id] ?? 0) - cy;
+    unit.side = v * ax - u * ay;
+    unit.depth = u * ax + v * ay;
+  }
+  group.sort((a, b) => a.rank - b.rank || a.side - b.side ||
+    (a.side < 0 ? a.depth - b.depth : b.depth - a.depth) || a.id - b.id);
+
+  const places: { index: number; depth: number; side: number; cost: number }[] = [];
+  const tx = tileOf(x), ty = tileOf(y);
+  for (let r = 0; r <= 24; r++) {
+    for (let j = ty - r; j <= ty + r; j++) {
+      for (let i = tx - r; i <= tx + r; i++) {
+        if (Math.max(Math.abs(j - ty), Math.abs(i - tx)) !== r || !grid.isWalkable(i, j, owner)) continue;
+        const index = grid.index(i, j);
+        if (match.occupied[index]) continue;
+        const u = tileCenter(i) - x, v = tileCenter(j) - y;
+        const depth = u * ax + v * ay, side = v * ax - u * ay;
+        places.push({ index, depth, side, cost: 5 * depth * depth + side * side });
+      }
+    }
+    if (places.length >= group.length * 2) break;
+  }
+  places.sort((a, b) => a.cost - b.cost || a.index - b.index);
+  if (places.length > group.length) places.length = group.length;
+  places.sort((a, b) => b.depth - a.depth || a.side - b.side);
+  for (let i = 0; i < places.length;) {
+    let end = i + 1;
+    while (end < places.length && group[end]!.rank === group[i]!.rank) end++;
+    const rank = places.slice(i, end).sort((a, b) => a.side - b.side || b.depth - a.depth);
+    for (let j = 0; j < rank.length; j++) match.formationCell[group[i + j]!.id] = rank[j]!.index;
+    i = end;
+  }
+}
+
+export function marchGoal(session: CombatPathingSession, id: number): { x: Fixed; y: Fixed } {
+  const { entities: e, match } = session.world;
+  const x = e.orderX[id] ?? 0, y = e.orderY[id] ?? 0;
+  const index = match.formationCell[id] ?? -1;
+  if (index >= 0) {
+    const landingX = tileCenter(index % session.grid.width);
+    const landingY = tileCenter(Math.floor(index / session.grid.width));
+    const radius = fxFromInt(4) + Math.max(Math.abs(landingX - x), Math.abs(landingY - y));
+    if (Math.abs((e.posX[id] ?? 0) - x) <= radius && Math.abs((e.posY[id] ?? 0) - y) <= radius) {
+      return { x: landingX, y: landingY };
+    }
+  }
+  return { x, y };
+}
+
+
+/** Fan the rear of a marching column into its assigned left and right
+ * files on contact, before closing the final distance to the opponent. */
+export function flankGoal(
+  session: CombatPathingSession, id: number, x: Fixed, y: Fixed, tx: Fixed, ty: Fixed,
+): { x: Fixed; y: Fixed } | undefined {
+  const { entities: e, match } = session.world;
+  const cell = match.formationCell[id] ?? -1;
+  if (cell < 0 || e.cooldown[id]) return;
+  const sx = session.corridorX[id] ?? 0, sy = session.corridorY[id] ?? 0;
+  const dx = (e.orderX[id] ?? 0) - sx, dy = (e.orderY[id] ?? 0) - sy;
+  const horizontal = Math.abs(dx) >= Math.abs(dy);
+  const ahead = horizontal ? tx - x : ty - y;
+  const travel = horizontal ? dx : dy;
+  if (ahead * travel <= 0 || Math.abs(ahead) < fxFromInt(2)) return;
+  const offset = horizontal ? tileCenter(Math.floor(cell / session.grid.width)) - (e.orderY[id] ?? 0)
+    : tileCenter(cell % session.grid.width) - (e.orderX[id] ?? 0);
+  const side = (horizontal ? sy : sx) + Math.max(-fxFromInt(6), Math.min(fxFromInt(6), offset + (offset >> 1)));
+  if (Math.abs(side - (horizontal ? y : x)) < fxFromInt(1)) return;
+  const step = ahead > 0 ? fxFromInt(2) : -fxFromInt(2);
+  const gx = horizontal ? x + step : side, gy = horizontal ? side : y + step;
+  if (clearRoute(session.grid, e.owner[id] ?? 0, x, y, gx, gy)) return { x: gx, y: gy };
+}

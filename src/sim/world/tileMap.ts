@@ -8,6 +8,9 @@ export const enum Terrain {
   Riverbank = 4,
 }
 
+/** Solid for navigation. A normal foundation can replace the village hut. */
+export const HUT_BLOCKER = 2;
+
 export interface TileMap {
   readonly width: number;
   readonly height: number;
@@ -68,13 +71,16 @@ export function markOccupiedRect(map: TileMap, x: number, y: number, w: number, 
   }
 }
 
-export function rectOccupied(map: TileMap, x: number, y: number, w: number, h: number): boolean {
+export function rectOccupied(
+  map: TileMap, x: number, y: number, w: number, h: number, replaceable = 0,
+): boolean {
   for (let dy = 0; dy < h; dy++) {
     for (let dx = 0; dx < w; dx++) {
       const tx = x + dx;
       const ty = y + dy;
       if (!inBounds(map, tx, ty)) return true;
-      if ((map.occupied[tileIndex(map, tx, ty)] ?? 0) !== 0) return true;
+      const value = map.occupied[tileIndex(map, tx, ty)];
+      if (value && value !== replaceable) return true;
     }
   }
   return false;

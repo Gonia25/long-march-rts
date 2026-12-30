@@ -83,7 +83,7 @@ export function generateTwinContinents(
     const land = findLandNear(canvas, x, y, footprint);
     canvas.starts.push({ playerId: p, tileX: land.tileX, tileY: land.tileY });
   }
-  return toGeneratedMap(canvas);
+  return toGeneratedMap(canvas, registry);
 }
 
 export function generateHighlands(
@@ -109,7 +109,7 @@ export function generateHighlands(
   }
   finishResources(canvas, registry);
   placeRingStarts(canvas, registry);
-  return toGeneratedMap(canvas);
+  return toGeneratedMap(canvas, registry);
 }
 
 export function generateArchipelago(
@@ -144,7 +144,7 @@ export function generateArchipelago(
   }
   finishResources(canvas, registry);
   placeRingStarts(canvas, registry);
-  return toGeneratedMap(canvas);
+  return toGeneratedMap(canvas, registry);
 }
 
 export function generateLargeIslands(
@@ -186,7 +186,7 @@ export function generateLargeIslands(
     canvas.starts.push({ playerId: p, tileX: land.tileX, tileY: land.tileY });
   }
   finishResources(canvas, registry);
-  return toGeneratedMap(canvas);
+  return toGeneratedMap(canvas, registry);
 }
 
 export function generateInlandSea(
@@ -202,7 +202,7 @@ export function generateInlandSea(
   paintDisk(canvas, cx, cy, radius, Terrain.Water, 0);
   finishResources(canvas, registry);
   placeRingStarts(canvas, registry);
-  return toGeneratedMap(canvas);
+  return toGeneratedMap(canvas, registry);
 }
 
 export function generateGreatPlains(
@@ -222,7 +222,7 @@ export function generateGreatPlains(
   }
   finishResources(canvas, registry);
   placeRingStarts(canvas, registry);
-  return toGeneratedMap(canvas);
+  return toGeneratedMap(canvas, registry);
 }
 
 export function generateDeepTimberlands(
@@ -240,7 +240,7 @@ export function generateDeepTimberlands(
   }
   finishResources(canvas, registry);
   placeRingStarts(canvas, registry);
-  return toGeneratedMap(canvas);
+  return toGeneratedMap(canvas, registry);
 }
 
 export function generateDesertOases(
@@ -260,7 +260,7 @@ export function generateDesertOases(
   }
   finishResources(canvas, registry);
   placeRingStarts(canvas, registry);
-  return toGeneratedMap(canvas);
+  return toGeneratedMap(canvas, registry);
 }
 
 export function generateTournament(
@@ -289,7 +289,6 @@ export function generateTournament(
     }
   }
   finishResources(canvas, registry);
-  mirrorResources(canvas);
   const footprint = homeFootprint(registry);
   for (let p = 0; p < canvas.playerCount; p++) {
     const left = p % 2 === 0;
@@ -300,23 +299,5 @@ export function generateTournament(
     const land = findLandNear(canvas, x, y, footprint);
     canvas.starts.push({ playerId: p, tileX: land.tileX, tileY: land.tileY });
   }
-  return toGeneratedMap(canvas);
-}
-
-function mirrorResources(canvas: MapCanvas): void {
-  const mid = Math.floor(canvas.width / 2);
-  for (const site of canvas.sites) {
-    if (site.tileX >= mid) continue;
-    const mx = canvas.width - 1 - site.tileX;
-    const my = site.tileY;
-    if (mx === site.tileX) continue;
-    const exists = canvas.sites.some((other) => other.tileX === mx && other.tileY === my);
-    if (exists) continue;
-    canvas.sites.push({
-      ...site,
-      tileX: mx,
-      tileY: my,
-    });
-    canvas.map.occupied[tileIndex(canvas.map, mx, my)] = 1;
-  }
+  return toGeneratedMap(canvas, registry);
 }

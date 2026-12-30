@@ -1,72 +1,61 @@
 /**
- * Web Audio engine with iOS Safari touch-unlock compliance.
- * AudioContext stays suspended until the first user gesture.
- * Age 1 samples load from public/assets/age1/audio; synth foley is the fallback.
+ * Gesture-unlocked game audio. Only the local, fog-filtered view drives the
+ * world mix. Neither loading nor audio scheduling can delay a simulation tick.
  */
-
 import type { PlayerCommand } from "../sim/types";
+import { SIM_TICK_HZ } from "../sim/world/clock";
 import type { RenderSnapshot } from "../render/types";
-import {
-  AMBIENCE_IDS,
-  AGE1_AUDIO_ROOT,
-  MUSIC_IDS,
-  SFX_IDS,
-  VOICE_CLASSES,
-  VOICE_LINE_COUNT,
-  ambiencePath,
-  musicPath,
-  sfxPath,
-  voicePath,
-  type AmbienceId,
-  type MusicId,
-  type SfxId,
-  type VoiceClass,
-  type VoiceKind,
-} from "./catalog";
-
-import { foleyFromEventCode, playFoley, type FoleyId } from "./foley";
-import { clampLevel, loadMixerLevels, saveMixerLevels, type MixerLevels } from "./mixerSettings";
-import {
-  cueFromSelection,
-  cuesFromCommands,
-  cuesFromSnapshots,
-  streamProximity,
-  type AudioCue,
-  type ObserverCatalog,
-} from "./observer";
+import { pick, type SfxId, type VoiceAction, type VoiceClass, type VoiceKind } from "./catalog";
+import { playFoley, type FoleyId } from "./foley";
+import { loadMixerLevels, sanitizeLevels, saveMixerLevels, type MixerLevels } from "./mixerSettings";
+import { cueFromSelection, cuesFromCommands, cuesFromSnapshots, type AudioCue, type CueGroup, type ObserverCatalog } from "./observer";
 import { AudioOptionsPanel } from "./optionsPanel";
 import { VoiceBank } from "./voiceBank";
+import { EFFECTS, VOICES } from "./recordings";
+import { HearthMix, RecordingLibrary, type Playing } from "./mix";
+import { HearthScore } from "./score";
+import { place, type Listener } from "./soundscape";
 
-interface LoopVoice {
-  source: AudioBufferSourceNode;
-  gain: GainNode;
-}
+/** Seconds between nearby effects. One audible representative per class keeps
+ * a large selection from producing hundreds of simultaneous identical hits. */
+const TIMING: Record<CueGroup, { gap: number; gain: number }> = {
+  step: { gap: .18, gain: .16 },
+  cart: { gap: .68, gain: .38 },
+  tree: { gap: .90, gain: .54 },
+  wildlife: { gap: .60, gain: .42 },
+  work: { gap: .24, gain: .43 },
+  build: { gap: .38, gain: .47 },
+  hit: { gap: .14, gain: .37 },
+  impact: { gap: .10, gain: .76 },
+  fall: { gap: .31, gain: .46 },
+  deposit: { gap: .74, gain: .33 },
+  complete: { gap: 1.4, gain: .41 },
+  heal: { gap: 16, gain: .57 },
+  trained: { gap: 5, gain: .32 },
+};
 
 export class AudioEngine {
-  private ctx: AudioContext | undefined;
-  private master: GainNode | undefined;
-  private musicBus: GainNode | undefined;
-  private sfxBus: GainNode | undefined;
-  private voiceBus: GainNode | undefined;
-  private unlocked = false;
-  private pending: FoleyId[] = [];
-  private levels: MixerLevels = loadMixerLevels();
-  private readonly buffers = new Map<string, AudioBuffer>();
-  private loadPromise: Promise<void> | undefined;
-  private loaded = false;
-  private music: LoopVoice | undefined;
-  private musicIndex = 0;
-  private readonly ambience = new Map<AmbienceId, LoopVoice>();
-  private matchStarted = false;
+  private mix: HearthMix | undefined;
+  private readonly recordings = new RecordingLibrary();
+  private levels = loadMixerLevels();
+  private interacted = false;
+  private started = false;
+  private paused = false;
+  private score = new HearthScore();
+  private time = 0;
+  private civ = 0;
+  private camera: Listener | undefined;
   private lastSnapshot: RenderSnapshot | undefined;
   private lastSelectionKey = "";
-  private lastGatherMs = 0;
-  private lastHammerMs = 0;
-  private lastFootMs = 0;
-  private lastAlertMs = 0;
-  private lastCombatMs = 0;
+  private readonly strides = new Map<number, number>();
+  private readonly last = new Map<CueGroup, number>();
+  private lastUiTime = -Infinity;
+  private lastSelectionAt = -Infinity;
+  private lastVoiceEnd = -Infinity;
+  private speech: Playing | undefined;
+  private pending: { cue: AudioCue; expires: number } | undefined;
+  private voices = new VoiceBank();
   private catalog: ObserverCatalog = { unitIdByTypeIndex: [], resourceIdByIndex: [] };
-  private readonly voices = new VoiceBank();
   private options: AudioOptionsPanel | undefined;
   lastCue = "";
 
@@ -75,11 +64,11 @@ export class AudioEngine {
   }
 
   get isUnlocked(): boolean {
-    return this.unlocked;
+    return this.interacted && this.mix?.ctx.state === "running";
   }
 
   get isLoaded(): boolean {
-    return this.loaded;
+    return this.recordings.loaded;
   }
 
   getLevels(): MixerLevels {
@@ -87,348 +76,299 @@ export class AudioEngine {
   }
 
   setLevels(levels: MixerLevels): void {
-    this.levels = {
-      master: clampLevel(levels.master),
-      music: clampLevel(levels.music),
-      sfx: clampLevel(levels.sfx),
-      voice: clampLevel(levels.voice),
-    };
+    this.levels = sanitizeLevels(levels);
     saveMixerLevels(this.levels);
-    this.applyLevels();
+    this.mix?.applyLevels(this.levels);
   }
 
   setCatalog(catalog: ObserverCatalog): void {
     this.catalog = catalog;
   }
 
+  setPaused(paused: boolean): void {
+    if (paused === this.paused || this.score.ended) return;
+    this.paused = paused;
+    this.mix?.setPaused(paused);
+    if (!paused) this.sync();
+  }
+
+  endMatch(won: boolean | "draw"): void {
+    this.pending = undefined;
+    this.score.finish(won, this.mix);
+  }
+
+  resetMatch(): void {
+    this.mix?.clear();
+    this.mix?.setPaused(false);
+    this.paused = false;
+    this.started = false;
+    this.lastSnapshot = undefined;
+    this.lastSelectionKey = "";
+    this.lastSelectionAt = -Infinity;
+    this.lastUiTime = -Infinity;
+    this.lastCue = "";
+    this.lastVoiceEnd = -Infinity;
+    this.speech = undefined;
+    this.pending = undefined;
+    this.time = 0;
+    this.civ = 0;
+    this.camera = undefined;
+    this.strides.clear();
+    this.last.clear();
+    this.voices = new VoiceBank();
+    this.score = new HearthScore();
+  }
+
   play(id: FoleyId): void {
-    if (!this.unlocked || this.ctx === undefined || this.sfxBus === undefined) {
-      this.pending.push(id);
-      return;
+    const mix = this.ready();
+    if (!mix || this.levels.sfx === 0) return;
+    const sample: Record<FoleyId, SfxId> = {
+      ageUpChime: "age_up_fanfare", alertPing: "under_attack_horn", ramCrunch: "ram_1",
+      clubThud: "club_thud_1", slingSnap: "sling_snap_1",
+    };
+    const effect = sample[id];
+    if (mix.start("effects", "sfx", { slice: EFFECTS[effect], gain: id === "alertPing" ? .58 : .7 })) {
+      this.lastCue = effect;
+    } else {
+      playFoley(mix.ctx, mix.buses.sfx, id);
+      this.lastCue = id;
     }
-    const sample = foleySample(id);
-    if (sample !== undefined && this.playBuffer(sample, this.sfxBus, 1)) {
-      this.lastCue = sample;
-      return;
-    }
-    playFoley(this.ctx, this.sfxBus, id);
-    this.lastCue = id;
+    if (id === "alertPing") mix.duckFor(.42);
+    if (id === "ageUpChime") mix.duckFor(1.75);
   }
 
   playEventCodes(codes: ArrayLike<number>): void {
-    const now = performance.now();
+    // Codes 1–3 and 5 are global and have no owner/position. Replaying those
+    // would leak hidden combat and double every visible hit and alarm.
     for (let i = 0; i < codes.length; i++) {
-      const id = foleyFromEventCode(codes[i] ?? 0);
-      if (id === undefined) continue;
-      if ((id === "clubThud" || id === "slingSnap" || id === "ramCrunch") && now - this.lastCombatMs < 70) {
-        continue;
-      }
-      if (id === "alertPing" && now - this.lastAlertMs < 2400) continue;
-      if (id === "clubThud" || id === "slingSnap" || id === "ramCrunch") this.lastCombatMs = now;
-      if (id === "alertPing") this.lastAlertMs = now;
-      this.play(id);
+      if (codes[i] !== 4) continue;
+      this.play("ageUpChime");
+      break;
     }
   }
 
   playSfx(id: SfxId, gain = 1): void {
-    if (!this.ready() || this.sfxBus === undefined) return;
-    if (this.playBuffer(id, this.sfxBus, gain)) this.lastCue = id;
+    const mix = this.ready();
+    if (mix?.start("effects", "sfx", { slice: EFFECTS[id], gain })) this.lastCue = id;
   }
 
   playUi(kind: "click" | "hover" | "confirm" | "cancel"): void {
-    const id: SfxId = kind === "hover" ? "ui_hover" : kind === "confirm" ? "ui_confirm" : kind === "cancel" ? "ui_cancel" : "ui_click";
-    this.playSfx(id, kind === "hover" ? 0.45 : 0.9);
+    if (!this.isUnlocked || !this.mix || this.levels.sfx === 0) return;
+    const now = this.mix.ctx.currentTime;
+    if (now - this.lastUiTime < (kind === "hover" ? .12 : .035)) return;
+    const id = `ui_${kind}` as const;
+    if (this.mix.start("effects", "ui", { slice: EFFECTS[id], gain: kind === "hover" ? .13 : .34 })) {
+      this.lastCue = id;
+      this.lastUiTime = now;
+    }
   }
 
-  playVoice(unitClass: VoiceClass, kind: VoiceKind): void {
-    if (!this.ready() || this.voiceBus === undefined) return;
-    const pick = this.voices.pick(unitClass, kind, performance.now());
-    if (pick === undefined) return;
-    const key = `voice:${pick.unitClass}_${pick.kind}_${pick.line}`;
-    if (this.playBuffer(key, this.voiceBus, 1)) this.lastCue = key;
+  playVoice(unitClass: VoiceClass, kind: VoiceKind, slot = 0, action: VoiceAction = "move", gain = 1, pan = 0): void {
+    const mix = this.ready();
+    if (!mix || !this.levels.voice || !this.recordings.buffers.has("voices")) return;
+    const now = mix.ctx.currentTime;
+    const line = this.voices.pick(unitClass, kind, now * 1000, slot, action, this.civ);
+    if (!line) return;
+    if (this.speech && this.lastVoiceEnd > now) mix.stop(this.speech, .016);
+    const slice = VOICES[line.id];
+    // The older scout and wagon crew recordings are more forward in the
+    // midrange. Sit them just behind their movement and equipment effects.
+    const crew = unitClass === "scout" || unitClass === "ram";
+    const level = crew ? .72 : line.id === "shaman_2" || line.id === "clubman_3" ? .78 : .92;
+    if (kind === "select") this.lastSelectionAt = now;
+    const current = mix.start("voices", "voice", {
+      slice, gain: level * gain, rate: line.rate, pan,
+      onEnd: () => { if (this.speech === current) this.speech = undefined; },
+    });
+    this.speech = current;
+    if (!current) return;
+    this.lastCue = `voice:${line.id}`;
+    const duration = slice[1] / line.rate;
+    this.lastVoiceEnd = now + duration;
+    mix.duckFor(duration * .95);
   }
 
-  observeSelection(typeIds: readonly string[]): void {
-    const key = typeIds.join(",");
+  observeSelection(typeIds: readonly string[], slots: readonly number[] = []): void {
+    const key = slots.length ? slots.join(",") : typeIds.join(",");
     if (key === this.lastSelectionKey) return;
     this.lastSelectionKey = key;
-    const cue = cueFromSelection(typeIds);
-    if (cue !== undefined) this.applyCue(cue);
+    // A unit dying or entering a lodge should not cause the other selected units to answer.
+    if (slots.length && this.lastSnapshot) {
+      const visible = new Set(this.lastSnapshot.entities.map(u => u.slot));
+      if (slots.some(slot => !visible.has(slot))) return;
+    }
+    const cue = cueFromSelection(typeIds, slots);
+    if (cue) this.feedback(cue);
+    else this.pending = undefined;
   }
 
   observeCommands(commands: readonly PlayerCommand[], unitTypeBySlot: ReadonlyMap<number, string>): void {
-    for (const cue of cuesFromCommands(commands, unitTypeBySlot)) this.applyCue(cue);
+    const cues = cuesFromCommands(commands, unitTypeBySlot, this.lastSnapshot, this.catalog);
+    // A formation or build drag may enqueue dozens of commands in one frame.
+    const cue = cues[cues.length - 1];
+    if (cue) this.feedback(cue);
+  }
+
+  private feedback(cue: AudioCue): void {
+    if (this.score.ended || this.paused) return;
+    this.playUi(cue.sfx === "ui_click" ? "click" : "confirm");
+    if (!cue.voiceClass || !cue.voiceKind || !this.levels.voice) return;
+    if (!this.isUnlocked || !this.recordings.buffers.has("voices")) {
+      this.pending = { cue, expires: performance.now() + 700 };
+      return;
+    }
+    const now = this.mix?.ctx.currentTime ?? 0;
+    if (cue.voiceKind === "command" && now - this.lastSelectionAt < .25) {
+      // A quick two-tap order gets one short acknowledgement after the first syllable.
+      this.pending = { cue, expires: performance.now() + 430 };
+      return;
+    }
+    this.pending = undefined;
+    this.playVoice(cue.voiceClass, cue.voiceKind, cue.slot, cue.action);
   }
 
   observeSnapshot(snapshot: RenderSnapshot, localPlayer = 0): void {
-    const now = performance.now();
-    const cues = cuesFromSnapshots(this.lastSnapshot, snapshot, this.catalog, localPlayer);
+    if (this.score.ended) return;
+    if (this.lastSnapshot && snapshot.tick < this.lastSnapshot.tick) this.resetMatch();
+    const previous = this.lastSnapshot;
     this.lastSnapshot = snapshot;
+    this.time = snapshot.tick / SIM_TICK_HZ;
+    this.civ = snapshot.playerCivIndex[localPlayer] ?? 0;
+    const mix = this.ready();
+    if (!mix || !previous || previous.tick === snapshot.tick) return;
+    const cues = cuesFromSnapshots(previous, snapshot, this.catalog, localPlayer, this.strides);
+    let contacts = 0;
+    let threat = false;
+    const nearest = new Map<CueGroup, { cue: AudioCue; gain: number; pan: number }>();
     for (const cue of cues) {
-      if (cue.sfx === "footsteps_group") {
-        if (now - this.lastFootMs < 380) continue;
-        this.lastFootMs = now;
-      }
-      if (cue.sfx?.startsWith("hammer_")) {
-        if (now - this.lastHammerMs < 280) continue;
-        this.lastHammerMs = now;
-      }
-      if (
-        cue.sfx === "axe_chop_1" ||
-        cue.sfx === "axe_chop_2" ||
-        cue.sfx === "axe_chop_3" ||
-        cue.sfx === "berry_rustle_1" ||
-        cue.sfx === "berry_rustle_2" ||
-        cue.sfx === "stone_pick_1" ||
-        cue.sfx === "stone_pick_2" ||
-        cue.sfx === "water_scoop"
-      ) {
-        if (now - this.lastGatherMs < 220) continue;
-        this.lastGatherMs = now;
-      }
-      if (cue.alert === true && now - this.lastAlertMs < 2400) continue;
-      if (cue.alert === true) this.lastAlertMs = now;
-      this.applyCue(cue);
+      if (cue.combat) contacts++;
+      if (cue.alert) threat = true;
+      if (!cue.group) continue;
+      const group = cue.group;
+      if (mix.ctx.currentTime - (this.last.get(group) ?? -Infinity) < TIMING[group].gap) continue;
+      const pos = cue.at && this.camera ? place(this.camera, cue.at) : { gain: 1, pan: 0 };
+      if (group === "complete" || group === "trained") pos.gain = Math.max(.62, pos.gain);
+      if (pos.gain < .04 || (nearest.get(group)?.gain ?? 0) >= pos.gain) continue;
+      nearest.set(group, { cue, ...pos });
     }
+    if (this.score.battle.observe(this.time, contacts, threat)) this.play("alertPing");
+    for (const [group, { cue, gain, pan }] of nearest) {
+      const volume = TIMING[group].gain * gain;
+      if (group === "trained") {
+        this.score.signal(mix, this.civ, this.time, volume);
+      } else if (group === "heal") {
+        if (mix.ctx.currentTime < this.lastVoiceEnd + 2 || gain < .3) continue;
+        this.playVoice("shaman", "command", cue.slot, "heal", volume, pan);
+      } else if (cue.sfx && this.levels.sfx > 0) {
+        const sample = cue.sfx === "water_scoop"
+          ? pick<SfxId>(["water_scoop", "water_scoop_2", "water_scoop_3", "water_scoop_4"]) : cue.sfx;
+        const rate = group === "complete" ? 1 : .9 + Math.random() * .18;
+        const level = sample === "sling_snap_3" || sample === "step_1" || sample === "axe_chop_1" ? .78 : 1;
+        if (sample === "split_wood") {
+          mix.start("effects", "sfx", { slice: EFFECTS.falling_tree, gain: volume * .68, pan, rate, delay: .33 });
+        }
+        if (mix.start("effects", "sfx", { slice: EFFECTS[sample], gain: volume * level, pan, rate })) {
+          this.lastCue = sample;
+        } else if (group === "impact") {
+          this.play(sample.startsWith("ram") ? "ramCrunch" : sample.startsWith("sling") ? "slingSnap" : "clubThud");
+        }
+      }
+      this.last.set(group, mix.ctx.currentTime);
+    }
+    this.sync();
   }
 
-  updateAmbience(lookX: number, lookY: number, zoomTiles: number, snapshot: RenderSnapshot | undefined): void {
-    if (!this.ready()) return;
-    const waterIndex = this.catalog.resourceIdByIndex.indexOf("water");
-    const stream = snapshot === undefined ? 0.2 : streamProximity(lookX, lookY, snapshot.resources, waterIndex);
-    const zoom = Math.max(18, Math.min(78, zoomTiles));
-    const birds = 0.55 + (78 - zoom) / 120;
-    this.setLoopGain("wind", 0.34);
-    this.setLoopGain("birds", birds * 0.42);
-    this.setLoopGain("stream", stream * 0.7);
+  updateAmbience(lookX: number, lookY: number, zoomTiles: number, snapshot: RenderSnapshot | undefined, yaw = 45): void {
+    this.camera = { x: lookX, y: lookY, zoom: Math.min(78, Math.max(18, zoomTiles)), yaw };
+    const mix = this.ready();
+    if (mix && snapshot && this.started) this.score.updateLandscape(mix, this.camera, snapshot, this.catalog, this.time);
   }
 
   startMatchAudio(): void {
-    if (!this.ready() || this.matchStarted) return;
-    this.matchStarted = true;
-    this.startAmbience();
-    this.startMusic();
+    if (this.started || this.score.ended) return;
+    this.started = true;
+    void this.preload();
+    this.sync();
   }
 
   mountOptions(host: HTMLElement): void {
-    if (this.options === undefined) {
-      this.options = new AudioOptionsPanel({
-        getLevels: () => this.getLevels(),
-        setLevels: (levels) => this.setLevels(levels),
-        onUi: (kind) => this.playUi(kind),
-      });
-    }
+    this.options ??= new AudioOptionsPanel({
+      getLevels: () => this.getLevels(), setLevels: (levels) => this.setLevels(levels), onUi: kind => this.playUi(kind),
+    });
     this.options.toggle(host);
   }
 
   bindHud(host: HTMLElement): void {
-    host.addEventListener("pointerover", (event) => {
-      const target = event.target;
-      if (target instanceof HTMLButtonElement) this.playUi("hover");
+    host.addEventListener("pointerover", event => {
+      if (event.pointerType === "mouse" && event.target instanceof HTMLButtonElement) this.playUi("hover");
     });
-    host.addEventListener("click", (event) => {
-      const target = event.target;
-      if (!(target instanceof HTMLElement)) return;
-      if (target.closest("button") !== null) this.playUi("click");
+    host.addEventListener("click", event => {
+      if (event.target instanceof Element && event.target.closest("button")) this.playUi("click");
     });
   }
 
-  async preload(): Promise<void> {
-    if (this.loadPromise !== undefined) return this.loadPromise;
-    this.loadPromise = this.loadAll();
-    return this.loadPromise;
+  preload(): Promise<void> {
+    return this.recordings.preload(() => this.sync(), () => this.mix?.ctx);
+  }
+
+  private ready(): HearthMix | undefined {
+    return this.isUnlocked && !this.paused && !this.score.ended ? this.mix : undefined;
+  }
+
+  private sync(): void {
+    if (!this.mix || !this.isUnlocked) return;
+    if (this.score.ended) return this.score.playEnding(this.mix);
+    if (this.paused || !this.started) return;
+    this.score.sync(this.mix, this.time, this.civ);
+    if (this.pending && this.recordings.buffers.has("voices") && this.mix.ctx.currentTime - this.lastSelectionAt >= .25) {
+      const { cue, expires } = this.pending;
+      this.pending = undefined;
+      if (expires > performance.now() && cue.voiceClass && cue.voiceKind) {
+        this.playVoice(cue.voiceClass, cue.voiceKind, cue.slot, cue.action);
+      }
+    }
   }
 
   async unlock(): Promise<void> {
-    const ctx = this.ensureContext();
-    if (ctx.state === "suspended") {
-      await ctx.resume();
-    }
-    const buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(ctx.destination);
-    source.start(0);
-    this.unlocked = ctx.state === "running";
-    const queued = this.pending;
-    this.pending = [];
-    for (const id of queued) this.play(id);
-    void this.preload().then(() => {
-      if (this.unlocked) this.startMatchAudio();
-    });
-  }
-
-  private applyCue(cue: AudioCue): void {
-    if (cue.sfx !== undefined) this.playSfx(cue.sfx);
-    if (cue.voiceClass !== undefined && cue.voiceKind !== undefined) {
-      this.playVoice(cue.voiceClass, cue.voiceKind);
-    }
-  }
-
-  private ready(): boolean {
-    return this.unlocked && this.ctx !== undefined && this.sfxBus !== undefined;
-  }
-
-  private playBuffer(key: string, dest: AudioNode, gainValue: number): boolean {
-    const ctx = this.ctx;
-    const buffer = this.buffers.get(key);
-    if (ctx === undefined || buffer === undefined) return false;
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    const gain = ctx.createGain();
-    gain.gain.value = gainValue;
-    source.connect(gain);
-    gain.connect(dest);
-    source.start();
-    return true;
-  }
-
-  private applyLevels(): void {
-    if (this.master !== undefined) this.master.gain.value = this.levels.master;
-    if (this.musicBus !== undefined) this.musicBus.gain.value = this.levels.music;
-    if (this.sfxBus !== undefined) this.sfxBus.gain.value = this.levels.sfx;
-    if (this.voiceBus !== undefined) this.voiceBus.gain.value = this.levels.voice;
-  }
-
-  private setLoopGain(id: AmbienceId, value: number): void {
-    const loop = this.ambience.get(id);
-    if (loop !== undefined) loop.gain.gain.value = value;
-  }
-
-  private startAmbience(): void {
-    const ctx = this.ctx;
-    const sfx = this.sfxBus;
-    if (ctx === undefined || sfx === undefined) return;
-    for (const id of AMBIENCE_IDS) {
-      if (this.ambience.has(id)) continue;
-      const buffer = this.buffers.get(`ambience:${id}`);
-      if (buffer === undefined) continue;
+    if (this.isUnlocked) return;
+    try {
+      if (!this.mix) {
+        const Ctor = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!Ctor) return;
+        this.mix = new HearthMix(new Ctor(), this.recordings, this.levels);
+        this.mix.ctx.onstatechange = () => this.sync();
+        if (this.paused) this.mix.setPaused(true);
+      }
+      this.interacted = true;
+      const ctx = this.mix.ctx;
+      // Safari requires resume AND a synchronous start inside the trusted
+      // pointer/key callback. Awaiting resume before start loses that gesture.
+      const resuming = ctx.state === "running" ? undefined : ctx.resume();
       const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.loop = true;
-      const gain = ctx.createGain();
-      gain.gain.value = 0.3;
-      source.connect(gain);
-      gain.connect(sfx);
-      source.start();
-      this.ambience.set(id, { source, gain });
+      source.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+      source.connect(ctx.destination);
+      source.start(0);
+      void this.preload();
+      void this.recordings.resumeDecoding(ctx, () => this.sync());
+      await resuming;
+      this.sync();
+    } catch {
+      // The next actual gesture can retry a blocked or interrupted context.
     }
-  }
-
-  private startMusic(): void {
-    this.playMusicTrack(MUSIC_IDS[this.musicIndex] ?? "hearth_drums");
-  }
-
-  private playMusicTrack(id: MusicId): void {
-    const ctx = this.ctx;
-    const music = this.musicBus;
-    if (ctx === undefined || music === undefined) return;
-    const buffer = this.buffers.get(`music:${id}`);
-    if (buffer === undefined) return;
-    if (this.music !== undefined) {
-      this.music.source.onended = null;
-      try {
-        this.music.source.stop();
-      } catch {
-        // Already stopped.
-      }
-    }
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    const gain = ctx.createGain();
-    gain.gain.value = 1;
-    source.connect(gain);
-    gain.connect(music);
-    source.onended = () => {
-      if (this.music?.source !== source) return;
-      this.musicIndex = (this.musicIndex + 1) % MUSIC_IDS.length;
-      this.playMusicTrack(MUSIC_IDS[this.musicIndex] ?? "hearth_flute");
-    };
-    source.start();
-    this.music = { source, gain };
-    this.lastCue = `music:${id}`;
-  }
-
-  private async loadAll(): Promise<void> {
-    const ctx = this.ensureContext();
-    const jobs: Array<Promise<void>> = [];
-    for (const id of SFX_IDS) {
-      jobs.push(this.loadInto(ctx, id, [sfxPath(id), sfxPath(id).replace(/\.ogg$/, ".m4a")]));
-    }
-    for (const id of AMBIENCE_IDS) {
-      jobs.push(this.loadInto(ctx, `ambience:${id}`, [ambiencePath(id, "ogg"), ambiencePath(id, "m4a")]));
-    }
-    for (const id of MUSIC_IDS) {
-      jobs.push(this.loadInto(ctx, `music:${id}`, [musicPath(id, "ogg"), musicPath(id, "m4a")]));
-    }
-    for (const unitClass of VOICE_CLASSES) {
-      for (const kind of ["select", "command"] as const) {
-        for (let line = 1; line <= VOICE_LINE_COUNT; line++) {
-          const key = `voice:${unitClass}_${kind}_${line}`;
-          jobs.push(this.loadInto(ctx, key, [
-            voicePath(unitClass, kind, line),
-            voicePath(unitClass, kind, line).replace(/\.ogg$/, ".m4a"),
-          ]));
-        }
-      }
-    }
-    await Promise.all(jobs);
-    this.loaded = this.buffers.size > 0;
-  }
-
-  private async loadInto(ctx: AudioContext, key: string, relatives: readonly string[]): Promise<void> {
-    for (const relative of relatives) {
-      try {
-        const url = `${import.meta.env.BASE_URL}${AGE1_AUDIO_ROOT}/${relative}`;
-        const response = await fetch(url);
-        if (!response.ok) continue;
-        const data = await response.arrayBuffer();
-        const buffer = await ctx.decodeAudioData(data.slice(0));
-        this.buffers.set(key, buffer);
-        return;
-      } catch {
-        // Try the next container (OGG then AAC) or fall back to synthesis.
-      }
-    }
-  }
-
-  private ensureContext(): AudioContext {
-    if (this.ctx === undefined) {
-      const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (Ctor === undefined) {
-        throw new Error("Web Audio API is unavailable");
-      }
-      this.ctx = new Ctor();
-      this.master = this.ctx.createGain();
-      this.master.gain.value = 0.9;
-      this.master.connect(this.ctx.destination);
-      this.musicBus = this.ctx.createGain();
-      this.sfxBus = this.ctx.createGain();
-      this.voiceBus = this.ctx.createGain();
-      this.musicBus.connect(this.master);
-      this.sfxBus.connect(this.master);
-      this.voiceBus.connect(this.master);
-      this.applyLevels();
-    }
-    return this.ctx;
   }
 
   private bindUnlock(): void {
-    const unlock = (): void => {
-      void this.unlock();
+    const resume = (): void => {
+      if (!this.isUnlocked && !document.hidden) void this.unlock();
     };
-    window.addEventListener("pointerdown", unlock, { passive: true });
-    window.addEventListener("touchend", unlock, { passive: true });
-    window.addEventListener("keydown", unlock);
-    window.addEventListener("click", unlock);
+    for (const event of ["pointerdown", "touchend", "keydown", "click"]) {
+      window.addEventListener(event, resume, { passive: true, capture: true });
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (!this.interacted) return;
+      if (document.hidden) void this.mix?.ctx.suspend().catch(() => undefined);
+      else resume();
+    });
+    window.addEventListener("pageshow", () => { if (this.interacted) resume(); });
   }
-}
-
-function foleySample(id: FoleyId): SfxId | undefined {
-  if (id === "clubThud") return Math.random() < 0.5 ? "club_thud_1" : "club_thud_2";
-  if (id === "slingSnap") return "sling_snap";
-  if (id === "ramCrunch") return "spear_impact";
-  if (id === "ageUpChime") return "age_up_fanfare";
-  if (id === "alertPing") return "under_attack_horn";
-  return undefined;
 }

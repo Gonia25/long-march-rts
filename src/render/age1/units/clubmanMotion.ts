@@ -139,7 +139,7 @@ export class ClubmanMotion {
 
     if (state.peak > 0) {
       if (state.contactAt === now) return { clip: attack, phase: contact };
-      // First damage is immediate, so start at contact. Recover, then wind up
+      // Melee contact and sling release both reset cooldown. Recover, then wind up
       // only while still engaged. Smooth between worker updates, stopping
       // before contact until a fresh timer reset confirms the next strike.
       const subTick = Math.min(1, (now - state.tickAt) / TICK_SEC);

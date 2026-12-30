@@ -7,8 +7,9 @@ import { ClubmanMotion, usesStrikeTiming } from "./clubmanMotion";
 import { merge, paint } from "../props/geom";
 import { PoseBlend, healingDirection, isWork, settleWeight, workDirection } from "./poseBlend";
 import { displayAtlas, unitTextureBytes as footprint } from "./atlasBudget";
-import { Pasture } from "./wildlife";
+import { Herds, Pasture, wildlifeBlend, type WildlifeActor } from "./wildlife";
 import { GroundContacts } from "./contact";
+import { ShelteredUnits } from "./shelter";
 import * as THREE from "three";
 import { EntityFlag } from "../../../sim/worldState";
 import { usesBillboardImpostors } from "../../lod";
@@ -24,6 +25,18 @@ import { selectAge1Clip } from "./selectAnim";
 import { age1IdleSpread, prepareAge1Spread } from "./spread";
 
 const MAX_INSTANCES = 4096;
+
+type UnitDetail="close"|"combat"|"strategic";
+
+/** Keep the full vertex budget for small squads. Count visible figures only,
+ * and leave a band between entering and leaving a tier so panning across an
+ * army does not repeatedly change its appearance. */
+export function unitDetail(current: UnitDetail, count:number, quality:GraphicsQualityPreset):UnitDetail {
+  const scale=quality==="high"?2.7:quality==="low"?.82:1;
+  if(count>112*scale || (current==="strategic" && count>96*scale)) return "strategic";
+  if(count>52*scale || (current!=="close" && count>43*scale)) return "combat";
+  return "close";
+}
 const CORPSE_FADE_SEC = 2.35;
 
 function releaseBatch(batch: VatBatch): void {
@@ -41,8 +54,6 @@ function releaseBatch(batch: VatBatch): void {
   if (!batch.vat.hearth) batch.impostorMaterial.dispose();
   if (!batch.vat.hearth) batch.impostorStealthMat.dispose();
 }
-const WILDLIFE_CAP = 72;
-const FLEE_RADIUS = 3.4;
 
 interface LivePose {
   x: number;
@@ -87,17 +98,6 @@ interface VatBatch {
 
 const LOADS = ["food", "water", "log", "stone", "gold", "copper"] as const;
 type Load = typeof LOADS[number];
-
-interface WildlifeActor {
-  kind: string;
-  homeX: number;
-  homeZ: number;
-  x: number;
-  z: number;
-  facing: number;
-  phase: number;
-  flee: number;
-}
 
 function visualIdFor(unitId: string, slot: number): string {
   if (unitId === "civilian" && (slot & 1) === 1) return "civilian_f";
@@ -172,12 +172,13 @@ export class Age1UnitLayer {
   private readonly corpses: Corpse[] = [];
   private readonly lastPos = new Map<number, { x: number; z: number }>();
   readonly pasture = new Pasture();
-  private wildTime = 0;
-  private readonly wildlife: WildlifeActor[] = [];
-  private wildlifeSeed = "";
+  readonly shelter = new ShelteredUnits();
+  private readonly herds = new Herds();
+  private readonly animalTargets: WildlifeActor[] = [];
   private elapsed = 0;
   private lod: LodConfig | null = null;
   private zoomTiles = 36;
+  private detail: UnitDetail="close";
   private yawDeg = 45;
   private readonly contacts = new GroundContacts(MAX_INSTANCES);
   private readonly motion = new ClubmanMotion();
@@ -189,6 +190,7 @@ export class Age1UnitLayer {
   private disposed = false;
   private tickId = 0;
   private gltfReady = false;
+  readonly loaded: Promise<void>;
   textureBytes = 0;
 
   constructor(
@@ -208,19 +210,22 @@ export class Age1UnitLayer {
       "hero_a1",
       "spiked_ram_cart",
       "deer",
+      "sheep",
       "boar",
       "wolf",
     ];
     for (const id of ids) this.batches.set(id, this.createBatch(id));
     for (const kind of LOADS) this.carry.set(kind, this.createCarry(kind));
-    void this.startGltfLoad();
+    this.loaded=this.startGltfLoad();
   }
 
   private async startGltfLoad(): Promise<void> {
     if (typeof window === "undefined") return;
     // Keep at most two character downloads in flight. Opening workers get
     // priority. A slow asset cannot stall the entire remainder of the cast.
-    const queue=age1GltfVisualIds();
+    const opening=["civilian","civilian_f","deer"];
+    const queue=age1GltfVisualIds().sort((a,b)=>
+      (opening.includes(a)?opening.indexOf(a):3)-(opening.includes(b)?opening.indexOf(b):3));
     const loadNext=async()=>{
       while(queue.length) {
         const id=queue.shift()!;
@@ -233,6 +238,7 @@ export class Age1UnitLayer {
             loaded.vat.normalTexture.dispose();
             loaded.vat.hearth?.atlas.dispose();
             loaded.kit.close.dispose();
+            if(loaded.kit.combat!==loaded.kit.close) loaded.kit.combat.dispose();
             loaded.kit.strategic.dispose();
             return;
           }
@@ -263,6 +269,7 @@ export class Age1UnitLayer {
   }
 
   setView(zoomTiles: number, yawDeg: number, lod: LodConfig, camera?: THREE.Camera): void {
+    this.shelter.begin(camera);
     this.culling = !!camera;
     if (camera) this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     this.zoomTiles = zoomTiles;
@@ -284,6 +291,13 @@ export class Age1UnitLayer {
     this.contacts.mesh.count = 0;
     this.tickId = snapshot.tick;
     prepareAge1Spread(snapshot.entities, catalog);
+    let count=0;
+    for(const entity of snapshot.entities){
+      const p=entityWorldPosition(entity);
+      if(this.inView(p.x,p.z)) count++;
+    }
+    for (const body of this.corpses) if(this.inView(body.x,body.z)) count++;
+    this.detail=unitDetail(this.detail,count,this.quality);
     for (const batch of this.batches.values()) this.resetBatch(batch);
     for (const mesh of this.carry.values()) {
       mesh.count = 0;
@@ -338,11 +352,20 @@ export class Age1UnitLayer {
       this.pushCorpse(corpse, owners);
     }
 
-    if(this.pasture.update(snapshot,catalog)) this.wildlifeSeed="";
+    this.pasture.update(snapshot, catalog);
     this.spawnWildlife(snapshot, owners);
 
+    for (const site of snapshot.resources) {
+      const id=catalog.resources[site.resourceIndex]?.id;
+      if (id==="gold" || id==="stone" || id==="copper") {
+        this.contacts.addOutcrop(site.tileX+.5, site.tileY+.5);
+      }
+    }
     this.contacts.flush();
     this.flushOwners(owners);
+    for(const batch of this.batches.values()){
+      if(batch.vat.hearth) this.shelter.add(this.impostors(batch)?batch.impostorOpaque:batch.opaque);
+    }
     this.flushCarry();
   }
 
@@ -371,7 +394,7 @@ export class Age1UnitLayer {
       add(batch.impostorStealth);
     }
     for (const mesh of this.carry.values()) add(mesh);
-    return n + (this.contacts.mesh.count ? 1 : 0);
+    return n + this.shelter.calls + (this.contacts.mesh.count ? 1 : 0);
   }
 
   triangles(_tier: LodTier): number {
@@ -382,7 +405,7 @@ export class Age1UnitLayer {
       }
     }
     for (const mesh of this.carry.values()) n += mesh.geometry.getAttribute("position").count * mesh.count / 3;
-    return n + 2 * this.contacts.mesh.count;
+    return n + this.shelter.triangles + 2 * this.contacts.mesh.count;
   }
 
   dispose(): void {
@@ -408,10 +431,11 @@ export class Age1UnitLayer {
   private createBatchFrom(visualId: string, kit: Age1MeshKit, vat: BakedVat): VatBatch {
     this.textureBytes += footprint(vat);
     const layers = Math.ceil(vat.vertexCount / vat.width);
-    const vatMaterial = createAge1VatMaterial(vat.texture, vat.normalTexture, vat.width, vat.height, false, vat.hearth?.atlas, layers);
-    const vatStealth = createAge1VatMaterial(vat.texture, vat.normalTexture, vat.width, vat.height, true, vat.hearth?.atlas, layers);
-    const impostorMaterial = vat.hearth ? vatMaterial : createAge1ImpostorMaterial(false);
-    const impostorStealthMat = vat.hearth ? vatStealth : createAge1ImpostorMaterial(true);
+    const wildlife = kit.rig === "quadruped";
+    const vatMaterial = createAge1VatMaterial(vat.texture, vat.normalTexture, vat.width, vat.height, false, vat.hearth?.atlas, layers, wildlife);
+    const vatStealth = createAge1VatMaterial(vat.texture, vat.normalTexture, vat.width, vat.height, true, vat.hearth?.atlas, layers, wildlife);
+    const impostorMaterial = vat.hearth ? vatMaterial : createAge1ImpostorMaterial(false, wildlife);
+    const impostorStealthMat = vat.hearth ? vatStealth : createAge1ImpostorMaterial(true, wildlife);
     const opaqueTeam = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 3), 3);
     const stealthTeam = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 3), 3);
     const opaqueAnim = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 4), 4);
@@ -425,18 +449,18 @@ export class Age1UnitLayer {
     const impostorOpaque = makeInstanced(kit.strategic, impostorMaterial, impOpaqueTeam, impOpaqueAnim);
     const impostorStealth = makeInstanced(kit.strategic, impostorStealthMat, impStealthTeam, impStealthAnim);
     opaque.name = "Age1/" + visualId + (vat.hearth ? "/authored" : "/legacy");
-    if (vat.hearth) {
-      // Only authored character meshes use the short pose transition.
-      for (const mesh of [opaque, stealth, impostorOpaque, impostorStealth]) {
+    if (vat.hearth || wildlife) {
+      // Far wildlife uses a static impostor. Only the near rig needs pose data.
+      const posed = vat.hearth ? [opaque, stealth, impostorOpaque, impostorStealth] : [opaque, stealth];
+      for (const mesh of posed) {
         mesh.geometry.setAttribute("instancePoseMix",
           new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 2), 2).setUsage(THREE.DynamicDrawUsage));
       }
+      // Animated meshes use oriented contact patches, since their vertex
+      // texture is unavailable to the default depth-only material.
       opaque.castShadow = false;
       stealth.castShadow = false;
     }
-    // Animated wildlife use a small oriented contact patch, since their
-    // vertex texture is unavailable to the default depth-only material.
-    if (kit.rig==="quadruped") opaque.castShadow = false;
     impostorOpaque.castShadow = false;
     impostorStealth.castShadow = false;
     impostorOpaque.name = opaque.name + "/distance";
@@ -489,7 +513,8 @@ export class Age1UnitLayer {
     batch.impostorStealth.visible = false;
   }
 
-  private impostors(): boolean {
+  private impostors(batch?:VatBatch): boolean {
+    if(batch?.vat.hearth && this.detail!=="close") return true;
     return this.lod !== null && usesBillboardImpostors(this.zoomTiles, this.lod);
   }
 
@@ -545,12 +570,7 @@ export class Age1UnitLayer {
     } else if (batch.vat.hearth) {
       normalized = this.motion.locomotion(entity, this.tickId, this.elapsed, clip, spread);
     }
-    // The six starting workers face different parts of the village. Ease
-    // them into simulation yaw as their existing idle offsets dissolve.
-    const facingOffset = (unitId === "civilian" && entity.slot < 6)
-      ? Math.min(1, Math.hypot(spread.dx, spread.dz)) * ([.68, -.94, -.48, -1.32, .21, -1.74][entity.slot] ?? 0)
-      : 0;
-    let facing = pose.facingRad - facingOffset;
+    let facing = pose.facingRad;
     let from = -1, weight = 0;
     if (batch.vat.hearth) {
       const last = this.blend.get(entity.slot);
@@ -580,7 +600,7 @@ export class Age1UnitLayer {
       }
     }
     this.dummy.position.set(pose.x + spread.dx, batch.vat.hearth ? .065 : 0, pose.z + spread.dz);
-    const impostor = this.impostors();
+    const impostor = this.impostors(batch);
     this.dummy.rotation.set(0, batch.vat.hearth ? Math.PI / 2 - facing : impostor ? THREE.MathUtils.degToRad(this.yawDeg) : pose.facingRad, 0);
     const scale = unitId === "spiked_ram_cart" ? 1.05 : batch.vat.hearth || this.gltfReady ? 1.22 : 1.20;
     this.dummy.scale.set(scale, scale, scale);
@@ -630,7 +650,7 @@ export class Age1UnitLayer {
     if (!this.inView(corpse.x, corpse.z)) return;
     const deathT = Math.min(1, corpse.age / (batch.vat.hearth ? 1.5 : clipInfo(Age1Clip.Death).durationSec));
     const fade = Math.max(0, 1 - Math.max(0, corpse.age - 1.55) / (CORPSE_FADE_SEC - 1.55));
-    const impostor = this.impostors();
+    const impostor = this.impostors(batch);
     this.dummy.position.set(corpse.x, batch.vat.hearth ? .065 : 0, corpse.z);
     this.dummy.rotation.set(0, batch.vat.hearth ? Math.PI / 2 - corpse.facing : impostor ? THREE.MathUtils.degToRad(this.yawDeg) : corpse.facing, 0);
     this.dummy.scale.setScalar(corpse.visualId === "spiked_ram_cart" ? 1.05 : 1.22);
@@ -648,126 +668,59 @@ export class Age1UnitLayer {
     owners.set(corpse.visualId, bucket);
   }
 
-  private rebuildWildlifeHomes(snapshot: RenderSnapshot): void {
-    const seed = snapshot.resources.map((site) => `${site.slot}:${site.tileX}:${site.tileY}:${site.resourceIndex}`).join("|");
-    if (seed === this.wildlifeSeed && this.wildlife.length > 0) return;
-    this.wildlifeSeed = seed;
-    this.wildlife.length = 0;
-    for (const site of snapshot.resources) {
-      if (this.wildlife.length >= WILDLIFE_CAP) break;
-      if (site.resourceIndex !== 0 && site.resourceIndex !== 2) continue;
-      const seedN = (site.tileX * 73856093) ^ (site.tileY * 19349663) ^ site.slot;
-      if (site.resourceIndex === 2) {
-        if (seedN % 7 !== 0) continue;
-        const x = site.tileX + 0.5 + (((seedN >>> 3) % 7) - 3) * 0.4;
-        const z = site.tileY + 0.5 + (((seedN >>> 8) % 7) - 3) * 0.4;
-        if (!this.pasture.open(x,z)) continue;
-        this.wildlife.push({
-          kind: "wolf",
-          homeX: x,
-          homeZ: z,
-          x,
-          z,
-          facing: ((seedN >>> 12) % 628) / 100,
-          phase: site.slot * 0.2,
-          flee: 0,
-        });
-        continue;
-      }
-      const herd = 3 + (seedN % 2);
-      for (let i = 0; i < herd && this.wildlife.length < WILDLIFE_CAP; i++) {
-        const kind = i === 0 && seedN % 5 === 0 ? "boar" : "deer";
-        const ang = ((seedN >>> (i + 2)) % 628) / 100;
-        const rad = 0.55 + i * 0.38;
-        const p=this.pasture.locate(site.tileX+.5+Math.cos(ang)*rad,site.tileY+.5+Math.sin(ang)*rad,i,this.wildlife);
-        if(!p) continue;
-        const {x,z}=p;
-        this.wildlife.push({
-          kind,
-          homeX: x,
-          homeZ: z,
-          x,
-          z,
-          facing: ang + (kind==="boar"?.94:i===1?.74:.09),
-          phase: site.slot * 0.17 + i * 0.31,
-          flee: 0,
-        });
-      }
-    }
+  animalPositions(): readonly {slot: number; x: number; z: number}[] {
+    return this.animalTargets;
   }
 
   private spawnWildlife(
     snapshot: RenderSnapshot,
     owners: Map<string, { opaque: number[]; stealth: number[] }>,
   ): void {
-    this.rebuildWildlifeHomes(snapshot);
-    const dt=Math.max(0,Math.min(.11,this.elapsed-this.wildTime));
-    this.wildTime=this.elapsed;
-    const threats: Array<{ x: number; z: number }> = [];
-    for (const entity of snapshot.entities) {
-      const pose = entityWorldPosition(entity);
-      threats.push({ x: pose.x, z: pose.z });
-    }
-    for (const actor of this.wildlife) {
-      let nearest = FLEE_RADIUS + 1;
-      let nx = 0;
-      let nz = 0;
-      for (const threat of threats) {
-        const dx = actor.x - threat.x;
-        const dz = actor.z - threat.z;
-        const d = Math.hypot(dx, dz);
-        if (d < nearest) {
-          nearest = d;
-          nx = dx;
-          nz = dz;
-        }
-      }
-      // A decoded snapshot and a rendered frame can share the same time.
-      // Move only once, in tiles per second, independent of snapshot count.
-      const running=nearest<FLEE_RADIUS;
-      const speed=running?3.05:.86;
-      if(!running) {nx=actor.homeX-actor.x;nz=actor.homeZ-actor.z;}
-      const len=Math.hypot(nx,nz);
-      if(dt>0 && len>.07) {
-        const step=Math.min(speed*dt,len)/len;
-        const x=actor.x+nx*step,z=actor.z+nz*step;
-        if(this.pasture.open(x,z)) {
-          actor.x=x;actor.z=z;
-          const turn=Math.atan2(nx,nz)-actor.facing;
-          actor.facing+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-11*dt));
-        }
-      }
-      actor.flee=running?Math.min(1,actor.flee+5*dt):Math.max(0,actor.flee-4*dt);
+    this.animalTargets.length = 0;
+    for (const actor of this.herds.update(snapshot, this.pasture, this.live, this.elapsed)) {
       if (!this.inView(actor.x, actor.z)) continue;
       const batch = this.batches.get(actor.kind);
-      if (batch === undefined) continue;
-      const impostor = this.impostors();
-      this.dummy.position.set(actor.x, 0, actor.z);
-      this.dummy.rotation.set(0, impostor ? THREE.MathUtils.degToRad(this.yawDeg) : actor.facing, 0);
-      const animalScale = actor.kind === "deer" ? 1.12 : 1.04;
-      this.dummy.scale.set(animalScale, animalScale, animalScale);
-      this.dummy.updateMatrix();
+      if (!batch) continue;
+      const impostor = this.impostors(batch);
       const mesh = impostor ? batch.impostorOpaque : batch.opaque;
       const anim = impostor ? batch.impOpaqueAnim : batch.opaqueAnim;
       if (mesh.count >= MAX_INSTANCES) continue;
+      if (actor.slot >= 0) this.animalTargets.push(actor);
+      this.dummy.position.set(actor.x, 0, actor.z);
+      // The procedural rig faces +X and the authored deer faces +Z.
+      const yaw = actor.facing - (actor.kind === "sheep" ? Math.PI / 2 : 0);
+      this.dummy.rotation.set(0, impostor ? THREE.MathUtils.degToRad(this.yawDeg) : yaw, 0);
+      this.dummy.scale.setScalar(actor.scale);
+      this.dummy.updateMatrix();
       mesh.setMatrixAt(mesh.count, this.dummy.matrix);
-      const clip = actor.flee > 0.2 ? Age1Clip.Run : len>.07 ? Age1Clip.Walk : actor.kind === "wolf" ? Age1Clip.Idle : Age1Clip.Gather;
-      this.writeAnim(anim, mesh.count, clip, 1, actor.phase);
+      // Give grazing a slow uneven rhythm independent of the worker clips.
+      const phase = actor.fall >= 0 ? actor.fall : actor.phase -
+        (actor.clip === Age1Clip.Gather ? this.elapsed * (.52 + .08 * Math.sin(actor.phase)) : 0);
+      this.writeAnim(anim, mesh.count, actor.clip, 1, phase);
+      if (!impostor) {
+        const row = anim.getX(mesh.count) + Math.min(AGE1_FRAMES_PER_CLIP - 1, Math.round(anim.getY(mesh.count)));
+        const weight = wildlifeBlend(actor, this.elapsed, row);
+        mesh.geometry.getAttribute("instancePoseMix").setXY(mesh.count, actor.fromRow, weight);
+      }
       mesh.count += 1;
       const bucket = owners.get(actor.kind) ?? { opaque: [], stealth: [] };
-      const neutral=7;
-      this.contacts.add(actor.x,actor.z,neutral,Math.PI/2-actor.facing,0,false,true);
+      const neutral = 7;
+      this.contacts.add(actor.x, actor.z, neutral, Math.PI / 2 - actor.facing, 0, false, true);
       bucket.opaque.push(neutral);
       owners.set(actor.kind, bucket);
     }
   }
 
   private flushOwners(owners: Map<string, { opaque: number[]; stealth: number[] }>): void {
-    const impostor = this.impostors();
     for (const [visualId, bucket] of owners) {
       const batch = this.batches.get(visualId);
       if (batch === undefined) continue;
-      if (impostor) {
+      if (this.impostors(batch)) {
+        if(batch.vat.hearth){
+          const index=(this.detail==="combat" && !this.impostors()?batch.kit.combat:batch.kit.strategic).index;
+          batch.impostorOpaque.geometry.setIndex(index);
+          batch.impostorStealth.geometry.setIndex(index);
+        }
         this.upload(batch.impostorOpaque, batch.impOpaqueTeam, bucket.opaque, batch.impOpaqueAnim);
         this.upload(batch.impostorStealth, batch.impStealthTeam, bucket.stealth, batch.impStealthAnim);
       } else {

@@ -22,6 +22,15 @@ export const enum QueueKindCode {
   Age = 3,
 }
 
+/** A stone already in flight hits its original target even if the slinger dies. */
+export interface SlingImpact {
+  due: number;
+  owner: number;
+  target: number;
+  building: boolean;
+  damage: number;
+}
+
 export interface MatchTables {
   mapWidth: number;
   mapHeight: number;
@@ -72,6 +81,16 @@ export interface MatchTables {
   fog: Uint8Array;
   detectors: Uint8Array;
   gateOpen: Uint8Array;
+  rallyX: Int32Array;
+  rallyY: Int32Array;
+  formationCell: Int32Array;
+  slingImpacts: SlingImpact[];
+  healFracFx: Int32Array;
+  heroHitCount: Uint8Array;
+  heroFirstStrike: Uint8Array;
+  heroShieldHp: Int32Array;
+  armorCrackTicks: Int32Array;
+  hpBonusApplied: Uint8Array;
 }
 
 function fillI32(capacity: number, fill: number): Int32Array {
@@ -132,6 +151,16 @@ export function createMatchTables(mapWidth = 1, mapHeight = 1): MatchTables {
     fog: new Uint8Array(PLAYER_CAPACITY * tiles),
     detectors: new Uint8Array(PLAYER_CAPACITY * tiles),
     gateOpen: new Uint8Array(ENTITY_CAPACITY),
+    rallyX: fillI32(ENTITY_CAPACITY, -1),
+    rallyY: fillI32(ENTITY_CAPACITY, -1),
+    formationCell: fillI32(ENTITY_CAPACITY, -1),
+    slingImpacts: [],
+    healFracFx: new Int32Array(ENTITY_CAPACITY),
+    heroHitCount: new Uint8Array(ENTITY_CAPACITY),
+    heroFirstStrike: new Uint8Array(ENTITY_CAPACITY),
+    heroShieldHp: new Int32Array(ENTITY_CAPACITY),
+    armorCrackTicks: new Int32Array(ENTITY_CAPACITY),
+    hpBonusApplied: new Uint8Array(ENTITY_CAPACITY),
   };
 }
 
