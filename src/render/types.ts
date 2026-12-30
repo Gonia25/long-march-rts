@@ -1,0 +1,165 @@
+/**
+ * Public renderer contracts for Wave 1 camera, picking, selection, and perf.
+ * Camera zoom/pitch values are loaded from `/data/controls.json`.
+ */
+
+export interface NdcPoint {
+  x: number;
+  y: number;
+}
+
+export interface ScreenPoint {
+  x: number;
+  y: number;
+}
+
+export interface ScreenRect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export interface WorldTile {
+  tileX: number;
+  tileY: number;
+}
+
+export interface WorldHit {
+  x: number;
+  z: number;
+  tileX: number;
+  tileY: number;
+}
+
+export type LodTier = "close" | "combat" | "strategic";
+
+export type GraphicsQualityPreset = "auto_ipad" | "low" | "medium" | "high";
+
+export type ArchitectureSetId =
+  | "Hearth-Timber"
+  | "Ashlar-Imperial"
+  | "Steppe-Nomad"
+  | "Maritime-Brass"
+  | "Obsidian-Industrial"
+  | "Luminous-Cyber";
+
+export interface CameraConfig {
+  pitchDeg: number;
+  zoomMinTiles: number;
+  zoomDefaultTiles: number;
+  zoomMaxTiles: number;
+}
+
+export interface LodConfig {
+  closeMinTiles: number;
+  closeMaxTiles: number;
+  combatMaxTiles: number;
+  strategicMaxTiles: number;
+  impostorStartTiles: number;
+}
+
+export interface PerfBudgetConfig {
+  maxDrawCalls: number;
+  maxVisibleTriangles: number;
+  maxTextureVramMb: number;
+  shadowMapSize: number;
+  dprCap: number;
+  dprFloor: number;
+  frameTimeThrottleMs: number;
+}
+
+export interface PerfStats {
+  drawCalls: number;
+  visibleTriangles: number;
+  textureVramMb: number;
+  dpr: number;
+  frameTimeMs: number;
+  lodTier: LodTier;
+  zoomTiles: number;
+  shadowMapSize: number;
+  instanceCount: number;
+}
+
+export interface RenderCatalogUnit {
+  id: string;
+  age: number;
+  pop: number;
+  role: string;
+}
+
+export interface RenderCatalogBuilding {
+  id: string;
+  age: number;
+  footprintW: number;
+  footprintH: number;
+  category: string;
+}
+
+export interface RenderCatalogResource {
+  id: string;
+  colorHex: string;
+  siteCapacity: number;
+}
+
+export interface RenderCatalog {
+  camera: CameraConfig;
+  lod: LodConfig;
+  units: readonly RenderCatalogUnit[];
+  buildings: readonly RenderCatalogBuilding[];
+  resources: readonly RenderCatalogResource[];
+  architectureSets: readonly ArchitectureSetId[];
+  unitIdByTypeIndex: readonly string[];
+  buildingIdByTypeIndex: readonly string[];
+}
+
+export interface SnapshotEntity {
+  slot: number;
+  owner: number;
+  typeIndex: number;
+  flags: number;
+  posX: number;
+  posY: number;
+  facing: number;
+  hp: number;
+  hpMax: number;
+}
+
+export interface SnapshotBuilding {
+  slot: number;
+  owner: number;
+  typeIndex: number;
+  flags: number;
+  tileX: number;
+  tileY: number;
+  hp: number;
+  hpMax: number;
+  buildProgress: number;
+}
+
+export interface SnapshotResource {
+  slot: number;
+  resourceIndex: number;
+  tileX: number;
+  tileY: number;
+  remaining: number;
+}
+
+export interface RenderSnapshot {
+  tick: number;
+  entities: SnapshotEntity[];
+  buildings: SnapshotBuilding[];
+  resources: SnapshotResource[];
+  playerCivIndex: number[];
+}
+
+export interface IsometricRendererOptions {
+  canvas: HTMLCanvasElement;
+  catalog: RenderCatalog;
+  width: number;
+  height: number;
+  quality?: GraphicsQualityPreset;
+  mapWidthTiles?: number;
+  mapHeightTiles?: number;
+  playerArchitecture?: readonly ArchitectureSetId[];
+}

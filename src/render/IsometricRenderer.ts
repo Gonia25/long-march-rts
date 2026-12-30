@@ -1,0 +1,504 @@
+/**
+ * WebGL2 Three.js isometric renderer.
+ * InstancedMesh batches per archetype, 3-tier LOD, snapshot ingest, picking,
+ * rectangle/lasso queries, and iPad perf telemetry.
+ */
+
+import * as THREE from "three";
+import { EntityFlag } from "../sim/worldState";
+import { IsometricCameraController } from "./IsometricCameraController";
+import { lodTierForZoom, usesBillboardImpostors } from "./lod";
+import {
+  buildBuildingMesh,
+  buildResourceMesh,
+  buildUnitMesh,
+  geometryTriangleCount,
+  type MeshKit,
+} from "./meshes";
+import { nextDynamicDpr, clampDpr } from "./perfBudget";
+import { unitsInLasso, unitsInScreenRect, type ProjectedUnit } from "./projection";
+import { budgetForQuality, detectDefaultQuality } from "./renderConfig";
+import { createGraphicRimOutlineMaterial, createStealthTranslucentMaterial, writeInstanceTeamColors } from "./shaders";
+import { decodeRenderSnapshot, entityWorldPosition } from "./snapshot";
+import type {
+  ArchitectureSetId,
+  GraphicsQualityPreset,
+  IsometricRendererOptions,
+  LodTier,
+  NdcPoint,
+  PerfStats,
+  RenderCatalog,
+  RenderSnapshot,
+  ScreenPoint,
+  ScreenRect,
+  WorldTile,
+} from "./types";
+
+const MAX_INSTANCES = 4096;
+
+interface Batch {
+  key: string;
+  kit: MeshKit;
+  opaque: THREE.InstancedMesh;
+  stealth: THREE.InstancedMesh;
+  opaqueTeam: THREE.InstancedBufferAttribute;
+  stealthTeam: THREE.InstancedBufferAttribute;
+  trianglesClose: number;
+  trianglesCombat: number;
+  trianglesStrategic: number;
+}
+
+function geometryForTier(kit: MeshKit, tier: LodTier): THREE.BufferGeometry {
+  if (tier === "close") return kit.close;
+  if (tier === "combat") return kit.combat;
+  return kit.strategic;
+}
+
+function makeInstanced(
+  geometry: THREE.BufferGeometry,
+  material: THREE.Material,
+  teamAttr: THREE.InstancedBufferAttribute,
+): THREE.InstancedMesh {
+  const geo = geometry.clone();
+  geo.setAttribute("instanceTeamColor", teamAttr);
+  const mesh = new THREE.InstancedMesh(geo, material, MAX_INSTANCES);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.count = 0;
+  mesh.frustumCulled = false;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+export class IsometricRenderer {
+  readonly cameraController: IsometricCameraController;
+  readonly catalog: RenderCatalog;
+
+  private readonly canvas: HTMLCanvasElement;
+  private readonly renderer: THREE.WebGLRenderer | null;
+  private readonly scene: THREE.Scene;
+  private readonly sun: THREE.DirectionalLight;
+  private readonly unitBatches = new Map<string, Batch>();
+  private readonly buildingBatches = new Map<string, Batch>();
+  private readonly resourceBatches = new Map<string, Batch>();
+  private readonly opaqueMaterial: THREE.ShaderMaterial;
+  private readonly stealthMaterial: THREE.ShaderMaterial;
+  private readonly dummy = new THREE.Object3D();
+  private snapshot: RenderSnapshot | null = null;
+  private quality: GraphicsQualityPreset;
+  private lodTier: LodTier;
+  private dpr: number;
+  private lastFrameTimeMs = 16;
+  private width: number;
+  private height: number;
+  private mapWidthTiles: number;
+  private mapHeightTiles: number;
+  private playerArchitecture: ArchitectureSetId[];
+  private readonly budget;
+  private terrain: THREE.Mesh | null = null;
+
+  constructor(options: IsometricRendererOptions) {
+    this.canvas = options.canvas;
+    this.catalog = options.catalog;
+    this.width = Math.max(1, options.width);
+    this.height = Math.max(1, options.height);
+    this.quality = options.quality ?? detectDefaultQuality();
+    this.budget = budgetForQuality(this.quality);
+    this.mapWidthTiles = options.mapWidthTiles ?? 96;
+    this.mapHeightTiles = options.mapHeightTiles ?? 96;
+    this.playerArchitecture = [...(options.playerArchitecture ?? [])];
+    this.cameraController = new IsometricCameraController(options.catalog.camera, this.width, this.height);
+    this.lodTier = lodTierForZoom(this.cameraController.getZoomTiles(), options.catalog.lod);
+    this.dpr = clampDpr(typeof window === "undefined" ? 1 : window.devicePixelRatio, this.budget.dprCap);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x87a0b0);
+    this.scene.add(new THREE.HemisphereLight(0xf0e6d0, 0x3a4a32, 0.85));
+    this.sun = new THREE.DirectionalLight(0xfff1d6, 1.15);
+    this.sun.position.set(40, 70, 25);
+    this.sun.castShadow = this.budget.shadowMapSize > 0;
+    if (this.budget.shadowMapSize > 0) {
+      this.sun.shadow.mapSize.set(this.budget.shadowMapSize, this.budget.shadowMapSize);
+      this.sun.shadow.camera.near = 1;
+      this.sun.shadow.camera.far = 240;
+      this.sun.shadow.camera.left = -80;
+      this.sun.shadow.camera.right = 80;
+      this.sun.shadow.camera.top = 80;
+      this.sun.shadow.camera.bottom = -80;
+    }
+    this.scene.add(this.sun);
+
+    this.opaqueMaterial = createGraphicRimOutlineMaterial();
+    this.stealthMaterial = createStealthTranslucentMaterial();
+
+    this.renderer = this.createRenderer();
+    this.buildTerrain();
+    this.ensureCatalogBatches();
+    this.cameraController.jumpToWorld(this.mapWidthTiles * 0.5, this.mapHeightTiles * 0.5);
+  }
+
+  applySnapshot(buf: ArrayBuffer): void {
+    this.snapshot = decodeRenderSnapshot(buf);
+    this.rebuildInstances();
+  }
+
+  pickWorldTile(ndc: NdcPoint): WorldTile | null {
+    return this.cameraController.pickWorldTile(ndc);
+  }
+
+  getUnitsInScreenRect(rect: ScreenRect): number[] {
+    return unitsInScreenRect(this.projectLiveUnits(), rect);
+  }
+
+  getUnitsInLasso(points: readonly ScreenPoint[]): number[] {
+    return unitsInLasso(this.projectLiveUnits(), points);
+  }
+
+  getPerfStats(): PerfStats {
+    const info = this.renderer?.info.render;
+    return {
+      drawCalls: info?.calls ?? this.estimateDrawCalls(),
+      visibleTriangles: info?.triangles ?? this.estimateTriangles(),
+      textureVramMb: this.estimateTextureVramMb(),
+      dpr: this.dpr,
+      frameTimeMs: this.lastFrameTimeMs,
+      lodTier: this.lodTier,
+      zoomTiles: this.cameraController.getZoomTiles(),
+      shadowMapSize: this.budget.shadowMapSize,
+      instanceCount: this.liveInstanceCount(),
+    };
+  }
+
+  resize(width: number, height: number): void {
+    this.width = Math.max(1, width);
+    this.height = Math.max(1, height);
+    this.cameraController.setViewSize(this.width, this.height);
+    this.renderer?.setSize(this.width, this.height, false);
+  }
+
+  setQuality(quality: GraphicsQualityPreset): void {
+    this.quality = quality;
+  }
+
+  render(frameTimeMs = 16): void {
+    this.lastFrameTimeMs = frameTimeMs;
+    const deviceDpr = typeof window === "undefined" ? 1 : window.devicePixelRatio;
+    this.dpr = nextDynamicDpr(this.dpr, frameTimeMs, this.budget, deviceDpr);
+    this.lodTier = lodTierForZoom(this.cameraController.getZoomTiles(), this.catalog.lod);
+    this.applyLodGeometry();
+    this.orientImpostors();
+    if (this.renderer === null) return;
+    this.renderer.setPixelRatio(this.dpr);
+    this.renderer.setSize(this.width, this.height, false);
+    this.renderer.render(this.scene, this.cameraController.camera);
+  }
+
+  dispose(): void {
+    this.renderer?.dispose();
+    this.opaqueMaterial.dispose();
+    this.stealthMaterial.dispose();
+    for (const batch of [...this.unitBatches.values(), ...this.buildingBatches.values(), ...this.resourceBatches.values()]) {
+      batch.opaque.geometry.dispose();
+      batch.stealth.geometry.dispose();
+      batch.kit.close.dispose();
+      batch.kit.combat.dispose();
+      batch.kit.strategic.dispose();
+    }
+    this.terrain?.geometry.dispose();
+  }
+
+  private createRenderer(): THREE.WebGLRenderer | null {
+    try {
+      const renderer = new THREE.WebGLRenderer({
+        canvas: this.canvas,
+        antialias: this.quality === "high",
+        alpha: false,
+        powerPreference: "high-performance",
+      });
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.shadowMap.enabled = this.budget.shadowMapSize > 0;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.setPixelRatio(this.dpr);
+      renderer.setSize(this.width, this.height, false);
+      return renderer;
+    } catch {
+      return null;
+    }
+  }
+
+  private buildTerrain(): void {
+    const geo = new THREE.PlaneGeometry(this.mapWidthTiles, this.mapHeightTiles, 1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshLambertMaterial({ color: 0x6f8a4e });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(this.mapWidthTiles * 0.5, 0, this.mapHeightTiles * 0.5);
+    mesh.receiveShadow = true;
+    this.terrain = mesh;
+    this.scene.add(mesh);
+  }
+
+  private architectureForPlayer(playerId: number): ArchitectureSetId {
+    return this.playerArchitecture[playerId] ?? this.catalog.architectureSets[0] ?? "Hearth-Timber";
+  }
+
+  private ensureCatalogBatches(): void {
+    for (const unit of this.catalog.units) {
+      if (unit.age > 3) continue;
+      this.unitBatches.set(unit.id, this.createBatch(`unit:${unit.id}`, buildUnitMesh(unit.id)));
+    }
+    const architectures = this.catalog.architectureSets.length > 0 ? this.catalog.architectureSets : (["Hearth-Timber"] as const);
+    for (const building of this.catalog.buildings) {
+      if (building.age > 3) continue;
+      for (const architecture of architectures) {
+        const key = `${building.id}::${architecture}`;
+        this.buildingBatches.set(
+          key,
+          this.createBatch(
+            `bldg:${key}`,
+            buildBuildingMesh(building.id, building.footprintW, building.footprintH, architecture),
+          ),
+        );
+      }
+    }
+    for (const resource of this.catalog.resources) {
+      this.resourceBatches.set(resource.id, this.createBatch(`res:${resource.id}`, buildResourceMesh(resource.id, resource.colorHex)));
+    }
+  }
+
+  private createBatch(key: string, kit: MeshKit): Batch {
+    const opaqueTeam = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 3), 3);
+    const stealthTeam = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 3), 3);
+    const geometry = geometryForTier(kit, this.lodTier);
+    const opaque = makeInstanced(geometry, this.opaqueMaterial, opaqueTeam);
+    const stealth = makeInstanced(geometry, this.stealthMaterial, stealthTeam);
+    opaque.visible = false;
+    stealth.visible = false;
+    this.scene.add(opaque);
+    this.scene.add(stealth);
+    return {
+      key,
+      kit,
+      opaque,
+      stealth,
+      opaqueTeam,
+      stealthTeam,
+      trianglesClose: geometryTriangleCount(kit.close),
+      trianglesCombat: geometryTriangleCount(kit.combat),
+      trianglesStrategic: geometryTriangleCount(kit.strategic),
+    };
+  }
+
+  private applyLodGeometry(): void {
+    const apply = (batch: Batch): void => {
+      const source = geometryForTier(batch.kit, this.lodTier);
+      if (batch.opaque.geometry.getAttribute("position").count !== source.getAttribute("position").count) {
+        batch.opaque.geometry.dispose();
+        batch.stealth.geometry.dispose();
+        const opaqueGeo = source.clone();
+        const stealthGeo = source.clone();
+        opaqueGeo.setAttribute("instanceTeamColor", batch.opaqueTeam);
+        stealthGeo.setAttribute("instanceTeamColor", batch.stealthTeam);
+        batch.opaque.geometry = opaqueGeo;
+        batch.stealth.geometry = stealthGeo;
+      }
+      const impostor = usesBillboardImpostors(this.cameraController.getZoomTiles(), this.catalog.lod);
+      batch.opaque.castShadow = !impostor;
+      batch.stealth.castShadow = false;
+    };
+    for (const batch of this.unitBatches.values()) apply(batch);
+    for (const batch of this.buildingBatches.values()) apply(batch);
+    for (const batch of this.resourceBatches.values()) apply(batch);
+  }
+
+  private orientImpostors(): void {
+    if (!usesBillboardImpostors(this.cameraController.getZoomTiles(), this.catalog.lod)) return;
+    const yaw = THREE.MathUtils.degToRad(this.cameraController.getYawDeg());
+    const face = (mesh: THREE.InstancedMesh): void => {
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, this.dummy.matrix);
+        this.dummy.matrix.decompose(this.dummy.position, this.dummy.quaternion, this.dummy.scale);
+        this.dummy.rotation.set(0, yaw, 0);
+        this.dummy.updateMatrix();
+        mesh.setMatrixAt(i, this.dummy.matrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    };
+    for (const batch of this.unitBatches.values()) {
+      face(batch.opaque);
+      face(batch.stealth);
+    }
+  }
+
+  private rebuildInstances(): void {
+    for (const batch of this.unitBatches.values()) {
+      batch.opaque.count = 0;
+      batch.stealth.count = 0;
+      batch.opaque.visible = false;
+      batch.stealth.visible = false;
+    }
+    for (const batch of this.buildingBatches.values()) {
+      batch.opaque.count = 0;
+      batch.stealth.count = 0;
+      batch.opaque.visible = false;
+      batch.stealth.visible = false;
+    }
+    for (const batch of this.resourceBatches.values()) {
+      batch.opaque.count = 0;
+      batch.opaque.visible = false;
+      batch.stealth.visible = false;
+    }
+    const snap = this.snapshot;
+    if (snap === null) return;
+
+    const unitOpaqueOwners = new Map<string, number[]>();
+    const unitStealthOwners = new Map<string, number[]>();
+    for (const entity of snap.entities) {
+      const unitId = this.catalog.unitIdByTypeIndex[entity.typeIndex] ?? this.catalog.units[entity.typeIndex]?.id;
+      if (unitId === undefined) continue;
+      const batch = this.unitBatches.get(unitId);
+      if (batch === undefined) continue;
+      const pose = entityWorldPosition(entity);
+      this.dummy.position.set(pose.x, 0, pose.z);
+      this.dummy.rotation.set(0, pose.facingRad, 0);
+      this.dummy.scale.set(1, 1, 1);
+      this.dummy.updateMatrix();
+      const stealthed = (entity.flags & EntityFlag.Stealthed) !== 0;
+      const mesh = stealthed ? batch.stealth : batch.opaque;
+      const owners = stealthed
+        ? (unitStealthOwners.get(unitId) ?? [])
+        : (unitOpaqueOwners.get(unitId) ?? []);
+      mesh.setMatrixAt(mesh.count, this.dummy.matrix);
+      owners.push(entity.owner);
+      mesh.count += 1;
+      if (stealthed) unitStealthOwners.set(unitId, owners);
+      else unitOpaqueOwners.set(unitId, owners);
+    }
+    for (const [unitId, owners] of unitOpaqueOwners) {
+      const batch = this.unitBatches.get(unitId);
+      if (batch === undefined) continue;
+      writeInstanceTeamColors(batch.opaqueTeam, owners);
+      batch.opaque.instanceMatrix.needsUpdate = true;
+      batch.opaque.visible = batch.opaque.count > 0;
+    }
+    for (const [unitId, owners] of unitStealthOwners) {
+      const batch = this.unitBatches.get(unitId);
+      if (batch === undefined) continue;
+      writeInstanceTeamColors(batch.stealthTeam, owners);
+      batch.stealth.instanceMatrix.needsUpdate = true;
+      batch.stealth.visible = batch.stealth.count > 0;
+    }
+
+    const buildingOwners = new Map<string, number[]>();
+    for (const building of snap.buildings) {
+      const buildingId =
+        this.catalog.buildingIdByTypeIndex[building.typeIndex] ?? this.catalog.buildings[building.typeIndex]?.id;
+      if (buildingId === undefined) continue;
+      const architecture = this.architectureForPlayer(building.owner);
+      const key = `${buildingId}::${architecture}`;
+      const batch = this.buildingBatches.get(key);
+      if (batch === undefined) continue;
+      const def = this.catalog.buildings.find((b) => b.id === buildingId);
+      const cx = building.tileX + (def?.footprintW ?? 1) * 0.5;
+      const cz = building.tileY + (def?.footprintH ?? 1) * 0.5;
+      this.dummy.position.set(cx, 0, cz);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.set(1, 1, 1);
+      this.dummy.updateMatrix();
+      batch.opaque.setMatrixAt(batch.opaque.count, this.dummy.matrix);
+      const owners = buildingOwners.get(key) ?? [];
+      owners.push(building.owner);
+      buildingOwners.set(key, owners);
+      batch.opaque.count += 1;
+    }
+    for (const [key, owners] of buildingOwners) {
+      const batch = this.buildingBatches.get(key);
+      if (batch === undefined) continue;
+      writeInstanceTeamColors(batch.opaqueTeam, owners);
+      batch.opaque.instanceMatrix.needsUpdate = true;
+      batch.opaque.visible = batch.opaque.count > 0;
+    }
+
+    const resourceOwners = new Map<string, number[]>();
+    for (const site of snap.resources) {
+      const resource = this.catalog.resources[site.resourceIndex];
+      if (resource === undefined) continue;
+      const batch = this.resourceBatches.get(resource.id);
+      if (batch === undefined) continue;
+      const woodScale =
+        resource.id === "wood" && resource.siteCapacity > 0
+          ? Math.max(0.15, Math.min(1, site.remaining / resource.siteCapacity))
+          : 1;
+      this.dummy.position.set(site.tileX + 0.5, 0, site.tileY + 0.5);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.set(woodScale, woodScale, woodScale);
+      this.dummy.updateMatrix();
+      batch.opaque.setMatrixAt(batch.opaque.count, this.dummy.matrix);
+      const owners = resourceOwners.get(resource.id) ?? [];
+      owners.push(0);
+      resourceOwners.set(resource.id, owners);
+      batch.opaque.count += 1;
+    }
+    for (const [id, owners] of resourceOwners) {
+      const batch = this.resourceBatches.get(id);
+      if (batch === undefined) continue;
+      writeInstanceTeamColors(batch.opaqueTeam, owners);
+      batch.opaque.instanceMatrix.needsUpdate = true;
+      batch.opaque.visible = batch.opaque.count > 0;
+    }
+  }
+
+  private projectLiveUnits(): ProjectedUnit[] {
+    const snap = this.snapshot;
+    if (snap === null) return [];
+    const out: ProjectedUnit[] = [];
+    for (const entity of snap.entities) {
+      const pose = entityWorldPosition(entity);
+      const screen = this.cameraController.worldToScreen(pose.x, 0.6, pose.z);
+      out.push({ slot: entity.slot, screenX: screen.x, screenY: screen.y });
+    }
+    return out;
+  }
+
+  private liveInstanceCount(): number {
+    let n = 0;
+    for (const batch of this.unitBatches.values()) n += batch.opaque.count + batch.stealth.count;
+    for (const batch of this.buildingBatches.values()) n += batch.opaque.count;
+    for (const batch of this.resourceBatches.values()) n += batch.opaque.count;
+    return n;
+  }
+
+  private estimateDrawCalls(): number {
+    let calls = this.terrain !== null ? 1 : 0;
+    const countBatch = (batch: Batch): void => {
+      if (batch.opaque.count > 0) calls += 1;
+      if (batch.stealth.count > 0) calls += 1;
+    };
+    for (const batch of this.unitBatches.values()) countBatch(batch);
+    for (const batch of this.buildingBatches.values()) countBatch(batch);
+    for (const batch of this.resourceBatches.values()) countBatch(batch);
+    return calls;
+  }
+
+  private estimateTriangles(): number {
+    let tris = 2;
+    const add = (batch: Batch): void => {
+      const per =
+        this.lodTier === "close"
+          ? batch.trianglesClose
+          : this.lodTier === "combat"
+            ? batch.trianglesCombat
+            : batch.trianglesStrategic;
+      tris += per * (batch.opaque.count + batch.stealth.count);
+    };
+    for (const batch of this.unitBatches.values()) add(batch);
+    for (const batch of this.buildingBatches.values()) add(batch);
+    for (const batch of this.resourceBatches.values()) add(batch);
+    return tris;
+  }
+
+  private estimateTextureVramMb(): number {
+    const shadow = this.budget.shadowMapSize;
+    const shadowBytes = shadow > 0 ? shadow * shadow * 4 : 0;
+    return shadowBytes / (1024 * 1024);
+  }
+}
