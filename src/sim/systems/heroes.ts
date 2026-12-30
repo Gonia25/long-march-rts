@@ -8,6 +8,7 @@
  */
 
 import type { CivBonusDef, CivilizationDef, UnitDef } from "../data/schema";
+import { calamitiesEnabled } from "../serialization/matchRules";
 import {
   fxAbs,
   fxAdd,
@@ -404,6 +405,7 @@ export function castCalamity(world: SimWorld, seerSlot: number, targetX: Fixed, 
   const session = getCombatPathing(world);
   const runtime = attachAntiquity(world, session.registry);
   const e = world.entities;
+  if (!calamitiesEnabled(world)) return { ok: false, reason: "calamities disabled" };
   if (e.alive[seerSlot] !== 1) return { ok: false, reason: "missing seer" };
   const unit = runtime.registry.unitsById.get(entityId(session, seerSlot));
   if (!isSeer(unit) || unit === undefined) return { ok: false, reason: "not a seer" };

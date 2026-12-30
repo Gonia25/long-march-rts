@@ -53,12 +53,17 @@ export {
 export {
   collectMatchStatistics,
   sampleTimelinePoint,
+  statsScreenPayload,
   type MatchStatistics,
   type MatchStatRow,
 } from "./stats";
 export {
   applyLobbyMatchSetup,
   applyTribute,
+  calamitiesEnabled,
+  wondersAllowed,
+  setPlayerStance,
+  bindScenarioTriggers,
   arePlayersHostile,
   arePlayersAllied,
   bindLobbyMatch,

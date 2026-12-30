@@ -28,9 +28,18 @@ import { applyStandardStart, createEconomySession, type EconomySession } from ".
 import {
   applyLobbyMatchSetup,
   applyTribute,
+  bindScenarioTriggers,
+  collectMatchStatistics,
+  generatedFromScenario,
+  importScenarioJson,
+  loadWorldBinary,
   lobbyConfigFromSetup,
   lobbyTickIntervalMs,
   playerCountFromLobby,
+  sampleTimelinePoint,
+  setPlayerStance,
+  saveWorldBinary,
+  statsScreenPayload,
   type SkirmishLobbyConfig,
 } from "./serialization/index";
 import { parseFootprint } from "./world/dataAccess";
@@ -117,6 +126,7 @@ export interface DawnRuntime {
   lastAge: Int32Array;
   blockedBuildings: Uint8Array;
   difficulty: string;
+  timeline: number[];
 }
 
 export interface HeadlessMatchResult {
@@ -139,6 +149,9 @@ interface WorkerInbound {
   unitId?: string;
   lobby?: Partial<SkirmishLobbyConfig>;
   tribute?: { fromPlayer: number; toPlayer: number; resourceIndex: number; amount: number };
+  stance?: { playerId: number; stance: string };
+  scenarioJson?: string;
+  save?: ArrayBuffer;
 }
 
 export interface MatchSetupOptions {
@@ -149,6 +162,7 @@ export interface MatchSetupOptions {
   popCap?: number;
   difficulty?: string;
   lobby?: Partial<SkirmishLobbyConfig>;
+  scenarioJson?: string;
 }
 
 function twoPlayerSizeId(registry: DataRegistry): string {
@@ -273,20 +287,27 @@ export function createDawnRuntime(
   const lobby = setup.lobby !== undefined ? lobbyConfigFromSetup(registry, setup.lobby) : undefined;
   const popCap = setup.popCap ?? lobby?.populationCap ?? registry.modes.population_per_player_default;
   const resolvedPlayers = lobby !== undefined ? playerCountFromLobby(lobby) : (setup.playerCount ?? playerCount);
+  const scenario =
+    setup.scenarioJson !== undefined ? generatedFromScenario(importScenarioJson(setup.scenarioJson), registry) : undefined;
   const economy = createEconomySession({
     seed,
     playerCount: resolvedPlayers,
     registry,
-    sizeId: setup.mapSize ?? lobby?.mapSizeId ?? twoPlayerSizeId(registry),
-    typeId: setup.mapType ?? lobby?.mapTypeId ?? "river_valley",
-    generateMap: true,
+    sizeId: setup.mapSize ?? scenario?.sizeId ?? lobby?.mapSizeId ?? twoPlayerSizeId(registry),
+    typeId: setup.mapType ?? scenario?.typeId ?? lobby?.mapTypeId ?? "river_valley",
+    generateMap: scenario === undefined,
     applyStandardStart: false,
+    ...(scenario !== undefined ? { generated: scenario } : {}),
   });
   economy.world.match.lobbyPopCap = popCap;
   economy.world.match.mapTypeId = economy.generated?.typeId ?? setup.mapType ?? lobby?.mapTypeId ?? "river_valley";
   if (economy.generated !== undefined) {
     applyStandardStart(economy, economy.generated);
     if (lobby !== undefined) applyLobbyMatchSetup(economy, lobby);
+    if (setup.scenarioJson !== undefined) {
+      if (lobby === undefined) applyLobbyMatchSetup(economy, lobbyConfigFromSetup(registry, { seed }));
+      bindScenarioTriggers(economy.world, importScenarioJson(setup.scenarioJson).triggers);
+    }
   }
   const world = economy.world;
   const mapWidth = economy.map.width;
@@ -319,6 +340,7 @@ export function createDawnRuntime(
     lastAge: new Int32Array(world.players.capacity),
     blockedBuildings: new Uint8Array(world.buildings.capacity),
     difficulty: setup.difficulty ?? "normal",
+    timeline: [],
   };
   blockWaterTiles(runtime);
   choosePlaceTile(runtime);
@@ -404,6 +426,7 @@ export function stepDawnRuntime(
   syncCombatContent(runtime);
   syncAiAdapters(runtime);
   stepMatch(runtime.economy, { aiMode, difficulty });
+  if (runtime.world.tick % SIM_TICK_HZ === 0) runtime.timeline.push(sampleTimelinePoint(runtime.world));
   syncCombatContent(runtime);
   syncAiAdapters(runtime);
   collectCombatAudio(runtime);
@@ -655,6 +678,7 @@ function startWorkerLoop(): void {
         events,
         fog,
         hud: packet.hud,
+        stats: statsScreenPayload(collectMatchStatistics(runtime.world, runtime.registry, runtime.timeline), 0),
       },
       [packet.snapshot, events, fog],
     );
@@ -675,6 +699,7 @@ function startWorkerLoop(): void {
             ...(message.popCap !== undefined ? { popCap: message.popCap } : {}),
             ...(message.difficulty !== undefined ? { difficulty: message.difficulty } : {}),
             ...(message.lobby !== undefined ? { lobby: message.lobby } : {}),
+            ...(message.scenarioJson !== undefined ? { scenarioJson: message.scenarioJson } : {}),
           });
           const tiles = runtime.world.match.tiles;
           const occupied = runtime.world.match.occupied;
@@ -724,6 +749,16 @@ function startWorkerLoop(): void {
         message.tribute.resourceIndex,
         message.tribute.amount,
       );
+    }
+    if (message.type === "stance" && runtime !== undefined && message.stance !== undefined) {
+      setPlayerStance(runtime.world, message.stance.playerId, message.stance.stance);
+    }
+    if (message.type === "save" && runtime !== undefined) {
+      const buffer = saveWorldBinary(runtime.world);
+      scope.postMessage({ type: "saved", save: buffer }, [buffer]);
+    }
+    if (message.type === "load" && runtime !== undefined && message.save instanceof ArrayBuffer) {
+      loadWorldBinary(message.save, runtime.world);
     }
   };
 }
