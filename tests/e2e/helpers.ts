@@ -25,9 +25,9 @@ export async function bootGame(page: Page): Promise<void> {
   await page.getByTestId("lobby-start").click();
   await expect(page.locator("html")).toHaveAttribute("data-boot-ready", "true", { timeout: 45_000 });
   await expect(page.getByTestId("game-canvas")).toBeVisible({ timeout: 10_000 });
-  await page.waitForFunction(() => window.__LONG_MARCH__?.bootReady === true);
-  await page.waitForFunction(() => (window.__LONG_MARCH__?.snapshotTick ?? 0) > 0);
-  await page.waitForFunction(() => (window.__LONG_MARCH__?.buildingCount ?? 0) > 0);
+  await page.waitForFunction(() => window.__LONG_MARCH__?.bootReady === true, undefined, { timeout: 20_000 });
+  await page.waitForFunction(() => (window.__LONG_MARCH__?.snapshotTick ?? 0) > 0, undefined, { timeout: 20_000 });
+  await page.waitForFunction(() => (window.__LONG_MARCH__?.buildingCount ?? 0) > 0, undefined, { timeout: 20_000 });
 }
 
 export async function canvasBox(page: Page): Promise<{ x: number; y: number; width: number; height: number }> {
@@ -37,7 +37,7 @@ export async function canvasBox(page: Page): Promise<{ x: number; y: number; wid
 }
 
 export async function dragSelectStartingUnits(page: Page): Promise<void> {
-  await page.waitForFunction(() => (window.__LONG_MARCH__?.friendlyScreens.length ?? 0) > 0);
+  await page.waitForFunction(() => (window.__LONG_MARCH__?.friendlyScreens.length ?? 0) > 0, undefined, { timeout: 15_000 });
   const screens = await page.evaluate(() => window.__LONG_MARCH__?.friendlyScreens ?? []);
   const xs = screens.map((unit) => unit.x);
   const ys = screens.map((unit) => unit.y);
