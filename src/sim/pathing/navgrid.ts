@@ -114,28 +114,27 @@ export class NavGrid {
     if (map.width !== this.width || map.height !== this.height) {
       throw new Error("NavGrid dimensions must match the tile map");
     }
+    let changed = false;
     for (let y = 0; y < this.height; y++) {
       for (let x = 0; x < this.width; x++) {
         const idx = this.index(x, y);
         const terrain = map.tiles[idx] ?? Terrain.Water;
-        this.elevation[idx] = map.elevation[idx] ?? 0;
-        if (terrain === Terrain.Water) {
-          this.walk[idx] = TILE_BLOCKED;
-          continue;
+        const elevation = map.elevation[idx] ?? 0;
+        if ((this.elevation[idx] ?? 0) !== elevation) {
+          this.elevation[idx] = elevation;
+          changed = true;
         }
-        const gate = this.gates.find((g) => g.tiles.includes(idx));
-        if (gate !== undefined) {
-          this.walk[idx] = TILE_GATE;
-          continue;
-        }
-        if ((map.occupied[idx] ?? 0) !== 0 || (this.manualBlocked[idx] ?? 0) !== 0) {
-          this.walk[idx] = TILE_BLOCKED;
-        } else {
-          this.walk[idx] = TILE_OPEN;
+        let next = TILE_OPEN;
+        if (terrain === Terrain.Water) next = TILE_BLOCKED;
+        else if ((this.gateOwner[idx] ?? -1) >= 0) next = TILE_GATE;
+        else if ((map.occupied[idx] ?? 0) !== 0 || (this.manualBlocked[idx] ?? 0) !== 0) next = TILE_BLOCKED;
+        if ((this.walk[idx] ?? TILE_OPEN) !== next) {
+          this.walk[idx] = next;
+          changed = true;
         }
       }
     }
-    this.costVersion += 1;
+    if (changed) this.costVersion += 1;
   }
 
   nearestWalkable(tx: number, ty: number, owner: number): { x: number; y: number } {

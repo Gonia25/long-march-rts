@@ -162,4 +162,5 @@ export interface IsometricRendererOptions {
   mapWidthTiles?: number;
   mapHeightTiles?: number;
   playerArchitecture?: readonly ArchitectureSetId[];
+  registry?: import("../sim/data/registry").DataRegistry;
 }

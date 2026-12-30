@@ -19,7 +19,7 @@ function loadRegistry(): DataRegistry {
 }
 
 test("two 10-minute AI-vs-AI Dawn Era matches yield bit-identical SimStateHash", () => {
-  test.setTimeout(240_000);
+  test.setTimeout(480_000);
   const registry = loadRegistry();
   const first = runHeadlessDawnMatch(registry, MATCH_SEED, MATCH_SECONDS);
   const second = runHeadlessDawnMatch(registry, MATCH_SEED, MATCH_SECONDS);

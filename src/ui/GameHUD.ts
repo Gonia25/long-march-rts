@@ -282,7 +282,10 @@ export class GameHUD {
     this.syncFilter(root, state.filter);
     this.syncIdle(root, state.idleCivilianCount, state.idleMilitaryCount);
     const cancel = root.querySelector<HTMLElement>("[data-testid='cancel-deselect']");
-    cancel?.classList.toggle("lm-hidden", !state.showCancelDeselect);
+    cancel?.classList.toggle(
+      "lm-hidden",
+      !(state.showCancelDeselect || state.selectedUnits.length > 0 || state.selectedBuildings.length > 0),
+    );
     const place = root.querySelector<HTMLElement>("[data-testid='multi-build-actions']");
     place?.classList.toggle("lm-hidden", !(state.multiBuild || state.placement !== null));
     const attack = root.querySelector<HTMLElement>("[data-testid='btn_attack_move']");

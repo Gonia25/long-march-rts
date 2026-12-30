@@ -20,6 +20,10 @@ import { unitsInLasso, unitsInScreenRect, type ProjectedUnit } from "./projectio
 import { budgetForQuality, detectDefaultQuality } from "./renderConfig";
 import { createGraphicRimOutlineMaterial, createStealthTranslucentMaterial, writeInstanceTeamColors } from "./shaders";
 import { decodeRenderSnapshot, entityWorldPosition } from "./snapshot";
+import { registerEra2Archetypes, type Era2ArchetypeSink } from "./era2/index";
+import { registerEra34Archetypes, type Era34ArchetypeSink } from "./era3_4/index";
+import { createArchetypeRegistry, registerEra56Archetypes } from "./era5_6/index";
+import type { DataRegistry } from "../sim/data/registry";
 import type {
   ArchitectureSetId,
   GraphicsQualityPreset,
@@ -96,6 +100,7 @@ export class IsometricRenderer {
   private playerArchitecture: ArchitectureSetId[];
   private readonly budget;
   private terrain: THREE.Mesh | null = null;
+  private readonly registry: DataRegistry | undefined;
 
   constructor(options: IsometricRendererOptions) {
     this.canvas = options.canvas;
@@ -107,6 +112,7 @@ export class IsometricRenderer {
     this.mapWidthTiles = options.mapWidthTiles ?? 96;
     this.mapHeightTiles = options.mapHeightTiles ?? 96;
     this.playerArchitecture = [...(options.playerArchitecture ?? [])];
+    this.registry = options.registry;
     this.cameraController = new IsometricCameraController(options.catalog.camera, this.width, this.height);
     this.lodTier = lodTierForZoom(this.cameraController.getZoomTiles(), options.catalog.lod);
     this.dpr = clampDpr(typeof window === "undefined" ? 1 : window.devicePixelRatio, this.budget.dprCap);
@@ -272,6 +278,68 @@ export class IsometricRenderer {
     }
     for (const resource of this.catalog.resources) {
       this.resourceBatches.set(resource.id, this.createBatch(`res:${resource.id}`, buildResourceMesh(resource.id, resource.colorHex)));
+    }
+    if (this.registry !== undefined) this.registerLaterEraArchetypes(this.registry, architectures);
+  }
+
+  private registerLaterEraArchetypes(
+    registry: DataRegistry,
+    architectures: readonly ArchitectureSetId[],
+  ): void {
+    const era2Sink: Era2ArchetypeSink = {
+      registerUnitArchetype: (archetype) => {
+        if (!this.unitBatches.has(archetype.id)) {
+          this.unitBatches.set(archetype.id, this.createBatch(`unit:${archetype.id}`, archetype.kit));
+        }
+      },
+      registerBuildingArchetype: (archetype) => {
+        const key = `${archetype.id}::${archetype.architecture}`;
+        if (!this.buildingBatches.has(key)) {
+          this.buildingBatches.set(key, this.createBatch(`bldg:${key}`, archetype.kit));
+        }
+      },
+    };
+    registerEra2Archetypes(era2Sink, registry);
+
+    const era34Sink: Era34ArchetypeSink = {
+      registerUnit: (archetype) => {
+        if (!this.unitBatches.has(archetype.id)) {
+          this.unitBatches.set(archetype.id, this.createBatch(`unit:${archetype.id}`, archetype.kit));
+        }
+      },
+      registerMercenary: (archetype) => {
+        if (!this.unitBatches.has(archetype.id)) {
+          this.unitBatches.set(archetype.id, this.createBatch(`merc:${archetype.id}`, archetype.kit));
+        }
+      },
+      registerBuilding: (archetype) => {
+        const key = `${archetype.id}::${archetype.architecture}`;
+        if (!this.buildingBatches.has(key)) {
+          this.buildingBatches.set(key, this.createBatch(`bldg:${key}`, archetype.kit));
+        }
+      },
+    };
+    registerEra34Archetypes(registry, era34Sink);
+
+    const era56 = createArchetypeRegistry();
+    registerEra56Archetypes(era56, registry);
+    for (const entry of era56.list()) {
+      if (entry.kind === "unit") {
+        if (!this.unitBatches.has(entry.id)) {
+          this.unitBatches.set(entry.id, this.createBatch(`unit:${entry.id}`, entry.kit));
+        }
+        continue;
+      }
+      const architecture = entry.architecture ?? "Luminous-Cyber";
+      const keys =
+        entry.kind === "buildingSkin"
+          ? [`${entry.id}::${architecture}`]
+          : architectures.map((set) => `${entry.id}::${set}`);
+      for (const key of keys) {
+        if (!this.buildingBatches.has(key)) {
+          this.buildingBatches.set(key, this.createBatch(`bldg:${key}`, entry.kit));
+        }
+      }
     }
   }
 

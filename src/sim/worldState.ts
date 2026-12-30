@@ -585,16 +585,96 @@ export function serializeSimWorld(world: SimWorld): ArrayBuffer {
   const commandJson = JSON.stringify(world.commandQueue.commands);
   const commandBytes = new TextEncoder().encode(commandJson);
   const typeBytes = new TextEncoder().encode(`${match.mapTypeId}\0${match.mapSizeId}`);
+  const typedBytes = (arrays: ArrayBufferView[]): number =>
+    arrays.reduce((sum, arr) => sum + arr.byteLength, 0);
   const bytes =
     64 +
-    world.entities.alive.byteLength * 4 +
-    4096 +
-    match.tiles.byteLength * 3 +
-    match.woodRemaining.byteLength +
-    match.fog.byteLength * 2 +
-    commandBytes.byteLength +
     typeBytes.byteLength +
-    1_000_000;
+    typedBytes([
+      world.entities.alive,
+      world.entities.owner,
+      world.entities.typeIndex,
+      world.entities.kind,
+      world.entities.posX,
+      world.entities.posY,
+      world.entities.facing,
+      world.entities.hp,
+      world.entities.hpMax,
+      world.entities.stateFlags,
+      world.entities.stance,
+      world.entities.cooldown,
+      world.entities.orderType,
+      world.entities.orderTarget,
+      world.entities.orderX,
+      world.entities.orderY,
+      world.buildings.alive,
+      world.buildings.owner,
+      world.buildings.typeIndex,
+      world.buildings.tileX,
+      world.buildings.tileY,
+      world.buildings.hp,
+      world.buildings.hpMax,
+      world.buildings.buildProgress,
+      world.buildings.stateFlags,
+      world.buildings.queueCount,
+      world.resourceSites.alive,
+      world.resourceSites.resourceIndex,
+      world.resourceSites.tileX,
+      world.resourceSites.tileY,
+      world.resourceSites.remaining,
+      world.resourceSites.gatherers,
+      world.players.civIndex,
+      world.players.age,
+      world.players.pop,
+      world.players.popCap,
+      world.players.stock,
+      world.players.defeated,
+      match.tiles,
+      match.elevation,
+      match.occupied,
+      match.woodRemaining,
+      match.carryAmount,
+      match.carryResource,
+      match.gatherProgressFx,
+      match.lastSiteX,
+      match.lastSiteY,
+      match.lastResource,
+      match.assignedSite,
+      match.dropoffSlot,
+      match.buildTarget,
+      match.populated,
+      match.buildingComplete,
+      match.farmSilo,
+      match.siteKind,
+      match.siteOwnerFarm,
+      match.ageUpBuilding,
+      match.queueKind,
+      match.queueIndex,
+      match.queueRemainingFx,
+      match.researchedBits,
+      match.lastCombatTick,
+      match.oocTicks,
+      match.escapeTicks,
+      match.stunTicks,
+      match.firstHitReady,
+      match.revealed,
+      match.engageX,
+      match.engageY,
+      match.corridorX,
+      match.corridorY,
+      match.lastTargetX,
+      match.lastTargetY,
+      match.targetKind,
+      match.persistHold,
+      match.movedThisTick,
+      match.twinStrike,
+      match.keenWatch,
+      match.fog,
+      match.detectors,
+      match.gateOpen,
+    ]) +
+    4 +
+    commandBytes.byteLength;
   const buffer = new ArrayBuffer(bytes);
   const view = new DataView(buffer);
   let o = 0;

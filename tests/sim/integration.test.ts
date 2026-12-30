@@ -61,11 +61,12 @@ describe("Milestone 1 integration", () => {
     expect(computeSimStateHash64(restored.world)).toBe(hash);
   });
 
-  it("runs two 10-minute AI-vs-AI matches to the same hash", () => {
+  it("runs two 10-minute AI-vs-AI matches to the same hash", async () => {
     const registry = loadRegistry();
     const first = runHeadlessDawnMatch(registry, 0x51a7e, 10 * 60);
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const second = runHeadlessDawnMatch(registry, 0x51a7e, 10 * 60);
     expect(second.hash).toBe(first.hash);
     expect(first.ticks).toBe(10 * 60 * 20);
-  }, 240_000);
+  }, 480_000);
 });

@@ -495,8 +495,15 @@ export function encodeLmr1Snapshot(world: SimWorld): ArrayBuffer {
   return buffer;
 }
 
+let cachedHashTick = -1;
+let cachedHash = 0n;
+
 export function serializeSnapshot(runtime: DawnRuntime): SnapshotPacket {
-  const hash = computeSimStateHash64(runtime.world);
+  if (runtime.world.tick !== cachedHashTick && runtime.world.tick % 20 === 0) {
+    cachedHash = computeSimStateHash64(runtime.world);
+    cachedHashTick = runtime.world.tick;
+  }
+  const hash = cachedHash;
   const hashLo = Number(hash & 0xffffffffn);
   const hashHi = Number((hash >> 32n) & 0xffffffffn);
   return {

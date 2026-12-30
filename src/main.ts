@@ -7,6 +7,8 @@ import { InputController } from "./input/InputController";
 import { MapPlacementValidator, type MapPlacementView } from "./input/placement";
 import type { CameraAdapter, InputWorldView, PickAdapter, PickHit } from "./input/types";
 import { catalogFromRegistry, IsometricRenderer } from "./render/index";
+import { registerLockstepNet } from "./sim/net/index";
+import { mountPowerSiloHud } from "./ui/powerSiloHud";
 import { detectDefaultQuality } from "./render/renderConfig";
 import { decodeRenderSnapshot, encodeDecodedSnapshot } from "./render/snapshot";
 import type { RenderSnapshot, SnapshotEntity } from "./render/types";
@@ -37,6 +39,7 @@ interface GameApi {
   audioUnlocked: boolean;
   friendlyScreens: Array<{ slot: number; x: number; y: number }>;
   placeScreen: { x: number; y: number } | null;
+  homeScreen: { x: number; y: number } | null;
   winner: number;
   trainedCount: number;
 }
@@ -470,6 +473,7 @@ async function boot(): Promise<void> {
   registerPwa();
 
   const registry = await DataRegistry.load((fileName) => fetchJson(fileName));
+  registerLockstepNet();
   const catalog = catalogFromRegistry(registry);
 
   root.replaceChildren();
@@ -508,6 +512,7 @@ async function boot(): Promise<void> {
     audioUnlocked: false,
     friendlyScreens: [],
     placeScreen: null,
+    homeScreen: null,
     winner: -1,
     trainedCount: 0,
   };
@@ -530,6 +535,7 @@ async function boot(): Promise<void> {
     quality: navigator.webdriver ? "low" : detectDefaultQuality(),
     mapWidthTiles: sizeDef.width_tiles,
     mapHeightTiles: sizeDef.height_tiles,
+    registry,
   });
   api.webgl = canvas.getContext("webgl2") !== null;
 
@@ -540,6 +546,8 @@ async function boot(): Promise<void> {
   let mapHeight = sizeDef.height_tiles;
   let placeTileX = 12;
   let placeTileY = 12;
+  let homeTileX = 8;
+  let homeTileY = 8;
   let fog: Uint8Array | undefined;
   let mapView: MapPlacementView | undefined;
   const worldView = (): InputWorldView => buildWorldView(registry, snapshot, hud, mapWidth, mapHeight);
@@ -562,6 +570,7 @@ async function boot(): Promise<void> {
     getWorld: worldView,
   });
   gameHud.mount(hudHost);
+  const powerHud = mountPowerSiloHud(hudHost, registry);
 
   const worker = new Worker(new URL("./sim/simWorker.ts", import.meta.url), { type: "module" });
   let prev: RenderSnapshot | undefined;
@@ -584,6 +593,8 @@ async function boot(): Promise<void> {
       mapHeight = typeof message["mapHeight"] === "number" ? message["mapHeight"] : mapHeight;
       const homeX = typeof message["homeTileX"] === "number" ? message["homeTileX"] : 8;
       const homeY = typeof message["homeTileY"] === "number" ? message["homeTileY"] : 8;
+      homeTileX = homeX;
+      homeTileY = homeY;
       placeTileX = typeof message["placeTileX"] === "number" ? message["placeTileX"] : homeX + 6;
       placeTileY = typeof message["placeTileY"] === "number" ? message["placeTileY"] : homeY + 6;
       const tiles = message["tiles"] instanceof ArrayBuffer ? new Uint8Array(message["tiles"]) : undefined;
@@ -620,6 +631,12 @@ async function boot(): Promise<void> {
     curr = applyFogToSnapshot(decodeRenderSnapshot(buffer), fog, mapWidth, 0);
     snapshot = curr;
     hud = message["hud"] as HudPayload;
+    powerHud.update({
+      age: hud.age,
+      powerGenerated: 0,
+      powerUsed: 0,
+      siloWarningRemainingS: null,
+    });
     snapshotAt = performance.now();
     renderer.applySnapshot(encodeDecodedSnapshot(curr));
     audio.playEventCodes(events);
@@ -696,6 +713,7 @@ async function boot(): Promise<void> {
         return { slot: entity.slot, x: screen.x, y: screen.y };
       });
     api.placeScreen = pick.project(placeTileX + 0.5, placeTileY + 0.5);
+    api.homeScreen = pick.project(homeTileX + 0.4, homeTileY + 0.4);
     api.attackMoveArmed = state.attackMoveArmed;
     api.placementBuildingId = state.placement?.buildingId ?? null;
     api.audioUnlocked = audio.isUnlocked;

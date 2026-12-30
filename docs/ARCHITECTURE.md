@@ -10,7 +10,9 @@ This document is the stable module map for later waves. Gameplay numbers live on
 | Simulation | `src/sim/` | Deterministic Fixed 16.16 world, RNG, hash, DataRegistry, match tables |
 | Worker | `src/sim/simWorker.ts` | 20 Hz loop, command ingest, LMR1 snapshots + fog plane |
 | Renderer | `src/render/` | Three.js WebGL2 isometric camera, instancing, LOD, snapshot ingest |
-| Input / HUD | `src/input/`, `src/ui/` | Touch + PC controller, real camera picking, map placement validation, HUD |
+| Era art | `src/render/era2`, `era3_4`, `era5_6` | Age 4–18 InstancedMesh archetypes registered by the renderer |
+| Input / HUD | `src/input/`, `src/ui/` | Touch + PC controller, real camera picking, map placement validation, HUD, Power/Silo overlay |
+| Net | `src/sim/net/` | Lockstep + WebRTC constructors via `registerLockstepNet()`; lobby UI exists for a later wave |
 | Audio / PWA | `src/audio/`, `public/` | Procedural foley, manifest, service worker |
 | Bootstrap | `src/main.ts`, `index.html` | Main menu, worker bridge, interpolation, victory/defeat overlay |
 
@@ -108,7 +110,7 @@ Worker `ready` also sends map `tiles`, `occupied`, `elevation`, and aquifer node
 
 - `npm run typecheck` — TypeScript strict + `noUncheckedIndexedAccess`
 - `npm test` — Vitest: foundation, combat, economy, input, AI, render, Milestone 1 integration, 10-minute AI-vs-AI hash
-- `npm run test:e2e` — Playwright Chromium desktop + WebKit iPad: menu → skirmish, select, place, train
+- `npm run test:e2e` — Playwright Chromium desktop + WebKit iPad: menu → skirmish, select, place, train. Headless Chromium FPS is logged every run; CI/SwiftShader only asserts a 10 FPS floor, while Vitest keeps the draw-call/triangle budgets.
 - `.github/workflows/ci-deploy.yml` — typecheck, unit tests, Playwright, Vite build; on `main`, deploy `dist/`
 
 ## Ownership reminder for later waves
