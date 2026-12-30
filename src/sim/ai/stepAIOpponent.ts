@@ -1,0 +1,70 @@
+/**
+ * Fair-resource Hierarchical Utility AI entry point.
+ * Emits deterministic PlayerCommand[] using only the AI player's Fog of War.
+ *
+ * Staggered director ticks: one director per 4 sim ticks (GDD §12).
+ */
+
+import type { PlayerCommand } from "../types";
+import type { SimWorld } from "../worldState";
+import { runCounterCompDirector } from "./counterCompDirector";
+import { difficultyFromUnknown, parseDifficultyTable } from "./parseData";
+import { perceiveWorld } from "./perception";
+import { getAIRuntime } from "./runtime";
+import { runEconomyDirector } from "./economyDirector";
+import { runTacticalSquadDirector } from "./tacticalSquadDirector";
+import { runTechAgeDirector } from "./techAgeDirector";
+import type { AIDifficulty, DirectorContext } from "./types";
+
+/** GDD §12: 1 director per 4 sim ticks. */
+export const DIRECTOR_STAGGER_TICKS = 4;
+
+const DIRECTORS = [
+  runEconomyDirector,
+  runTechAgeDirector,
+  runCounterCompDirector,
+  runTacticalSquadDirector,
+] as const;
+
+export function aiDifficultyIncomeMultiplierFx(world: SimWorld, difficulty: AIDifficulty | string | number) {
+  const runtime = getAIRuntime(world);
+  const labels = runtime.registry.modes.lobby_settings.ai_difficulties;
+  if (!Array.isArray(labels) || labels.some((v) => typeof v !== "string")) {
+    throw new Error("modes.json lobby_settings.ai_difficulties missing");
+  }
+  const table = parseDifficultyTable(labels as string[]);
+  return table[difficultyFromUnknown(difficulty)];
+}
+
+export function stepAIOpponent(
+  world: SimWorld,
+  playerId: number,
+  difficulty: AIDifficulty | string | number,
+): PlayerCommand[] {
+  const runtime = getAIRuntime(world);
+  if (playerId < 0 || playerId >= world.players.count) return [];
+  if ((world.players.defeated[playerId] ?? 0) !== 0) return [];
+
+  const resolved = difficultyFromUnknown(difficulty);
+  const perception = perceiveWorld(world, playerId);
+  const commands: PlayerCommand[] = [];
+  const ctx: DirectorContext = {
+    world,
+    runtime,
+    playerId,
+    difficulty: resolved,
+    perception,
+    commands,
+  };
+
+  const slot = world.tick % DIRECTOR_STAGGER_TICKS;
+  const director = DIRECTORS[slot];
+  if (director !== undefined) director(ctx);
+
+  // Easy plays a thinner command stream; Hard/Brutal keep full director output.
+  // Income multipliers are exposed separately so Normal stays zero-cheat.
+  if (resolved === "easy" && commands.length > 1) {
+    return commands.slice(0, 1);
+  }
+  return commands;
+}
