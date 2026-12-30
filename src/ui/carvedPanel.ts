@@ -88,9 +88,19 @@ export const CARVED_PANEL_CSS = `
 }
 .lm-phone .lm-cmd { grid-template-columns: repeat(2, 46px) !important; }
 .lm-command-dock {
-  min-width: min(36rem, 78vw);
-  padding: 0.7rem 0.85rem 0.75rem;
+  min-width: min(40rem, 84vw);
+  padding: 0.75rem 0.95rem 0.8rem;
   overflow: hidden;
+  background:
+    radial-gradient(70% 80% at 8% 0%, rgba(232,210,160,0.2), transparent 48%),
+    repeating-linear-gradient(90deg, rgba(90,58,34,0.0) 0 9px, rgba(26,18,12,0.2) 9px 10px),
+    linear-gradient(180deg, #6a4528, #2e1c12 55%, #1a120c);
+}
+.lm-portrait {
+  background:
+    radial-gradient(80% 70% at 50% 18%, rgba(232,210,160,0.22), transparent 58%),
+    linear-gradient(180deg, #5a3a22, #1a120c);
+  border-width: 3px;
 }
 .lm-cancel {
   bottom: 13.1rem;

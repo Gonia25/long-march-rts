@@ -205,15 +205,15 @@ export async function loadLeafyTreeKit(): Promise<FoliageKit> {
     const loader = new GLTFLoader();
     let close: THREE.BufferGeometry;
     try {
-      close = await loadGeometry(loader, "CommonTree_3.glb", false, 2.7);
+      close = await loadGeometry(loader, "CommonTree_3.glb", false, 3.05);
     } catch {
-      close = await loadPipelineGeometry("tree_oak", "close", 2.7, 0x3f7a30);
+      close = await loadPipelineGeometry("tree_oak", "close", 3.05, 0x3f7a30);
     }
     const combat = await simplifyCombat(close, 0.28);
     return { close, combat, strategic: billboard(1.95, 2.75, 0x3f7a30) };
   } catch {
     try {
-      const close = await loadPipelineGeometry("tree_oak", "close", 2.7, 0x3f7a30);
+      const close = await loadPipelineGeometry("tree_oak", "close", 3.05, 0x3f7a30);
       return { close, combat: close.clone(), strategic: billboard(1.95, 2.75, 0x3f7a30) };
     } catch {
       return buildLeafyTreeKit();
@@ -226,7 +226,7 @@ export async function loadPineTreeKit(): Promise<FoliageKit> {
     const loader = new GLTFLoader();
     let close: THREE.BufferGeometry;
     try {
-      close = await loadGeometry(loader, "PineTree_1.glb", true, 3.05);
+      close = await loadGeometry(loader, "PineTree_1.glb", true, 3.35);
     } catch {
       close = await loadPipelineGeometry("tree_conifer_quaternius", "close", 3.05, 0x2f6234);
     }

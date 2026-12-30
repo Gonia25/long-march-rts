@@ -140,14 +140,25 @@ function roundHut(
     { geometry: cyl(radius * 1.05, radius * 1.07, 0.2, 0, wallH * 0.62 + 0.12, 0, s), tile: T.Cloth, team: true },
     { geometry: cone(radius * 1.16, roofH * 0.72, 0, wallH + roofH * 0.38 + 0.12, 0, s), tile: T.Thatch },
     { geometry: cone(radius * 0.84, roofH * 0.55, 0, wallH + roofH * 0.78 + 0.12, 0, s), tile: T.Thatch },
+    { geometry: cyl(radius * 1.12, radius * 1.18, 0.1, 0, wallH + 0.16, 0, s), tile: T.Thatch },
     ...hutPosts(radius, wallH, detail),
     ...door(radius * 0.4, wallH * 0.7, radius * 0.96),
     { geometry: box(radius * 0.52, 0.08, 0.08, 0, wallH * 0.78, radius * 0.98), tile: T.Timber },
+    { geometry: box(radius * 0.22, wallH * 0.42, 0.04, -radius * 0.28, wallH * 0.38, radius * 0.98), tile: T.StretchedHide },
+    { geometry: box(radius * 0.18, wallH * 0.36, 0.04, radius * 0.3, wallH * 0.34, radius * 0.96), tile: T.Hide },
   ];
   if (detail === "close") {
     parts.push({ geometry: cyl(0.05, 0.05, roofH * 0.28, 0, wallH + roofH + 0.18, 0, 6), tile: T.Timber });
     parts.push({ geometry: box(radius * 0.16, 0.1, 0.08, radius * 0.62, wallH * 0.5, radius * 0.55), tile: T.Daub });
     parts.push(teamBand(radius * 1.08, wallH * 0.62 + 0.12, detail, 0.045));
+    parts.push({ geometry: cyl(radius * 1.08, radius * 1.12, 0.08, 0, 0.16, 0, s), tile: T.Stone });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.3;
+      parts.push({
+        geometry: box(0.08, 0.22, 0.04, Math.cos(a) * radius * 0.98, wallH * 0.42, Math.sin(a) * radius * 0.98),
+        tile: T.Rope,
+      });
+    }
   }
   return parts;
 }
@@ -161,6 +172,9 @@ function lodgeHall(detail: Age1Detail, w: number, d: number, wallH: number, roof
     { geometry: cyl(radius * 1.02, radius * 1.08, 0.28, 0, 0.22, -d * 0.04, s), tile: T.Stone },
     { geometry: cone(Math.max(w, d) * 0.56, roofH * 0.7, 0, wallH + roofH * 0.32, 0, s), tile: T.Thatch },
     { geometry: cone(Math.max(w, d) * 0.38, roofH * 0.55, 0, wallH + roofH * 0.72, 0, s), tile: T.Thatch },
+    { geometry: cyl(radius * 1.08, radius * 1.16, 0.14, 0, wallH + 0.18, -d * 0.04, s), tile: T.Thatch },
+    { geometry: box(w * 0.28, wallH * 0.55, 0.05, -w * 0.28, wallH * 0.42, radius * 0.9), tile: T.StretchedHide },
+    { geometry: box(w * 0.22, wallH * 0.48, 0.05, w * 0.3, wallH * 0.4, radius * 0.88), tile: T.Hide },
     { geometry: box(w * 0.42, wallH * 0.78, 0.1, 0, wallH * 0.42, radius * 0.92), tile: T.Char },
     { geometry: box(w * 0.5, 0.12, 0.16, 0, wallH * 0.86, radius * 0.95), tile: T.Timber },
     { geometry: box(0.12, wallH * 0.82, 0.12, -w * 0.2, wallH * 0.45, radius * 0.95), tile: T.Timber },
@@ -180,6 +194,10 @@ function lodgeHall(detail: Age1Detail, w: number, d: number, wallH: number, roof
     parts.push({ geometry: cyl(0.1, 0.12, 0.5, 0, wallH + roofH + 0.08, 0, 6), tile: T.Char });
     parts.push({ geometry: sphere(0.11, -w * 0.18, wallH + 0.15, radius * 0.7, 6), tile: T.Stone });
     parts.push({ geometry: sphere(0.1, w * 0.2, wallH + 0.12, radius * 0.68, 6), tile: T.Stone });
+    parts.push({ geometry: cyl(radius * 1.06, radius * 1.12, 0.16, 0, 0.2, -d * 0.04, s), tile: T.Stone });
+    parts.push({ geometry: box(0.18, 0.7, 0.06, -w * 0.12, wallH * 0.4, radius * 1.02), tile: T.Timber });
+    parts.push({ geometry: box(0.18, 0.7, 0.06, w * 0.12, wallH * 0.4, radius * 1.02), tile: T.Timber });
+    parts.push(teamBand(radius * 1.1, wallH * 0.42, detail, 0.05));
   }
   return parts;
 }
