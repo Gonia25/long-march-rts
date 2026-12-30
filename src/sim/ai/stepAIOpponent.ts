@@ -8,6 +8,7 @@
 import type { PlayerCommand } from "../types";
 import type { SimWorld } from "../worldState";
 import { runAntiquityTactics } from "./antiquityTactics";
+import { runModernTacticsDirector } from "./modernTactics";
 import { runCounterCompDirector } from "./counterCompDirector";
 import { difficultyFromUnknown, parseDifficultyTable } from "./parseData";
 import { perceiveWorld } from "./perception";
@@ -64,6 +65,10 @@ export function stepAIOpponent(
 
   // Integration hook: Era II tactics extend EconomyDirector and CounterCompDirector.
   runAntiquityTactics(ctx);
+
+  // Integration hook: Era III-IV combined arms, live Power Grid budgeting, Radar/AA.
+  // Runs every AI tick so Low Power recovery is not delayed by director stagger.
+  runModernTacticsDirector(ctx);
 
   // Easy plays a thinner command stream; Hard/Brutal keep full director output.
   // Income multipliers are exposed separately so Normal stays zero-cheat.
