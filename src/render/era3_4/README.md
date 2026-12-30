@@ -43,8 +43,8 @@ Prompt nicknames resolve through `ERA34_PROMPT_ALIASES` / `resolveEra34Id`:
 | Radar | `radar_array` |
 | Power Plant | `power_plant` |
 | Strategic Silo | `strategic_silo` |
-| Shadow Duelist | `hero_a8` (Duchess Mireille the Duelist) |
-| Trench Stalker | `hero_a10` (Major Orlov the Trench-Wolf) |
+| Shadow Duelist | `hero_a8` (Napoleon Bonaparte) |
+| Trench Stalker | `hero_a10` (Mustafa Kemal) |
 
 ## Layer features
 

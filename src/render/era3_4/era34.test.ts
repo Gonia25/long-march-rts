@@ -70,8 +70,8 @@ describe("Era III–IV archetype registration", () => {
     }
     expect(resolveEra34Id("shadow_duelist")).toBe("hero_a8");
     expect(resolveEra34Id("trench_stalker")).toBe("hero_a10");
-    expect(registry.unitsById.get("hero_a8")?.name).toContain("Duelist");
-    expect(registry.unitsById.get("hero_a10")?.name).toContain("Trench");
+    expect(registry.unitsById.get("hero_a8")?.name).toContain("Napoleon");
+    expect(registry.unitsById.get("hero_a10")?.name).toContain("Kemal");
   });
 });
 

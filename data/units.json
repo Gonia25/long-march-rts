@@ -5478,7 +5478,8 @@
   },
   {
     "id": "hero_a1",
-    "name": "Korr the Flint-Breaker",
+    "name": "Scorpion II of Hierakonpolis",
+    "description": "Predynastic Upper Egyptian ruler known from the Scorpion Macehead. A fighting king of the late fourth millennium BC who campaigned along the Nile before the unification wars of Narmer.",
     "age": 1,
     "era": 1,
     "building_id": "home_base",
@@ -5506,7 +5507,7 @@
     "damage_class": "shock",
     "vision_tiles": 12,
     "special_abilities": [
-      "Shatter Swing: every 3rd club blow cracks target armor (-25% effective HP for 4s) and knocks back light infantry."
+      "Mace of Hierakonpolis: every 3rd club blow cracks target armor (-25% effective HP for 4s) and knocks back light infantry."
     ],
     "counters": [
       "Frontline formations",
@@ -5520,7 +5521,8 @@
   },
   {
     "id": "hero_a2",
-    "name": "Tala the Spear-Runner",
+    "name": "Narmer, Unifier of the Two Lands",
+    "description": "Early Dynastic king shown on the Narmer Palette smiting a northern foe. Warrior-ruler of the Egyptian unification tradition, c. 3100 BC, fighting at the head of Upper Egyptian hosts.",
     "age": 2,
     "era": 1,
     "building_id": "home_base",
@@ -5548,7 +5550,7 @@
     "damage_class": "pierce",
     "vision_tiles": 12,
     "special_abilities": [
-      "Impale Lunge: sprints 25% faster when closing on archers/slingers and deals double damage on first strike."
+      "Palette Charge: sprints 25% faster when closing on archers/slingers and deals double damage on first strike."
     ],
     "counters": [
       "Frontline formations",
@@ -5562,7 +5564,8 @@
   },
   {
     "id": "hero_a3",
-    "name": "Bram Copper-Hand",
+    "name": "Sargon of Akkad",
+    "description": "Founder of the Akkadian Empire, c. 2334-2279 BC. A field conqueror who defeated Lugal-zage-si of Uruk, fought the Sumerian city-leagues, and claimed campaigns to the Upper Sea.",
     "age": 3,
     "era": 1,
     "building_id": "home_base",
@@ -5590,7 +5593,7 @@
     "damage_class": "shock",
     "vision_tiles": 12,
     "special_abilities": [
-      "Molten Edge: copper-studded war-maul deals +40% bonus damage to carts, siege, and early buildings."
+      "Bronze Standard of Akkad: copper-age war-maul deals +40% bonus damage to carts, siege, and early buildings."
     ],
     "counters": [
       "Frontline formations",
@@ -5604,7 +5607,8 @@
   },
   {
     "id": "hero_a4",
-    "name": "Thalassa the Phalanx-Cleaver",
+    "name": "Alexander the Great",
+    "description": "King of Macedon, 336-323 BC. Personally led the Companion cavalry at the Granicus, Issus, Gaugamela, and the Hydaspes, fighting in the front rank rather than directing from the rear.",
     "age": 4,
     "era": 2,
     "building_id": "home_base",
@@ -5632,7 +5636,7 @@
     "damage_class": "shock",
     "vision_tiles": 12,
     "special_abilities": [
-      "Breaker's Leap: ignores spear/phalanx brace bonuses and cleaves up to 3 frontline enemies in a 120-deg arc."
+      "Companion Wedge: ignores spear/phalanx brace bonuses and cleaves up to 3 frontline enemies in a 120-deg arc."
     ],
     "counters": [
       "Frontline formations",
@@ -5646,7 +5650,8 @@
   },
   {
     "id": "hero_a5",
-    "name": "General Drusus of the Banner",
+    "name": "Gaius Julius Caesar",
+    "description": "Roman proconsul and dictator, 100-44 BC. Commanded in the field through the Gallic Wars, Alesia, and Pharsalus, repeatedly exposing himself at the point of crisis with the Tenth Legion.",
     "age": 5,
     "era": 2,
     "building_id": "home_base",
@@ -5674,7 +5679,7 @@
     "damage_class": "shock",
     "vision_tiles": 12,
     "special_abilities": [
-      "Iron Trample: mounted charge reduces incoming arrow fire by 40% while moving and inspires +15% attack speed to adjacent troops."
+      "Tenth Legion Charge: mounted command charge reduces incoming arrow fire by 40% while moving and inspires +15% attack speed to adjacent troops."
     ],
     "counters": [
       "Frontline formations",
@@ -5688,7 +5693,8 @@
   },
   {
     "id": "hero_a6",
-    "name": "Sir Aldric the Bastion-Breaker",
+    "name": "Richard I of England",
+    "description": "King of England, 1189-1199, called Lionheart. A crusading warrior who fought in person at Acre, Arsuf, and Jaffa during the Third Crusade, leading charges against Saladin's field army.",
     "age": 6,
     "era": 2,
     "building_id": "home_base",
@@ -5716,7 +5722,7 @@
     "damage_class": "pierce",
     "vision_tiles": 12,
     "special_abilities": [
-      "Siege Lance: jousting strike deals 3x damage to Gates, Rams, and Trebuchets while granting temporary 250-HP plate shield on kill."
+      "Lionheart Lance: couched strike deals 3x damage to Gates, Rams, and Trebuchets while granting temporary 250-HP plate shield on kill."
     ],
     "counters": [
       "Frontline formations",
@@ -5730,7 +5736,8 @@
   },
   {
     "id": "hero_a7",
-    "name": "Captain Vane of the Broadside",
+    "name": "Mehmed II the Conqueror",
+    "description": "Ottoman sultan, 1451-1481. Directed and joined the 1453 siege of Constantinople, then campaigned in Serbia, Trebizond, Bosnia, Negroponte, and Otranto with bombards, janissaries, and fleet.",
     "age": 7,
     "era": 3,
     "building_id": "home_base",
@@ -5758,7 +5765,7 @@
     "damage_class": "ballistic",
     "vision_tiles": 12,
     "special_abilities": [
-      "Powder & Cutlass: alternates a twin flintlock salvo (ignites siege/artillery for +40% dmg) with lethal close-quarters melee at 0 min range."
+      "Basilica and Yatagan: alternates a twin matchlock-and-bombard salvo (ignites siege/artillery for +40% dmg) with lethal close-quarters melee at 0 min range."
     ],
     "counters": [
       "Frontline formations",
@@ -5772,7 +5779,8 @@
   },
   {
     "id": "hero_a8",
-    "name": "Duchess Mireille the Duelist",
+    "name": "Napoleon Bonaparte",
+    "description": "French commander and emperor, 1769-1821. Rose at Toulon, forced the bridge at Lodi, and personally directed Austerlitz and the later campaigns, often under fire with the Imperial Guard at hand.",
     "age": 8,
     "era": 3,
     "building_id": "home_base",
@@ -5800,7 +5808,7 @@
     "damage_class": "ballistic",
     "vision_tiles": 12,
     "special_abilities": [
-      "Sabre Riposte: deflects the first musket/sniper shot every 6s and counters with an instant high-velocity carbine round."
+      "Bridge at Lodi: deflects the first musket/sniper shot every 6s and counters with an instant high-velocity carbine round."
     ],
     "counters": [
       "Frontline formations",
@@ -5814,7 +5822,8 @@
   },
   {
     "id": "hero_a9",
-    "name": "Marshal Kessel 'Iron Steam'",
+    "name": "Ulysses S. Grant",
+    "description": "United States Army commander, later general-in-chief. Fought at Fort Donelson and Vicksburg, pressing sieges and river operations in person during the American Civil War.",
     "age": 9,
     "era": 3,
     "building_id": "home_base",
@@ -5842,7 +5851,7 @@
     "damage_class": "explosive_aoe",
     "vision_tiles": 12,
     "special_abilities": [
-      "Boiler Overpressure: steam-armored command wagon vents scalding AoE burst when surrounded, slowing nearby enemies by 40%."
+      "Unconditional Assault: armored river-and-rail command wagon vents a scalding AoE burst when surrounded, slowing nearby enemies by 40%."
     ],
     "counters": [
       "Frontline formations",
@@ -5856,7 +5865,8 @@
   },
   {
     "id": "hero_a10",
-    "name": "Major Orlov the Trench-Wolf",
+    "name": "Mustafa Kemal",
+    "description": "Ottoman officer at Gallipoli in 1915 and commander at Sakarya in 1921. Personally held Chunuk Bair and the Anafarta ridges, then led the field army that stopped the Greek advance on Ankara.",
     "age": 10,
     "era": 4,
     "building_id": "home_base",
@@ -5884,7 +5894,7 @@
     "damage_class": "explosive_aoe",
     "vision_tiles": 12,
     "special_abilities": [
-      "No-Man's-Land Surge: immune to MG suppression slow and throws gas/frag clusters that strip enemy Entrench armor bonuses."
+      "Chunuk Bair: immune to MG suppression slow and throws frag clusters that strip enemy Entrench armor bonuses."
     ],
     "counters": [
       "Frontline formations",
@@ -5898,7 +5908,8 @@
   },
   {
     "id": "hero_a11",
-    "name": "Colonel Vance 'Iron Wedge'",
+    "name": "George S. Patton",
+    "description": "United States Army general. Commanded armor in Sicily, the breakout after Cobra, and Third Army's relief of Bastogne, driving from the front of mechanized columns.",
     "age": 11,
     "era": 4,
     "building_id": "home_base",
@@ -5926,7 +5937,7 @@
     "damage_class": "anti_armor",
     "vision_tiles": 12,
     "special_abilities": [
-      "Sloped Glacis: custom command tank deflects 25% of frontal anti-armor hits and marks targeted enemy tanks for +20% allied focus damage."
+      "Third Army Spearhead: custom command tank deflects 25% of frontal anti-armor hits and marks targeted enemy tanks for +20% allied focus damage."
     ],
     "counters": [
       "Frontline formations",
@@ -5940,7 +5951,8 @@
   },
   {
     "id": "hero_a12",
-    "name": "Commander Reyes 'Shockwave'",
+    "name": "H. Norman Schwarzkopf",
+    "description": "United States Army general and CENTCOM commander of Operation Desert Storm, 1991. A combat veteran of Vietnam who directed the air-land campaign that liberated Kuwait in a 100-hour ground war.",
     "age": 12,
     "era": 4,
     "building_id": "home_base",
@@ -5968,7 +5980,7 @@
     "damage_class": "anti_armor",
     "vision_tiles": 12,
     "special_abilities": [
-      "Reactive Salvo: fires dual anti-armor & AA micro-missiles simultaneously, swatting Attack Helicopters while dueling MBTs."
+      "Left Hook: fires dual anti-armor and AA micro-missiles simultaneously, swatting Attack Helicopters while dueling MBTs."
     ],
     "counters": [
       "Frontline formations",
@@ -5982,7 +5994,8 @@
   },
   {
     "id": "hero_a13",
-    "name": "Director Kaelen-X",
+    "name": "Colonel Mei-Lin Voss",
+    "description": "Fictional Silicon Age coalition officer, 2041. An exo-brigade commander who fights forward with sensor-drone screens during the Taiwan Strait lithography crisis.",
     "age": 13,
     "era": 5,
     "building_id": "home_base",
@@ -6010,7 +6023,7 @@
     "damage_class": "energy_singularity",
     "vision_tiles": 12,
     "special_abilities": [
-      "Active Counter-Matrix: exo-frame shoots down 1 incoming artillery shell or missile every 8s and grants nearby infantry +15% speed."
+      "Strait Counter-Matrix: exo-frame shoots down 1 incoming artillery shell or missile every 8s and grants nearby infantry +15% speed."
     ],
     "counters": [
       "Frontline formations",
@@ -6024,7 +6037,8 @@
   },
   {
     "id": "hero_a14",
-    "name": "Valkyrie-09",
+    "name": "Major Kenji Okada",
+    "description": "Fictional Neural Age ranger-major, 2066. A brain-computer-linked field commander who leads rail-lance teams in the Arctic sea-lane and cable-landing fights.",
     "age": 14,
     "era": 5,
     "building_id": "home_base",
@@ -6052,7 +6066,7 @@
     "damage_class": "energy_singularity",
     "vision_tiles": 12,
     "special_abilities": [
-      "Arc-Rail Chain: heavy rail-lance chains electromagnetic arcs to 2 nearby enemy vehicles/mechs for 50% damage, briefly slowing their fire rate."
+      "Aurora Rail Chain: heavy rail-lance chains electromagnetic arcs to 2 nearby enemy vehicles/mechs for 50% damage, briefly slowing their fire rate."
     ],
     "counters": [
       "Frontline formations",
@@ -6066,7 +6080,8 @@
   },
   {
     "id": "hero_a15",
-    "name": "Nexus-Zero 'Swarm-Bane'",
+    "name": "Captain Imani Okoye",
+    "description": "Fictional Lattice Age captain, 2084. Commands mixed human and construct companies defending a water-stressed megacity against autonomous swarm assaults.",
     "age": 15,
     "era": 5,
     "building_id": "home_base",
@@ -6094,7 +6109,7 @@
     "damage_class": "explosive_aoe",
     "vision_tiles": 12,
     "special_abilities": [
-      "Pulse Nova: autonomous command construct emits a 4-tile EMP shockwave on kill, vaporizing micro-drones and draining shields."
+      "Harmattan Pulse: command construct emits a 4-tile EMP shockwave on kill, vaporizing micro-drones and draining shields."
     ],
     "counters": [
       "Frontline formations",
@@ -6108,7 +6123,8 @@
   },
   {
     "id": "hero_a16",
-    "name": "Admiral Solis of the Tether",
+    "name": "Commander Leila Haddad",
+    "description": "Fictional Orbital Age drop-force commander, 2112. Leads grav-skimmer and orbital-gunship assaults contesting lunar ice depots and an equatorial tether ground station.",
     "age": 16,
     "era": 6,
     "building_id": "home_base",
@@ -6136,7 +6152,7 @@
     "damage_class": "energy_singularity",
     "vision_tiles": 12,
     "special_abilities": [
-      "Orbital Lock: hover-command suit paints high-value targets for a mini kinetic drop every 15s (bonus vs Shield Anchors & Dreadnoughts)."
+      "Tether Lock: hover-command suit paints high-value targets for a mini kinetic drop every 15s (bonus vs Shield Anchors & Dreadnoughts)."
     ],
     "counters": [
       "Frontline formations",
@@ -6150,7 +6166,8 @@
   },
   {
     "id": "hero_a17",
-    "name": "Seraph-VII 'Star-Lance'",
+    "name": "Marshal Tomas Varga",
+    "description": "Fictional Stellar Age convoy marshal, 2149. Fights from a hover-dreadnought command deck while escorting cycler traffic between Earth, Mars, and the inner-belt foundries.",
     "age": 17,
     "era": 6,
     "building_id": "home_base",
@@ -6178,7 +6195,7 @@
     "damage_class": "energy_singularity",
     "vision_tiles": 12,
     "special_abilities": [
-      "Relativistic Piercer: lance beam penetrates straight through a line of up to 4 units, ignoring 50% of heavy armor mitigation."
+      "Cycler Lance: lance beam penetrates straight through a line of up to 4 units, ignoring 50% of heavy armor mitigation."
     ],
     "counters": [
       "Frontline formations",
@@ -6192,7 +6209,8 @@
   },
   {
     "id": "hero_a18",
-    "name": "Aethel, the Singularity Blade",
+    "name": "Warden Sera Chen",
+    "description": "Fictional Singularity Age containment warden, 2188. A fighting officer who leads avatar companies to keep rival cores from cascading while a verified Singularity Core is brought online.",
     "age": 18,
     "era": 6,
     "building_id": "home_base",
@@ -6220,7 +6238,7 @@
     "damage_class": "energy_singularity",
     "vision_tiles": 12,
     "special_abilities": [
-      "Phase Shift: automatically phases out of the next lethal/heavy hit every 12s (0 dmg taken) and slices cleanly through energy shields."
+      "Containment Phase: automatically phases out of the next lethal/heavy hit every 12s (0 dmg taken) and slices cleanly through energy shields."
     ],
     "counters": [
       "Frontline formations",
