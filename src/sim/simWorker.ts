@@ -661,27 +661,34 @@ function startWorkerLoop(): void {
 
   const postSnapshot = (): void => {
     if (runtime === undefined) return;
-    stepDawnRuntime(runtime, "opponent", runtime.difficulty);
-    const packet = serializeSnapshot(runtime);
-    const events = packet.events.buffer.slice(
-      packet.events.byteOffset,
-      packet.events.byteOffset + packet.events.byteLength,
-    );
-    const fog = encodeFogPlane(runtime, 0);
-    scope.postMessage(
-      {
-        type: "snapshot",
-        tick: packet.tick,
-        hashLo: packet.hashLo,
-        hashHi: packet.hashHi,
-        snapshot: packet.snapshot,
-        events,
-        fog,
-        hud: packet.hud,
-        stats: statsScreenPayload(collectMatchStatistics(runtime.world, runtime.registry, runtime.timeline), 0),
-      },
-      [packet.snapshot, events, fog],
-    );
+    try {
+      stepDawnRuntime(runtime, "opponent", runtime.difficulty);
+      const packet = serializeSnapshot(runtime);
+      const events = packet.events.buffer.slice(
+        packet.events.byteOffset,
+        packet.events.byteOffset + packet.events.byteLength,
+      );
+      const fog = encodeFogPlane(runtime, 0);
+      scope.postMessage(
+        {
+          type: "snapshot",
+          tick: packet.tick,
+          hashLo: packet.hashLo,
+          hashHi: packet.hashHi,
+          snapshot: packet.snapshot,
+          events,
+          fog,
+          hud: packet.hud,
+          stats: statsScreenPayload(collectMatchStatistics(runtime.world, runtime.registry, runtime.timeline), 0),
+        },
+        [packet.snapshot, events, fog],
+      );
+    } catch (error: unknown) {
+      scope.postMessage({
+        type: "error",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
   };
 
   scope.onmessage = (event: MessageEvent<WorkerInbound>) => {

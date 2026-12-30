@@ -716,7 +716,8 @@ async function boot(): Promise<void> {
     if (message["type"] === "error") {
       const error = new Error(String(message["message"] ?? "worker error"));
       rejectFirstSnapshot?.(error);
-      throw error;
+      console.error(error);
+      return;
     }
     if (message["type"] !== "snapshot") return;
     const buffer = message["snapshot"] as ArrayBuffer;
