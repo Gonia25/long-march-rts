@@ -15,6 +15,7 @@ import { createAge1ImpostorMaterial, createAge1VatMaterial } from "./material";
 import { age1GltfVisualIds, loadAge1GltfKit } from "./gltfKits";
 import { buildAge1UnitKit, isAge1RenderedUnit, type Age1MeshKit } from "./meshes";
 import { selectAge1Clip } from "./selectAnim";
+import { age1IdleSpread } from "./spread";
 
 const MAX_INSTANCES = 4096;
 const CORPSE_FADE_SEC = 1.8;
@@ -472,7 +473,8 @@ export class Age1UnitLayer {
       }
     }
     const stealthed = (entity.flags & EntityFlag.Stealthed) !== 0;
-    this.dummy.position.set(pose.x, 0, pose.z);
+    const spread = age1IdleSpread(unitId, entity.slot, entity.orderType ?? 0, entity.animBits ?? 0);
+    this.dummy.position.set(pose.x + spread.dx, 0, pose.z + spread.dz);
     const impostor = this.impostors();
     this.dummy.rotation.set(0, impostor ? THREE.MathUtils.degToRad(this.yawDeg) : pose.facingRad, 0);
     const scale = unitId === "spiked_ram_cart" ? 1.05 : this.gltfReady ? 1 : 1.02;

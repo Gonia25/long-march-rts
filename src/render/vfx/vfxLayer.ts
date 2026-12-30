@@ -18,6 +18,7 @@ import {
   projectileArc,
 } from "./detect";
 import { ParticlePool } from "./particles";
+import { age1IdleSpread } from "../age1/units/spread";
 
 const MAX_RINGS = 512;
 const MAX_BARS = 512;
@@ -289,9 +290,11 @@ export class VfxLayer {
 
     for (const entity of snapshot.entities) {
       const pose = entityTile(entity);
+      const unitId = catalog?.unitIdByTypeIndex[entity.typeIndex] ?? catalog?.units[entity.typeIndex]?.id ?? "";
+      const spread = age1IdleSpread(unitId, entity.slot, entity.orderType ?? 0, entity.animBits ?? 0);
       const selected = selectedUnits.has(entity.slot);
       if (selected && ringN < MAX_RINGS) {
-        this.dummy.position.set(pose.x, 0.04, pose.z);
+        this.dummy.position.set(pose.x + spread.dx, 0.04, pose.z + spread.dz);
         this.dummy.rotation.set(0, 0, 0);
         this.dummy.scale.set(1, 1, 1);
         this.dummy.updateMatrix();
@@ -302,7 +305,7 @@ export class VfxLayer {
         ringN += 1;
       }
       if ((selected || entity.hp < entity.hpMax) && barN < MAX_BARS) {
-        this.writeBar(barN, pose.x, 1.15, pose.z, entity.hp, entity.hpMax);
+        this.writeBar(barN, pose.x + spread.dx, 1.15, pose.z + spread.dz, entity.hp, entity.hpMax);
         barN += 1;
       }
     }
