@@ -8,10 +8,21 @@
 
 import { SCALE } from "../sim/math/fixed";
 import { RESOURCE_SITE_CAPACITY, SIM_WORLD_CAPACITY, type SimWorld } from "../sim/worldState";
+import { packEntityAnimWord, unpackEntityAnimWord } from "./age1/units/animState";
 import type { RenderSnapshot, SnapshotBuilding, SnapshotEntity, SnapshotResource } from "./types";
 
 export const SNAPSHOT_MAGIC = 0x4c4d5231; // 'LMR1'
 export const SNAPSHOT_VERSION = 1;
+
+function packDecodedAnim(entity: SnapshotEntity): number {
+  const carryResource = entity.carryResource ?? -1;
+  return (
+    ((entity.orderType ?? 0) & 0xff) |
+    (((carryResource < 0 ? 255 : carryResource) & 0xff) << 8) |
+    (((entity.carryAmount ?? 0) & 0xff) << 16) |
+    (((entity.animBits ?? 0) & 0xff) << 24)
+  );
+}
 
 const HEADER_BYTES = 24;
 const ENTITY_BYTES = 32;
@@ -66,7 +77,12 @@ export function encodeDecodedSnapshot(snapshot: RenderSnapshot): ArrayBuffer {
     o += 4;
     view.setInt32(o, e.hpMax, true);
     o += 4;
-    view.setInt32(o, 0, true);
+    const packed =
+      ((e.orderType ?? 0) & 0xff) |
+      ((((e.carryResource ?? -1) < 0 ? 255 : (e.carryResource ?? 0)) & 0xff) << 8) |
+      (((e.carryAmount ?? 0) & 0xff) << 16) |
+      (((e.animBits ?? 0) & 0xff) << 24);
+    view.setInt32(o, packed, true);
     o += 4;
   }
   for (const b of snapshot.buildings) {
@@ -133,6 +149,7 @@ export function encodeRenderSnapshot(world: SimWorld): ArrayBuffer {
       facing: world.entities.facing[i] ?? 0,
       hp: world.entities.hp[i] ?? 0,
       hpMax: world.entities.hpMax[i] ?? 0,
+      ...unpackEntityAnimWord(packEntityAnimWord(world, i)),
     });
   }
   for (let i = 0; i < world.buildings.count; i++) {
@@ -204,7 +221,7 @@ export function encodeRenderSnapshot(world: SimWorld): ArrayBuffer {
     o += 4;
     view.setInt32(o, e.hpMax, true);
     o += 4;
-    view.setInt32(o, 0, true);
+    view.setInt32(o, packDecodedAnim(e), true);
     o += 4;
   }
   for (const b of buildings) {
@@ -288,6 +305,7 @@ export function decodeRenderSnapshot(buf: ArrayBuffer): RenderSnapshot {
       facing: view.getInt32(o + 16, true),
       hp: view.getInt32(o + 20, true),
       hpMax: view.getInt32(o + 24, true),
+      ...unpackEntityAnimWord(view.getInt32(o + 28, true)),
     });
     o += ENTITY_BYTES;
   }

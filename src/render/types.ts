@@ -123,6 +123,13 @@ export interface SnapshotEntity {
   facing: number;
   hp: number;
   hpMax: number;
+  /** Presentation trailer: OrderKind / pathing order id. */
+  orderType?: number;
+  /** Carry resource index, or -1 when empty. */
+  carryResource?: number;
+  carryAmount?: number;
+  /** ANIM_BIT_MOVING | ANIM_BIT_ATTACKING | ANIM_BIT_HIT */
+  animBits?: number;
 }
 
 export interface SnapshotBuilding {

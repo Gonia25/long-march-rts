@@ -426,6 +426,23 @@ function countIdleCivilians(runtime: DawnRuntime): number {
   return count;
 }
 
+/** Packs read-only presentation bits into the unused LMR1 entity trailer. */
+function packPresentationTrailer(world: SimWorld, slot: number): number {
+  const orderType = world.entities.orderType[slot] ?? 0;
+  const carryResRaw = world.match.carryResource[slot] ?? -1;
+  const carryResource = carryResRaw < 0 ? 255 : Math.min(254, carryResRaw);
+  const carryAmount = Math.max(0, Math.min(255, world.match.carryAmount[slot] ?? 0));
+  let animBits = 0;
+  if ((world.match.movedThisTick[slot] ?? 0) !== 0) animBits |= 1;
+  if ((world.entities.cooldown[slot] ?? 0) > 0) animBits |= 2;
+  const hp = world.entities.hp[slot] ?? 0;
+  const hpMax = world.entities.hpMax[slot] ?? 0;
+  if (hpMax > 0 && hp < hpMax && (world.match.lastCombatTick[slot] ?? -1) === world.tick) {
+    animBits |= 4;
+  }
+  return (orderType & 0xff) | ((carryResource & 0xff) << 8) | ((carryAmount & 0xff) << 16) | ((animBits & 0xff) << 24);
+}
+
 export function encodeLmr1Snapshot(world: SimWorld): ArrayBuffer {
   const entities: number[] = [];
   const buildings: number[] = [];
@@ -483,7 +500,7 @@ export function encodeLmr1Snapshot(world: SimWorld): ArrayBuffer {
     o += 4;
     view.setInt32(o, world.entities.hpMax[i] ?? 0, true);
     o += 4;
-    view.setInt32(o, 0, true);
+    view.setInt32(o, packPresentationTrailer(world, i), true);
     o += 4;
   }
   for (const i of buildings) {

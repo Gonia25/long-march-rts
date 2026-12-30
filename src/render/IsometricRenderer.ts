@@ -20,6 +20,7 @@ import { unitsInLasso, unitsInScreenRect, type ProjectedUnit } from "./projectio
 import { budgetForQuality, detectDefaultQuality } from "./renderConfig";
 import { createGraphicRimOutlineMaterial, createStealthTranslucentMaterial, writeInstanceTeamColors } from "./shaders";
 import { decodeRenderSnapshot, entityWorldPosition } from "./snapshot";
+import { Age1UnitLayer, isAge1RenderedUnit } from "./age1/units/index";
 import { registerEra2Archetypes, type Era2ArchetypeSink } from "./era2/index";
 import { registerEra34Archetypes, type Era34ArchetypeSink } from "./era3_4/index";
 import { createArchetypeRegistry, registerEra56Archetypes } from "./era5_6/index";
@@ -103,6 +104,7 @@ export class IsometricRenderer {
   private terrain: THREE.Mesh | null = null;
   private readonly registry: DataRegistry | undefined;
   private readonly vfx: VfxLayer;
+  private readonly age1Units: Age1UnitLayer;
 
   constructor(options: IsometricRendererOptions) {
     this.canvas = options.canvas;
@@ -151,6 +153,7 @@ export class IsometricRenderer {
 
     this.renderer = this.createRenderer();
     this.buildTerrain();
+    this.age1Units = new Age1UnitLayer(this.scene);
     this.ensureCatalogBatches();
     this.cameraController.jumpToWorld(this.mapWidthTiles * 0.5, this.mapHeightTiles * 0.5);
   }
@@ -225,6 +228,13 @@ export class IsometricRenderer {
     this.applyLodGeometry();
     this.orientImpostors();
     this.vfx.update(frameTimeMs, this.cameraController.camera);
+    this.age1Units.tick(frameTimeMs / 1000);
+    this.age1Units.setView(
+      this.cameraController.getZoomTiles(),
+      this.cameraController.getYawDeg(),
+      this.catalog.lod,
+    );
+    if (this.snapshot !== null) this.age1Units.applySnapshot(this.snapshot, this.catalog);
     if (this.renderer === null) return;
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.setSize(this.width, this.height, false);
@@ -244,6 +254,7 @@ export class IsometricRenderer {
     }
     this.terrain?.geometry.dispose();
     this.vfx.dispose();
+    this.age1Units.dispose();
   }
 
   private createRenderer(): THREE.WebGLRenderer | null {
@@ -283,6 +294,7 @@ export class IsometricRenderer {
   private ensureCatalogBatches(): void {
     for (const unit of this.catalog.units) {
       if (unit.age > 3) continue;
+      if (isAge1RenderedUnit(unit.id)) continue;
       this.unitBatches.set(unit.id, this.createBatch(`unit:${unit.id}`, buildUnitMesh(unit.id)));
     }
     const architectures = this.catalog.architectureSets.length > 0 ? this.catalog.architectureSets : (["Hearth-Timber"] as const);
@@ -450,12 +462,19 @@ export class IsometricRenderer {
     }
     const snap = this.snapshot;
     if (snap === null) return;
+    this.age1Units.setView(
+      this.cameraController.getZoomTiles(),
+      this.cameraController.getYawDeg(),
+      this.catalog.lod,
+    );
+    this.age1Units.applySnapshot(snap, this.catalog);
 
     const unitOpaqueOwners = new Map<string, number[]>();
     const unitStealthOwners = new Map<string, number[]>();
     for (const entity of snap.entities) {
       const unitId = this.catalog.unitIdByTypeIndex[entity.typeIndex] ?? this.catalog.units[entity.typeIndex]?.id;
       if (unitId === undefined) continue;
+      if (isAge1RenderedUnit(unitId)) continue;
       const batch = this.unitBatches.get(unitId);
       if (batch === undefined) continue;
       const pose = entityWorldPosition(entity);
@@ -563,6 +582,7 @@ export class IsometricRenderer {
   private liveInstanceCount(): number {
     let n = 0;
     for (const batch of this.unitBatches.values()) n += batch.opaque.count + batch.stealth.count;
+    n += this.age1Units.instanceCount();
     for (const batch of this.buildingBatches.values()) n += batch.opaque.count;
     for (const batch of this.resourceBatches.values()) n += batch.opaque.count;
     return n;
@@ -575,6 +595,7 @@ export class IsometricRenderer {
       if (batch.stealth.count > 0) calls += 1;
     };
     for (const batch of this.unitBatches.values()) countBatch(batch);
+    calls += this.age1Units.drawCalls();
     for (const batch of this.buildingBatches.values()) countBatch(batch);
     for (const batch of this.resourceBatches.values()) countBatch(batch);
     return calls;
@@ -592,6 +613,7 @@ export class IsometricRenderer {
       tris += per * (batch.opaque.count + batch.stealth.count);
     };
     for (const batch of this.unitBatches.values()) add(batch);
+    tris += this.age1Units.triangles(this.lodTier);
     for (const batch of this.buildingBatches.values()) add(batch);
     for (const batch of this.resourceBatches.values()) add(batch);
     return tris;
@@ -600,6 +622,6 @@ export class IsometricRenderer {
   private estimateTextureVramMb(): number {
     const shadow = this.budget.shadowMapSize;
     const shadowBytes = shadow > 0 ? shadow * shadow * 4 : 0;
-    return shadowBytes / (1024 * 1024);
+    return (shadowBytes + this.age1Units.textureBytes) / (1024 * 1024);
   }
 }
