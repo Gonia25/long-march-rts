@@ -711,6 +711,8 @@ async function boot(): Promise<void> {
     }
 
     const alpha = Math.min(1, (now - snapshotAt) / SIM_TICK_MS);
+    const liveState = input.getState();
+    renderer.setSelection({ units: liveState.selectedUnits, buildings: liveState.selectedBuildings });
     if (curr !== undefined) {
       snapshot = interpolateSnapshots(prev, curr, alpha);
       renderer.applySnapshot(encodeDecodedSnapshot(snapshot));
@@ -721,6 +723,13 @@ async function boot(): Promise<void> {
     if (commands.length > 0) {
       const last = commands[commands.length - 1];
       api.lastCommandType = last?.type ?? api.lastCommandType;
+      for (const command of commands) {
+        if (command.type === "move") {
+          renderer.pushOrderMarker({ x: command.x / SCALE, z: command.y / SCALE, kind: "move" });
+        } else if (command.type === "attackMove") {
+          renderer.pushOrderMarker({ x: command.x / SCALE, z: command.y / SCALE, kind: "attack" });
+        }
+      }
       worker.postMessage({ type: "commands", commands } satisfies { type: string; commands: PlayerCommand[] });
     }
     for (const intent of input.drainCameraIntents()) {

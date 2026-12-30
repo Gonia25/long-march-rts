@@ -18,6 +18,9 @@ This file covers every asset present on `main` plus the Era V–VI procedural ki
 | Web app manifest | `public/manifest.webmanifest` | Original PWA metadata | Original work, project license |
 | Service worker | `public/sw.js` | Original offline cache script | Original work, project license |
 | UI / HUD chrome | `src/ui/`, `index.html` | Original HTML/CSS; system font stack (`Palatino Linotype`, Palatino, Times New Roman, serif) | Original work; fonts are OS-provided, not bundled |
+| Age 1 carved-wood HUD icons and portraits | `src/ui/hud/icons.ts`, `src/ui/GameHUD.ts`, `src/ui/hudStyles.ts` | Original procedural SVG glyphs and CSS frames | Original work, project license |
+| Age 1 battlefield VFX | `src/render/vfx/` | Original instanced Three.js particles, rings, bars, scaffolds, and markers | Original work, project license |
+| UI theme kit fonts | `public/fonts/` | Cinzel, Cormorant Garamond, Source Sans 3, Orbitron, Exo 2 (copied from the merged UI theme kit) | SIL Open Font License 1.1 |
 | Three.js | `node_modules/three` (dependency) | https://github.com/mrdoob/three.js | MIT |
 | TypeScript, Vite, Vitest, Playwright | devDependencies | Upstream projects | Apache-2.0 / MIT (see each package) |
 

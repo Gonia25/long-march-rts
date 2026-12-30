@@ -6,3 +6,5 @@ export { drawMinimap, minimapNormFromEvent } from "./minimap";
 export { HUD_CSS } from "./hudStyles";
 export { mountPowerSiloHud } from "./powerSiloHud";
 export { MultiplayerLobby } from "./multiplayerLobby";
+export { applyTheme, setThemeEra, themeEraFromAge } from "./theme";
+export { createAgeEmblem, createCommandIcon, createPopIcon, createPortrait } from "./hud";

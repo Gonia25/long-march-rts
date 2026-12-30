@@ -33,6 +33,7 @@ export { buildUnitMesh, buildBuildingMesh, buildResourceMesh, teamMaskCoverage }
 export { registerEra2Archetypes } from "./era2/index";
 export { registerEra34Archetypes } from "./era3_4/index";
 export { registerEra56Archetypes, createArchetypeRegistry } from "./era5_6/index";
+export { VfxLayer } from "./vfx/index";
 export type {
   IsometricRendererOptions,
   CameraConfig,

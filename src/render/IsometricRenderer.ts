@@ -23,6 +23,7 @@ import { decodeRenderSnapshot, entityWorldPosition } from "./snapshot";
 import { registerEra2Archetypes, type Era2ArchetypeSink } from "./era2/index";
 import { registerEra34Archetypes, type Era34ArchetypeSink } from "./era3_4/index";
 import { createArchetypeRegistry, registerEra56Archetypes } from "./era5_6/index";
+import { VfxLayer, type OrderMarker, type VfxSelection } from "./vfx/index";
 import type { DataRegistry } from "../sim/data/registry";
 import type {
   ArchitectureSetId,
@@ -101,6 +102,7 @@ export class IsometricRenderer {
   private readonly budget;
   private terrain: THREE.Mesh | null = null;
   private readonly registry: DataRegistry | undefined;
+  private readonly vfx: VfxLayer;
 
   constructor(options: IsometricRendererOptions) {
     this.canvas = options.canvas;
@@ -134,6 +136,16 @@ export class IsometricRenderer {
     }
     this.scene.add(this.sun);
 
+    this.vfx = new VfxLayer(this.quality === "low" || this.quality === "auto_ipad");
+    this.vfx.setCatalog(this.catalog);
+    if (this.registry !== undefined) {
+      this.vfx.setUnitRanges([
+        ...this.registry.units.map((unit) => unit.range_tiles),
+        ...this.registry.mercenaries.map((merc) => merc.range_tiles),
+      ]);
+    }
+    this.scene.add(this.vfx.group);
+
     this.opaqueMaterial = createGraphicRimOutlineMaterial();
     this.stealthMaterial = createStealthTranslucentMaterial();
 
@@ -146,6 +158,15 @@ export class IsometricRenderer {
   applySnapshot(buf: ArrayBuffer): void {
     this.snapshot = decodeRenderSnapshot(buf);
     this.rebuildInstances();
+    if (this.snapshot !== null) this.vfx.ingest(this.snapshot);
+  }
+
+  setSelection(selection: VfxSelection): void {
+    this.vfx.setSelection(selection);
+  }
+
+  pushOrderMarker(marker: OrderMarker): void {
+    this.vfx.pushMarker(marker);
   }
 
   setMapSize(widthTiles: number, heightTiles: number): void {
@@ -203,6 +224,7 @@ export class IsometricRenderer {
     this.lodTier = lodTierForZoom(this.cameraController.getZoomTiles(), this.catalog.lod);
     this.applyLodGeometry();
     this.orientImpostors();
+    this.vfx.update(frameTimeMs, this.cameraController.camera);
     if (this.renderer === null) return;
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.setSize(this.width, this.height, false);
@@ -221,6 +243,7 @@ export class IsometricRenderer {
       batch.kit.strategic.dispose();
     }
     this.terrain?.geometry.dispose();
+    this.vfx.dispose();
   }
 
   private createRenderer(): THREE.WebGLRenderer | null {
