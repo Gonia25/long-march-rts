@@ -1,6 +1,27 @@
 import { expect, test } from "@playwright/test";
 import { assertNoBrowserErrors, attachConsoleGuards, bootGame, canvasBox, clickHud, dragSelectStartingUnits } from "./helpers";
 
+test("opens the hearth mixer and keeps music, SFX, and voice sliders", async ({ page }) => {
+  const sink = attachConsoleGuards(page);
+  await bootGame(page);
+  await expect.poll(async () => page.evaluate(() => window.__LONG_MARCH__?.audioUnlocked === true)).toBe(true);
+  await clickHud(page, "hud-menu");
+  await expect(page.getByTestId("pause-options")).toBeVisible();
+  await page.getByTestId("pause-options").click();
+  await expect(page.getByTestId("screen-options")).toBeVisible();
+  await expect(page.getByTestId("options-music")).toBeVisible();
+  await expect(page.getByTestId("options-sfx")).toBeVisible();
+  await expect(page.getByTestId("options-voice")).toBeVisible();
+  await page.getByTestId("options-music").evaluate((el) => {
+    const input = el as HTMLInputElement;
+    input.value = "0.2";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await page.getByTestId("options-back").click();
+  await expect(page.getByTestId("screen-options")).toHaveCount(0);
+  assertNoBrowserErrors(sink);
+});
+
 test("boots, shows the game title, and reports a live WebGL canvas", async ({ page }) => {
   const sink = attachConsoleGuards(page);
   await bootGame(page);

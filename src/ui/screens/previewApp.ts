@@ -24,6 +24,7 @@ import { THEME_ERA_IDS, type ThemeEraId } from "../theme/types";
 import { CampaignSelectScreen } from "./CampaignSelect";
 import { loadUiData } from "./loadUiData";
 import { MainMenuScreen } from "./MainMenu";
+import { saveMixerLevels } from "../../audio/mixerSettings";
 import { OptionsScreen } from "./OptionsScreen";
 import { PauseMenuScreen } from "./PauseMenu";
 import { SkirmishLobbyScreen } from "./SkirmishLobby";
@@ -150,7 +151,21 @@ function mountScreen(
     return view;
   }
   if (screen === "options") {
-    const view = new OptionsScreen(data, { onBack: () => onMenu("back"), onChange: () => undefined }, era);
+    const view = new OptionsScreen(
+      data,
+      {
+        onBack: () => onMenu("back"),
+        onChange: (values) => {
+          saveMixerLevels({
+            master: values.masterVolume,
+            music: values.musicVolume,
+            sfx: values.sfxVolume,
+            voice: values.voiceVolume,
+          });
+        },
+      },
+      era,
+    );
     view.mount(stage);
     return view;
   }

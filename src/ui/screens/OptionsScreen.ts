@@ -1,3 +1,4 @@
+import { loadMixerLevels } from "../../audio/mixerSettings";
 import { applyTheme } from "../theme/applyTheme";
 import { createButton, createPanel } from "../theme/widgets";
 import type { ThemeEraId } from "../theme/types";
@@ -17,11 +18,13 @@ export class OptionsScreen implements ScreenMount {
     this.era = era;
     this.doc = documentRef ?? document;
     const firstPreset = Object.keys(data.controls.graphicsPresets)[0] ?? "";
+    const mixer = loadMixerLevels();
     this.values = {
       graphicsPreset: firstPreset,
-      masterVolume: 0.8,
-      musicVolume: 0.7,
-      sfxVolume: 0.85,
+      masterVolume: mixer.master,
+      musicVolume: mixer.music,
+      sfxVolume: mixer.sfx,
+      voiceVolume: mixer.voice,
       leftHandedHud: false,
       lassoDefault: false,
     };
@@ -77,6 +80,9 @@ export class OptionsScreen implements ScreenMount {
     }));
     fields.append(this.slider("Effects volume", "options-sfx", this.values.sfxVolume, (v) => {
       this.values.sfxVolume = v;
+    }));
+    fields.append(this.slider("Voice volume", "options-voice", this.values.voiceVolume, (v) => {
+      this.values.voiceVolume = v;
     }));
 
     const controls = this.doc.createElement("div");
