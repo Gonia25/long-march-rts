@@ -35,7 +35,9 @@ export function createButton(
 export function createPanel(doc: Document, era: ThemeEraId, className = ""): HTMLElement {
   const panel = doc.createElement("div");
   applyFrameDecoration(panel, era);
-  if (className.length > 0) panel.classList.add(className);
+  for (const token of className.split(/\s+/)) {
+    if (token.length > 0) panel.classList.add(token);
+  }
   return panel;
 }
 

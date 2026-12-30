@@ -74,7 +74,8 @@ export class CampaignSelectScreen implements ScreenMount {
     list.className = "lm-campaign-list";
     if (this.showingHistoricalCampaigns()) {
       for (const campaign of this.data.historical?.campaigns ?? []) {
-        const card = createPanel(this.doc, this.era, "lm-mission lm-campaign-card");
+        const card = createPanel(this.doc, this.era, "lm-mission");
+        card.classList.add("lm-campaign-card");
         card.dataset.testid = `campaign-group-${campaign.id}`;
         const h = this.doc.createElement("h3");
         h.textContent = campaign.title;
