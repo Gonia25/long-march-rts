@@ -168,10 +168,10 @@ function lodgeHall(detail: Age1Detail, w: number, d: number, wallH: number, roof
   const radius = Math.min(w, d) * 0.46;
   const parts: Age1Part[] = [
     pad(w, d, T.Stone),
-    { geometry: cyl(radius, radius * 1.04, wallH, 0, wallH * 0.5 + 0.1, -d * 0.04, s), tile: T.Hide },
-    { geometry: cyl(radius * 1.02, radius * 1.08, 0.28, 0, 0.22, -d * 0.04, s), tile: T.Stone },
-    { geometry: cone(Math.max(w, d) * 0.56, roofH * 0.7, 0, wallH + roofH * 0.32, 0, s), tile: T.Thatch },
-    { geometry: cone(Math.max(w, d) * 0.38, roofH * 0.55, 0, wallH + roofH * 0.72, 0, s), tile: T.Thatch },
+    { geometry: cyl(radius * 1.02, radius * 1.06, wallH * 1.08, 0, wallH * 0.54 + 0.1, -d * 0.04, s), tile: T.Hide },
+    { geometry: cyl(radius * 1.04, radius * 1.1, 0.32, 0, 0.24, -d * 0.04, s), tile: T.Stone },
+    { geometry: cone(Math.max(w, d) * 0.5, roofH * 0.62, 0, wallH + roofH * 0.28, 0, s), tile: T.Thatch },
+    { geometry: cone(Math.max(w, d) * 0.34, roofH * 0.48, 0, wallH + roofH * 0.64, 0, s), tile: T.Thatch },
     { geometry: cyl(radius * 1.08, radius * 1.16, 0.14, 0, wallH + 0.18, -d * 0.04, s), tile: T.Thatch },
     { geometry: box(w * 0.28, wallH * 0.55, 0.05, -w * 0.28, wallH * 0.42, radius * 0.9), tile: T.StretchedHide },
     { geometry: box(w * 0.22, wallH * 0.48, 0.05, w * 0.3, wallH * 0.4, radius * 0.88), tile: T.Hide },
