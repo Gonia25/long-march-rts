@@ -19,7 +19,9 @@ export class LightingRig {
 
   constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer | null, options: LightingRigOptions) {
     scene.background = new THREE.Color(0xb7c4b4);
-    scene.fog = new THREE.FogExp2(0xc5cbb8, options.quality === "low" ? 0.004 : 0.0075);
+    if (options.quality !== "low") {
+      scene.fog = new THREE.FogExp2(0xc5cbb8, 0.0075);
+    }
 
     this.hemi = new THREE.HemisphereLight(0xffe6c4, 0x4a5a34, 0.72);
     scene.add(this.hemi);

@@ -189,14 +189,26 @@ export class Age1Environment {
       this.terrainMesh.geometry.dispose();
     }
     this.terrainHandles?.material.dispose();
-    const segments = this.quality === "low" ? 32 : Math.min(64, Math.max(this.mapWidth, this.mapHeight));
+    const segments = this.quality === "low" ? 16 : Math.min(64, Math.max(this.mapWidth, this.mapHeight));
     const geo = new THREE.PlaneGeometry(this.mapWidth, this.mapHeight, segments, segments);
     geo.rotateX(-Math.PI / 2);
-    this.terrainHandles = createTerrainMaterial(this.textures, this.mapWidth, this.mapHeight);
-    const stub = makeDataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1, 4);
-    const stubH = makeDataTexture(new Uint8Array([107]), 1, 1, 1);
-    bindSplatTextures(this.terrainHandles, stub, stub, stubH, this.mapWidth, this.mapHeight);
-    const mesh = new THREE.Mesh(geo, this.terrainHandles.material);
+    let material: THREE.Material;
+    if (this.quality === "low") {
+      const grass = this.textures.grassDiff.clone();
+      grass.wrapS = THREE.RepeatWrapping;
+      grass.wrapT = THREE.RepeatWrapping;
+      grass.repeat.set(this.mapWidth * 0.35, this.mapHeight * 0.35);
+      grass.needsUpdate = true;
+      material = new THREE.MeshLambertMaterial({ map: grass, color: 0xdde8c8 });
+      this.terrainHandles = null;
+    } else {
+      this.terrainHandles = createTerrainMaterial(this.textures, this.mapWidth, this.mapHeight);
+      const stub = makeDataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1, 4);
+      const stubH = makeDataTexture(new Uint8Array([107]), 1, 1, 1);
+      bindSplatTextures(this.terrainHandles, stub, stub, stubH, this.mapWidth, this.mapHeight);
+      material = this.terrainHandles.material;
+    }
+    const mesh = new THREE.Mesh(geo, material);
     mesh.position.set(this.mapWidth * 0.5, 0, this.mapHeight * 0.5);
     mesh.receiveShadow = true;
     mesh.castShadow = false;
@@ -206,9 +218,12 @@ export class Age1Environment {
     if (this.water !== null) {
       this.group.remove(this.water.mesh);
       this.water.dispose();
+      this.water = null;
     }
-    this.water = createWaterLayer(this.mapWidth, this.mapHeight);
-    this.group.add(this.water.mesh);
+    if (this.quality !== "low") {
+      this.water = createWaterLayer(this.mapWidth, this.mapHeight);
+      this.group.add(this.water.mesh);
+    }
     this.ensureScatter();
   }
 
@@ -252,7 +267,7 @@ export class Age1Environment {
 
   private rebuildWorld(): void {
     if (!this.loaded || this.mapView === null) return;
-    if (this.terrainMesh === null || this.terrainHandles === null) this.rebuildTerrainMesh();
+    if (this.terrainMesh === null) this.rebuildTerrainMesh();
     const maps = buildSplatMaps(this.mapView, this.buildings);
     this.splat0?.dispose();
     this.splat1?.dispose();
@@ -268,7 +283,12 @@ export class Age1Environment {
     for (const batch of this.batches) {
       const skipDetail =
         this.quality === "low" && (batch.itemsKey === "ferns" || batch.itemsKey === "grassClumps" || batch.itemsKey === "reeds");
-      fillInstances(batch.mesh, skipDetail ? [] : layout[batch.itemsKey], this.dummy);
+      const source = skipDetail ? [] : layout[batch.itemsKey];
+      const items =
+        this.quality === "low" && (batch.itemsKey === "leafyTrees" || batch.itemsKey === "pineTrees" || batch.itemsKey === "rocks")
+          ? source.filter((_, index) => index % 2 === 0)
+          : source;
+      fillInstances(batch.mesh, items, this.dummy);
     }
     this.applyLod();
   }
