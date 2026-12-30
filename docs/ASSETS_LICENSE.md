@@ -1,0 +1,57 @@
+# Asset licenses
+
+All visual and audio assets in this repository are original procedural work or third-party libraries under permissive licenses. No ripped, extracted, or proprietary game art is used. Gameplay numbers live only in `/data/*.json`.
+
+This file covers every asset present on `main` plus the Era V–VI procedural kits in `src/render/era5_6/`. Later waves that add CC0/MIT textures or glTF files must append rows here before merge.
+
+## Summary
+
+| Asset | Path | Origin | License |
+|---|---|---|---|
+| Age 1–3 unit, building, and resource meshes | `src/render/meshes.ts` | Original procedural Three.js geometry, vertex colors, `teamMask` | Original work, project license |
+| Era V–VI unit, mercenary, building, and evolution-skin meshes | `src/render/era5_6/` | Original procedural Three.js geometry (angular sci-fi, rim-light ready) | Original work, project license |
+| Graphic rim-outline and stealth shaders | `src/render/shaders.ts` | Original GLSL for Three.js `ShaderMaterial` | Original work, project license |
+| Team-color palette | `src/render/teamColors.ts` | Original 8-color presentation palette | Original work, project license |
+| Terrain plane and hemisphere/sun lighting | `src/render/IsometricRenderer.ts` | Original runtime Three.js scene setup | Original work, project license |
+| Procedural foley | `src/audio/foley.ts`, `src/audio/audioEngine.ts` | Original Web Audio synthesis; no sample files | Original work, project license |
+| PWA icons | `public/icons/icon-192.png`, `public/icons/icon-512.png`, `public/icons/apple-touch-icon.png` | Original geometric mark (stepped gold L on dark field) generated for this project | Original work, project license |
+| Web app manifest | `public/manifest.webmanifest` | Original PWA metadata | Original work, project license |
+| Service worker | `public/sw.js` | Original offline cache script | Original work, project license |
+| UI / HUD chrome | `src/ui/`, `index.html` | Original HTML/CSS; system font stack (`Palatino Linotype`, Palatino, Times New Roman, serif) | Original work; fonts are OS-provided, not bundled |
+| Three.js | `node_modules/three` (dependency) | https://github.com/mrdoob/three.js | MIT |
+| TypeScript, Vite, Vitest, Playwright | devDependencies | Upstream projects | Apache-2.0 / MIT (see each package) |
+
+## Procedural 3D meshes
+
+Wave 1 (`src/render/meshes.ts`) builds Age 1–3 silhouettes at runtime from Three.js primitives (`BoxGeometry`, `CylinderGeometry`, `ConeGeometry`, `SphereGeometry`, `PlaneGeometry`). No `.glb` / `.gltf` files are committed.
+
+Era V–VI (`src/render/era5_6/`) likewise builds Combat Walkers, swarm clusters, Grav-Skimmers, Orbital Gunships, Hover-Dreadnoughts, Singularity Core, the rest of the Age 13–18 roster, Era V–VI mercenaries, and Luminous-Cyber building skins from original procedural geometry. Kits expose `close` / `combat` / `strategic` LODs for InstancedMesh batching. Strategic LODs are team-tinted billboard impostors.
+
+No KTX2, Basis, PNG albedo, or normal-map atlases are shipped yet. Texture VRAM is limited to the runtime shadow map documented in `docs/BUILD_PLAN.md`.
+
+## CC0 / MIT textures
+
+None are currently committed. If a later wave imports Poly Haven, AmbientCG, or other CC0/MIT PBR maps, record each file as:
+
+```text
+| filename | source URL | author | license | notes |
+```
+
+Do not import textures whose license is unknown, NC, or ripped from commercial games.
+
+## Audio
+
+There are no `.wav` / `.ogg` / `.mp3` files. Foley voices (`clubThud`, `slingSnap`, `ramCrunch`, `ageUpChime`, `alertPing`) are synthesized in the browser.
+
+## Fonts and icons
+
+The boot shell uses a CSS system serif stack. No webfont files are bundled. PWA icons are original PNGs under `public/icons/`.
+
+## Third-party code
+
+- **Three.js** — MIT License. Copyright Three.js authors. Used for WebGL2 rendering, `InstancedMesh`, and geometry primitives.
+- Application source in `src/` is original TypeScript written for Long March.
+
+## Prohibited sources
+
+The following are not used and must not be added: assets ripped from Empire Earth, Age of Empires, StarCraft, or any other commercial title; AI outputs trained as direct copies of those games; textures or models with unclear provenance.
