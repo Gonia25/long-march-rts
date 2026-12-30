@@ -9,6 +9,8 @@ import { bakeVat, sampleVatPosition } from "./bake";
 import { Age1Clip } from "./clips";
 import { AGE1_UNIT_IDS, buildAge1UnitKit, isAge1RenderedUnit, teamMaskCoverageAge1 } from "./meshes";
 import { selectAge1Clip } from "./selectAnim";
+import { ANIMAL_CLIP_MAP, HUMAN_CLIP_MAP } from "./bakeSkinned";
+import { age1GltfVisualIds } from "./gltfKits";
 import { decodeRenderSnapshot, encodeRenderSnapshot } from "../../snapshot";
 
 function loadRegistry(): DataRegistry {
@@ -35,6 +37,9 @@ describe("Age 1 units and VAT animation", () => {
     expect(isAge1RenderedUnit("clubman")).toBe(true);
     expect(isAge1RenderedUnit("hero_a1")).toBe(true);
     expect(isAge1RenderedUnit("shortbowman")).toBe(false);
+    expect(age1GltfVisualIds()).toEqual(expect.arrayContaining(["civilian", "civilian_f", "hero_a1", "deer", "wolf"]));
+    expect(HUMAN_CLIP_MAP[Age1Clip.Chop]?.includes("Working")).toBe(true);
+    expect(ANIMAL_CLIP_MAP[Age1Clip.Gather]?.some((name) => name.includes("Eating"))).toBe(true);
   });
 
   it("bakes distinct idle and walk frames into the VAT", () => {
