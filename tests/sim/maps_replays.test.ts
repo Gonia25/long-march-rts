@@ -29,7 +29,6 @@ import {
   defaultSkirmishLobbyConfig,
   diplomacyCatalog,
   encodeReplay,
-  exportScenarioJson,
   importScenarioJson,
   loadCampaignCatalog,
   loadWorldJson,
