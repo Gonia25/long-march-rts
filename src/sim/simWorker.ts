@@ -25,6 +25,14 @@ import {
 import { bindAIRuntime, createEmptyRuntime } from "./ai/runtime";
 import type { AIDifficulty, AIRuntime } from "./ai/types";
 import { applyStandardStart, createEconomySession, type EconomySession } from "./world/session";
+import {
+  applyLobbyMatchSetup,
+  applyTribute,
+  lobbyConfigFromSetup,
+  lobbyTickIntervalMs,
+  playerCountFromLobby,
+  type SkirmishLobbyConfig,
+} from "./serialization/index";
 import { parseFootprint } from "./world/dataAccess";
 import { Terrain, terrainAt } from "./world/tileMap";
 import { stepMatch } from "./step";
@@ -126,6 +134,8 @@ interface WorkerInbound {
   difficulty?: string;
   count?: number;
   unitId?: string;
+  lobby?: Partial<SkirmishLobbyConfig>;
+  tribute?: { fromPlayer: number; toPlayer: number; resourceIndex: number; amount: number };
 }
 
 export interface MatchSetupOptions {
@@ -135,6 +145,7 @@ export interface MatchSetupOptions {
   mapSize?: string;
   popCap?: number;
   difficulty?: string;
+  lobby?: Partial<SkirmishLobbyConfig>;
 }
 
 function twoPlayerSizeId(registry: DataRegistry): string {
@@ -256,20 +267,23 @@ export function createDawnRuntime(
   playerCount = 2,
   setup: Partial<MatchSetupOptions> = {},
 ): DawnRuntime {
-  const popCap = setup.popCap ?? registry.modes.population_per_player_default;
+  const lobby = setup.lobby !== undefined ? lobbyConfigFromSetup(registry, setup.lobby) : undefined;
+  const popCap = setup.popCap ?? lobby?.populationCap ?? registry.modes.population_per_player_default;
+  const resolvedPlayers = lobby !== undefined ? playerCountFromLobby(lobby) : (setup.playerCount ?? playerCount);
   const economy = createEconomySession({
     seed,
-    playerCount: setup.playerCount ?? playerCount,
+    playerCount: resolvedPlayers,
     registry,
-    sizeId: setup.mapSize ?? twoPlayerSizeId(registry),
-    typeId: setup.mapType ?? "river_valley",
+    sizeId: setup.mapSize ?? lobby?.mapSizeId ?? twoPlayerSizeId(registry),
+    typeId: setup.mapType ?? lobby?.mapTypeId ?? "river_valley",
     generateMap: true,
     applyStandardStart: false,
   });
   economy.world.match.lobbyPopCap = popCap;
-  economy.world.match.mapTypeId = setup.mapType ?? economy.generated?.typeId ?? "river_valley";
+  economy.world.match.mapTypeId = economy.generated?.typeId ?? setup.mapType ?? lobby?.mapTypeId ?? "river_valley";
   if (economy.generated !== undefined) {
     applyStandardStart(economy, economy.generated);
+    if (lobby !== undefined) applyLobbyMatchSetup(economy, lobby);
   }
   const world = economy.world;
   const mapWidth = economy.map.width;
@@ -279,7 +293,7 @@ export function createDawnRuntime(
     height: mapHeight,
     docs: COMBAT_PATHING_DOCS,
   });
-  const ai = createEmptyRuntime(registry, playerCount, mapWidth, mapHeight);
+  const ai = createEmptyRuntime(registry, resolvedPlayers, mapWidth, mapHeight);
   bindAIRuntime(world, ai);
   const start = economy.generated?.starts[0];
   const runtime: DawnRuntime = {
@@ -656,6 +670,7 @@ function startWorkerLoop(): void {
             ...(message.mapSize !== undefined ? { mapSize: message.mapSize } : {}),
             ...(message.popCap !== undefined ? { popCap: message.popCap } : {}),
             ...(message.difficulty !== undefined ? { difficulty: message.difficulty } : {}),
+            ...(message.lobby !== undefined ? { lobby: message.lobby } : {}),
           });
           const tiles = runtime.world.match.tiles;
           const occupied = runtime.world.match.occupied;
@@ -677,7 +692,11 @@ function startWorkerLoop(): void {
             aquiferNodes: runtime.economy.generated?.aquiferNodes ?? [],
           });
           if (timer !== undefined) clearInterval(timer);
-          timer = setInterval(postSnapshot, SIM_TICK_MS);
+          const tickMs =
+            runtime !== undefined && message.lobby !== undefined
+              ? lobbyTickIntervalMs(lobbyConfigFromSetup(registry, message.lobby), SIM_TICK_MS)
+              : SIM_TICK_MS;
+          timer = setInterval(postSnapshot, tickMs);
         })
         .catch((error: unknown) => {
           scope.postMessage({
@@ -692,6 +711,15 @@ function startWorkerLoop(): void {
     }
     if (message.type === "debugSpawn" && runtime !== undefined) {
       spawnDebugArmy(runtime, message.count ?? 40, message.unitId ?? "clubman");
+    }
+    if (message.type === "tribute" && runtime !== undefined && message.tribute !== undefined) {
+      applyTribute(
+        runtime.world,
+        message.tribute.fromPlayer,
+        message.tribute.toPlayer,
+        message.tribute.resourceIndex,
+        message.tribute.amount,
+      );
     }
   };
 }

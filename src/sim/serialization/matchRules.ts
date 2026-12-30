@@ -1,0 +1,488 @@
+/**
+ * In-match application of lobby win conditions, diplomacy, tribute, and start options.
+ * Durations and percents are parsed from /data/*.json text — never hardcoded here.
+ */
+
+import type { DataRegistry } from "../data/registry";
+import {
+  costAmount,
+  firstInt,
+  intsInText,
+  resourceIndexOf,
+  startingCivilianCount,
+  unitTypeIndex,
+} from "../world/dataAccess";
+import { SIM_TICK_HZ } from "../world/clock";
+import { fxFromInt } from "../math/fixed";
+import {
+  RESOURCE_CHANNEL_COUNT,
+  despawnEntity,
+  getPlayerStock,
+  setPlayerStock,
+  spawnEntity,
+  type SimWorld,
+} from "../worldState";
+import type { EconomySession } from "../world/session";
+import { FOG_SHROUD, FOG_UNEXPLORED, FOG_VISIBLE, getCombatPathing } from "../pathing/session";
+import {
+  defaultSkirmishLobbyConfig,
+  occupiedPlayerCount,
+  parseLobbySettings,
+  type SkirmishLobbyConfig,
+} from "./lobbySettings";
+
+export interface LobbyMatchState {
+  config: SkirmishLobbyConfig;
+  holdTicks: Int32Array;
+  tributeTaxPct: number;
+}
+
+const states = new WeakMap<SimWorld, LobbyMatchState>();
+
+export function getLobbyMatch(world: SimWorld): LobbyMatchState | undefined {
+  return states.get(world);
+}
+
+export function bindLobbyMatch(world: SimWorld, config: SkirmishLobbyConfig): LobbyMatchState {
+  const state: LobbyMatchState = {
+    config,
+    holdTicks: new Int32Array(Math.max(1, world.players.count)),
+    tributeTaxPct: config.tributeTaxPct,
+  };
+  states.set(world, state);
+  return state;
+}
+
+export function stanceBetween(world: SimWorld, a: number, b: number): string {
+  if (a === b) return "Ally";
+  const state = states.get(world);
+  if (state === undefined || state.config.diplomacy !== true) return "Enemy";
+  const slotA = state.config.slots[a];
+  const slotB = state.config.slots[b];
+  if (slotA === undefined || slotB === undefined) return "Enemy";
+  if (state.config.lockTeams && slotA.team === slotB.team) return "Ally";
+  if (slotA.stance === "Ally" && slotB.stance === "Ally" && slotA.team === slotB.team) return "Ally";
+  if (slotA.stance === "Neutral" || slotB.stance === "Neutral") return "Neutral";
+  return slotA.stance === "Enemy" || slotB.stance === "Enemy" ? "Enemy" : slotA.stance;
+}
+
+export function arePlayersHostile(world: SimWorld, a: number, b: number): boolean {
+  if (a === b) return false;
+  return stanceBetween(world, a, b) === "Enemy";
+}
+
+export function arePlayersAllied(world: SimWorld, a: number, b: number): boolean {
+  if (a === b) return true;
+  return stanceBetween(world, a, b) === "Ally";
+}
+
+function minutesInText(text: string): number {
+  const match = /(\d+)\s*(?:continuous\s+)?min/i.exec(text);
+  if (match === null || match[1] === undefined) {
+    throw new Error(`No minute duration found in data text: ${text}`);
+  }
+  return Number(match[1]);
+}
+
+function modeMinutes(registry: DataRegistry, modeId: string): number {
+  const mode = registry.modes.game_modes.find((entry) => entry.id === modeId);
+  if (mode === undefined) throw new Error(`Missing game mode '${modeId}'`);
+  return minutesInText(mode.description);
+}
+
+function modePercent(registry: DataRegistry, modeId: string): number {
+  const mode = registry.modes.game_modes.find((entry) => entry.id === modeId);
+  if (mode === undefined) throw new Error(`Missing game mode '${modeId}'`);
+  const match = /(\d+)\s*%/.exec(mode.description);
+  if (match === null || match[1] === undefined) return firstInt(mode.description);
+  return Number(match[1]);
+}
+
+function wonderHoldMinutes(registry: DataRegistry, buildingId: string): number {
+  const building = registry.buildingsById.get(buildingId);
+  if (building === undefined) throw new Error(`Missing building '${buildingId}'`);
+  return minutesInText(building.function);
+}
+
+function minutesToTicks(minutes: number): number {
+  return minutes * 60 * SIM_TICK_HZ;
+}
+
+function parseSpeedMultiplier(label: string): { numer: number; denom: number } {
+  const match = /(\d+)(?:\.(\d+))?x/i.exec(label);
+  if (match === null || match[1] === undefined) return { numer: 1, denom: 1 };
+  const whole = Number(match[1]);
+  const frac = match[2] ?? "";
+  if (frac.length === 0) return { numer: whole, denom: 1 };
+  const denom = 10 ** frac.length;
+  return { numer: whole * denom + Number(frac), denom };
+}
+
+export function lobbyTickIntervalMs(config: SkirmishLobbyConfig, baseMs: number): number {
+  const speed = parseSpeedMultiplier(config.gameSpeed);
+  return Math.max(1, Math.round((baseMs * speed.denom) / Math.max(1, speed.numer)));
+}
+
+function startingUnitsSpec(registry: DataRegistry, label: string): { homeBase: boolean; civilians: number; soldiers: number } {
+  const values = intsInText(label);
+  const civilians = values[0] ?? startingCivilianCount(registry);
+  const soldiers = values[1] ?? 0;
+  const nomad = /nomad/i.test(label);
+  return { homeBase: !nomad, civilians, soldiers };
+}
+
+function soldierUnitId(registry: DataRegistry, age: number): string {
+  const shock = registry.units.find((unit) => unit.upgrade_line === "shock_infantry" && unit.age <= age);
+  return shock?.id ?? registry.units.find((unit) => unit.id === "clubman")?.id ?? "clubman";
+}
+
+export function applyLobbyMatchSetup(session: EconomySession, config: SkirmishLobbyConfig): void {
+  const registry = session.registry;
+  const world = session.world;
+  bindLobbyMatch(world, config);
+  const mode = registry.modes.game_modes.find((entry) => entry.id === config.gameModeId) ?? registry.modes.game_modes[0];
+  if (mode === undefined) throw new Error("No game modes in modes.json");
+  const start = startingUnitsSpec(registry, config.startingUnits);
+  const handicapDenom = parseLobbySettings(registry).handicap.default;
+
+  for (let p = 0; p < world.players.count; p++) {
+    const slot = config.slots[p];
+    const civId = slot?.civId;
+    const civIndex = civId === undefined ? 0 : Math.max(0, registry.civilizations.findIndex((civ) => civ.id === civId));
+    world.players.civIndex[p] = civIndex;
+    world.players.age[p] = config.startAge;
+    const handicap = slot?.handicapPct ?? handicapDenom;
+    for (let r = 0; r < RESOURCE_CHANNEL_COUNT; r++) {
+      const id = registry.resources.types[r]?.id;
+      if (id === undefined) continue;
+      const base = costAmount(mode.starting_resources, id);
+      setPlayerStock(world, p, r, Math.floor((base * handicap) / Math.max(1, handicapDenom)));
+    }
+  }
+
+  if (!start.homeBase) {
+    const homeIndex = registry.buildings.findIndex((b) => b.id === "home_base");
+    for (let i = 0; i < world.buildings.count; i++) {
+      if (world.buildings.alive[i] === 1 && (world.buildings.typeIndex[i] ?? 0) === homeIndex) {
+        world.buildings.alive[i] = 0;
+      }
+    }
+  }
+
+  const generated = session.generated;
+  if (generated !== undefined && start.soldiers > 0) {
+    const unitId = soldierUnitId(registry, config.startAge);
+    const unit = registry.unitsById.get(unitId);
+    if (unit !== undefined) {
+      const typeIndex = unitTypeIndex(registry, unit.id);
+      for (let p = 0; p < world.players.count; p++) {
+        const origin = generated.starts[p];
+        if (origin === undefined) continue;
+        for (let i = 0; i < start.soldiers; i++) {
+          spawnEntity(world, {
+            owner: p,
+            typeIndex,
+            kind: 0,
+            x: fxFromInt(origin.tileX + 6 + (i % 4)),
+            y: fxFromInt(origin.tileY + 6 + Math.floor(i / 4)),
+            facing: 0,
+            hp: unit.hp,
+          });
+          world.players.pop[p] = (world.players.pop[p] ?? 0) + unit.pop;
+        }
+      }
+    }
+  }
+
+  if (config.gameModeId === "sovereign_hero" && generated !== undefined) {
+    const heroId = `hero_a${config.startAge}`;
+    const hero = registry.unitsById.get(heroId) ?? registry.units.find((unit) => unit.upgrade_line === "hero_warrior");
+    if (hero !== undefined) {
+      const typeIndex = unitTypeIndex(registry, hero.id);
+      for (let p = 0; p < world.players.count; p++) {
+        const origin = generated.starts[p];
+        if (origin === undefined) continue;
+        spawnEntity(world, {
+          owner: p,
+          typeIndex,
+          kind: 0,
+          x: fxFromInt(origin.tileX + 5),
+          y: fxFromInt(origin.tileY + 5),
+          facing: 0,
+          hp: hero.hp,
+        });
+        world.players.pop[p] = (world.players.pop[p] ?? 0) + hero.pop;
+      }
+    }
+  }
+}
+
+export function applyTribute(
+  world: SimWorld,
+  fromPlayer: number,
+  toPlayer: number,
+  resourceIndex: number,
+  amount: number,
+): boolean {
+  const state = states.get(world);
+  if (state === undefined || state.config.tribute !== true) return false;
+  if (!arePlayersAllied(world, fromPlayer, toPlayer) && stanceBetween(world, fromPlayer, toPlayer) !== "Neutral") {
+    return false;
+  }
+  if (amount <= 0) return false;
+  const stock = getPlayerStock(world, fromPlayer, resourceIndex);
+  const send = Math.min(stock, amount);
+  if (send <= 0) return false;
+  const taxPct = state.tributeTaxPct;
+  const received = Math.floor((send * (100 - taxPct)) / 100);
+  setPlayerStock(world, fromPlayer, resourceIndex, stock - send);
+  setPlayerStock(world, toPlayer, resourceIndex, getPlayerStock(world, toPlayer, resourceIndex) + received);
+  return true;
+}
+
+function playerHasHero(session: EconomySession, playerId: number): boolean {
+  const e = session.world.entities;
+  for (let i = 0; i < e.count; i++) {
+    if (e.alive[i] !== 1 || (e.owner[i] ?? 0) !== playerId) continue;
+    const def = session.registry.units[e.typeIndex[i] ?? 0];
+    if (def?.upgrade_line === "hero_warrior") return true;
+  }
+  return false;
+}
+
+function countHubs(session: EconomySession, resourceId: string): { total: number; owned: Int32Array } {
+  const owned = new Int32Array(session.world.players.count);
+  let total = 0;
+  const index = resourceIndexOf(session.registry, resourceId);
+  const sites = session.world.resourceSites;
+  for (let i = 0; i < sites.count; i++) {
+    if (sites.alive[i] !== 1) continue;
+    if ((sites.resourceIndex[i] ?? 0) !== index) continue;
+    total += 1;
+    const tx = sites.tileX[i] ?? 0;
+    const ty = sites.tileY[i] ?? 0;
+    let bestOwner = -1;
+    let bestDist = 1_000_000;
+    for (let b = 0; b < session.world.buildings.count; b++) {
+      if (session.world.buildings.alive[b] !== 1) continue;
+      const dx = (session.world.buildings.tileX[b] ?? 0) - tx;
+      const dy = (session.world.buildings.tileY[b] ?? 0) - ty;
+      const dist = dx * dx + dy * dy;
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestOwner = session.world.buildings.owner[b] ?? 0;
+      }
+    }
+    if (bestOwner >= 0 && bestOwner < owned.length) owned[bestOwner] = (owned[bestOwner] ?? 0) + 1;
+  }
+  return { total, owned };
+}
+
+function wonderOwner(session: EconomySession): { owner: number; buildingId: string } | undefined {
+  for (let i = 0; i < session.world.buildings.count; i++) {
+    if (session.world.buildings.alive[i] !== 1) continue;
+    if (session.buildingComplete[i] !== 1) continue;
+    const def = session.registry.buildings[session.world.buildings.typeIndex[i] ?? 0];
+    if (def === undefined) continue;
+    if (def.category === "wonder" || def.id.startsWith("wonder_")) {
+      return { owner: session.world.buildings.owner[i] ?? 0, buildingId: def.id };
+    }
+  }
+  return undefined;
+}
+
+function hillController(session: EconomySession): number {
+  const cx = Math.floor(session.map.width / 2);
+  const cy = Math.floor(session.map.height / 2);
+  let best = -1;
+  let bestDist = 1_000_000;
+  for (let i = 0; i < session.world.entities.count; i++) {
+    if (session.world.entities.alive[i] !== 1) continue;
+    const tx = (session.world.entities.posX[i] ?? 0) >> 16;
+    const ty = (session.world.entities.posY[i] ?? 0) >> 16;
+    const dist = (tx - cx) * (tx - cx) + (ty - cy) * (ty - cy);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = session.world.entities.owner[i] ?? 0;
+    }
+  }
+  return best;
+}
+
+function livingTeams(session: EconomySession): number[] {
+  const teams: number[] = [];
+  for (let p = 0; p < session.world.players.count; p++) {
+    if ((session.world.players.defeated[p] ?? 0) === 1) continue;
+    teams.push(p);
+  }
+  return teams;
+}
+
+function declareWinner(session: EconomySession, playerId: number): void {
+  session.winner = playerId;
+  for (let p = 0; p < session.world.players.count; p++) {
+    if (p === playerId || arePlayersAllied(session.world, p, playerId)) continue;
+    session.world.players.defeated[p] = 1;
+  }
+}
+
+export function applyRevealMap(world: SimWorld): void {
+  const state = states.get(world);
+  if (state === undefined) return;
+  const reveal = state.config.revealMap.toLowerCase();
+  if (reveal.includes("normal")) return;
+  let session;
+  try {
+    session = getCombatPathing(world);
+  } catch {
+    return;
+  }
+  const tiles = session.grid.width * session.grid.height;
+  for (let p = 0; p < world.players.count; p++) {
+    const fog = session.fog[p];
+    if (fog === undefined) continue;
+    for (let i = 0; i < tiles; i++) {
+      if (reveal.includes("all visible")) fog[i] = FOG_VISIBLE;
+      else if ((fog[i] ?? FOG_UNEXPLORED) === FOG_UNEXPLORED) fog[i] = FOG_SHROUD;
+    }
+  }
+}
+
+export function applySharedVision(world: SimWorld): void {
+  const state = states.get(world);
+  if (state === undefined || state.config.sharedVision !== true) return;
+  let session;
+  try {
+    session = getCombatPathing(world);
+  } catch {
+    return;
+  }
+  const tiles = session.grid.width * session.grid.height;
+  for (let a = 0; a < world.players.count; a++) {
+    const fogA = session.fog[a];
+    if (fogA === undefined) continue;
+    for (let b = 0; b < world.players.count; b++) {
+      if (a === b || !arePlayersAllied(world, a, b)) continue;
+      const fogB = session.fog[b];
+      if (fogB === undefined) continue;
+      for (let i = 0; i < tiles; i++) {
+        if ((fogB[i] ?? 0) > (fogA[i] ?? 0)) fogA[i] = fogB[i] ?? 0;
+      }
+    }
+  }
+}
+
+export function stepLobbyMatchRules(session: EconomySession): void {
+  const state = states.get(session.world);
+  if (state === undefined) return;
+  if (session.winner >= 0) return;
+  const registry = session.registry;
+  const modeId = state.config.gameModeId;
+
+  if (modeId === "sovereign_hero") {
+    for (let p = 0; p < session.world.players.count; p++) {
+      if ((session.world.players.defeated[p] ?? 0) === 1) continue;
+      if (!playerHasHero(session, p)) session.world.players.defeated[p] = 1;
+    }
+  }
+
+  if (modeId === "king_of_the_hill") {
+    const need = minutesToTicks(modeMinutes(registry, modeId));
+    const holder = hillController(session);
+    for (let p = 0; p < session.world.players.count; p++) {
+      state.holdTicks[p] = holder === p ? (state.holdTicks[p] ?? 0) + 1 : 0;
+      if ((state.holdTicks[p] ?? 0) >= need) declareWinner(session, p);
+    }
+  }
+
+  if (modeId === "wonder_race" && state.config.wonders) {
+    const wonder = wonderOwner(session);
+    if (wonder !== undefined) {
+      const minutes =
+        wonder.buildingId === "wonder_singularity_core"
+          ? wonderHoldMinutes(registry, wonder.buildingId)
+          : wonderHoldMinutes(registry, "wonder_grand_aqueduct");
+      const need = minutesToTicks(minutes);
+      for (let p = 0; p < session.world.players.count; p++) {
+        state.holdTicks[p] = wonder.owner === p ? (state.holdTicks[p] ?? 0) + 1 : 0;
+        if ((state.holdTicks[p] ?? 0) >= need) declareWinner(session, p);
+      }
+    } else {
+      state.holdTicks.fill(0);
+    }
+  }
+
+  if (modeId === "territory_river") {
+    const need = minutesToTicks(modeMinutes(registry, modeId));
+    const pct = modePercent(registry, modeId);
+    const water = countHubs(session, "water");
+    const gold = countHubs(session, "gold");
+    const total = water.total + gold.total;
+    for (let p = 0; p < session.world.players.count; p++) {
+      const owned = (water.owned[p] ?? 0) + (gold.owned[p] ?? 0);
+      const controlling = total > 0 && owned * 100 > pct * total;
+      state.holdTicks[p] = controlling ? (state.holdTicks[p] ?? 0) + 1 : 0;
+      if ((state.holdTicks[p] ?? 0) >= need) declareWinner(session, p);
+    }
+  }
+
+  const alive = livingTeams(session);
+  if (alive.length === 1 && session.world.players.count > 1) {
+    const last = alive[0];
+    if (last !== undefined) declareWinner(session, last);
+  } else if (alive.length > 1) {
+    const first = alive[0];
+    if (first !== undefined && alive.every((p) => arePlayersAllied(session.world, p, first))) {
+      declareWinner(session, first);
+    }
+  }
+
+  applySharedVision(session.world);
+  applyRevealMap(session.world);
+}
+
+export function lobbyConfigFromSetup(
+  registry: DataRegistry,
+  setup: Partial<SkirmishLobbyConfig> | undefined,
+): SkirmishLobbyConfig {
+  const base = defaultSkirmishLobbyConfig(registry, setup?.seed ?? 1);
+  if (setup === undefined) return base;
+  return { ...base, ...setup, slots: setup.slots ?? base.slots };
+}
+
+export function playerCountFromLobby(config: SkirmishLobbyConfig): number {
+  return Math.max(1, occupiedPlayerCount(config));
+}
+
+export function endAgeReached(world: SimWorld, playerId: number): boolean {
+  const state = states.get(world);
+  if (state === undefined) return false;
+  return (world.players.age[playerId] ?? 1) >= state.config.endAge;
+}
+
+export function processTributeCommands(session: EconomySession): void {
+  const kept = [];
+  for (const command of session.world.commandQueue.commands) {
+    if ((command as { type?: string }).type !== "tribute") {
+      kept.push(command);
+      continue;
+    }
+    const tribute = command as unknown as {
+      playerId: number;
+      targetPlayer: number;
+      resourceIndex: number;
+      amount: number;
+    };
+    applyTribute(session.world, tribute.playerId, tribute.targetPlayer, tribute.resourceIndex, tribute.amount);
+  }
+  session.world.commandQueue.commands = kept;
+  session.world.commandQueue.count = kept.length;
+}
+
+export function despawnOwnedUnits(world: SimWorld, playerId: number): void {
+  for (let i = 0; i < world.entities.count; i++) {
+    if (world.entities.alive[i] === 1 && (world.entities.owner[i] ?? 0) === playerId) {
+      despawnEntity(world, i);
+    }
+  }
+}

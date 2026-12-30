@@ -56,3 +56,19 @@ export {
   type MatchStatistics,
   type MatchStatRow,
 } from "./stats";
+export {
+  applyLobbyMatchSetup,
+  applyTribute,
+  arePlayersHostile,
+  arePlayersAllied,
+  bindLobbyMatch,
+  endAgeReached,
+  getLobbyMatch,
+  lobbyConfigFromSetup,
+  lobbyTickIntervalMs,
+  playerCountFromLobby,
+  processTributeCommands,
+  stanceBetween,
+  stepLobbyMatchRules,
+  type LobbyMatchState,
+} from "./matchRules";

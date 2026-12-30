@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import { DataRegistry, DATA_FILE_NAMES, type DataBundleInput } from "../../src/sim/data/registry";
 import { computeSimStateHash64 } from "../../src/sim/worldState";
 import { createDawnRuntime, stepDawnRuntime } from "../../src/sim/simWorker";
+import { applyTribute, defaultSkirmishLobbyConfig as defaultLobby } from "../../src/sim/serialization/index";
+import { getPlayerStock } from "../../src/sim/worldState";
 import {
   MAP_SCRIPT_IDS,
   generateMap,
@@ -221,4 +223,44 @@ describe("Wave 4 deterministic replays", () => {
     const projectedHour = Math.ceil((recorded.bytes.byteLength * 3600) / (10 * 60));
     expect(projectedHour).toBeLessThan(hourBudget);
   }, 480_000);
+});
+
+describe("Wave 4 in-match lobby rules", () => {
+  it("boots a non-river map from lobby settings and applies deathmatch stockpiles", () => {
+    const registry = loadRegistry();
+    const lobby = defaultLobby(registry, 21);
+    lobby.mapTypeId = "great_plains";
+    lobby.mapSizeId = "tiny";
+    lobby.gameModeId = "deathmatch";
+    lobby.startAge = 3;
+    const runtime = createDawnRuntime(registry, 21, 2, {
+      mapType: lobby.mapTypeId,
+      mapSize: lobby.mapSizeId,
+      popCap: lobby.populationCap,
+      lobby,
+    });
+    expect(runtime.world.match.mapTypeId).toBe("great_plains");
+    expect(runtime.world.players.age[0]).toBe(3);
+    const deathmatch = registry.modes.game_modes.find((mode) => mode.id === "deathmatch");
+    expect(getPlayerStock(runtime.world, 0, 0)).toBe(deathmatch?.starting_resources.food);
+  });
+
+  it("applies tribute between allies using the lobby tax from modes.json", () => {
+    const registry = loadRegistry();
+    const lobby = defaultLobby(registry, 5);
+    lobby.tribute = true;
+    lobby.diplomacy = true;
+    lobby.slots[0]!.stance = "Ally";
+    lobby.slots[1]!.stance = "Ally";
+    lobby.slots[0]!.team = 1;
+    lobby.slots[1]!.team = 1;
+    const runtime = createDawnRuntime(registry, 5, 2, { mapSize: "tiny", lobby });
+    const beforeFrom = getPlayerStock(runtime.world, 0, 0);
+    const beforeTo = getPlayerStock(runtime.world, 1, 0);
+    const amount = registry.resources.carry_load_base;
+    expect(applyTribute(runtime.world, 0, 1, 0, amount)).toBe(true);
+    expect(getPlayerStock(runtime.world, 0, 0)).toBe(beforeFrom - amount);
+    const received = Math.floor((amount * (100 - lobby.tributeTaxPct)) / 100);
+    expect(getPlayerStock(runtime.world, 1, 0)).toBe(beforeTo + received);
+  });
 });

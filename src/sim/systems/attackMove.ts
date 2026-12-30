@@ -5,6 +5,7 @@
 import { fxDistSq, fxFromInt, type Fixed } from "../math/fixed";
 import type { PlayerCommand } from "../types";
 import type { SimWorld } from "../worldState";
+import { arePlayersHostile } from "../serialization/matchRules";
 import {
   ORDER_ATTACK,
   ORDER_ATTACK_MOVE,
@@ -63,7 +64,7 @@ function nearestEnemyInAggro(session: CombatPathingSession, slot: number): numbe
   let bestSq = aggroSq + 1n;
   for (let other = 0; other < e.count; other++) {
     if (other === slot || e.alive[other] !== 1) continue;
-    if ((e.owner[other] ?? 0) === (e.owner[slot] ?? 0)) continue;
+    if (!arePlayersHostile(session.world, e.owner[slot] ?? 0, e.owner[other] ?? 0)) continue;
     if (!visibleEnemy(session, slot, other)) continue;
     const dSq = fxDistSq(e.posX[slot] ?? 0, e.posY[slot] ?? 0, e.posX[other] ?? 0, e.posY[other] ?? 0);
     if (dSq <= aggroSq && (dSq < bestSq || (dSq === bestSq && other < best))) {

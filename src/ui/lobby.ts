@@ -149,7 +149,7 @@ export class LobbyScreen implements ScreenMount {
     applyTheme({ document: this.doc, era: this.era });
     const screen = this.doc.createElement("section");
     screen.className = "lm-screen";
-    screen.dataset.testid = "screen-wave4-lobby";
+    screen.dataset.testid = "screen-skirmish-lobby";
     const inner = this.doc.createElement("div");
     inner.className = "lm-screen-inner";
     const title = this.doc.createElement("h1");
@@ -165,9 +165,9 @@ export class LobbyScreen implements ScreenMount {
 
     const actions = this.doc.createElement("div");
     actions.className = "lm-lobby-actions";
-    const back = createButton(this.doc, "Back", { testId: "wave4-lobby-back" });
+    const back = createButton(this.doc, "Back", { testId: "lobby-back" });
     back.addEventListener("click", () => this.events.onBack());
-    const start = createButton(this.doc, "Start Match", { primary: true, testId: "wave4-lobby-start" });
+    const start = createButton(this.doc, "Start Match", { primary: true, testId: "lobby-start" });
     start.addEventListener("click", () => this.events.onStart(this.getSettings()));
     actions.append(back, start);
     inner.append(actions);
@@ -331,7 +331,7 @@ export class LobbyScreen implements ScreenMount {
     fields.append(
       this.selectField(
         "Map size",
-        "wave4-lobby-map-size",
+        "lobby-map-size",
         this.data.mapSizes.map((m) => ({
           id: m.id,
           name: `${m.name} (${m.width_tiles}×${m.height_tiles}, max ${m.max_players}p)`,

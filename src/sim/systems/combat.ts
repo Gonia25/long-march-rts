@@ -17,6 +17,7 @@ import {
   type Fixed,
 } from "../math/fixed";
 import { despawnEntity, type SimWorld } from "../worldState";
+import { arePlayersHostile } from "../serialization/matchRules";
 import { fxRoundToInt, secondsFxToTicks } from "../pathing/fxUtil";
 import {
   TARGET_BUILDING,
@@ -176,7 +177,7 @@ function applyTwinStrike(session: CombatPathingSession, attacker: number, primar
   let bestSq = rSq + 1n;
   for (let slot = 0; slot < e.count; slot++) {
     if (slot === primary || e.alive[slot] !== 1) continue;
-    if ((e.owner[slot] ?? 0) === owner) continue;
+    if (!arePlayersHostile(session.world, owner, e.owner[slot] ?? 0)) continue;
     const stats = session.statsForSlot(slot);
     if (stats === undefined) continue;
     if (stats.armorClass !== "light_bio" && stats.armorClass !== "heavy_bio" && stats.armorClass !== "stealth_bio") {
@@ -300,7 +301,7 @@ export function stepCombat(world: SimWorld): void {
     const cy = fxFromInt(b.tileY[slot] ?? 0);
     for (let u = 0; u < e.count; u++) {
       if (e.alive[u] !== 1) continue;
-      if ((e.owner[u] ?? 0) === (b.owner[slot] ?? 0)) continue;
+      if (!arePlayersHostile(world, b.owner[slot] ?? 0, e.owner[u] ?? 0)) continue;
       if (isStealthed(session, u) && !canSeeTargetBuilding(session, slot, u)) continue;
       const dSq = fxDistSq(cx, cy, e.posX[u] ?? 0, e.posY[u] ?? 0);
       if (dSq <= BigInt(stats.buildingRangeFx) * BigInt(stats.buildingRangeFx) && dSq < bestSq) {

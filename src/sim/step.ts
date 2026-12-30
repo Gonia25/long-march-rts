@@ -30,6 +30,7 @@ import { stepVictory } from "./systems/victory";
 import { applyPowerGridDetection, bindModernSim, stepPowerGrid } from "./systems/powerGrid";
 import { stepAirUnits, stepNavalUnits } from "./systems/airNaval";
 import { stepWonders } from "./systems/wonders";
+import { processTributeCommands, stepLobbyMatchRules } from "./serialization/matchRules";
 import { syncSessionQueuesToMatch, type EconomySession } from "./world/session";
 
 export const SIM_STEP_ORDER = [
@@ -48,6 +49,7 @@ export const SIM_STEP_ORDER = [
   "powerGridDetection",
   "wonders",
   "victory",
+  "lobbyRules",
   "tick",
 ] as const;
 
@@ -71,6 +73,7 @@ export function issueAiCommands(
 
 export function stepMatch(session: EconomySession, options: StepMatchOptions): void {
   issueAiCommands(session.world, options.aiMode, options.difficulty ?? "normal");
+  processTributeCommands(session);
   stepGather(session);
   stepProduction(session);
   stepTech(session);
@@ -86,6 +89,7 @@ export function stepMatch(session: EconomySession, options: StepMatchOptions): v
   applyPowerGridDetection(session);
   stepWonders(session);
   stepVictory(session);
+  stepLobbyMatchRules(session);
   syncSessionQueuesToMatch(session);
   session.world.tick += 1;
 }

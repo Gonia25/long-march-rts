@@ -28,7 +28,8 @@ import {
   startingCivilianCount,
   unitTypeIndex,
 } from "./dataAccess";
-import { generateRiverValleyMap, type GeneratedRiverValleyMap } from "./riverValley";
+import { generateMap } from "./maps/index";
+import type { GeneratedRiverValleyMap } from "./riverValley";
 import { markOccupiedRect, type TileMap } from "./tileMap";
 
 export const enum OrderKind {
@@ -150,10 +151,10 @@ export function createEconomySession(options: CreateEconomySessionOptions): Econ
   const generated =
     options.generateMap === false
       ? undefined
-      : generateRiverValleyMap(options.seed, options.registry, {
+      : generateMap(options.seed, options.registry, {
           playerCount: options.playerCount,
           ...(options.sizeId !== undefined ? { sizeId: options.sizeId } : {}),
-          ...(options.typeId !== undefined ? { typeId: options.typeId } : {}),
+          typeId: options.typeId ?? "river_valley",
         });
   const session = wrapEconomySession(world, options.registry, generated);
   if (generated !== undefined) {
@@ -209,7 +210,7 @@ export function applyGeneratedMap(session: EconomySession, generated: GeneratedR
   session.generated = generated;
   attachWorldMap(session.world, generated.map, generated.woodRemaining);
   session.map = worldTileMap(session.world);
-  session.world.match.mapTypeId = "river_valley";
+  session.world.match.mapTypeId = generated.typeId;
   session.world.match.mapSizeId = generated.sizeId;
   for (const site of generated.sites) {
     if (site.kind === "aquifer") continue;
