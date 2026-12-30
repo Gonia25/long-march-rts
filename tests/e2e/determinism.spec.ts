@@ -6,7 +6,7 @@ import { formatSimStateHash64 } from "../../src/sim/math/hash";
 import { runHeadlessDawnMatch, SIM_TICK_HZ } from "../../src/sim/simWorker";
 
 const DATA_DIR = path.resolve(process.cwd(), "data");
-const MATCH_SECONDS = 5 * 60;
+const MATCH_SECONDS = 10 * 60;
 const MATCH_SEED = 0x51a7e;
 
 function loadRegistry(): DataRegistry {
@@ -18,8 +18,8 @@ function loadRegistry(): DataRegistry {
   return DataRegistry.fromBundle(bundle as unknown as DataBundleInput);
 }
 
-test("two 5-minute AI-vs-AI Dawn Era matches yield bit-identical SimStateHash", () => {
-  test.setTimeout(120_000);
+test("two 10-minute AI-vs-AI Dawn Era matches yield bit-identical SimStateHash", () => {
+  test.setTimeout(480_000);
   const registry = loadRegistry();
   const first = runHeadlessDawnMatch(registry, MATCH_SEED, MATCH_SECONDS);
   const second = runHeadlessDawnMatch(registry, MATCH_SEED, MATCH_SECONDS);

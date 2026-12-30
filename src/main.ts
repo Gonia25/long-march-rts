@@ -1,32 +1,43 @@
 /**
- * Wave 1F bootstrap: Worker bridge, snapshot interpolation, audio, PWA, perf overlay.
- * Wires the merged Wave 1 renderer, input controller, and HUD.
+ * Milestone 1 bootstrap: main menu, worker bridge, renderer, input, HUD, audio.
  */
 
 import { AudioEngine } from "./audio/index";
 import { InputController } from "./input/InputController";
+import { MapPlacementValidator, type MapPlacementView } from "./input/placement";
 import type { CameraAdapter, InputWorldView, PickAdapter, PickHit } from "./input/types";
 import { catalogFromRegistry, IsometricRenderer } from "./render/index";
+import { registerLockstepNet } from "./sim/net/index";
+import { mountPowerSiloHud } from "./ui/powerSiloHud";
 import { detectDefaultQuality } from "./render/renderConfig";
-import { decodeRenderSnapshot, SNAPSHOT_MAGIC, SNAPSHOT_VERSION } from "./render/snapshot";
+import { decodeRenderSnapshot, encodeDecodedSnapshot } from "./render/snapshot";
 import type { RenderSnapshot, SnapshotEntity } from "./render/types";
 import { DataRegistry } from "./sim/data/registry";
 import { SCALE } from "./sim/math/fixed";
 import { SIM_TICK_MS, type HudPayload } from "./sim/simWorker";
 import type { PlayerCommand } from "./sim/types";
 import { GameHUD } from "./ui/GameHUD";
+import {
+  CampaignSelectScreen,
+  loadUiData,
+  MainMenuScreen,
+  OptionsScreen,
+  PauseMenuScreen,
+  SkirmishLobbyScreen,
+  type SkirmishSettings,
+} from "./ui/screens/index";
+import { applyTheme, createEndScreen, setThemeEra, themeEraFromAge } from "./ui/theme/index";
+import type { ThemeEraId } from "./ui/theme/types";
 import * as THREE from "three";
 
 const TITLE = "LONG MARCH";
-const HEADER_BYTES = 24;
-const ENTITY_BYTES = 32;
-const BUILDING_BYTES = 32;
-const RESOURCE_BYTES = 20;
 const UNIT_PICK_PX = 22;
 const BUILDING_PICK_PX = 28;
+const FOG_VISIBLE = 2;
 
 interface GameApi {
   bootReady: boolean;
+  menuReady: boolean;
   fps: number;
   drawCalls: number;
   selectedIds: number[];
@@ -39,12 +50,23 @@ interface GameApi {
   audioUnlocked: boolean;
   friendlyScreens: Array<{ slot: number; x: number; y: number }>;
   placeScreen: { x: number; y: number } | null;
+  homeScreen: { x: number; y: number } | null;
+  winner: number;
+  trainedCount: number;
+  spawnArmy?: (count?: number) => void;
 }
 
 declare global {
   interface Window {
     __LONG_MARCH__?: GameApi;
   }
+}
+
+interface SkirmishOptions {
+  mapType: string;
+  mapSize: string;
+  popCap: number;
+  difficulty: string;
 }
 
 async function fetchJson(fileName: string): Promise<unknown> {
@@ -73,141 +95,6 @@ function stabilizeRendererSize(): void {
   };
 }
 
-function encodeSnapshot(snapshot: RenderSnapshot): ArrayBuffer {
-  const playerCount = snapshot.playerCivIndex.length;
-  const bytes =
-    HEADER_BYTES +
-    snapshot.entities.length * ENTITY_BYTES +
-    snapshot.buildings.length * BUILDING_BYTES +
-    snapshot.resources.length * RESOURCE_BYTES +
-    playerCount;
-  const buffer = new ArrayBuffer(bytes);
-  const view = new DataView(buffer);
-  let o = 0;
-  view.setUint32(o, SNAPSHOT_MAGIC, true);
-  o += 4;
-  view.setUint32(o, SNAPSHOT_VERSION, true);
-  o += 4;
-  view.setUint32(o, snapshot.tick, true);
-  o += 4;
-  view.setUint32(o, snapshot.entities.length, true);
-  o += 4;
-  view.setUint32(o, snapshot.buildings.length, true);
-  o += 4;
-  view.setUint32(o, snapshot.resources.length, true);
-  o += 4;
-  for (const e of snapshot.entities) {
-    view.setUint16(o, e.slot, true);
-    o += 2;
-    view.setUint8(o, e.owner);
-    o += 1;
-    view.setUint8(o, 0);
-    o += 1;
-    view.setUint16(o, e.typeIndex, true);
-    o += 2;
-    view.setUint16(o, e.flags & 0xffff, true);
-    o += 2;
-    view.setInt32(o, e.posX, true);
-    o += 4;
-    view.setInt32(o, e.posY, true);
-    o += 4;
-    view.setInt32(o, e.facing, true);
-    o += 4;
-    view.setInt32(o, e.hp, true);
-    o += 4;
-    view.setInt32(o, e.hpMax, true);
-    o += 4;
-    view.setInt32(o, 0, true);
-    o += 4;
-  }
-  for (const b of snapshot.buildings) {
-    view.setUint16(o, b.slot, true);
-    o += 2;
-    view.setUint8(o, b.owner);
-    o += 1;
-    view.setUint8(o, 0);
-    o += 1;
-    view.setUint16(o, b.typeIndex, true);
-    o += 2;
-    view.setUint16(o, b.flags & 0xffff, true);
-    o += 2;
-    view.setInt32(o, b.tileX, true);
-    o += 4;
-    view.setInt32(o, b.tileY, true);
-    o += 4;
-    view.setInt32(o, b.hp, true);
-    o += 4;
-    view.setInt32(o, b.hpMax, true);
-    o += 4;
-    view.setInt32(o, b.buildProgress, true);
-    o += 4;
-    view.setInt32(o, 0, true);
-    o += 4;
-  }
-  for (const r of snapshot.resources) {
-    view.setUint16(o, r.slot, true);
-    o += 2;
-    view.setUint8(o, r.resourceIndex);
-    o += 1;
-    view.setUint8(o, 0);
-    o += 1;
-    view.setInt32(o, r.tileX, true);
-    o += 4;
-    view.setInt32(o, r.tileY, true);
-    o += 4;
-    view.setInt32(o, r.remaining, true);
-    o += 4;
-    view.setInt32(o, 0, true);
-    o += 4;
-  }
-  for (const civ of snapshot.playerCivIndex) {
-    view.setUint8(o, civ);
-    o += 1;
-  }
-  return buffer;
-}
-
-function cullSnapshotForCamera(
-  snapshot: RenderSnapshot,
-  lookX: number,
-  lookY: number,
-  zoomTiles: number,
-  viewWidth: number,
-  viewHeight: number,
-): RenderSnapshot {
-  const aspect = viewHeight / Math.max(1, viewWidth);
-  const radius = zoomTiles * 0.5 * Math.hypot(1, aspect) * 1.2;
-  const r2 = radius * radius;
-  return {
-    ...snapshot,
-    entities: snapshot.entities.filter((entity) => {
-      const dx = entity.posX / SCALE - lookX;
-      const dy = entity.posY / SCALE - lookY;
-      return dx * dx + dy * dy <= r2;
-    }),
-    buildings: snapshot.buildings.filter((building) => {
-      const dx = building.tileX + 0.5 - lookX;
-      const dy = building.tileY + 0.5 - lookY;
-      return dx * dx + dy * dy <= r2;
-    }),
-    resources: snapshot.resources.filter((site) => {
-      const dx = site.tileX + 0.5 - lookX;
-      const dy = site.tileY + 0.5 - lookY;
-      return dx * dx + dy * dy <= r2;
-    }),
-  };
-}
-
-function applyVisibleSnapshot(renderer: IsometricRenderer, snapshot: RenderSnapshot): void {
-  const look = renderer.cameraController.getTarget();
-  const view = renderer.cameraController.getViewSize();
-  renderer.applySnapshot(
-    encodeSnapshot(
-      cullSnapshotForCamera(snapshot, look.x, look.z, renderer.cameraController.getZoomTiles(), view.width, view.height),
-    ),
-  );
-}
-
 function interpolateSnapshots(prev: RenderSnapshot | undefined, curr: RenderSnapshot, alpha: number): RenderSnapshot {
   if (prev === undefined || alpha >= 1) return curr;
   const prevBySlot = new Map<number, SnapshotEntity>();
@@ -227,6 +114,35 @@ function interpolateSnapshots(prev: RenderSnapshot | undefined, curr: RenderSnap
 
 function fxToTiles(fixed: number): number {
   return fixed / SCALE;
+}
+
+function fogAt(fog: Uint8Array | undefined, width: number, tileX: number, tileY: number): number {
+  if (fog === undefined) return FOG_VISIBLE;
+  if (tileX < 0 || tileY < 0 || tileX >= width) return 0;
+  return fog[tileY * width + tileX] ?? 0;
+}
+
+function applyFogToSnapshot(
+  snapshot: RenderSnapshot,
+  fog: Uint8Array | undefined,
+  mapWidth: number,
+  localPlayer: number,
+): RenderSnapshot {
+  if (fog === undefined) return snapshot;
+  return {
+    ...snapshot,
+    entities: snapshot.entities.filter((entity) => {
+      if (entity.owner === localPlayer) return true;
+      const tx = Math.floor(fxToTiles(entity.posX));
+      const ty = Math.floor(fxToTiles(entity.posY));
+      return fogAt(fog, mapWidth, tx, ty) === FOG_VISIBLE;
+    }),
+    buildings: snapshot.buildings.filter((building) => {
+      if (building.owner === localPlayer) return true;
+      return fogAt(fog, mapWidth, building.tileX, building.tileY) === FOG_VISIBLE;
+    }),
+    resources: snapshot.resources.filter((site) => fogAt(fog, mapWidth, site.tileX, site.tileY) === FOG_VISIBLE),
+  };
 }
 
 class RendererPickAdapter implements PickAdapter {
@@ -372,7 +288,7 @@ function buildWorldView(
         y: fxToTiles(entity.posY),
         hp: entity.hp,
         hpMax: entity.hpMax,
-        idle: true,
+        idle: (entity.flags & 8) !== 0,
         alive: true,
       };
     }) ?? [];
@@ -435,17 +351,149 @@ function installStyles(): void {
     [data-testid="boot-ready"], [data-testid="game-title"], [data-testid="selection-count"] {
       position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
     }
+    #victory-screen { position: absolute; inset: 0; z-index: 8; }
   `;
   document.head.append(style);
+}
+
+function difficultyId(label: string): string {
+  const lower = label.toLowerCase();
+  if (lower.startsWith("easy")) return "easy";
+  if (lower.startsWith("hard")) return "hard";
+  if (lower.startsWith("brutal")) return "brutal";
+  return "normal";
+}
+
+function optionsFromLobby(settings: SkirmishSettings): SkirmishOptions {
+  const ai = settings.slots.find((slot) => slot.kind === "ai");
+  return {
+    mapType: settings.mapTypeId,
+    mapSize: settings.mapSizeId,
+    popCap: settings.populationCap,
+    difficulty: difficultyId(ai?.aiDifficulty ?? "Normal"),
+  };
+}
+
+async function showFrontEnd(root: HTMLElement): Promise<SkirmishOptions> {
+  const data = await loadUiData(import.meta.env.BASE_URL);
+  return new Promise((resolve) => {
+    let menu: MainMenuScreen | undefined;
+    let lobby: SkirmishLobbyScreen | undefined;
+    let campaign: CampaignSelectScreen | undefined;
+    let options: OptionsScreen | undefined;
+
+    const clearScreens = (): void => {
+      menu?.unmount();
+      lobby?.unmount();
+      campaign?.unmount();
+      options?.unmount();
+      menu = undefined;
+      lobby = undefined;
+      campaign = undefined;
+      options = undefined;
+    };
+
+    const showMenuScreen = (): void => {
+      clearScreens();
+      menu = new MainMenuScreen({
+        onAction(action) {
+          if (action === "skirmish") {
+            showLobby();
+            return;
+          }
+          if (action === "campaign") {
+            showCampaign();
+            return;
+          }
+          if (action === "options") {
+            showOptions();
+            return;
+          }
+          showNotice(root, `${action} is not available in this First Playable build.`);
+        },
+      });
+      menu.mount(root);
+    };
+
+    const showLobby = (): void => {
+      clearScreens();
+      lobby = new SkirmishLobbyScreen(data, {
+        onBack() {
+          showMenuScreen();
+        },
+        onStartSkirmish(settings) {
+          clearScreens();
+          resolve(optionsFromLobby(settings));
+        },
+      });
+      lobby.mount(root);
+    };
+
+    const showCampaign = (): void => {
+      clearScreens();
+      campaign = new CampaignSelectScreen(data, {
+        onBack() {
+          showMenuScreen();
+        },
+        onStartMission() {
+          showNotice(root, "Campaign missions unlock after First Playable.");
+        },
+      });
+      campaign.mount(root);
+    };
+
+    const showOptions = (): void => {
+      clearScreens();
+      options = new OptionsScreen(data, {
+        onBack() {
+          showMenuScreen();
+        },
+        onChange() {
+          /* presentation-only in Milestone 1 */
+        },
+      });
+      options.mount(root);
+    };
+
+    showMenuScreen();
+  });
+}
+
+function showNotice(root: HTMLElement, text: string): void {
+  const existing = root.querySelector("[data-testid='menu-notice']");
+  existing?.remove();
+  const notice = document.createElement("p");
+  notice.dataset.testid = "menu-notice";
+  notice.textContent = text;
+  notice.style.cssText = "position:absolute;left:1rem;bottom:1rem;z-index:9;color:var(--lm-ink,#f3e6d4);";
+  root.append(notice);
+}
+
+function showVictory(root: HTMLElement, winner: number, era: ThemeEraId): void {
+  if (root.querySelector("#victory-screen") !== null) return;
+  const overlay = createEndScreen(
+    document,
+    era,
+    winner === 0 ? "victory" : "defeat",
+    winner === 0 ? "Victory" : "Defeat",
+    winner === 0 ? "The enemy has no remaining forces." : "Your forces have been eliminated.",
+  );
+  overlay.id = "victory-screen";
+  overlay.dataset.testid = "victory-screen";
+  const heading = overlay.querySelector("h1");
+  if (heading !== null) heading.dataset.testid = winner === 0 ? "victory-title" : "defeat-title";
+  root.append(overlay);
 }
 
 async function boot(): Promise<void> {
   const root = document.getElementById("app");
   if (root === null) throw new Error("Missing #app root");
   installStyles();
+  applyTheme({ era: "ancient", baseUrl: import.meta.env.BASE_URL });
   registerPwa();
 
   const registry = await DataRegistry.load((fileName) => fetchJson(fileName));
+  registerLockstepNet();
   const catalog = catalogFromRegistry(registry);
 
   root.replaceChildren();
@@ -469,29 +517,9 @@ async function boot(): Promise<void> {
   selectionLabel.textContent = "Selected 0";
   root.append(canvas, hudHost, overlay, ready, title, selectionLabel);
 
-  stabilizeRendererSize();
-  const width = Math.max(1, canvas.clientWidth || window.innerWidth);
-  const height = Math.max(1, canvas.clientHeight || window.innerHeight);
-  const renderScale = navigator.webdriver ? 0.5 : 1;
-  let twoPlayerMap = registry.maps.sizes[0];
-  if (twoPlayerMap === undefined) throw new Error("maps.json is missing a playable size");
-  for (const size of registry.maps.sizes) {
-    if (size.max_players >= 2 && size.width_tiles < twoPlayerMap.width_tiles) twoPlayerMap = size;
-  }
-  const renderer = new IsometricRenderer({
-    canvas,
-    catalog,
-    width: Math.max(1, Math.floor(width * renderScale)),
-    height: Math.max(1, Math.floor(height * renderScale)),
-    quality: navigator.webdriver ? "low" : detectDefaultQuality(),
-    mapWidthTiles: twoPlayerMap.width_tiles,
-    mapHeightTiles: twoPlayerMap.height_tiles,
-  });
-  const webgl = canvas.getContext("webgl2") !== null;
-
-  const audio = new AudioEngine();
   const api: GameApi = {
     bootReady: false,
+    menuReady: true,
     fps: 0,
     drawCalls: 0,
     selectedIds: [],
@@ -500,19 +528,49 @@ async function boot(): Promise<void> {
     lastCommandType: null,
     buildingCount: 0,
     snapshotTick: 0,
-    webgl,
+    webgl: false,
     audioUnlocked: false,
     friendlyScreens: [],
     placeScreen: null,
+    homeScreen: null,
+    winner: -1,
+    trainedCount: 0,
   };
   window.__LONG_MARCH__ = api;
+  document.documentElement.dataset.menuReady = "true";
 
+  const options = await showFrontEnd(root);
+
+  stabilizeRendererSize();
+  const width = Math.max(1, canvas.clientWidth || window.innerWidth);
+  const height = Math.max(1, canvas.clientHeight || window.innerHeight);
+  const renderScale = navigator.webdriver ? 0.5 : 1;
+  const sizeDef = registry.maps.sizes.find((s) => s.id === options.mapSize) ?? registry.maps.sizes[0];
+  if (sizeDef === undefined) throw new Error("maps.json is missing a playable size");
+  const renderer = new IsometricRenderer({
+    canvas,
+    catalog,
+    width: Math.max(1, Math.floor(width * renderScale)),
+    height: Math.max(1, Math.floor(height * renderScale)),
+    quality: navigator.webdriver ? "low" : detectDefaultQuality(),
+    mapWidthTiles: sizeDef.width_tiles,
+    mapHeightTiles: sizeDef.height_tiles,
+    registry,
+  });
+  api.webgl = canvas.getContext("webgl2") !== null;
+
+  const audio = new AudioEngine();
+  let pauseScreen: PauseMenuScreen | undefined;
   let snapshot: RenderSnapshot | undefined;
   let hud: HudPayload | undefined;
-  let mapWidth = twoPlayerMap.width_tiles;
-  let mapHeight = twoPlayerMap.height_tiles;
+  let mapWidth = sizeDef.width_tiles;
+  let mapHeight = sizeDef.height_tiles;
   let placeTileX = 12;
   let placeTileY = 12;
+  let homeTileX = 8;
+  let homeTileY = 8;
+  let fog: Uint8Array | undefined;
+  let mapView: MapPlacementView | undefined;
   const worldView = (): InputWorldView => buildWorldView(registry, snapshot, hud, mapWidth, mapHeight);
 
   const pick = new RendererPickAdapter(canvas, renderer, () => snapshot);
@@ -523,6 +581,7 @@ async function boot(): Promise<void> {
     getWorld: worldView,
     pick,
     camera,
+    placement: new MapPlacementValidator(registry, () => mapView),
   });
   input.bindDom(window);
 
@@ -532,6 +591,7 @@ async function boot(): Promise<void> {
     getWorld: worldView,
   });
   gameHud.mount(hudHost);
+  const powerHud = mountPowerSiloHud(hudHost, registry);
 
   const worker = new Worker(new URL("./sim/simWorker.ts", import.meta.url), { type: "module" });
   let prev: RenderSnapshot | undefined;
@@ -545,7 +605,7 @@ async function boot(): Promise<void> {
   });
   const snapshotTimeout = window.setTimeout(() => {
     rejectFirstSnapshot?.(new Error("Timed out waiting for first sim snapshot"));
-  }, 15_000);
+  }, 20_000);
 
   worker.onmessage = (event: MessageEvent<Record<string, unknown>>) => {
     const message = event.data;
@@ -554,8 +614,24 @@ async function boot(): Promise<void> {
       mapHeight = typeof message["mapHeight"] === "number" ? message["mapHeight"] : mapHeight;
       const homeX = typeof message["homeTileX"] === "number" ? message["homeTileX"] : 8;
       const homeY = typeof message["homeTileY"] === "number" ? message["homeTileY"] : 8;
+      homeTileX = homeX;
+      homeTileY = homeY;
       placeTileX = typeof message["placeTileX"] === "number" ? message["placeTileX"] : homeX + 6;
       placeTileY = typeof message["placeTileY"] === "number" ? message["placeTileY"] : homeY + 6;
+      const tiles = message["tiles"] instanceof ArrayBuffer ? new Uint8Array(message["tiles"]) : undefined;
+      const occupied = message["occupied"] instanceof ArrayBuffer ? new Uint8Array(message["occupied"]) : undefined;
+      if (tiles !== undefined && occupied !== undefined) {
+        mapView = {
+          mapWidth,
+          mapHeight,
+          tiles,
+          occupied,
+          aquiferNodes: Array.isArray(message["aquiferNodes"])
+            ? (message["aquiferNodes"] as Array<{ tileX: number; tileY: number }>)
+            : [],
+        };
+      }
+      renderer.setMapSize(mapWidth, mapHeight);
       renderer.resize(
         Math.max(1, Math.floor(canvas.clientWidth * renderScale)),
         Math.max(1, Math.floor(canvas.clientHeight * renderScale)),
@@ -571,17 +647,32 @@ async function boot(): Promise<void> {
     if (message["type"] !== "snapshot") return;
     const buffer = message["snapshot"] as ArrayBuffer;
     const events = new Uint8Array(message["events"] as ArrayBuffer);
+    if (message["fog"] instanceof ArrayBuffer) fog = new Uint8Array(message["fog"]);
     prev = curr;
-    curr = decodeRenderSnapshot(buffer);
+    curr = applyFogToSnapshot(decodeRenderSnapshot(buffer), fog, mapWidth, 0);
     snapshot = curr;
     hud = message["hud"] as HudPayload;
+    powerHud.update({
+      age: hud.age,
+      powerGenerated: 0,
+      powerUsed: 0,
+      siloWarningRemainingS: null,
+    });
     snapshotAt = performance.now();
-    applyVisibleSnapshot(renderer, curr);
+    renderer.applySnapshot(encodeDecodedSnapshot(curr));
     audio.playEventCodes(events);
     api.buildingCount = curr.buildings.length;
     api.snapshotTick = curr.tick;
+    api.trainedCount = curr.entities.length;
+    api.winner = hud.winner;
+    setThemeEra(document.documentElement, themeEraFromAge(hud.age, registry.ages));
+    if (hud.winner >= 0) showVictory(root, hud.winner, themeEraFromAge(hud.age, registry.ages));
     window.clearTimeout(snapshotTimeout);
     resolveFirstSnapshot?.();
+  };
+
+  api.spawnArmy = (count = 40) => {
+    worker.postMessage({ type: "debugSpawn", count, unitId: "clubman" });
   };
 
   worker.postMessage({
@@ -589,6 +680,10 @@ async function boot(): Promise<void> {
     seed: 1,
     playerCount: 2,
     baseUrl: import.meta.env.BASE_URL,
+    mapType: options.mapType,
+    mapSize: options.mapSize,
+    popCap: options.popCap,
+    difficulty: options.difficulty,
   });
 
   await firstSnapshot;
@@ -618,7 +713,7 @@ async function boot(): Promise<void> {
     const alpha = Math.min(1, (now - snapshotAt) / SIM_TICK_MS);
     if (curr !== undefined) {
       snapshot = interpolateSnapshots(prev, curr, alpha);
-      applyVisibleSnapshot(renderer, snapshot);
+      renderer.applySnapshot(encodeDecodedSnapshot(snapshot));
     }
     renderer.render(frameMs);
 
@@ -636,6 +731,36 @@ async function boot(): Promise<void> {
     }
 
     const state = input.getState();
+    if (state.pausedMenu && pauseScreen === undefined) {
+      pauseScreen = new PauseMenuScreen({
+        onResume() {
+          input.hudAction({ type: "pauseMenu" });
+          pauseScreen?.unmount();
+          pauseScreen = undefined;
+        },
+        onOptions() {
+          /* options stay on the front-end in Milestone 1 */
+        },
+        onSave() {
+          /* save is optional for First Playable */
+        },
+        onLoad() {
+          /* load is optional for First Playable */
+        },
+        onSurrender() {
+          showVictory(root, 1, themeEraFromAge(hud?.age ?? 1, registry.ages));
+          pauseScreen?.unmount();
+          pauseScreen = undefined;
+        },
+        onQuit() {
+          window.location.reload();
+        },
+      });
+      pauseScreen.mount(root);
+    } else if (!state.pausedMenu && pauseScreen !== undefined) {
+      pauseScreen.unmount();
+      pauseScreen = undefined;
+    }
     api.selectedIds = [...state.selectedUnits];
     api.friendlyScreens = (snapshot?.entities ?? [])
       .filter((entity) => entity.owner === 0)
@@ -644,6 +769,7 @@ async function boot(): Promise<void> {
         return { slot: entity.slot, x: screen.x, y: screen.y };
       });
     api.placeScreen = pick.project(placeTileX + 0.5, placeTileY + 0.5);
+    api.homeScreen = pick.project(homeTileX + 0.4, homeTileY + 0.4);
     api.attackMoveArmed = state.attackMoveArmed;
     api.placementBuildingId = state.placement?.buildingId ?? null;
     api.audioUnlocked = audio.isUnlocked;
@@ -657,7 +783,7 @@ async function boot(): Promise<void> {
 
   api.bootReady = true;
   document.documentElement.dataset.bootReady = "true";
-  document.documentElement.dataset.webgl = webgl ? "true" : "false";
+  document.documentElement.dataset.webgl = api.webgl ? "true" : "false";
 }
 
 void boot().catch((error: unknown) => {

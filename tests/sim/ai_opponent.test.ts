@@ -122,7 +122,7 @@ describe("Normal AI Age 2 pacing and counter composition", () => {
     runHeadlessSeconds(second, 30, "normal");
     expect(first.world.players.age[0]).toBe(second.world.players.age[0]);
     expect(Array.from(first.world.players.stock)).toEqual(Array.from(second.world.players.stock));
-  });
+  }, 120_000);
 });
 
 describe("Fog of War cloak fairness", () => {

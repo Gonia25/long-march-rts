@@ -140,7 +140,7 @@ export function catalogFromRegistry(registry: DataRegistry): RenderCatalog {
     buildings,
     resources,
     architectureSets,
-    unitIdByTypeIndex: registry.units.map((unit) => unit.id),
+    unitIdByTypeIndex: [...registry.units.map((unit) => unit.id), ...registry.mercenaries.map((merc) => merc.id)],
     buildingIdByTypeIndex: registry.buildings.map((building) => building.id),
   };
 }

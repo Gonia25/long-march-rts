@@ -216,10 +216,15 @@ export function parsePercentBonusFx(effect: string): Fixed {
 
 export function startingCivilianCount(registry: DataRegistry): number {
   const standard = registry.modes.lobby_settings.starting_units;
-  if (typeof standard !== "string") {
+  const text = Array.isArray(standard)
+    ? String(standard[0] ?? "")
+    : typeof standard === "string"
+      ? standard
+      : "";
+  if (text.length === 0) {
     throw new Error("lobby starting_units missing");
   }
-  return firstInt(standard);
+  return firstInt(text);
 }
 
 export function tileCenter(tile: number): Fixed {

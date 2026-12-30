@@ -282,7 +282,9 @@ export function completeBuilding(session: EconomySession, slot: number): void {
   b.hp[slot] = def.hp;
   b.hpMax[slot] = def.hp;
   const owner = b.owner[slot] ?? 0;
-  session.world.players.popCap[owner] = (session.world.players.popCap[owner] ?? 0) + def.pop_provide;
+  const lobbyCap = session.world.match.lobbyPopCap;
+  const nextCap = (session.world.players.popCap[owner] ?? 0) + def.pop_provide;
+  session.world.players.popCap[owner] = lobbyCap > 0 ? Math.min(nextCap, lobbyCap) : nextCap;
 }
 
 export function footprintCenter(session: EconomySession, buildingSlot: number): { x: number; y: number } {

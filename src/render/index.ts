@@ -22,6 +22,7 @@ export {
 } from "./perfBudget";
 export {
   encodeRenderSnapshot,
+  encodeDecodedSnapshot,
   decodeRenderSnapshot,
   SNAPSHOT_MAGIC,
   SNAPSHOT_VERSION,
@@ -29,6 +30,9 @@ export {
 export { createGraphicRimOutlineMaterial, createStealthTranslucentMaterial } from "./shaders";
 export { TEAM_COLORS_HEX, STEALTH_ALPHA, TEAM_COLOR_COUNT } from "./teamColors";
 export { buildUnitMesh, buildBuildingMesh, buildResourceMesh, teamMaskCoverage } from "./meshes";
+export { registerEra2Archetypes } from "./era2/index";
+export { registerEra34Archetypes } from "./era3_4/index";
+export { registerEra56Archetypes, createArchetypeRegistry } from "./era5_6/index";
 export type {
   IsometricRendererOptions,
   CameraConfig,

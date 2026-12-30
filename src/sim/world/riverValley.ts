@@ -6,7 +6,6 @@
 import type { DataRegistry } from "../data/registry";
 import { DeterministicRng } from "../math/rng";
 import { foragePatchRange, resourceIndexOf } from "./dataAccess";
-import { rngBelow } from "./rngUtil";
 import {
   Terrain,
   createEmptyTileMap,
@@ -35,9 +34,11 @@ export interface GeneratedStart {
 export interface GeneratedRiverValleyMap {
   seed: number;
   sizeId: string;
+  typeId: string;
   width: number;
   height: number;
   map: TileMap;
+  woodRemaining: Uint16Array;
   sites: GeneratedSite[];
   aquiferNodes: Array<{ tileX: number; tileY: number }>;
   starts: GeneratedStart[];
@@ -47,6 +48,7 @@ export interface GeneratedRiverValleyMap {
 export interface RiverValleyOptions {
   sizeId?: string;
   playerCount?: number;
+  typeId?: string;
 }
 
 function requireSize(registry: DataRegistry, sizeId: string | undefined) {
@@ -61,8 +63,15 @@ function requireSize(registry: DataRegistry, sizeId: string | undefined) {
   return tiny;
 }
 
-function riverValleyType(registry: DataRegistry) {
-  const type = registry.maps.types.find((t) => t.id === "river_valley");
+function resolveMapType(registry: DataRegistry, typeId: string | undefined, rng: DeterministicRng) {
+  const requested = typeId ?? "river_valley";
+  if (requested === "random") {
+    const scripts = registry.maps.types.filter((t) => t.id !== "random");
+    const picked = scripts[rng.nextInt(Math.max(1, scripts.length))];
+    if (picked === undefined) throw new Error("maps.json has no scripts");
+    return picked;
+  }
+  const type = registry.maps.types.find((t) => t.id === requested) ?? registry.maps.types.find((t) => t.id === "river_valley");
   if (type === undefined) throw new Error("river_valley map type missing");
   return type;
 }
@@ -83,12 +92,13 @@ export function generateRiverValleyMap(
   options: RiverValleyOptions = {},
 ): GeneratedRiverValleyMap {
   const size = requireSize(registry, options.sizeId);
-  const mapType = riverValleyType(registry);
   const playerCount = options.playerCount ?? size.max_players;
   const width = size.width_tiles;
   const height = size.height_tiles;
   const rng = new DeterministicRng(seed >>> 0);
+  const mapType = resolveMapType(registry, options.typeId, rng);
   const map = createEmptyTileMap(width, height);
+  const woodRemaining = new Uint16Array(width * height);
 
   const waterTarget = Math.floor((width * height * mapType.water_pct) / 100);
   const riverHalf = Math.max(2, Math.floor(waterTarget / (height * 2)));
@@ -96,7 +106,7 @@ export function generateRiverValleyMap(
   const riverCenter: number[] = new Array<number>(height);
   let cx = centerX;
   for (let y = 0; y < height; y++) {
-    const drift = rngBelow(rng, 3) - 1;
+    const drift = rng.nextInt( 3) - 1;
     cx = clamp(cx + drift, riverHalf + 2, width - riverHalf - 3);
     riverCenter[y] = cx;
   }
@@ -138,10 +148,10 @@ export function generateRiverValleyMap(
   let guard = 0;
   while (forests < forestTarget && guard < forestTarget * 8) {
     guard += 1;
-    const x = rngBelow(rng, width);
-    const y = rngBelow(rng, height);
+    const x = rng.nextInt( width);
+    const y = rng.nextInt( height);
     if (terrainAt(map, x, y) !== Terrain.Grass) continue;
-    const radius = 2 + rngBelow(rng, 3);
+    const radius = 2 + rng.nextInt( 3);
     for (let dy = -radius; dy <= radius; dy++) {
       for (let dx = -radius; dx <= radius; dx++) {
         if (dx * dx + dy * dy > radius * radius) continue;
@@ -210,9 +220,9 @@ export function generateRiverValleyMap(
   const aquiferCount = Math.max(playerCount * 2, 4);
   for (let i = 0; i < aquiferCount; i++) {
     const side = i % 2 === 0 ? -1 : 1;
-    const y = 8 + rngBelow(rng, Math.max(1, height - 16));
+    const y = 8 + rng.nextInt( Math.max(1, height - 16));
     const mid = riverCenter[y] ?? centerX;
-    const x = clamp(mid + side * (riverHalf + 8 + rngBelow(rng, 10)), 2, width - 3);
+    const x = clamp(mid + side * (riverHalf + 8 + rng.nextInt( 10)), 2, width - 3);
     if (terrainAt(map, x, y) === Terrain.Water) continue;
     if (!occupy(x, y)) continue;
     aquiferNodes.push({ tileX: x, tileY: y });
@@ -235,10 +245,10 @@ export function generateRiverValleyMap(
   ): void => {
     for (let i = 0; i < count; i++) {
       for (let attempt = 0; attempt < 40; attempt++) {
-        const y = 3 + rngBelow(rng, Math.max(1, height - 6));
+        const y = 3 + rng.nextInt( Math.max(1, height - 6));
         const mid = riverCenter[y] ?? centerX;
-        const side = rngBelow(rng, 2) === 0 ? -1 : 1;
-        const inland = ridgeBias ? riverHalf + 10 + rngBelow(rng, 14) : riverHalf + 5 + rngBelow(rng, 12);
+        const side = rng.nextInt( 2) === 0 ? -1 : 1;
+        const inland = ridgeBias ? riverHalf + 10 + rng.nextInt( 14) : riverHalf + 5 + rng.nextInt( 12);
         const x = clamp(mid + side * inland, 2, width - 3);
         const terrain = terrainAt(map, x, y);
         if (terrain === Terrain.Water || terrain === Terrain.Ford) continue;
@@ -259,21 +269,42 @@ export function generateRiverValleyMap(
   const forageCount = perPlayer * 3;
   for (let i = 0; i < forageCount; i++) {
     for (let attempt = 0; attempt < 40; attempt++) {
-      const x = 2 + rngBelow(rng, Math.max(1, width - 4));
-      const y = 2 + rngBelow(rng, Math.max(1, height - 4));
+      const x = 2 + rng.nextInt( Math.max(1, width - 4));
+      const y = 2 + rng.nextInt( Math.max(1, height - 4));
       if (terrainAt(map, x, y) !== Terrain.Grass) continue;
       const span = forageRange.max - forageRange.min + 1;
-      const remaining = forageRange.min + rngBelow(rng, span);
+      const remaining = forageRange.min + rng.nextInt( span);
       addSite("food", x, y, remaining, "forage");
       break;
     }
   }
 
+  const woodPerTree = woodDef.site_capacity;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       if (terrainAt(map, x, y) !== Terrain.Forest) continue;
-      if ((map.occupied[tileIndex(map, x, y)] ?? 0) !== 0) continue;
-      addSite("wood", x, y, woodDef.site_capacity, "wood");
+      woodRemaining[tileIndex(map, x, y)] = woodPerTree;
+    }
+  }
+  const cluster = 4;
+  for (let cy = 0; cy < height; cy += cluster) {
+    for (let cx = 0; cx < width; cx += cluster) {
+      let remaining = 0;
+      let siteX = -1;
+      let siteY = -1;
+      for (let y = cy; y < Math.min(height, cy + cluster); y++) {
+        for (let x = cx; x < Math.min(width, cx + cluster); x++) {
+          const wood = woodRemaining[tileIndex(map, x, y)] ?? 0;
+          if (wood <= 0) continue;
+          remaining += wood;
+          if (siteX < 0 && (map.occupied[tileIndex(map, x, y)] ?? 0) === 0) {
+            siteX = x;
+            siteY = y;
+          }
+        }
+      }
+      if (remaining <= 0 || siteX < 0) continue;
+      addSite("wood", siteX, siteY, remaining, "wood");
     }
   }
 
@@ -290,9 +321,11 @@ export function generateRiverValleyMap(
   return {
     seed: seed >>> 0,
     sizeId: size.id,
+    typeId: mapType.id,
     width,
     height,
     map,
+    woodRemaining,
     sites,
     aquiferNodes,
     starts,

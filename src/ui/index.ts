@@ -4,3 +4,5 @@ export { GameHUD } from "./GameHUD";
 export type { GameHUDOptions, HudLayoutKind } from "./GameHUD";
 export { drawMinimap, minimapNormFromEvent } from "./minimap";
 export { HUD_CSS } from "./hudStyles";
+export { mountPowerSiloHud } from "./powerSiloHud";
+export { MultiplayerLobby } from "./multiplayerLobby";

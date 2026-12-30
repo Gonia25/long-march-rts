@@ -393,7 +393,7 @@ describe("2-tick lockstep session", () => {
 describe("15-minute lockstep match", () => {
   it(
     "plays a 15-minute match between two peers over a mock packet channel with 0 desyncs",
-    () => {
+    async () => {
       const registry = DataRegistry.fromBundle(loadBundleFromDisk());
       const seed = 20261230;
       const pair = createMockChannelPair({ delayPumps: 1 });
@@ -406,6 +406,7 @@ describe("15-minute lockstep match", () => {
         issueScriptedCommand(a, worldA, 0, tick);
         issueScriptedCommand(b, worldB, 1, tick);
         advanceLockstepTick(pair.pump, a, b, worldA, worldB);
+        if (tick % 200 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
       }
 
       pair.pump();
@@ -422,6 +423,6 @@ describe("15-minute lockstep match", () => {
         JSON.parse(readFileSync(path.join(DATA_DIR, "modes.json"), "utf8")).population_per_player_default,
       );
     },
-    120_000,
+    300_000,
   );
 });

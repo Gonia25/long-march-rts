@@ -17,9 +17,14 @@ export function attachConsoleGuards(page: Page): ConsoleSink {
 
 export async function bootGame(page: Page): Promise<void> {
   await page.goto("./");
-  await expect(page.locator("html")).toHaveAttribute("data-boot-ready", "true", { timeout: 20_000 });
-  await expect(page.getByTestId("game-canvas")).toBeVisible();
-  await expect(page.getByTestId("boot-ready")).toHaveText("DataRegistry loaded with 0 errors.");
+  await expect(page.getByTestId("boot-ready")).toHaveText("DataRegistry loaded with 0 errors.", { timeout: 30_000 });
+  await expect(page.getByTestId("screen-main-menu")).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId("menu-skirmish").click();
+  await expect(page.getByTestId("screen-skirmish-lobby")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("lobby-map-size").selectOption("tiny");
+  await page.getByTestId("lobby-start").click();
+  await expect(page.locator("html")).toHaveAttribute("data-boot-ready", "true", { timeout: 45_000 });
+  await expect(page.getByTestId("game-canvas")).toBeVisible({ timeout: 10_000 });
   await page.waitForFunction(() => window.__LONG_MARCH__?.bootReady === true);
   await page.waitForFunction(() => (window.__LONG_MARCH__?.snapshotTick ?? 0) > 0);
   await page.waitForFunction(() => (window.__LONG_MARCH__?.buildingCount ?? 0) > 0);
@@ -93,12 +98,9 @@ export async function dragSelectStartingUnits(page: Page): Promise<void> {
 }
 
 export async function clickHud(page: Page, testId: string): Promise<void> {
-  await expect(page.getByTestId(testId)).toBeVisible();
-  await page.evaluate((id) => {
-    const node = document.querySelector<HTMLElement>(`[data-testid='${id}']`);
-    if (node === null) throw new Error(`missing HUD control ${id}`);
-    node.click();
-  }, testId);
+  const target = page.getByTestId(testId);
+  await expect(target).toBeVisible();
+  await target.click();
 }
 
 export function assertNoBrowserErrors(sink: ConsoleSink): void {

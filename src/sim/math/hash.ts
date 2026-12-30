@@ -1,14 +1,18 @@
 /**
  * 64-bit FNV-1a hash used for lockstep desync detection.
  * Offset basis and prime are the canonical FNV-1a 64-bit constants.
+ * The inner loop uses 32-bit limbs so hashing match tables stays cheap.
  */
 
-const FNV64_OFFSET = 0xcbf29ce484222325n;
-const FNV64_PRIME = 0x100000001b3n;
-const FNV64_MASK = 0xffffffffffffffffn;
+const FNV64_OFFSET_HI = 0xcbf29ce4;
+const FNV64_OFFSET_LO = 0x84222325;
 
 /** 64-bit FNV-1a digest stored as an unsigned BigInt. */
 export type SimStateHash64 = bigint;
+
+function digest64(hi: number, lo: number): SimStateHash64 {
+  return (BigInt(hi >>> 0) << 32n) | BigInt(lo >>> 0);
+}
 
 /** Create a fresh FNV-1a 64-bit hasher. */
 export function createFnv1a64(): {
@@ -17,11 +21,24 @@ export function createFnv1a64(): {
   hashI32: (value: number) => void;
   digest: () => SimStateHash64;
 } {
-  let hash = FNV64_OFFSET;
+  let hi = FNV64_OFFSET_HI;
+  let lo = FNV64_OFFSET_LO;
 
   const hashByte = (b: number): void => {
-    hash ^= BigInt(b & 0xff);
-    hash = (hash * FNV64_PRIME) & FNV64_MASK;
+    lo ^= b & 0xff;
+    const lo0 = lo & 0xffff;
+    const lo1 = lo >>> 16;
+    const hi0 = hi & 0xffff;
+    const hi1 = hi >>> 16;
+    const p0 = lo0 * 0x1b3;
+    const p1 = lo1 * 0x1b3 + (p0 >>> 16);
+    const p2 = hi0 * 0x1b3 + (p1 >>> 16);
+    const p3 = hi1 * 0x1b3 + (p2 >>> 16);
+    const nlo = ((p1 & 0xffff) << 16) | (p0 & 0xffff);
+    let nhi = ((p3 & 0xffff) << 16) | (p2 & 0xffff);
+    nhi = (nhi + ((lo << 8) >>> 0)) >>> 0;
+    hi = nhi;
+    lo = nlo >>> 0;
   };
 
   return {
@@ -42,7 +59,7 @@ export function createFnv1a64(): {
       this.hashU32(value | 0);
     },
     digest(): SimStateHash64 {
-      return hash;
+      return digest64(hi, lo);
     },
   };
 }
@@ -59,14 +76,16 @@ export function formatSimStateHash64(hash: SimStateHash64): string {
   return hash.toString(16).padStart(16, "0");
 }
 
+function hashViewBytes(hasher: ReturnType<typeof createFnv1a64>, values: ArrayBufferView): void {
+  hasher.hashBytes(new Uint8Array(values.buffer, values.byteOffset, values.byteLength));
+}
+
 /** Hash every element of an Int32Array in little-endian byte order. */
 export function hashInt32Array(
   hasher: ReturnType<typeof createFnv1a64>,
   values: Int32Array,
 ): void {
-  for (let i = 0; i < values.length; i++) {
-    hasher.hashI32(values[i] ?? 0);
-  }
+  hashViewBytes(hasher, values);
 }
 
 /** Hash every element of a Uint32Array in little-endian byte order. */
@@ -74,9 +93,7 @@ export function hashUint32Array(
   hasher: ReturnType<typeof createFnv1a64>,
   values: Uint32Array,
 ): void {
-  for (let i = 0; i < values.length; i++) {
-    hasher.hashU32(values[i] ?? 0);
-  }
+  hashViewBytes(hasher, values);
 }
 
 /** Hash every element of a Uint16Array in little-endian byte order. */
@@ -84,10 +101,7 @@ export function hashUint16Array(
   hasher: ReturnType<typeof createFnv1a64>,
   values: Uint16Array,
 ): void {
-  for (let i = 0; i < values.length; i++) {
-    const v = values[i] ?? 0;
-    hasher.hashBytes([v & 0xff, (v >>> 8) & 0xff]);
-  }
+  hashViewBytes(hasher, values);
 }
 
 /** Hash every element of a Uint8Array. */

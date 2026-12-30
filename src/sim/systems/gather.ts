@@ -33,6 +33,7 @@ import {
   playerHasTech,
   type EconomySession,
 } from "../world/session";
+import { tryGetCombatPathing } from "../pathing/session";
 
 export interface AssignResult {
   ok: boolean;
@@ -58,6 +59,11 @@ function moveToward(session: EconomySession, entitySlot: number, targetX: Fixed,
     e.posX[entitySlot] = targetX;
     e.posY[entitySlot] = targetY;
     return true;
+  }
+  if (tryGetCombatPathing(session.world) !== undefined) {
+    e.orderX[entitySlot] = targetX;
+    e.orderY[entitySlot] = targetY;
+    return false;
   }
   const speed = civilianSpeedFx(session, entitySlot);
   const step = fxDiv(speed, ticksPerSecondFx());
@@ -357,11 +363,39 @@ function depleteIfNeeded(session: EconomySession, siteSlot: number, amount: numb
     return;
   }
   const remaining = (session.world.resourceSites.remaining[siteSlot] ?? 0) - amount;
+  if (kind === SiteKind.Wood) {
+    depleteWoodTile(session, siteSlot, amount);
+  }
   if (remaining <= 0) {
     session.world.resourceSites.remaining[siteSlot] = 0;
     session.world.resourceSites.alive[siteSlot] = 0;
   } else {
     session.world.resourceSites.remaining[siteSlot] = remaining;
+  }
+}
+
+function depleteWoodTile(session: EconomySession, siteSlot: number, amount: number): void {
+  const match = session.world.match;
+  const originX = session.world.resourceSites.tileX[siteSlot] ?? 0;
+  const originY = session.world.resourceSites.tileY[siteSlot] ?? 0;
+  const cluster = 4;
+  const cx = Math.floor(originX / cluster) * cluster;
+  const cy = Math.floor(originY / cluster) * cluster;
+  let left = amount;
+  for (let y = cy; y < cy + cluster && left > 0; y++) {
+    for (let x = cx; x < cx + cluster && left > 0; x++) {
+      if (x < 0 || y < 0 || x >= match.mapWidth || y >= match.mapHeight) continue;
+      const idx = y * match.mapWidth + x;
+      const wood = match.woodRemaining[idx] ?? 0;
+      if (wood <= 0) continue;
+      const take = wood < left ? wood : left;
+      match.woodRemaining[idx] = wood - take;
+      left -= take;
+      if ((match.woodRemaining[idx] ?? 0) <= 0) {
+        match.tiles[idx] = 0;
+        match.occupied[idx] = 0;
+      }
+    }
   }
 }
 
@@ -422,9 +456,13 @@ export function stepGather(session: EconomySession): void {
       // keep carrying toward drop-off if a previous gather filled the load
     }
 
-    if (order === OrderKind.Dropoff || ((session.carryAmount[i] ?? 0) >= carryCapacity(session, e.owner[i] ?? 0, session.carryResource[i] ?? 0) && (session.carryAmount[i] ?? 0) > 0)) {
+    const carried = session.carryAmount[i] ?? 0;
+    const carryRes = session.carryResource[i] ?? -1;
+    const atCapacity =
+      carried > 0 && carryRes >= 0 && carried >= carryCapacity(session, e.owner[i] ?? 0, carryRes);
+    if (order === OrderKind.Dropoff || atCapacity) {
       let drop = session.dropoffSlot[i] ?? -1;
-      const resource = session.carryResource[i] ?? 0;
+      const resource = carryRes >= 0 ? carryRes : 0;
       if (drop < 0 || session.world.buildings.alive[drop] !== 1) {
         drop = findDropoff(session, i, resource);
         session.dropoffSlot[i] = drop;

@@ -48,8 +48,15 @@ export class DeterministicRng {
       throw new RangeError(`nextInt expects a positive integer bound, got ${maxExclusive}`);
     }
     const bound = maxExclusive >>> 0;
-    // Rejection sampling avoids modulo bias.
-    const limit = (0x100000000 - (0x100000000 % bound)) >>> 0;
+    // 2^32 is divisible by every power-of-two bound, so remainder 0 means
+    // every uint32 is already uniform and rejection must be skipped.
+    // Using `>>> 0` on 2^32 would otherwise collapse the limit to 0 and hang.
+    const range = 0x100000000;
+    const remainder = range % bound;
+    if (remainder === 0) {
+      return this.nextU32() % bound;
+    }
+    const limit = range - remainder;
     let x = this.nextU32();
     while (x >= limit) {
       x = this.nextU32();
