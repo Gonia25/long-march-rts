@@ -1,5 +1,5 @@
 /* Offline cache for the Long March PWA. Runtime-caches hashed Vite assets. */
-const CACHE_NAME = "long-march-shell-v1";
+const CACHE_NAME = "long-march-shell-v2";
 const DATA_FILES = [
   "ages.json",
   "resources.json",

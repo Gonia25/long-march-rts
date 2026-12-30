@@ -1,38 +1,28 @@
 /**
  * Wave 1F bootstrap: Worker bridge, snapshot interpolation, audio, PWA, perf overlay.
- * Renderer / input / HUD modules from parallel slices are used when present;
- * otherwise local stubs implement the BUILD_PLAN interfaces so the shell boots.
+ * Wires the merged Wave 1 renderer, input controller, and HUD.
  */
 
 import { AudioEngine } from "./audio/index";
+import { InputController } from "./input/InputController";
+import type { CameraAdapter, InputWorldView, PickAdapter, PickHit } from "./input/types";
+import { catalogFromRegistry, IsometricRenderer } from "./render/index";
+import { detectDefaultQuality } from "./render/renderConfig";
+import { decodeRenderSnapshot } from "./render/snapshot";
+import type { RenderSnapshot, SnapshotEntity } from "./render/types";
 import { DataRegistry } from "./sim/data/registry";
-import type { PlayerCommand } from "./sim/types";
 import { SCALE } from "./sim/math/fixed";
-import { SIM_TICK_MS } from "./sim/simWorker";
+import { SIM_TICK_MS, SNAPSHOT_MAGIC, SNAPSHOT_VERSION, type HudPayload } from "./sim/simWorker";
+import type { PlayerCommand } from "./sim/types";
+import { GameHUD } from "./ui/GameHUD";
 
 const TITLE = "LONG MARCH";
-
-interface PerfStats {
-  fps: number;
-  drawCalls: number;
-  frameMs: number;
-}
-
-interface SnapshotView {
-  tick: number;
-  entityCount: number;
-  buildingCount: number;
-  siteCount: number;
-  playerCount: number;
-  floats: Float32Array;
-  uints: Uint32Array;
-}
-
-interface CameraState {
-  x: number;
-  y: number;
-  zoomTiles: number;
-}
+const HEADER_BYTES = 24;
+const ENTITY_BYTES = 32;
+const BUILDING_BYTES = 32;
+const RESOURCE_BYTES = 20;
+const UNIT_PICK_PX = 22;
+const BUILDING_PICK_PX = 28;
 
 interface GameApi {
   bootReady: boolean;
@@ -63,402 +53,302 @@ async function fetchJson(fileName: string): Promise<unknown> {
   return response.json() as Promise<unknown>;
 }
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  return value as Record<string, unknown>;
-}
-
-function readNumber(record: Record<string, unknown> | undefined, key: string, fallback: number): number {
-  const value = record?.[key];
-  return typeof value === "number" ? value : fallback;
-}
-
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
-class StubIsometricRenderer {
-  readonly canvas: HTMLCanvasElement;
-  private readonly gl: WebGL2RenderingContext;
-  private drawCalls = 0;
-  private mapWidth = 96;
-  private mapHeight = 96;
-  camera: CameraState;
-
-  constructor(canvas: HTMLCanvasElement, zoomDefault: number) {
-    this.canvas = canvas;
-    const gl = canvas.getContext("webgl2", { antialias: false, alpha: false });
-    if (gl === null) throw new Error("WebGL2 is required");
-    this.gl = gl;
-    this.camera = { x: 16, y: 16, zoomTiles: zoomDefault };
+function encodeInterpolatedSnapshot(snapshot: RenderSnapshot): ArrayBuffer {
+  const playerCount = snapshot.playerCivIndex.length;
+  const bytes =
+    HEADER_BYTES +
+    snapshot.entities.length * ENTITY_BYTES +
+    snapshot.buildings.length * BUILDING_BYTES +
+    snapshot.resources.length * RESOURCE_BYTES +
+    playerCount;
+  const buffer = new ArrayBuffer(bytes);
+  const view = new DataView(buffer);
+  let o = 0;
+  view.setUint32(o, SNAPSHOT_MAGIC, true);
+  o += 4;
+  view.setUint32(o, SNAPSHOT_VERSION, true);
+  o += 4;
+  view.setUint32(o, snapshot.tick, true);
+  o += 4;
+  view.setUint32(o, snapshot.entities.length, true);
+  o += 4;
+  view.setUint32(o, snapshot.buildings.length, true);
+  o += 4;
+  view.setUint32(o, snapshot.resources.length, true);
+  o += 4;
+  for (const e of snapshot.entities) {
+    view.setUint16(o, e.slot, true);
+    o += 2;
+    view.setUint8(o, e.owner);
+    o += 1;
+    view.setUint8(o, 0);
+    o += 1;
+    view.setUint16(o, e.typeIndex, true);
+    o += 2;
+    view.setUint16(o, e.flags & 0xffff, true);
+    o += 2;
+    view.setInt32(o, e.posX, true);
+    o += 4;
+    view.setInt32(o, e.posY, true);
+    o += 4;
+    view.setInt32(o, e.facing, true);
+    o += 4;
+    view.setInt32(o, e.hp, true);
+    o += 4;
+    view.setInt32(o, e.hpMax, true);
+    o += 4;
+    view.setInt32(o, 0, true);
+    o += 4;
   }
-
-  setMapSize(width: number, height: number): void {
-    this.mapWidth = width;
-    this.mapHeight = height;
+  for (const b of snapshot.buildings) {
+    view.setUint16(o, b.slot, true);
+    o += 2;
+    view.setUint8(o, b.owner);
+    o += 1;
+    view.setUint8(o, 0);
+    o += 1;
+    view.setUint16(o, b.typeIndex, true);
+    o += 2;
+    view.setUint16(o, b.flags & 0xffff, true);
+    o += 2;
+    view.setInt32(o, b.tileX, true);
+    o += 4;
+    view.setInt32(o, b.tileY, true);
+    o += 4;
+    view.setInt32(o, b.hp, true);
+    o += 4;
+    view.setInt32(o, b.hpMax, true);
+    o += 4;
+    view.setInt32(o, b.buildProgress, true);
+    o += 4;
+    view.setInt32(o, 0, true);
+    o += 4;
   }
-
-  applySnapshot(_snapshot: SnapshotView): void {
-    // Snapshot is consumed in render(); kept for the IsometricRenderer contract.
+  for (const r of snapshot.resources) {
+    view.setUint16(o, r.slot, true);
+    o += 2;
+    view.setUint8(o, r.resourceIndex);
+    o += 1;
+    view.setUint8(o, 0);
+    o += 1;
+    view.setInt32(o, r.tileX, true);
+    o += 4;
+    view.setInt32(o, r.tileY, true);
+    o += 4;
+    view.setInt32(o, r.remaining, true);
+    o += 4;
+    view.setInt32(o, 0, true);
+    o += 4;
   }
-
-  pickWorldTile(ndcX: number, ndcY: number): { x: number; y: number } {
-    const half = this.camera.zoomTiles * 0.5;
-    const x = this.camera.x + ndcX * half;
-    const y = this.camera.y - ndcY * half * (this.canvas.height / Math.max(1, this.canvas.width));
-    return { x, y };
+  for (const civ of snapshot.playerCivIndex) {
+    view.setUint8(o, civ);
+    o += 1;
   }
+  return buffer;
+}
 
-  worldToScreen(x: number, y: number): { x: number; y: number } {
-    const half = this.camera.zoomTiles * 0.5;
-    const ndcX = (x - this.camera.x) / half;
-    const ndcY = (this.camera.y - y) / (half * (this.canvas.height / Math.max(1, this.canvas.width)));
+function interpolateSnapshots(prev: RenderSnapshot | undefined, curr: RenderSnapshot, alpha: number): RenderSnapshot {
+  if (prev === undefined || alpha >= 1) return curr;
+  const prevBySlot = new Map<number, SnapshotEntity>();
+  for (const entity of prev.entities) prevBySlot.set(entity.slot, entity);
+  const entities = curr.entities.map((entity) => {
+    const before = prevBySlot.get(entity.slot);
+    if (before === undefined) return entity;
     return {
-      x: (ndcX * 0.5 + 0.5) * this.canvas.clientWidth,
-      y: (1 - (ndcY * 0.5 + 0.5)) * this.canvas.clientHeight,
+      ...entity,
+      posX: Math.round(lerp(before.posX, entity.posX, alpha)),
+      posY: Math.round(lerp(before.posY, entity.posY, alpha)),
+      facing: Math.round(lerp(before.facing, entity.facing, alpha)),
     };
-  }
-
-  getUnitsInScreenRect(
-    snapshot: SnapshotView,
-    interp: Float32Array,
-    x0: number,
-    y0: number,
-    x1: number,
-    y1: number,
-  ): number[] {
-    const minX = Math.min(x0, x1);
-    const maxX = Math.max(x0, x1);
-    const minY = Math.min(y0, y1);
-    const maxY = Math.max(y0, y1);
-    const ids: number[] = [];
-    for (let i = 0; i < snapshot.entityCount; i++) {
-      const alive = snapshot.uints[i * 4] ?? 0;
-      const owner = snapshot.uints[i * 4 + 1] ?? 0;
-      if (alive !== 1 || owner !== 0) continue;
-      const px = interp[i * 2] ?? 0;
-      const py = interp[i * 2 + 1] ?? 0;
-      const screen = this.worldToScreen(px, py);
-      if (screen.x >= minX && screen.x <= maxX && screen.y >= minY && screen.y <= maxY) ids.push(i);
-    }
-    return ids;
-  }
-
-  getPerfStats(): PerfStats {
-    return { fps: 0, drawCalls: this.drawCalls, frameMs: 0 };
-  }
-
-  resize(): void {
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    const width = Math.max(1, Math.floor(this.canvas.clientWidth * dpr));
-    const height = Math.max(1, Math.floor(this.canvas.clientHeight * dpr));
-    if (this.canvas.width !== width || this.canvas.height !== height) {
-      this.canvas.width = width;
-      this.canvas.height = height;
-    }
-    this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-  }
-
-  render(snapshot: SnapshotView | undefined, interp: Float32Array, selected: ReadonlySet<number>): void {
-    this.resize();
-    const gl = this.gl;
-    this.drawCalls = 0;
-    gl.clearColor(0.12, 0.18, 0.11, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    this.drawCalls += 1;
-
-    const drawQuad = (x: number, y: number, size: number, r: number, g: number, b: number): void => {
-      const p = this.worldToScreen(x, y);
-      const px = (p.x / this.canvas.clientWidth) * 2 - 1;
-      const py = 1 - (p.y / this.canvas.clientHeight) * 2;
-      const sx = (size / this.camera.zoomTiles) * 2;
-      const sy = sx * (this.canvas.width / Math.max(1, this.canvas.height));
-      gl.enable(gl.SCISSOR_TEST);
-      const cx = Math.floor(((px + 1) * 0.5) * this.canvas.width);
-      const cy = Math.floor(((py + 1) * 0.5) * this.canvas.height);
-      const hw = Math.max(2, Math.floor(sx * this.canvas.width * 0.25));
-      const hh = Math.max(2, Math.floor(sy * this.canvas.height * 0.25));
-      gl.scissor(cx - hw, cy - hh, hw * 2, hh * 2);
-      gl.clearColor(r, g, b, 1);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.disable(gl.SCISSOR_TEST);
-      this.drawCalls += 1;
-    };
-
-    drawQuad(this.mapWidth * 0.5, this.mapHeight * 0.5, this.mapWidth, 0.18, 0.28, 0.16);
-
-    if (snapshot === undefined) return;
-    let f = snapshot.entityCount * 4;
-    for (let i = 0; i < snapshot.buildingCount; i++) {
-      const alive = snapshot.uints[snapshot.entityCount * 4 + i * 4] ?? 0;
-      const owner = snapshot.uints[snapshot.entityCount * 4 + i * 4 + 1] ?? 0;
-      const x = snapshot.floats[f++] ?? 0;
-      const y = snapshot.floats[f++] ?? 0;
-      f += 1;
-      if (alive !== 1) continue;
-      if (owner === 0) drawQuad(x + 1, y + 1, 2.4, 0.72, 0.55, 0.28);
-      else drawQuad(x + 1, y + 1, 2.4, 0.62, 0.22, 0.2);
-    }
-    for (let i = 0; i < snapshot.siteCount; i++) {
-      const alive = snapshot.uints[snapshot.entityCount * 4 + snapshot.buildingCount * 4 + i * 2] ?? 0;
-      const x = snapshot.floats[f++] ?? 0;
-      const y = snapshot.floats[f++] ?? 0;
-      f += 1;
-      if (alive !== 1) continue;
-      drawQuad(x, y, 1.2, 0.35, 0.55, 0.28);
-    }
-    for (let i = 0; i < snapshot.entityCount; i++) {
-      const alive = snapshot.uints[i * 4] ?? 0;
-      const owner = snapshot.uints[i * 4 + 1] ?? 0;
-      if (alive !== 1) continue;
-      const x = interp[i * 2] ?? 0;
-      const y = interp[i * 2 + 1] ?? 0;
-      if (selected.has(i)) drawQuad(x, y, 1.1, 0.95, 0.9, 0.35);
-      else if (owner === 0) drawQuad(x, y, 0.8, 0.35, 0.62, 0.95);
-      else drawQuad(x, y, 0.8, 0.9, 0.32, 0.28);
-    }
-  }
+  });
+  return { ...curr, entities };
 }
 
-class StubGameHud {
-  readonly root: HTMLElement;
-  readonly minimap: HTMLCanvasElement;
-  attackMoveButton: HTMLButtonElement;
-  buildButton: HTMLButtonElement;
-  selectionLabel: HTMLElement;
-  resourceLabel: HTMLElement;
-
-  constructor(host: HTMLElement, dwellingName: string) {
-    this.root = host;
-    host.replaceChildren();
-
-    const hud = document.createElement("div");
-    hud.className = "hud";
-    hud.dataset.testid = "game-hud";
-
-    const top = document.createElement("div");
-    top.className = "top-bar";
-    const title = document.createElement("strong");
-    title.dataset.testid = "game-title";
-    title.textContent = TITLE;
-    this.resourceLabel = document.createElement("span");
-    this.resourceLabel.dataset.testid = "resource-bar";
-    this.resourceLabel.textContent = "Food 0";
-    top.append(title, this.resourceLabel);
-
-    const bottom = document.createElement("div");
-    bottom.className = "bottom-bar";
-
-    const miniWrap = document.createElement("div");
-    miniWrap.className = "minimap-wrap";
-    this.minimap = document.createElement("canvas");
-    this.minimap.width = 128;
-    this.minimap.height = 128;
-    this.minimap.dataset.testid = "minimap";
-    this.attackMoveButton = document.createElement("button");
-    this.attackMoveButton.type = "button";
-    this.attackMoveButton.dataset.testid = "btn-attack-move";
-    this.attackMoveButton.textContent = "A";
-    miniWrap.append(this.minimap, this.attackMoveButton);
-
-    this.selectionLabel = document.createElement("div");
-    this.selectionLabel.dataset.testid = "selection-count";
-    this.selectionLabel.textContent = "Selected 0";
-
-    const commands = document.createElement("div");
-    commands.className = "command-panel";
-    this.buildButton = document.createElement("button");
-    this.buildButton.type = "button";
-    this.buildButton.dataset.testid = "btn-build-dwelling";
-    this.buildButton.textContent = dwellingName;
-    commands.append(this.buildButton);
-
-    bottom.append(miniWrap, this.selectionLabel, commands);
-    hud.append(top, bottom);
-    host.append(hud);
-  }
-
-  setSelection(count: number): void {
-    this.selectionLabel.textContent = `Selected ${count}`;
-  }
-
-  setResources(food: number, water: number, wood: number, stone: number, gold: number, copper: number, pop: number, age: number): void {
-    this.resourceLabel.textContent = `F ${food}  W ${water}  Wd ${wood}  S ${stone}  G ${gold}  C ${copper}  Pop ${pop}  Age ${age}`;
-  }
-
-  drawMinimap(snapshot: SnapshotView, mapWidth: number, mapHeight: number): void {
-    const ctx = this.minimap.getContext("2d");
-    if (ctx === null) return;
-    ctx.fillStyle = "#1b2a18";
-    ctx.fillRect(0, 0, 128, 128);
-    const sx = 128 / Math.max(1, mapWidth);
-    const sy = 128 / Math.max(1, mapHeight);
-    for (let i = 0; i < snapshot.entityCount; i++) {
-      if ((snapshot.uints[i * 4] ?? 0) !== 1) continue;
-      const owner = snapshot.uints[i * 4 + 1] ?? 0;
-      const x = snapshot.floats[i * 4] ?? 0;
-      const y = snapshot.floats[i * 4 + 1] ?? 0;
-      ctx.fillStyle = owner === 0 ? "#5aa0ff" : "#e05040";
-      ctx.fillRect(x * sx, y * sy, 2, 2);
-    }
-  }
+function fxToTiles(fixed: number): number {
+  return fixed / SCALE;
 }
 
-class StubInputController {
-  selected = new Set<number>();
-  attackMoveArmed = false;
-  placementBuildingId: string | null = null;
-  lastCommandType: string | null = null;
-  private dragStart: { x: number; y: number } | undefined;
-  private dragging = false;
-  private readonly canvas: HTMLCanvasElement;
-  private readonly renderer: StubIsometricRenderer;
-  private readonly hud: StubGameHud;
-  private snapshot: SnapshotView | undefined;
-  private interp: Float32Array = new Float32Array(0);
-  private readonly onCommands: (commands: PlayerCommand[]) => void;
-  private tick = 0;
-
+class RendererPickAdapter implements PickAdapter {
   constructor(
-    canvas: HTMLCanvasElement,
-    renderer: StubIsometricRenderer,
-    hud: StubGameHud,
-    onCommands: (commands: PlayerCommand[]) => void,
-  ) {
-    this.canvas = canvas;
-    this.renderer = renderer;
-    this.hud = hud;
-    this.onCommands = onCommands;
-    this.bind();
+    private readonly canvas: HTMLCanvasElement,
+    private readonly renderer: IsometricRenderer,
+    private readonly getSnapshot: () => RenderSnapshot | undefined,
+  ) {}
+
+  private toCanvas(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = this.canvas.getBoundingClientRect();
+    return { x: clientX - rect.left, y: clientY - rect.top };
   }
 
-  setSnapshot(snapshot: SnapshotView, interp: Float32Array): void {
-    this.snapshot = snapshot;
-    this.interp = interp;
-    this.tick = snapshot.tick;
+  private toNdc(clientX: number, clientY: number): { x: number; y: number } {
+    const local = this.toCanvas(clientX, clientY);
+    const width = Math.max(1, this.canvas.clientWidth);
+    const height = Math.max(1, this.canvas.clientHeight);
+    return {
+      x: (local.x / width) * 2 - 1,
+      y: 1 - (local.y / height) * 2,
+    };
   }
 
-  selectAllFriendly(): void {
-    if (this.snapshot === undefined) return;
-    this.selected.clear();
-    for (let i = 0; i < this.snapshot.entityCount; i++) {
-      if ((this.snapshot.uints[i * 4] ?? 0) === 1 && (this.snapshot.uints[i * 4 + 1] ?? 0) === 0) {
-        this.selected.add(i);
+  pick(screenX: number, screenY: number): PickHit {
+    const snapshot = this.getSnapshot();
+    if (snapshot !== undefined) {
+      let bestUnit: { slot: number; x: number; y: number; dist: number } | undefined;
+      for (const entity of snapshot.entities) {
+        const worldX = fxToTiles(entity.posX);
+        const worldY = fxToTiles(entity.posY);
+        const screen = this.project(worldX, worldY);
+        const dist = Math.hypot(screen.x - screenX, screen.y - screenY);
+        if (dist <= UNIT_PICK_PX && (bestUnit === undefined || dist < bestUnit.dist)) {
+          bestUnit = { slot: entity.slot, x: worldX, y: worldY, dist };
+        }
+      }
+      if (bestUnit !== undefined) {
+        return { kind: "unit", slot: bestUnit.slot, x: bestUnit.x, y: bestUnit.y };
+      }
+      let bestBuilding: { slot: number; x: number; y: number; dist: number } | undefined;
+      for (const building of snapshot.buildings) {
+        const worldX = building.tileX + 0.5;
+        const worldY = building.tileY + 0.5;
+        const screen = this.project(worldX, worldY);
+        const dist = Math.hypot(screen.x - screenX, screen.y - screenY);
+        if (dist <= BUILDING_PICK_PX && (bestBuilding === undefined || dist < bestBuilding.dist)) {
+          bestBuilding = { slot: building.slot, x: worldX, y: worldY, dist };
+        }
+      }
+      if (bestBuilding !== undefined) {
+        return { kind: "building", slot: bestBuilding.slot, x: bestBuilding.x, y: bestBuilding.y };
+      }
+      for (const site of snapshot.resources) {
+        const worldX = site.tileX + 0.5;
+        const worldY = site.tileY + 0.5;
+        const screen = this.project(worldX, worldY);
+        if (Math.hypot(screen.x - screenX, screen.y - screenY) <= UNIT_PICK_PX) {
+          return { kind: "resource", slot: site.slot, x: worldX, y: worldY };
+        }
       }
     }
-    this.hud.setSelection(this.selected.size);
+    const hit = this.renderer.cameraController.pickWorld(this.toNdc(screenX, screenY));
+    if (hit === null) {
+      return { kind: "ground", x: 0, y: 0, tileX: 0, tileY: 0 };
+    }
+    return { kind: "ground", x: hit.x, y: hit.z, tileX: hit.tileX, tileY: hit.tileY };
   }
 
-  private bind(): void {
-    this.hud.attackMoveButton.addEventListener("click", (event) => {
-      event.preventDefault();
-      this.attackMoveArmed = true;
-      this.placementBuildingId = null;
-    });
-    this.hud.buildButton.addEventListener("click", (event) => {
-      event.preventDefault();
-      this.placementBuildingId = "dwelling";
-      this.attackMoveArmed = false;
-    });
-
-    const onDown = (clientX: number, clientY: number): void => {
-      const rect = this.canvas.getBoundingClientRect();
-      this.dragStart = { x: clientX - rect.left, y: clientY - rect.top };
-      this.dragging = false;
-    };
-    const onMove = (clientX: number, clientY: number): void => {
-      if (this.dragStart === undefined) return;
-      const rect = this.canvas.getBoundingClientRect();
-      const now = { x: clientX - rect.left, y: clientY - rect.top };
-      if (Math.hypot(now.x - this.dragStart.x, now.y - this.dragStart.y) > 8) this.dragging = true;
-    };
-    const onUp = (clientX: number, clientY: number): void => {
-      const start = this.dragStart;
-      this.dragStart = undefined;
-      if (start === undefined || this.snapshot === undefined) return;
-      const rect = this.canvas.getBoundingClientRect();
-      const end = { x: clientX - rect.left, y: clientY - rect.top };
-      if (this.dragging) {
-        const ids = this.renderer.getUnitsInScreenRect(this.snapshot, this.interp, start.x, start.y, end.x, end.y);
-        this.selected = new Set(ids);
-        this.hud.setSelection(this.selected.size);
-        this.dragging = false;
-        return;
-      }
-      const ndcX = (end.x / Math.max(1, this.canvas.clientWidth)) * 2 - 1;
-      const ndcY = 1 - (end.y / Math.max(1, this.canvas.clientHeight)) * 2;
-      const tile = this.renderer.pickWorldTile(ndcX, ndcY);
-      this.handleTap(tile.x, tile.y);
-    };
-
-    this.canvas.addEventListener("pointerdown", (event) => {
-      this.canvas.setPointerCapture(event.pointerId);
-      onDown(event.clientX, event.clientY);
-    });
-    this.canvas.addEventListener("pointermove", (event) => onMove(event.clientX, event.clientY));
-    this.canvas.addEventListener("pointerup", (event) => onUp(event.clientX, event.clientY));
+  project(worldX: number, worldY: number): { x: number; y: number } {
+    const screen = this.renderer.cameraController.worldToScreen(worldX, 0, worldY);
+    const rect = this.canvas.getBoundingClientRect();
+    return { x: screen.x + rect.left, y: screen.y + rect.top };
   }
 
-  private handleTap(x: number, y: number): void {
-    const entityIds = [...this.selected];
-    if (this.placementBuildingId !== null && entityIds.length > 0) {
-      const command: PlayerCommand = {
-        type: "build",
-        tick: this.tick,
-        playerId: 0,
-        entityIds,
-        buildingId: this.placementBuildingId,
-        x: Math.round(x * SCALE),
-        y: Math.round(y * SCALE),
-      };
-      this.lastCommandType = "build";
-      this.placementBuildingId = null;
-      this.onCommands([command]);
-      return;
-    }
-    if (this.attackMoveArmed && entityIds.length > 0) {
-      const command: PlayerCommand = {
-        type: "attackMove",
-        tick: this.tick,
-        playerId: 0,
-        entityIds,
-        x: Math.round(x * SCALE),
-        y: Math.round(y * SCALE),
-      };
-      this.lastCommandType = "attackMove";
-      this.attackMoveArmed = false;
-      this.onCommands([command]);
-      return;
-    }
-    if (entityIds.length > 0) {
-      const command: PlayerCommand = {
-        type: "move",
-        tick: this.tick,
-        playerId: 0,
-        entityIds,
-        x: Math.round(x * SCALE),
-        y: Math.round(y * SCALE),
-      };
-      this.lastCommandType = "move";
-      this.onCommands([command]);
-    }
+  isOnScreen(worldX: number, worldY: number): boolean {
+    const screen = this.project(worldX, worldY);
+    const rect = this.canvas.getBoundingClientRect();
+    return screen.x >= rect.left && screen.y >= rect.top && screen.x <= rect.right && screen.y <= rect.bottom;
+  }
+
+  viewport(): { width: number; height: number } {
+    return { width: Math.max(1, this.canvas.clientWidth), height: Math.max(1, this.canvas.clientHeight) };
   }
 }
 
-function interpolate(prev: SnapshotView | undefined, curr: SnapshotView, alpha: number): Float32Array {
-  const out = new Float32Array(curr.entityCount * 2);
-  for (let i = 0; i < curr.entityCount; i++) {
-    const cx = curr.floats[i * 4] ?? 0;
-    const cy = curr.floats[i * 4 + 1] ?? 0;
-    if (prev !== undefined && i < prev.entityCount) {
-      out[i * 2] = lerp(prev.floats[i * 4] ?? cx, cx, alpha);
-      out[i * 2 + 1] = lerp(prev.floats[i * 4 + 1] ?? cy, cy, alpha);
-    } else {
-      out[i * 2] = cx;
-      out[i * 2 + 1] = cy;
-    }
+class RendererCameraAdapter implements CameraAdapter {
+  constructor(private readonly renderer: IsometricRenderer) {}
+
+  panByScreen(dx: number, dy: number): void {
+    this.renderer.cameraController.panScreen(dx, dy);
   }
-  return out;
+
+  setZoomTiles(tiles: number): void {
+    this.renderer.cameraController.setZoomTiles(tiles);
+  }
+
+  getZoomTiles(): number {
+    return this.renderer.cameraController.getZoomTiles();
+  }
+
+  jumpToWorld(x: number, y: number): void {
+    this.renderer.cameraController.jumpToWorld(x, y);
+  }
+
+  resetNorth(): void {
+    this.renderer.cameraController.resetNorth();
+  }
+
+  rotateBy(radians: number): void {
+    this.renderer.cameraController.rotateBy((radians * 180) / Math.PI);
+  }
+
+  getLookAt(): { x: number; y: number } {
+    const target = this.renderer.cameraController.getTarget();
+    return { x: target.x, y: target.z };
+  }
+}
+
+function buildWorldView(
+  registry: DataRegistry,
+  snapshot: RenderSnapshot | undefined,
+  hud: HudPayload | undefined,
+  mapWidth: number,
+  mapHeight: number,
+): InputWorldView {
+  const entities =
+    snapshot?.entities.map((entity) => {
+      const unit = registry.units[entity.typeIndex];
+      const merc = unit === undefined ? registry.mercenaries[entity.typeIndex - registry.units.length] : undefined;
+      return {
+        slot: entity.slot,
+        owner: entity.owner,
+        typeId: unit?.id ?? merc?.id ?? "civilian",
+        x: fxToTiles(entity.posX),
+        y: fxToTiles(entity.posY),
+        hp: entity.hp,
+        hpMax: entity.hpMax,
+        idle: true,
+        alive: true,
+      };
+    }) ?? [];
+  const buildings =
+    snapshot?.buildings.map((building) => ({
+      slot: building.slot,
+      owner: building.owner,
+      typeId: registry.buildings[building.typeIndex]?.id ?? "home_base",
+      tileX: building.tileX,
+      tileY: building.tileY,
+      hp: building.hp,
+      hpMax: building.hpMax,
+      alive: true,
+    })) ?? [];
+  const resources =
+    snapshot?.resources.map((site) => ({
+      slot: site.slot,
+      resourceId: registry.resources.types[site.resourceIndex]?.id ?? "food",
+      tileX: site.tileX,
+      tileY: site.tileY,
+      remaining: site.remaining,
+      alive: true,
+    })) ?? [];
+  return {
+    tick: hud?.tick ?? snapshot?.tick ?? 0,
+    playerId: 0,
+    mapWidth,
+    mapHeight,
+    age: hud?.age ?? 1,
+    pop: hud?.pop ?? 0,
+    popCap: hud?.popCap ?? 0,
+    stocks: hud?.stocks ?? {},
+    incomePerMin: hud?.incomePerMin ?? {},
+    powerGenerated: 0,
+    powerUsed: 0,
+    entities,
+    buildings,
+    resources,
+    lastAlert: null,
+  };
 }
 
 function registerPwa(): void {
@@ -476,14 +366,11 @@ function installStyles(): void {
   style.textContent = `
     html, body, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #1b1612; }
     #game-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
-    .hud { position: absolute; inset: 0; pointer-events: none; color: #f3e6d4; font-family: Palatino, serif; }
-    .top-bar { pointer-events: auto; display: flex; gap: 1rem; padding: 0.4rem 0.7rem; background: rgba(27,22,18,0.72); }
-    .bottom-bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: flex-end; justify-content: space-between; padding: 0.5rem; }
-    .minimap-wrap { pointer-events: auto; position: relative; }
-    .minimap-wrap canvas { width: 128px; height: 128px; background: #1b2a18; border: 1px solid #4a3b2e; }
-    .minimap-wrap button, .command-panel button { pointer-events: auto; min-width: 44px; min-height: 44px; margin-left: 0.35rem; }
-    #perf-overlay { position: absolute; top: 2.2rem; right: 0.5rem; font: 12px monospace; color: #9dcc8a; background: rgba(0,0,0,0.45); padding: 0.25rem 0.4rem; }
-    [data-testid="boot-ready"] { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+    #hud-host { position: absolute; inset: 0; pointer-events: none; }
+    #perf-overlay { position: absolute; top: 2.2rem; right: 0.5rem; z-index: 6; font: 12px monospace; color: #9dcc8a; background: rgba(0,0,0,0.45); padding: 0.25rem 0.4rem; }
+    [data-testid="boot-ready"], [data-testid="game-title"], [data-testid="selection-count"] {
+      position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+    }
   `;
   document.head.append(style);
 }
@@ -495,16 +382,14 @@ async function boot(): Promise<void> {
   registerPwa();
 
   const registry = await DataRegistry.load((fileName) => fetchJson(fileName));
-  const camera = asRecord(registry.controls["camera"]);
-  const zoomDefault = readNumber(camera, "zoom_default_tiles", 36);
-  const dwelling = registry.buildingsById.get("dwelling");
-  if (dwelling === undefined) throw new Error("dwelling missing from DataRegistry");
+  const catalog = catalogFromRegistry(registry);
 
   root.replaceChildren();
   const canvas = document.createElement("canvas");
   canvas.id = "game-canvas";
   canvas.dataset.testid = "game-canvas";
   const hudHost = document.createElement("div");
+  hudHost.id = "hud-host";
   const overlay = document.createElement("div");
   overlay.id = "perf-overlay";
   overlay.dataset.testid = "perf-overlay";
@@ -512,10 +397,27 @@ async function boot(): Promise<void> {
   const ready = document.createElement("p");
   ready.dataset.testid = "boot-ready";
   ready.textContent = "DataRegistry loaded with 0 errors.";
-  root.append(canvas, hudHost, overlay, ready);
+  const title = document.createElement("h1");
+  title.dataset.testid = "game-title";
+  title.textContent = TITLE;
+  const selectionLabel = document.createElement("div");
+  selectionLabel.dataset.testid = "selection-count";
+  selectionLabel.textContent = "Selected 0";
+  root.append(canvas, hudHost, overlay, ready, title, selectionLabel);
 
-  const renderer = new StubIsometricRenderer(canvas, zoomDefault);
-  const hud = new StubGameHud(hudHost, dwelling.name);
+  const width = Math.max(1, canvas.clientWidth || window.innerWidth);
+  const height = Math.max(1, canvas.clientHeight || window.innerHeight);
+  const renderer = new IsometricRenderer({
+    canvas,
+    catalog,
+    width,
+    height,
+    quality: navigator.webdriver ? "low" : detectDefaultQuality(),
+    mapWidthTiles: 96,
+    mapHeightTiles: 96,
+  });
+  const webgl = canvas.getContext("webgl2") !== null;
+
   const audio = new AudioEngine();
   const api: GameApi = {
     bootReady: false,
@@ -527,17 +429,39 @@ async function boot(): Promise<void> {
     lastCommandType: null,
     buildingCount: 0,
     snapshotTick: 0,
-    webgl: true,
+    webgl,
     audioUnlocked: false,
   };
   window.__LONG_MARCH__ = api;
 
-  const worker = new Worker(new URL("./sim/simWorker.ts", import.meta.url), { type: "module" });
-  let prev: SnapshotView | undefined;
-  let curr: SnapshotView | undefined;
-  let snapshotAt = performance.now();
+  let snapshot: RenderSnapshot | undefined;
+  let hud: HudPayload | undefined;
   let mapWidth = 96;
   let mapHeight = 96;
+  const worldView = (): InputWorldView => buildWorldView(registry, snapshot, hud, mapWidth, mapHeight);
+
+  const pick = new RendererPickAdapter(canvas, renderer, () => snapshot);
+  const camera = new RendererCameraAdapter(renderer);
+  const input = new InputController({
+    registry,
+    playerId: 0,
+    getWorld: worldView,
+    pick,
+    camera,
+  });
+  input.bindDom(window);
+
+  const gameHud = new GameHUD({
+    registry,
+    controller: input,
+    getWorld: worldView,
+  });
+  gameHud.mount(hudHost);
+
+  const worker = new Worker(new URL("./sim/simWorker.ts", import.meta.url), { type: "module" });
+  let prev: RenderSnapshot | undefined;
+  let curr: RenderSnapshot | undefined;
+  let snapshotAt = performance.now();
   let resolveFirstSnapshot: (() => void) | undefined;
   let rejectFirstSnapshot: ((error: Error) => void) | undefined;
   const firstSnapshot = new Promise<void>((resolve, reject) => {
@@ -548,18 +472,15 @@ async function boot(): Promise<void> {
     rejectFirstSnapshot?.(new Error("Timed out waiting for first sim snapshot"));
   }, 15_000);
 
-  const input = new StubInputController(canvas, renderer, hud, (commands) => {
-    worker.postMessage({ type: "commands", commands });
-  });
-
   worker.onmessage = (event: MessageEvent<Record<string, unknown>>) => {
     const message = event.data;
     if (message["type"] === "ready") {
       mapWidth = typeof message["mapWidth"] === "number" ? message["mapWidth"] : mapWidth;
       mapHeight = typeof message["mapHeight"] === "number" ? message["mapHeight"] : mapHeight;
-      renderer.setMapSize(mapWidth, mapHeight);
-      renderer.camera.x = 16;
-      renderer.camera.y = 16;
+      const homeX = typeof message["homeTileX"] === "number" ? message["homeTileX"] : 8;
+      const homeY = typeof message["homeTileY"] === "number" ? message["homeTileY"] : 8;
+      renderer.resize(Math.max(1, canvas.clientWidth), Math.max(1, canvas.clientHeight));
+      renderer.cameraController.jumpToWorld(homeX + 2, homeY + 3);
       return;
     }
     if (message["type"] === "error") {
@@ -568,41 +489,16 @@ async function boot(): Promise<void> {
       throw error;
     }
     if (message["type"] !== "snapshot") return;
-    const header = new Uint32Array(message["header"] as ArrayBuffer);
-    const floats = new Float32Array(message["floats"] as ArrayBuffer);
-    const uints = new Uint32Array(message["uints"] as ArrayBuffer);
+    const buffer = message["snapshot"] as ArrayBuffer;
     const events = new Uint8Array(message["events"] as ArrayBuffer);
     prev = curr;
-    curr = {
-      tick: header[1] ?? 0,
-      entityCount: header[2] ?? 0,
-      buildingCount: header[3] ?? 0,
-      siteCount: header[4] ?? 0,
-      playerCount: header[5] ?? 0,
-      floats,
-      uints,
-    };
+    curr = decodeRenderSnapshot(buffer);
+    snapshot = curr;
+    hud = message["hud"] as HudPayload;
     snapshotAt = performance.now();
     audio.playEventCodes(events);
-    let buildings = 0;
-    for (let i = 0; i < curr.buildingCount; i++) {
-      if ((curr.uints[curr.entityCount * 4 + i * 4] ?? 0) === 1) buildings += 1;
-    }
-    api.buildingCount = buildings;
+    api.buildingCount = curr.buildings.length;
     api.snapshotTick = curr.tick;
-    const playerFloats = curr.entityCount * 4 + curr.buildingCount * 3 + curr.siteCount * 3;
-    hud.setResources(
-      curr.floats[playerFloats + 2] ?? 0,
-      curr.floats[playerFloats + 3] ?? 0,
-      curr.floats[playerFloats + 4] ?? 0,
-      curr.floats[playerFloats + 5] ?? 0,
-      curr.floats[playerFloats + 6] ?? 0,
-      curr.floats[playerFloats + 7] ?? 0,
-      curr.floats[playerFloats + 1] ?? 0,
-      curr.floats[playerFloats] ?? 0,
-    );
-    hud.drawMinimap(curr, mapWidth, mapHeight);
-    if (input.selected.size === 0) input.selectAllFriendly();
     window.clearTimeout(snapshotTimeout);
     resolveFirstSnapshot?.();
   };
@@ -615,10 +511,12 @@ async function boot(): Promise<void> {
   });
 
   await firstSnapshot;
-  input.selectAllFriendly();
 
   let frames = 0;
   let fpsWindow = performance.now();
+  let lastFrame = performance.now();
+  let lastWidth = width;
+  let lastHeight = height;
   const loop = (now: number): void => {
     frames += 1;
     if (now - fpsWindow >= 1000) {
@@ -626,17 +524,45 @@ async function boot(): Promise<void> {
       frames = 0;
       fpsWindow = now;
     }
+    const frameMs = now - lastFrame;
+    lastFrame = now;
+    const nextWidth = Math.max(1, canvas.clientWidth);
+    const nextHeight = Math.max(1, canvas.clientHeight);
+    if (nextWidth !== lastWidth || nextHeight !== lastHeight) {
+      lastWidth = nextWidth;
+      lastHeight = nextHeight;
+      renderer.resize(nextWidth, nextHeight);
+    }
+
     const alpha = Math.min(1, (now - snapshotAt) / SIM_TICK_MS);
-    const interp = curr === undefined ? new Float32Array(0) : interpolate(prev, curr, alpha);
-    if (curr !== undefined) input.setSnapshot(curr, interp);
-    renderer.render(curr, interp, input.selected);
+    if (curr !== undefined) {
+      const interpolated = interpolateSnapshots(prev, curr, alpha);
+      snapshot = interpolated;
+      renderer.applySnapshot(encodeInterpolatedSnapshot(interpolated));
+    }
+    renderer.render(frameMs);
+
+    const commands = input.drainCommands();
+    if (commands.length > 0) {
+      const last = commands[commands.length - 1];
+      api.lastCommandType = last?.type ?? api.lastCommandType;
+      worker.postMessage({ type: "commands", commands } satisfies { type: string; commands: PlayerCommand[] });
+    }
+    for (const intent of input.drainCameraIntents()) {
+      if (intent.type === "jump") camera.jumpToWorld(intent.x, intent.y);
+      else if (intent.type === "pan") camera.panByScreen(intent.dx, intent.dy);
+      else if (intent.type === "zoom") camera.setZoomTiles(intent.tiles);
+      else if (intent.type === "resetNorth") camera.resetNorth();
+    }
+
+    const state = input.getState();
+    api.selectedIds = [...state.selectedUnits];
+    api.attackMoveArmed = state.attackMoveArmed;
+    api.placementBuildingId = state.placement?.buildingId ?? null;
+    api.audioUnlocked = audio.isUnlocked;
+    selectionLabel.textContent = `Selected ${state.selectedUnits.length}`;
     const stats = renderer.getPerfStats();
     api.drawCalls = stats.drawCalls;
-    api.selectedIds = [...input.selected];
-    api.attackMoveArmed = input.attackMoveArmed;
-    api.placementBuildingId = input.placementBuildingId;
-    api.lastCommandType = input.lastCommandType;
-    api.audioUnlocked = audio.isUnlocked;
     overlay.textContent = `FPS ${api.fps}  DC ${api.drawCalls}`;
     requestAnimationFrame(loop);
   };
@@ -644,7 +570,7 @@ async function boot(): Promise<void> {
 
   api.bootReady = true;
   document.documentElement.dataset.bootReady = "true";
-  document.documentElement.dataset.webgl = "true";
+  document.documentElement.dataset.webgl = webgl ? "true" : "false";
 }
 
 void boot().catch((error: unknown) => {

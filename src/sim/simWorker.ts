@@ -1,23 +1,20 @@
 /**
  * 20 Hz deterministic simulation worker.
- * Posts Transferable Float32/Uint32 snapshots for 60 FPS main-thread interpolation.
- * Simulation state stays Fixed 16.16 — snapshot floats are produced only at the
- * transfer boundary. Gameplay numbers are loaded from DataRegistry.
+ * Posts Transferable LMR1 snapshot buffers for 60 FPS main-thread interpolation.
+ * Simulation state stays Fixed 16.16 — floats appear only at the transfer boundary.
+ * Gameplay numbers are loaded from DataRegistry.
  *
- * Wave 1B/1C/1E systems are optional: when those modules are absent this worker
- * runs a data-driven Dawn Era stub so lockstep hashing and the render bridge
- * still function.
+ * Wave 1B combat/pathing and Wave 1E AI are wired here. Wave 1C economy/map
+ * generation is not merged yet, so gather/build/train/age-up stay in a local
+ * DataRegistry-driven stub until that slice lands.
  */
 
 import { DataRegistry, DATA_FILE_NAMES, type DataFileName } from "./data/index";
 import {
-  SCALE,
   fxAdd,
   fxDiv,
   fxDistSq,
   fxFromInt,
-  fxFromJsonNumber,
-  fxMul,
   fxSub,
   fxToInt,
   type Fixed,
@@ -25,7 +22,6 @@ import {
 import type { PlayerCommand } from "./types";
 import {
   EntityFlag,
-  RESOURCE_CHANNEL_COUNT,
   computeSimStateHash64,
   createSimWorld,
   enqueueCommand,
@@ -36,6 +32,17 @@ import {
   spawnResourceSite,
   type SimWorld,
 } from "./worldState";
+import {
+  attachCombatPathing,
+  type CombatPathingSession,
+} from "./pathing/session";
+import { stepPathing } from "./pathing/index";
+import { stepAttackMove } from "./systems/attackMove";
+import { stepCombat } from "./systems/combat";
+import { stepStealthAndFog } from "./systems/stealth";
+import { bindAIRuntime, createEmptyRuntime } from "./ai/runtime";
+import { stepAIOpponent } from "./ai/stepAIOpponent";
+import type { AIRuntime } from "./ai/types";
 
 /** Engine tick rate from BUILD_PLAN: 20 Hz fixed-step simulation. */
 export const SIM_TICK_HZ = 20;
@@ -43,15 +50,31 @@ export const SIM_TICK_HZ = 20;
 /** Milliseconds per simulation tick (`1000 / SIM_TICK_HZ`). */
 export const SIM_TICK_MS = 50;
 
-const SNAPSHOT_MAGIC = 0x4c4d5331;
-const ORDER_IDLE = 0;
-const ORDER_MOVE = 1;
-const ORDER_ATTACK = 2;
-const ORDER_ATTACK_MOVE = 3;
-const ORDER_GATHER = 4;
-const ORDER_BUILD = 5;
+/** LMR1 snapshot magic shared with `src/render/snapshot.ts`. */
+export const SNAPSHOT_MAGIC = 0x4c4d5231;
+export const SNAPSHOT_VERSION = 1;
+
+const HEADER_BYTES = 24;
+const ENTITY_BYTES = 32;
+const BUILDING_BYTES = 32;
+const RESOURCE_BYTES = 20;
+
+const ORDER_GATHER = 6;
+const ORDER_BUILD = 7;
 const KIND_UNIT = 0;
 const RESOURCE_KEYS = ["food", "water", "wood", "stone", "gold", "copper"] as const;
+
+/**
+ * GDD / BUILD_PLAN excerpts required by `loadCombatPathingRules`.
+ * Copied verbatim from the committed docs so the worker can attach 1B
+ * without fetching markdown at runtime.
+ */
+const COMBAT_PATHING_DOCS = {
+  gameDesignDocument:
+    "Advancing an Age requires 2 buildings of the current Age and grants **+10% damage per Age lead** (cap +40%) and **-8% damage taken** (cap -32%).\n" +
+    "- **High-Ground**: Uphill ranged fire takes **-20% damage**; uphill units gain **+1.0 range** & unobstructed downhill vision.",
+  buildPlan: "The entire RTS simulation runs in a dedicated **Web Worker** (`simWorker.ts`) at a fixed **20 Hz** (`50 ms` per tick).",
+} as const;
 
 export const AudioEventCode = {
   ClubThud: 1,
@@ -61,29 +84,43 @@ export const AudioEventCode = {
   AlertPing: 5,
 } as const;
 
+export interface HudPayload {
+  tick: number;
+  age: number;
+  pop: number;
+  popCap: number;
+  stocks: Record<string, number>;
+  incomePerMin: Record<string, number>;
+  playerCount: number;
+}
+
 export interface SnapshotPacket {
   tick: number;
   hashLo: number;
   hashHi: number;
-  header: Uint32Array;
-  floats: Float32Array;
-  uints: Uint32Array;
+  snapshot: ArrayBuffer;
   events: Uint8Array;
+  hud: HudPayload;
 }
 
 export interface DawnRuntime {
   world: SimWorld;
   registry: DataRegistry;
+  session: CombatPathingSession;
+  ai: AIRuntime;
   mapWidth: number;
   mapHeight: number;
   unitIds: string[];
   buildingIds: string[];
+  homeTileX: number;
+  homeTileY: number;
   trainRemain: Int32Array;
   trainUnitType: Int32Array;
   ageUpRemain: Int32Array;
   gatherCarryFx: Int32Array;
-  aggroFx: Fixed;
   pendingEvents: number[];
+  lastHp: Int32Array;
+  lastAge: Int32Array;
 }
 
 export interface HeadlessMatchResult {
@@ -105,17 +142,6 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value as Record<string, unknown>;
 }
 
-/**
- * Wave 0 `DeterministicRng.nextInt` livelocks when `maxExclusive` divides 2^32
- * because `(0x100000000 - 0) >>> 0 === 0`. Use a local bounded draw instead.
- */
-function nextBounded(rng: { nextU32: () => number }, maxExclusive: number): number {
-  if (!Number.isInteger(maxExclusive) || maxExclusive <= 0) {
-    throw new RangeError(`nextBounded expects a positive integer bound, got ${maxExclusive}`);
-  }
-  return rng.nextU32() % maxExclusive;
-}
-
 function readStartingCivilianCount(registry: DataRegistry): number {
   const lobby = asRecord(registry.modes.lobby_settings);
   const starting = lobby?.["starting_units"];
@@ -131,15 +157,6 @@ function readStartingCivilianCount(registry: DataRegistry): number {
     throw new Error(`Could not parse civilian count from '${standard}'`);
   }
   return Number.parseInt(match[1], 10);
-}
-
-function readAggroFx(registry: DataRegistry): Fixed {
-  const aggro = asRecord(registry.controls["attack_move"]);
-  const tiles = aggro?.["aggro_radius_tiles"];
-  if (typeof tiles !== "number") {
-    throw new Error("controls.attack_move.aggro_radius_tiles is missing");
-  }
-  return fxFromJsonNumber(tiles);
 }
 
 function dawnAgeCap(registry: DataRegistry): number {
@@ -180,11 +197,26 @@ function buildingTypeIndex(registry: DataRegistry, id: string): number {
   return index;
 }
 
-function costAmount(cost: { food: number; water: number; wood: number; stone: number; gold: number; copper: number }, key: (typeof RESOURCE_KEYS)[number]): number {
+function parseFootprint(footprint: string): { w: number; h: number } {
+  const match = /^(\d+)x(\d+)$/.exec(footprint);
+  if (match === null || match[1] === undefined || match[2] === undefined) {
+    throw new Error(`Invalid building footprint: ${footprint}`);
+  }
+  return { w: Number(match[1]), h: Number(match[2]) };
+}
+
+function costAmount(
+  cost: { food: number; water: number; wood: number; stone: number; gold: number; copper: number },
+  key: (typeof RESOURCE_KEYS)[number],
+): number {
   return cost[key];
 }
 
-function canAfford(world: SimWorld, playerId: number, cost: { food: number; water: number; wood: number; stone: number; gold: number; copper: number }): boolean {
+function canAfford(
+  world: SimWorld,
+  playerId: number,
+  cost: { food: number; water: number; wood: number; stone: number; gold: number; copper: number },
+): boolean {
   for (let i = 0; i < RESOURCE_KEYS.length; i++) {
     const key = RESOURCE_KEYS[i];
     if (key === undefined) continue;
@@ -193,7 +225,11 @@ function canAfford(world: SimWorld, playerId: number, cost: { food: number; wate
   return true;
 }
 
-function deductCost(world: SimWorld, playerId: number, cost: { food: number; water: number; wood: number; stone: number; gold: number; copper: number }): void {
+function deductCost(
+  world: SimWorld,
+  playerId: number,
+  cost: { food: number; water: number; wood: number; stone: number; gold: number; copper: number },
+): void {
   for (let i = 0; i < RESOURCE_KEYS.length; i++) {
     const key = RESOURCE_KEYS[i];
     if (key === undefined) continue;
@@ -202,7 +238,7 @@ function deductCost(world: SimWorld, playerId: number, cost: { food: number; wat
 }
 
 function secondsToTicks(seconds: number): number {
-  return seconds * SIM_TICK_HZ;
+  return Math.round(seconds * SIM_TICK_HZ);
 }
 
 function applyStartingStocks(world: SimWorld, registry: DataRegistry): void {
@@ -222,6 +258,63 @@ function applyStartingStocks(world: SimWorld, registry: DataRegistry): void {
   }
 }
 
+function registerUnit(runtime: DawnRuntime, slot: number, contentId: string): void {
+  if (slot < 0) return;
+  runtime.session.entityContentId[slot] = contentId;
+  const stats = runtime.session.statsForSlot(slot);
+  if (stats?.ramCharge === true) runtime.session.firstHitReady[slot] = 1;
+}
+
+function registerBuilding(runtime: DawnRuntime, slot: number, contentId: string): void {
+  if (slot < 0) return;
+  runtime.session.buildingContentId[slot] = contentId;
+  const def = runtime.registry.buildingsById.get(contentId);
+  const footprint = parseFootprint(def?.footprint ?? "1x1");
+  const tileX = runtime.world.buildings.tileX[slot] ?? 0;
+  const tileY = runtime.world.buildings.tileY[slot] ?? 0;
+  if (contentId === "wall_gate") {
+    runtime.session.grid.addGate(slot, runtime.world.buildings.owner[slot] ?? 0, tileX, tileY, def?.footprint ?? "3x1");
+  } else {
+    runtime.session.grid.blockRect(tileX, tileY, footprint.w, footprint.h);
+  }
+}
+
+function spawnOwnedUnit(runtime: DawnRuntime, owner: number, contentId: string, x: Fixed, y: Fixed): number {
+  const unit = runtime.registry.unitsById.get(contentId);
+  if (unit === undefined) throw new Error(`missing unit ${contentId}`);
+  const slot = spawnEntity(runtime.world, {
+    owner,
+    typeIndex: unitTypeIndex(runtime.registry, contentId),
+    kind: KIND_UNIT,
+    x,
+    y,
+    facing: 0,
+    hp: unit.hp,
+  });
+  registerUnit(runtime, slot, contentId);
+  return slot;
+}
+
+function spawnOwnedBuilding(
+  runtime: DawnRuntime,
+  owner: number,
+  contentId: string,
+  tileX: number,
+  tileY: number,
+): number {
+  const def = runtime.registry.buildingsById.get(contentId);
+  if (def === undefined) throw new Error(`missing building ${contentId}`);
+  const slot = spawnBuilding(runtime.world, {
+    owner,
+    typeIndex: buildingTypeIndex(runtime.registry, contentId),
+    tileX,
+    tileY,
+    hp: def.hp,
+  });
+  registerBuilding(runtime, slot, contentId);
+  return slot;
+}
+
 function spawnPlayerStart(runtime: DawnRuntime, playerId: number, civilians: number): void {
   const { world, registry, mapWidth, mapHeight } = runtime;
   const home = registry.buildingsById.get("home_base");
@@ -232,26 +325,20 @@ function spawnPlayerStart(runtime: DawnRuntime, playerId: number, civilians: num
   const inset = Math.max(4, Math.floor(mapWidth / 12));
   const tileX = playerId === 0 ? inset : mapWidth - inset - 4;
   const tileY = playerId === 0 ? inset : mapHeight - inset - 4;
-  spawnBuilding(world, {
-    owner: playerId,
-    typeIndex: buildingTypeIndex(registry, "home_base"),
-    tileX,
-    tileY,
-    hp: home.hp,
-  });
+  const homeSlot = spawnOwnedBuilding(runtime, playerId, "home_base", tileX, tileY);
+  if (homeSlot >= 0) {
+    runtime.ai.completedBuildings[homeSlot] = 1;
+    world.buildings.buildProgress[homeSlot] = secondsToTicks(home.build_time_s);
+  }
+  if (playerId === 0) {
+    runtime.homeTileX = tileX;
+    runtime.homeTileY = tileY;
+  }
   world.players.pop[playerId] = 0;
   for (let i = 0; i < civilians; i++) {
     const ox = (i % 3) - 1;
     const oy = (i / 3) | 0;
-    spawnEntity(world, {
-      owner: playerId,
-      typeIndex: unitTypeIndex(registry, "civilian"),
-      kind: KIND_UNIT,
-      x: fxFromInt(tileX + 2 + ox),
-      y: fxFromInt(tileY + 5 + oy),
-      facing: 0,
-      hp: civilian.hp,
-    });
+    spawnOwnedUnit(runtime, playerId, "civilian", fxFromInt(tileX + 2 + ox), fxFromInt(tileY + 5 + oy));
     world.players.pop[playerId] = (world.players.pop[playerId] ?? 0) + civilian.pop;
   }
 
@@ -284,32 +371,41 @@ export function createDawnRuntime(registry: DataRegistry, seed: number, playerCo
   const world = createSimWorld({ seed, playerCount, registry });
   applyStartingStocks(world, registry);
   const map = pickTwoPlayerMapSize(registry);
+  const session = attachCombatPathing(world, registry, {
+    width: map.width,
+    height: map.height,
+    docs: COMBAT_PATHING_DOCS,
+  });
+  const ai = createEmptyRuntime(registry, playerCount, map.width, map.height);
+  bindAIRuntime(world, ai);
   const runtime: DawnRuntime = {
     world,
     registry,
+    session,
+    ai,
     mapWidth: map.width,
     mapHeight: map.height,
     unitIds: registry.units.map((unit) => unit.id),
     buildingIds: registry.buildings.map((building) => building.id),
+    homeTileX: 8,
+    homeTileY: 8,
     trainRemain: new Int32Array(world.buildings.capacity),
     trainUnitType: new Int32Array(world.buildings.capacity),
     ageUpRemain: new Int32Array(world.players.capacity),
     gatherCarryFx: new Int32Array(world.entities.capacity),
-    aggroFx: readAggroFx(registry),
     pendingEvents: [],
+    lastHp: new Int32Array(world.entities.capacity),
+    lastAge: new Int32Array(world.players.capacity),
   };
   const civilians = readStartingCivilianCount(registry);
   for (let p = 0; p < playerCount; p++) spawnPlayerStart(runtime, p, civilians);
-  return runtime;
-}
-
-function findHomeBaseSlot(runtime: DawnRuntime, playerId: number): number {
-  const homeIndex = buildingTypeIndex(runtime.registry, "home_base");
-  const b = runtime.world.buildings;
-  for (let i = 0; i < b.count; i++) {
-    if (b.alive[i] === 1 && b.owner[i] === playerId && b.typeIndex[i] === homeIndex) return i;
+  for (let i = 0; i < world.entities.count; i++) {
+    runtime.lastHp[i] = world.entities.hp[i] ?? 0;
   }
-  return -1;
+  for (let p = 0; p < world.players.count; p++) {
+    runtime.lastAge[p] = world.players.age[p] ?? 1;
+  }
+  return runtime;
 }
 
 function countAgeBuildings(runtime: DawnRuntime, playerId: number, age: number): number {
@@ -324,199 +420,35 @@ function countAgeBuildings(runtime: DawnRuntime, playerId: number, age: number):
 }
 
 function issueAiCommands(runtime: DawnRuntime, firstAiPlayer: number): void {
-  const { world, registry } = runtime;
-  const ageCap = dawnAgeCap(registry);
+  const { world } = runtime;
   for (let playerId = firstAiPlayer; playerId < world.players.count; playerId++) {
-    if ((world.players.defeated[playerId] ?? 0) !== 0) continue;
-    const roll = nextBounded(world.rng, 8);
-    const civilians: number[] = [];
-    const military: number[] = [];
-    const civilianType = unitTypeIndex(registry, "civilian");
-    for (let i = 0; i < world.entities.count; i++) {
-      if (world.entities.alive[i] !== 1 || world.entities.owner[i] !== playerId) continue;
-      if (world.entities.typeIndex[i] === civilianType) civilians.push(i);
-      else military.push(i);
-    }
-
-    if (roll === 0 && civilians.length > 0 && world.resourceSites.count > 0) {
-      const siteId = nextBounded(world.rng, world.resourceSites.count);
-      if ((world.resourceSites.alive[siteId] ?? 0) === 1) {
-        enqueueCommand(world, {
-          type: "gather",
-          tick: world.tick,
-          playerId,
-          entityIds: civilians.slice(0, 3),
-          siteId,
-        });
-      }
-    } else if (roll === 1 && civilians.length > 0) {
-      const dwelling = registry.buildingsById.get("dwelling");
-      if (dwelling !== undefined && canAfford(world, playerId, dwelling.cost)) {
-        const home = findHomeBaseSlot(runtime, playerId);
-        const hx = home >= 0 ? (world.buildings.tileX[home] ?? 0) : 8;
-        const hy = home >= 0 ? (world.buildings.tileY[home] ?? 0) : 8;
-        enqueueCommand(world, {
-          type: "build",
-          tick: world.tick,
-          playerId,
-          entityIds: civilians.slice(0, 2),
-          buildingId: "dwelling",
-          x: fxFromInt(hx + 6),
-          y: fxFromInt(hy + 6 + (world.tick % 5)),
-        });
-      }
-    } else if (roll === 2) {
-      const campSlot = findBuildingSlot(runtime, playerId, "war_camp");
-      const clubman = registry.unitsById.get("clubman");
-      if (campSlot >= 0 && clubman !== undefined && canAfford(world, playerId, clubman.cost)) {
-        enqueueCommand(world, {
-          type: "train",
-          tick: world.tick,
-          playerId,
-          buildingSlot: campSlot,
-          unitId: "clubman",
-        });
-      } else if (civilians.length > 0) {
-        const camp = registry.buildingsById.get("war_camp");
-        if (camp !== undefined && canAfford(world, playerId, camp.cost)) {
-          const home = findHomeBaseSlot(runtime, playerId);
-          enqueueCommand(world, {
-            type: "build",
-            tick: world.tick,
-            playerId,
-            entityIds: civilians.slice(0, 2),
-            buildingId: "war_camp",
-            x: fxFromInt((world.buildings.tileX[home] ?? 10) - 5),
-            y: fxFromInt((world.buildings.tileY[home] ?? 10) + 6),
-          });
-        }
-      }
-    } else if (roll === 3 && military.length > 0) {
-      const enemy = playerId === 0 ? 1 : 0;
-      const home = findHomeBaseSlot(runtime, enemy);
-      enqueueCommand(world, {
-        type: "attackMove",
-        tick: world.tick,
-        playerId,
-        entityIds: military,
-        x: fxFromInt(world.buildings.tileX[home] ?? runtime.mapWidth >> 1),
-        y: fxFromInt(world.buildings.tileY[home] ?? runtime.mapHeight >> 1),
-      });
-    } else if (roll === 4) {
-      const age = world.players.age[playerId] ?? 1;
-      if (age < ageCap && (runtime.ageUpRemain[playerId] ?? 0) === 0) {
-        const next = registry.agesById.get(age + 1);
-        const home = findHomeBaseSlot(runtime, playerId);
-        if (next !== undefined && home >= 0 && countAgeBuildings(runtime, playerId, age) >= next.req_buildings && canAfford(world, playerId, next.cost)) {
-          enqueueCommand(world, {
-            type: "ageUp",
-            tick: world.tick,
-            playerId,
-            buildingSlot: home,
-          });
-        }
-      }
-    } else if (roll === 5) {
-      const grounds = findBuildingSlot(runtime, playerId, "sling_grounds");
-      const slinger = registry.unitsById.get("rock_slinger");
-      if (grounds >= 0 && slinger !== undefined && canAfford(world, playerId, slinger.cost)) {
-        enqueueCommand(world, {
-          type: "train",
-          tick: world.tick,
-          playerId,
-          buildingSlot: grounds,
-          unitId: "rock_slinger",
-        });
-      } else if (civilians.length > 0) {
-        const def = registry.buildingsById.get("sling_grounds");
-        if (def !== undefined && canAfford(world, playerId, def.cost)) {
-          const home = findHomeBaseSlot(runtime, playerId);
-          enqueueCommand(world, {
-            type: "build",
-            tick: world.tick,
-            playerId,
-            entityIds: civilians.slice(0, 2),
-            buildingId: "sling_grounds",
-            x: fxFromInt((world.buildings.tileX[home] ?? 10) + 6),
-            y: fxFromInt((world.buildings.tileY[home] ?? 10) - 5),
-          });
-        }
-      }
-    } else if (roll === 6) {
-      const pit = findBuildingSlot(runtime, playerId, "cartwright_pit");
-      const ram = registry.unitsById.get("spiked_ram_cart");
-      if (pit >= 0 && ram !== undefined && canAfford(world, playerId, ram.cost)) {
-        enqueueCommand(world, {
-          type: "train",
-          tick: world.tick,
-          playerId,
-          buildingSlot: pit,
-          unitId: "spiked_ram_cart",
-        });
-      } else if (civilians.length > 0) {
-        const def = registry.buildingsById.get("cartwright_pit");
-        if (def !== undefined && canAfford(world, playerId, def.cost)) {
-          const home = findHomeBaseSlot(runtime, playerId);
-          enqueueCommand(world, {
-            type: "build",
-            tick: world.tick,
-            playerId,
-            entityIds: civilians.slice(0, 2),
-            buildingId: "cartwright_pit",
-            x: fxFromInt((world.buildings.tileX[home] ?? 10) - 5),
-            y: fxFromInt((world.buildings.tileY[home] ?? 10) - 5),
-          });
-        }
-      }
-    } else if (civilians.length > 0) {
-      enqueueCommand(world, {
-        type: "move",
-        tick: world.tick,
-        playerId,
-        entityIds: [civilians[nextBounded(world.rng, civilians.length)] ?? civilians[0]!],
-        x: fxFromInt(nextBounded(world.rng, runtime.mapWidth)),
-        y: fxFromInt(nextBounded(world.rng, runtime.mapHeight)),
-      });
-    }
+    const commands = stepAIOpponent(world, playerId, "normal");
+    for (const command of commands) enqueueCommand(world, command);
   }
 }
 
-function findBuildingSlot(runtime: DawnRuntime, playerId: number, buildingId: string): number {
-  const typeIndex = buildingTypeIndex(runtime.registry, buildingId);
-  const b = runtime.world.buildings;
-  for (let i = 0; i < b.count; i++) {
-    if (b.alive[i] === 1 && b.owner[i] === playerId && b.typeIndex[i] === typeIndex) return i;
-  }
-  return -1;
+function isEconomyCommand(command: PlayerCommand): boolean {
+  return (
+    command.type === "gather" ||
+    command.type === "build" ||
+    command.type === "train" ||
+    command.type === "research" ||
+    command.type === "ageUp" ||
+    command.type === "populate" ||
+    command.type === "repair" ||
+    command.type === "rally"
+  );
 }
 
-function applyCommands(runtime: DawnRuntime): void {
+function applyEconomyCommands(runtime: DawnRuntime): void {
   const { world, registry } = runtime;
-  const queued = world.commandQueue.commands;
-  for (const command of queued) {
+  const remaining: PlayerCommand[] = [];
+  for (const command of world.commandQueue.commands) {
+    if (!isEconomyCommand(command)) {
+      remaining.push(command);
+      continue;
+    }
     switch (command.type) {
-      case "move":
-      case "attackMove": {
-        const order = command.type === "move" ? ORDER_MOVE : ORDER_ATTACK_MOVE;
-        for (const id of command.entityIds) {
-          if ((world.entities.alive[id] ?? 0) !== 1) continue;
-          if ((world.entities.owner[id] ?? 0) !== command.playerId) continue;
-          world.entities.orderType[id] = order;
-          world.entities.orderX[id] = command.x;
-          world.entities.orderY[id] = command.y;
-          world.entities.stateFlags[id] = EntityFlag.Alive;
-        }
-        break;
-      }
-      case "attack": {
-        for (const id of command.entityIds) {
-          if ((world.entities.alive[id] ?? 0) !== 1) continue;
-          world.entities.orderType[id] = ORDER_ATTACK;
-          world.entities.orderTarget[id] = command.targetId;
-          world.entities.stateFlags[id] = EntityFlag.Alive;
-        }
-        break;
-      }
       case "gather": {
         for (const id of command.entityIds) {
           if ((world.entities.alive[id] ?? 0) !== 1) continue;
@@ -535,17 +467,16 @@ function applyCommands(runtime: DawnRuntime): void {
         if (def === undefined) break;
         if (!canAfford(world, command.playerId, def.cost)) break;
         deductCost(world, command.playerId, def.cost);
-        const slot = spawnBuilding(world, {
-          owner: command.playerId,
-          typeIndex: buildingTypeIndex(registry, def.id),
-          tileX: fxToInt(command.x),
-          tileY: fxToInt(command.y),
-          hp: def.hp,
-        });
+        const slot = spawnOwnedBuilding(
+          runtime,
+          command.playerId,
+          def.id,
+          fxToInt(command.x),
+          fxToInt(command.y),
+        );
         if (slot >= 0) {
           world.buildings.buildProgress[slot] = 0;
-          world.players.popCap[command.playerId] =
-            (world.players.popCap[command.playerId] ?? 0) + def.pop_provide;
+          runtime.ai.completedBuildings[slot] = 0;
         }
         for (const id of command.entityIds) {
           if ((world.entities.alive[id] ?? 0) !== 1) continue;
@@ -560,6 +491,7 @@ function applyCommands(runtime: DawnRuntime): void {
         if (unit === undefined) break;
         if ((world.buildings.alive[command.buildingSlot] ?? 0) !== 1) break;
         if ((world.buildings.owner[command.buildingSlot] ?? 0) !== command.playerId) break;
+        if ((runtime.ai.completedBuildings[command.buildingSlot] ?? 0) !== 1) break;
         if (!canAfford(world, command.playerId, unit.cost)) break;
         const pop = world.players.pop[command.playerId] ?? 0;
         const cap = world.players.popCap[command.playerId] ?? 0;
@@ -570,31 +502,41 @@ function applyCommands(runtime: DawnRuntime): void {
         world.buildings.queueCount[command.buildingSlot] = 1;
         break;
       }
+      case "research": {
+        const tech = registry.technologiesById.get(command.techId);
+        if (tech === undefined) break;
+        if ((world.buildings.alive[command.buildingSlot] ?? 0) !== 1) break;
+        if (!canAfford(world, command.playerId, tech.cost)) break;
+        deductCost(world, command.playerId, tech.cost);
+        runtime.trainRemain[command.buildingSlot] = secondsToTicks(tech.research_time_s);
+        runtime.trainUnitType[command.buildingSlot] = -1;
+        world.buildings.queueCount[command.buildingSlot] = 1;
+        runtime.ai.researchedTechs[command.playerId]?.add(tech.id);
+        break;
+      }
       case "ageUp": {
         const age = world.players.age[command.playerId] ?? 1;
         const next = registry.agesById.get(age + 1);
         if (next === undefined) break;
+        if (age >= dawnAgeCap(registry)) break;
         if (countAgeBuildings(runtime, command.playerId, age) < next.req_buildings) break;
         if (!canAfford(world, command.playerId, next.cost)) break;
         deductCost(world, command.playerId, next.cost);
         runtime.ageUpRemain[command.playerId] = secondsToTicks(next.research_time_s);
+        runtime.ai.ageUpInProgress[command.playerId] = 1;
         break;
       }
-      case "stop":
-      case "holdPosition": {
-        for (const id of command.entityIds) {
-          if ((world.entities.alive[id] ?? 0) !== 1) continue;
-          world.entities.orderType[id] = ORDER_IDLE;
-          world.entities.stateFlags[id] = EntityFlag.Alive | EntityFlag.Idle;
-        }
+      case "populate": {
+        runtime.ai.populatedCivilians[command.buildingSlot] =
+          (runtime.ai.populatedCivilians[command.buildingSlot] ?? 0) + command.entityIds.length;
         break;
       }
       default:
         break;
     }
   }
-  world.commandQueue.commands = [];
-  world.commandQueue.count = 0;
+  world.commandQueue.commands = remaining;
+  world.commandQueue.count = remaining.length;
 }
 
 function stepToward(world: SimWorld, slot: number, speedFx: Fixed): void {
@@ -617,66 +559,19 @@ function stepToward(world: SimWorld, slot: number, speedFx: Fixed): void {
   world.entities.posY[slot] = ny;
 }
 
-function audioForDamageClass(damageClass: string): number {
-  if (damageClass === "ranged_arrow") return AudioEventCode.SlingSnap;
-  if (damageClass === "siege") return AudioEventCode.RamCrunch;
-  return AudioEventCode.ClubThud;
-}
-
-function applyDamage(runtime: DawnRuntime, attacker: number, target: number, targetIsBuilding: boolean): void {
-  const { world, registry } = runtime;
-  const unit = registry.units[world.entities.typeIndex[attacker] ?? 0];
-  if (unit === undefined) return;
-  if ((world.entities.cooldown[attacker] ?? 0) > 0) return;
-  const armor = targetIsBuilding
-    ? registry.buildings[world.buildings.typeIndex[target] ?? 0]?.armor_class
-    : registry.units[world.entities.typeIndex[target] ?? 0]?.armor_class;
-  if (armor === undefined) return;
-  const multiplier = registry.damageMultiplierFx(unit.damage_class, armor);
-  const attackFx = fxFromInt(unit.attack);
-  const damage = fxToInt(fxMul(attackFx, multiplier));
-  if (targetIsBuilding) {
-    world.buildings.hp[target] = (world.buildings.hp[target] ?? 0) - damage;
-    if ((world.buildings.hp[target] ?? 0) <= 0) {
-      world.buildings.alive[target] = 0;
-      world.buildings.stateFlags[target] = 0;
-    }
-  } else {
-    world.entities.hp[target] = (world.entities.hp[target] ?? 0) - damage;
-    if ((world.entities.hp[target] ?? 0) <= 0) {
-      const owner = world.entities.owner[target] ?? 0;
-      const victim = registry.units[world.entities.typeIndex[target] ?? 0];
-      world.entities.alive[target] = 0;
-      world.entities.stateFlags[target] = 0;
-      if (victim !== undefined) {
-        world.players.pop[owner] = Math.max(0, (world.players.pop[owner] ?? 0) - victim.pop);
-      }
-    }
-  }
-  world.entities.cooldown[attacker] = secondsToTicks(unit.attack_cooldown_s);
-  runtime.pendingEvents.push(audioForDamageClass(unit.damage_class));
-  runtime.pendingEvents.push(AudioEventCode.AlertPing);
-}
-
 function inRange(world: SimWorld, slot: number, tx: Fixed, ty: Fixed, rangeFx: Fixed): boolean {
   const dist = fxDistSq(world.entities.posX[slot] ?? 0, world.entities.posY[slot] ?? 0, tx, ty);
   const rangeSq = BigInt(rangeFx) * BigInt(rangeFx);
   return dist <= rangeSq;
 }
 
-function stepEntities(runtime: DawnRuntime): void {
+function stepEconomyUnits(runtime: DawnRuntime): void {
   const { world, registry } = runtime;
-  const aggroFx = runtime.aggroFx;
-
   for (let i = 0; i < world.entities.count; i++) {
     if (world.entities.alive[i] !== 1) continue;
-    if ((world.entities.cooldown[i] ?? 0) > 0) {
-      world.entities.cooldown[i] = (world.entities.cooldown[i] ?? 0) - 1;
-    }
     const unit = registry.units[world.entities.typeIndex[i] ?? 0];
     if (unit === undefined) continue;
-    const order = world.entities.orderType[i] ?? ORDER_IDLE;
-
+    const order = world.entities.orderType[i] ?? 0;
     if (order === ORDER_GATHER) {
       stepToward(world, i, unit.speedTilesFx);
       const siteId = world.entities.orderTarget[i] ?? -1;
@@ -708,41 +603,7 @@ function stepEntities(runtime: DawnRuntime): void {
       }
       continue;
     }
-
-    if (order === ORDER_ATTACK || order === ORDER_ATTACK_MOVE) {
-      let target = world.entities.orderTarget[i] ?? -1;
-      if (order === ORDER_ATTACK_MOVE) {
-        target = -1;
-        let best = aggroFx;
-        for (let j = 0; j < world.entities.count; j++) {
-          if (world.entities.alive[j] !== 1) continue;
-          if ((world.entities.owner[j] ?? 0) === (world.entities.owner[i] ?? 0)) continue;
-          if (inRange(world, i, world.entities.posX[j] ?? 0, world.entities.posY[j] ?? 0, best)) {
-            target = j;
-            best = unit.rangeTilesFx;
-          }
-        }
-        if (target < 0) {
-          stepToward(world, i, unit.speedTilesFx);
-          continue;
-        }
-        world.entities.orderTarget[i] = target;
-        world.entities.orderX[i] = world.entities.posX[target] ?? 0;
-        world.entities.orderY[i] = world.entities.posY[target] ?? 0;
-      }
-      if (target >= 0 && (world.entities.alive[target] ?? 0) === 1) {
-        world.entities.orderX[i] = world.entities.posX[target] ?? 0;
-        world.entities.orderY[i] = world.entities.posY[target] ?? 0;
-        if (inRange(world, i, world.entities.orderX[i] ?? 0, world.entities.orderY[i] ?? 0, unit.rangeTilesFx)) {
-          applyDamage(runtime, i, target, false);
-        } else {
-          stepToward(world, i, unit.speedTilesFx);
-        }
-      }
-      continue;
-    }
-
-    if (order === ORDER_MOVE || order === ORDER_BUILD) {
+    if (order === ORDER_BUILD) {
       stepToward(world, i, unit.speedTilesFx);
     }
   }
@@ -757,25 +618,32 @@ function stepBuildings(runtime: DawnRuntime): void {
     const total = secondsToTicks(def.build_time_s);
     if ((world.buildings.buildProgress[i] ?? 0) < total) {
       world.buildings.buildProgress[i] = (world.buildings.buildProgress[i] ?? 0) + 1;
+      if ((world.buildings.buildProgress[i] ?? 0) >= total) {
+        runtime.ai.completedBuildings[i] = 1;
+        const owner = world.buildings.owner[i] ?? 0;
+        world.players.popCap[owner] = (world.players.popCap[owner] ?? 0) + def.pop_provide;
+      }
     }
     const remain = runtime.trainRemain[i] ?? 0;
     if (remain > 0) {
       runtime.trainRemain[i] = remain - 1;
       if (remain - 1 === 0) {
         const typeIndex = runtime.trainUnitType[i] ?? 0;
-        const unit = registry.units[typeIndex];
-        if (unit !== undefined) {
-          spawnEntity(world, {
-            owner: world.buildings.owner[i] ?? 0,
-            typeIndex,
-            kind: KIND_UNIT,
-            x: fxFromInt((world.buildings.tileX[i] ?? 0) + 1),
-            y: fxFromInt((world.buildings.tileY[i] ?? 0) + 3),
-            facing: 0,
-            hp: unit.hp,
-          });
-          const owner = world.buildings.owner[i] ?? 0;
-          world.players.pop[owner] = (world.players.pop[owner] ?? 0) + unit.pop;
+        if (typeIndex >= 0) {
+          const unit = registry.units[typeIndex];
+          if (unit !== undefined) {
+            const slot = spawnOwnedUnit(
+              runtime,
+              world.buildings.owner[i] ?? 0,
+              unit.id,
+              fxFromInt((world.buildings.tileX[i] ?? 0) + 1),
+              fxFromInt((world.buildings.tileY[i] ?? 0) + 3),
+            );
+            if (slot >= 0) {
+              const owner = world.buildings.owner[i] ?? 0;
+              world.players.pop[owner] = (world.players.pop[owner] ?? 0) + unit.pop;
+            }
+          }
         }
         world.buildings.queueCount[i] = 0;
       }
@@ -791,6 +659,7 @@ function stepAgeUp(runtime: DawnRuntime): void {
     runtime.ageUpRemain[p] = remain - 1;
     if (remain - 1 === 0) {
       world.players.age[p] = (world.players.age[p] ?? 1) + 1;
+      runtime.ai.ageUpInProgress[p] = 0;
       runtime.pendingEvents.push(AudioEventCode.AgeUpChime);
     }
   }
@@ -811,89 +680,195 @@ function checkConquest(runtime: DawnRuntime): void {
   }
 }
 
+function audioForDamageClass(damageClass: string): number {
+  if (damageClass === "ranged_arrow") return AudioEventCode.SlingSnap;
+  if (damageClass === "siege") return AudioEventCode.RamCrunch;
+  return AudioEventCode.ClubThud;
+}
+
+function collectCombatAudio(runtime: DawnRuntime): void {
+  const { world, registry } = runtime;
+  let damaged = false;
+  for (let i = 0; i < world.entities.count; i++) {
+    const hp = world.entities.alive[i] === 1 ? (world.entities.hp[i] ?? 0) : 0;
+    const prev = runtime.lastHp[i] ?? 0;
+    if (hp < prev) {
+      damaged = true;
+      const unit = registry.units[world.entities.typeIndex[i] ?? 0];
+      runtime.pendingEvents.push(audioForDamageClass(unit?.damage_class ?? "melee_blunt"));
+    }
+    runtime.lastHp[i] = hp;
+  }
+  if (damaged) runtime.pendingEvents.push(AudioEventCode.AlertPing);
+}
+
+function syncAiFog(runtime: DawnRuntime): void {
+  for (let p = 0; p < runtime.world.players.count; p++) {
+    const src = runtime.session.fog[p];
+    const dst = runtime.ai.fogByPlayer[p];
+    if (src === undefined || dst === undefined) continue;
+    dst.cells.set(src);
+  }
+}
+
 export function stepDawnRuntime(runtime: DawnRuntime, aiMode: "none" | "opponent" | "all"): void {
   runtime.pendingEvents = [];
   if (aiMode === "all") issueAiCommands(runtime, 0);
   else if (aiMode === "opponent") issueAiCommands(runtime, 1);
-  applyCommands(runtime);
-  stepEntities(runtime);
+  applyEconomyCommands(runtime);
+  stepAttackMove(runtime.world);
+  stepPathing(runtime.world);
+  stepCombat(runtime.world);
+  stepStealthAndFog(runtime.world);
+  syncAiFog(runtime);
+  stepEconomyUnits(runtime);
   stepBuildings(runtime);
   stepAgeUp(runtime);
   checkConquest(runtime);
+  collectCombatAudio(runtime);
   runtime.world.tick += 1;
 }
 
-function fxToFloat(value: number): number {
-  return (value | 0) / SCALE;
+function hudPayload(runtime: DawnRuntime): HudPayload {
+  const { world } = runtime;
+  const stocks: Record<string, number> = {};
+  const incomePerMin: Record<string, number> = {};
+  for (let r = 0; r < RESOURCE_KEYS.length; r++) {
+    const key = RESOURCE_KEYS[r];
+    if (key === undefined) continue;
+    stocks[key] = getPlayerStock(world, 0, r);
+    incomePerMin[key] = 0;
+  }
+  return {
+    tick: world.tick,
+    age: world.players.age[0] ?? 1,
+    pop: world.players.pop[0] ?? 0,
+    popCap: world.players.popCap[0] ?? 0,
+    stocks,
+    incomePerMin,
+    playerCount: world.players.count,
+  };
+}
+
+export function encodeLmr1Snapshot(world: SimWorld): ArrayBuffer {
+  const entities: number[] = [];
+  const buildings: number[] = [];
+  const resources: number[] = [];
+  for (let i = 0; i < world.entities.count; i++) {
+    if (world.entities.alive[i] === 1) entities.push(i);
+  }
+  for (let i = 0; i < world.buildings.count; i++) {
+    if (world.buildings.alive[i] === 1) buildings.push(i);
+  }
+  for (let i = 0; i < world.resourceSites.count; i++) {
+    if (world.resourceSites.alive[i] === 1) resources.push(i);
+  }
+  const playerCount = world.players.count;
+  const bytes =
+    HEADER_BYTES +
+    entities.length * ENTITY_BYTES +
+    buildings.length * BUILDING_BYTES +
+    resources.length * RESOURCE_BYTES +
+    playerCount;
+  const buffer = new ArrayBuffer(bytes);
+  const view = new DataView(buffer);
+  let o = 0;
+  view.setUint32(o, SNAPSHOT_MAGIC, true);
+  o += 4;
+  view.setUint32(o, SNAPSHOT_VERSION, true);
+  o += 4;
+  view.setUint32(o, world.tick, true);
+  o += 4;
+  view.setUint32(o, entities.length, true);
+  o += 4;
+  view.setUint32(o, buildings.length, true);
+  o += 4;
+  view.setUint32(o, resources.length, true);
+  o += 4;
+
+  for (const i of entities) {
+    view.setUint16(o, i, true);
+    o += 2;
+    view.setUint8(o, world.entities.owner[i] ?? 0);
+    o += 1;
+    view.setUint8(o, 0);
+    o += 1;
+    view.setUint16(o, world.entities.typeIndex[i] ?? 0, true);
+    o += 2;
+    view.setUint16(o, (world.entities.stateFlags[i] ?? 0) & 0xffff, true);
+    o += 2;
+    view.setInt32(o, world.entities.posX[i] ?? 0, true);
+    o += 4;
+    view.setInt32(o, world.entities.posY[i] ?? 0, true);
+    o += 4;
+    view.setInt32(o, world.entities.facing[i] ?? 0, true);
+    o += 4;
+    view.setInt32(o, world.entities.hp[i] ?? 0, true);
+    o += 4;
+    view.setInt32(o, world.entities.hpMax[i] ?? 0, true);
+    o += 4;
+    view.setInt32(o, 0, true);
+    o += 4;
+  }
+  for (const i of buildings) {
+    view.setUint16(o, i, true);
+    o += 2;
+    view.setUint8(o, world.buildings.owner[i] ?? 0);
+    o += 1;
+    view.setUint8(o, 0);
+    o += 1;
+    view.setUint16(o, world.buildings.typeIndex[i] ?? 0, true);
+    o += 2;
+    view.setUint16(o, (world.buildings.stateFlags[i] ?? 0) & 0xffff, true);
+    o += 2;
+    view.setInt32(o, world.buildings.tileX[i] ?? 0, true);
+    o += 4;
+    view.setInt32(o, world.buildings.tileY[i] ?? 0, true);
+    o += 4;
+    view.setInt32(o, world.buildings.hp[i] ?? 0, true);
+    o += 4;
+    view.setInt32(o, world.buildings.hpMax[i] ?? 0, true);
+    o += 4;
+    view.setInt32(o, world.buildings.buildProgress[i] ?? 0, true);
+    o += 4;
+    view.setInt32(o, 0, true);
+    o += 4;
+  }
+  for (const i of resources) {
+    view.setUint16(o, i, true);
+    o += 2;
+    view.setUint8(o, world.resourceSites.resourceIndex[i] ?? 0);
+    o += 1;
+    view.setUint8(o, 0);
+    o += 1;
+    view.setInt32(o, world.resourceSites.tileX[i] ?? 0, true);
+    o += 4;
+    view.setInt32(o, world.resourceSites.tileY[i] ?? 0, true);
+    o += 4;
+    view.setInt32(o, world.resourceSites.remaining[i] ?? 0, true);
+    o += 4;
+    view.setInt32(o, 0, true);
+    o += 4;
+  }
+  for (let p = 0; p < playerCount; p++) {
+    view.setUint8(o, world.players.civIndex[p] ?? 0);
+    o += 1;
+  }
+  return buffer;
 }
 
 export function serializeSnapshot(runtime: DawnRuntime): SnapshotPacket {
-  const { world } = runtime;
-  const hash = computeSimStateHash64(world);
+  const hash = computeSimStateHash64(runtime.world);
   const hashLo = Number(hash & 0xffffffffn);
   const hashHi = Number((hash >> 32n) & 0xffffffffn);
-  const eCount = world.entities.count;
-  const bCount = world.buildings.count;
-  const sCount = world.resourceSites.count;
-  const pCount = world.players.count;
-
-  const header = new Uint32Array(8);
-  header[0] = SNAPSHOT_MAGIC;
-  header[1] = world.tick;
-  header[2] = eCount;
-  header[3] = bCount;
-  header[4] = sCount;
-  header[5] = pCount;
-  header[6] = hashLo >>> 0;
-  header[7] = hashHi >>> 0;
-
-  const floats = new Float32Array(eCount * 4 + bCount * 3 + sCount * 3 + pCount * (2 + RESOURCE_CHANNEL_COUNT));
-  let f = 0;
-  for (let i = 0; i < eCount; i++) {
-    floats[f++] = fxToFloat(world.entities.posX[i] ?? 0);
-    floats[f++] = fxToFloat(world.entities.posY[i] ?? 0);
-    floats[f++] = fxToFloat(world.entities.facing[i] ?? 0);
-    floats[f++] = world.entities.hp[i] ?? 0;
-  }
-  for (let i = 0; i < bCount; i++) {
-    floats[f++] = world.buildings.tileX[i] ?? 0;
-    floats[f++] = world.buildings.tileY[i] ?? 0;
-    floats[f++] = world.buildings.hp[i] ?? 0;
-  }
-  for (let i = 0; i < sCount; i++) {
-    floats[f++] = world.resourceSites.tileX[i] ?? 0;
-    floats[f++] = world.resourceSites.tileY[i] ?? 0;
-    floats[f++] = world.resourceSites.remaining[i] ?? 0;
-  }
-  for (let p = 0; p < pCount; p++) {
-    floats[f++] = world.players.age[p] ?? 0;
-    floats[f++] = world.players.pop[p] ?? 0;
-    for (let r = 0; r < RESOURCE_CHANNEL_COUNT; r++) {
-      floats[f++] = getPlayerStock(world, p, r);
-    }
-  }
-
-  const uints = new Uint32Array(eCount * 4 + bCount * 4 + sCount * 2);
-  let u = 0;
-  for (let i = 0; i < eCount; i++) {
-    uints[u++] = world.entities.alive[i] ?? 0;
-    uints[u++] = world.entities.owner[i] ?? 0;
-    uints[u++] = world.entities.typeIndex[i] ?? 0;
-    uints[u++] = world.entities.stateFlags[i] ?? 0;
-  }
-  for (let i = 0; i < bCount; i++) {
-    uints[u++] = world.buildings.alive[i] ?? 0;
-    uints[u++] = world.buildings.owner[i] ?? 0;
-    uints[u++] = world.buildings.typeIndex[i] ?? 0;
-    uints[u++] = world.buildings.stateFlags[i] ?? 0;
-  }
-  for (let i = 0; i < sCount; i++) {
-    uints[u++] = world.resourceSites.alive[i] ?? 0;
-    uints[u++] = world.resourceSites.resourceIndex[i] ?? 0;
-  }
-
-  const events = Uint8Array.from(runtime.pendingEvents);
-  return { tick: world.tick, hashLo, hashHi, header, floats, uints, events };
+  return {
+    tick: runtime.world.tick,
+    hashLo,
+    hashHi,
+    snapshot: encodeLmr1Snapshot(runtime.world),
+    events: Uint8Array.from(runtime.pendingEvents),
+    hud: hudPayload(runtime),
+  };
 }
 
 export function runHeadlessDawnMatch(
@@ -937,18 +912,18 @@ function startWorkerLoop(): void {
     if (runtime === undefined) return;
     stepDawnRuntime(runtime, "opponent");
     const packet = serializeSnapshot(runtime);
+    const events = packet.events.buffer.slice(packet.events.byteOffset, packet.events.byteOffset + packet.events.byteLength);
     scope.postMessage(
       {
         type: "snapshot",
         tick: packet.tick,
         hashLo: packet.hashLo,
         hashHi: packet.hashHi,
-        header: packet.header.buffer,
-        floats: packet.floats.buffer,
-        uints: packet.uints.buffer,
-        events: packet.events.buffer,
+        snapshot: packet.snapshot,
+        events,
+        hud: packet.hud,
       },
-      [packet.header.buffer, packet.floats.buffer, packet.uints.buffer, packet.events.buffer],
+      [packet.snapshot, events],
     );
   };
 
@@ -964,6 +939,8 @@ function startWorkerLoop(): void {
             type: "ready",
             mapWidth: runtime.mapWidth,
             mapHeight: runtime.mapHeight,
+            homeTileX: runtime.homeTileX,
+            homeTileY: runtime.homeTileY,
             unitIds: runtime.unitIds,
             buildingIds: runtime.buildingIds,
             tickHz: SIM_TICK_HZ,

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { assertNoBrowserErrors, attachConsoleGuards, bootGame, canvasBox } from "./helpers";
+import { assertNoBrowserErrors, attachConsoleGuards, bootGame, canvasBox, clickHud, dragSelectStartingUnits } from "./helpers";
 
 test("boots, shows the game title, and reports a live WebGL canvas", async ({ page }) => {
   const sink = attachConsoleGuards(page);
@@ -17,13 +17,7 @@ test("boots, shows the game title, and reports a live WebGL canvas", async ({ pa
 test("touch or mouse drag-select updates the selection count", async ({ page }) => {
   const sink = attachConsoleGuards(page);
   await bootGame(page);
-  const box = await canvasBox(page);
-  const start = { x: box.x + box.width * 0.15, y: box.y + box.height * 0.2 };
-  const end = { x: box.x + box.width * 0.7, y: box.y + box.height * 0.7 };
-  await page.mouse.move(start.x, start.y);
-  await page.mouse.down();
-  await page.mouse.move(end.x, end.y, { steps: 8 });
-  await page.mouse.up();
+  await dragSelectStartingUnits(page);
   await expect(page.getByTestId("selection-count")).toContainText("Selected");
   const selected = await page.evaluate(() => window.__LONG_MARCH__?.selectedIds.length ?? 0);
   expect(selected).toBeGreaterThan(0);
@@ -33,7 +27,8 @@ test("touch or mouse drag-select updates the selection count", async ({ page }) 
 test("minimap [A] arms attack-move and a canvas tap issues the order", async ({ page }) => {
   const sink = attachConsoleGuards(page);
   await bootGame(page);
-  await page.getByTestId("btn-attack-move").click();
+  await dragSelectStartingUnits(page);
+  await clickHud(page, "btn_attack_move");
   await expect.poll(async () => page.evaluate(() => window.__LONG_MARCH__?.attackMoveArmed === true)).toBe(true);
   const box = await canvasBox(page);
   await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.45);
@@ -44,11 +39,12 @@ test("minimap [A] arms attack-move and a canvas tap issues the order", async ({ 
 test("tap-to-place building increases the live building count", async ({ page }) => {
   const sink = attachConsoleGuards(page);
   await bootGame(page);
+  await dragSelectStartingUnits(page);
   const before = await page.evaluate(() => window.__LONG_MARCH__?.buildingCount ?? 0);
   expect(before).toBeGreaterThan(0);
-  await page.getByTestId("btn-build-dwelling").click();
+  await clickHud(page, "build-dwelling");
   const box = await canvasBox(page);
-  await page.mouse.click(box.x + box.width * 0.42, box.y + box.height * 0.5);
+  await page.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.58);
   await expect
     .poll(async () => page.evaluate(() => window.__LONG_MARCH__?.buildingCount ?? 0), { timeout: 8_000 })
     .toBeGreaterThan(before);
