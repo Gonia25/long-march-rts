@@ -1,0 +1,180 @@
+{
+  "version": "1.0.0",
+  "primary_platform": "iPad Safari (Touch) + Desktop Browser (Mouse & Keyboard)",
+  "camera": {
+    "pitch_deg": 45,
+    "zoom_min_tiles": 18,
+    "zoom_default_tiles": 36,
+    "zoom_max_tiles": 78,
+    "touch_pan": "Two-finger drag",
+    "touch_zoom": "Two-finger pinch (18 to 78 tiles horizontal view)",
+    "pc_pan": "Edge scroll / WASD / Arrow keys / Middle-mouse drag",
+    "pc_zoom": "Mouse wheel (18 to 78 tiles horizontal view)",
+    "pc_rotate": "Alt + Middle-mouse drag or Q/E rotate (Home resets North)"
+  },
+  "attack_move": {
+    "touch_ui": "Dedicated 'A' button attached to the outer border of the bottom-left Minimap frame (Empire Earth style): select units -> tap 'A' -> tap destination.",
+    "pc_hotkey": "A + Left-Click",
+    "aggro_radius_tiles": 7,
+    "chase_leash_tiles": 6,
+    "corridor_max_deviation_tiles": 8,
+    "behavior": "Units march toward destination, engage enemies within 7.0 tiles, chase fleeing targets at most 6.0 tiles from engagement point (or 8.0 tiles off march corridor), then disengage and resume marching to destination. Never chases indefinitely."
+  },
+  "touch_controls": {
+    "selection_filter_bar": {
+      "toggles": [
+        "All",
+        "Military",
+        "Civilians"
+      ],
+      "default": "All",
+      "rule": "Applies to drag-rectangle, freeform lasso, and double-tap selection."
+    },
+    "single_tap_unit": "Selects unit (or building).",
+    "double_tap_unit": {
+      "max_interval_ms": 300,
+      "default_behavior": "Selects all friendly units of that exact type currently visible on screen.",
+      "military_filter_behavior": "When Military filter is active, double-tapping any military unit selects ALL friendly military units currently visible on screen."
+    },
+    "one_finger_drag_empty_ground": {
+      "modes": [
+        "rectangle",
+        "lasso"
+      ],
+      "behavior": "Draws a selection rectangle by default; curving path or toggling Lasso mode draws a freeform lasso polygon. Selection strictly respects the active All/Military/Civilians filter."
+    },
+    "context_tap_with_selection": {
+      "empty_ground": "Move",
+      "enemy_unit_or_building": "Attack",
+      "resource_site_with_civilians": "Gather",
+      "own_damaged_building_with_civilians": "Repair",
+      "own_home_base_or_silo_with_civilians": "Populate / Drop-off"
+    },
+    "control_groups": {
+      "slots": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "long_press_ms": 450,
+      "long_press_action": "Save current selection to group slot",
+      "tap_action": "Select group",
+      "double_tap_action": "Jump camera to group centroid"
+    },
+    "minimap_border_buttons": [
+      {
+        "id": "btn_attack_move",
+        "label": "A",
+        "action": "Arm Attack-Move order (tap destination next)"
+      },
+      {
+        "id": "btn_idle_civ",
+        "label": "Idle Civ",
+        "action": "Cycle & select next idle Civilian + jump camera"
+      },
+      {
+        "id": "btn_idle_mil",
+        "label": "Idle Mil",
+        "action": "Cycle & select next idle Military unit + jump camera"
+      },
+      {
+        "id": "btn_alert_jump",
+        "label": "Alert",
+        "action": "Jump camera to last combat/alert ping"
+      }
+    ],
+    "minimap_gestures": {
+      "tap": "Jump camera immediately to tapped map coordinate",
+      "one_finger_drag": "Continuously scroll camera across map"
+    },
+    "building_placement": {
+      "drag_to_build_standard_buildings": false,
+      "drag_to_build_walls": true,
+      "standard_flow": "Select Civilians -> tap Building in bottom-right command panel -> tap map location to place (snapped green/red ghost preview + optional Rotate 90-deg button).",
+      "multi_build_flow": "Civilians' command panel includes a Multi-build toggle. Tap Multi-build -> tap a building type (e.g. War Camp) -> tap as many map spots as wanted; stays in placement mode until player taps another building, taps Checkmark (confirm & start building all queued foundations in order), or taps X (cancel).",
+      "wall_flow": "Select Civilians -> tap Stone Wall -> tap-and-DRAG across the map to lay a whole wall line; releasing places all snapped wall segments as foundations along the dragged path with live Stone cost preview.",
+      "auto_continue_building": {
+        "enabled": true,
+        "search_radius_tiles": 8,
+        "rule": "Any Civilian that finishes a building foundation or wall segment automatically moves to the nearest unfinished friendly foundation or wall segment within 8.0 tiles and keeps building, even if it was not given a Multi-build order (e.g. a second Civilian assigned to the opposite end of a wall walks segment-to-segment)."
+      }
+    },
+    "ability_drag_mechanic": false,
+    "minimal_hud_policy": "Zero ability-drag buttons, zero redundant action bars. Assassin uses normal Attack/Attack-Move.",
+    "idle_management": {
+      "auto_gather_when_idle": false,
+      "multi_select_toggle": true,
+      "idle_civilian_counter": "Small, unobtrusive icon with live idle count near the minimap/screen edge. Normal tap cycles camera & selects idle Civilians one at a time. With Multi-select toggle ON, tapping selects ALL idle Civilians anywhere on the map (even off-screen), showing a visible Cancel/Deselect button.",
+      "idle_military_counter": "Small, unobtrusive icon with live idle military count beside Idle Civilian counter. Normal tap cycles one at a time; with Multi-select toggle ON, selects ALL idle military units anywhere on the map with a visible Cancel/Deselect button."
+    }
+  },
+  "pc_hotkeys": {
+    "attack_move": "A",
+    "stop": "S",
+    "hold_position": "H",
+    "idle_civilian": "Tab",
+    "idle_military": "Shift+Tab",
+    "jump_last_alert": "Space",
+    "tactical_pause_sp": "F3",
+    "build_menu": "B",
+    "populate_garrison": "G",
+    "reset_camera_north": "Home",
+    "selection_filter_all": "F1",
+    "selection_filter_military": "F2",
+    "selection_filter_civilians": "F4",
+    "control_group_save": "Ctrl+1..9",
+    "control_group_select": "1..9",
+    "control_group_jump": "Double-tap 1..9",
+    "command_grid": [
+      "Q",
+      "W",
+      "E",
+      "R",
+      "A",
+      "S",
+      "D",
+      "F",
+      "Z",
+      "X",
+      "C",
+      "V"
+    ]
+  },
+  "hud_layouts": {
+    "ipad_landscape": {
+      "top_bar": "Slim translucent strip: 5 resources (Food, Water, Stone, Gold, Copper with +/min), Pop, Age + Age-Up button, Power bar (Age 10+), Pause/Menu.",
+      "bottom_left": "Square Minimap with 4 border buttons attached to outer edge: [A] Attack-Move, [Idle Civ], [Idle Mil], [Alert].",
+      "bottom_center_left": "Compact Selection Filter pill [All | Military | Civilians] + Control Groups [1][2][3][4][5].",
+      "bottom_right": "Compact 3x3 / 3x4 Context Command & Build Panel (appears when Civilians, Military, or Buildings are selected; auto-hides when nothing is selected)."
+    },
+    "phone_landscape": {
+      "top_bar": "Ultra-compact icon-only resource strip (tap to expand +/min rates), Pop, Age badge.",
+      "bottom_left": "Smaller Minimap (108x108 px) with [A] and [Idle Civ] attached on outer edge.",
+      "bottom_center": "Single collapsible pill for [All/Mil/Civ] + [1-5] groups.",
+      "bottom_right": "Compact 2x4 slide-up Command/Build grid (auto-hides when idle so >= 78% of screen remains unobstructed gameplay)."
+    }
+  },
+  "persistent_orders": {
+    "enabled": true,
+    "no_wood_note": "Applies to all 6 resources (Food, Water, Wood, Stone, Gold, Copper). When a tree is felled or hunt/berry patch depletes before Civilians arrive, they continue to the last location and auto-gather the nearest same-type resource within 10.0 tiles (or idle there).",
+    "civilian_gather_target_missing": "If a gather target disappears or becomes full before Civilians arrive, they do NOT stop mid-march. They continue to the target's last location, then auto-gather the nearest available same-type resource within 10.0 tiles (or go idle at that spot if none exists).",
+    "military_attack_target_missing": "If an attack target dies or is destroyed before military units arrive, they do NOT stop mid-march. They continue to the target's last known location and hold there in Aggressive Guard Stance (engaging any enemy entering 7.0t aggro radius, respecting 6.0t leash)."
+  },
+  "settings": {
+    "customizable_pc_hotkeys": true,
+    "touch_settings": [
+      "Selection default (Rectangle vs Auto-Lasso)",
+      "Pinch sensitivity",
+      "Multi-select toggle persistence",
+      "Left/Right-handed HUD flip"
+    ],
+    "graphics_quality_presets": {
+      "auto_ipad": "Dynamic DPR 1.0-1.5, 1024->512 shadow scale, far-LOD billboard impostors at 55t+, target 60 FPS up to 600 pop",
+      "low": "DPR 1.0, shadows off, far-LOD impostors at 40t+ (smooth 600-1200 pop on older tablets/phones)",
+      "medium": "DPR 1.5, 1024 shadows, far-LOD impostors at 55t+",
+      "high": "Desktop DPR up to 2.0, 2048 shadows, full meshes to 68t"
+    }
+  }
+}

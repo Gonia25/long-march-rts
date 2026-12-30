@@ -1,0 +1,131 @@
+{
+  "sizes": [
+    {
+      "id": "tiny",
+      "name": "Tiny",
+      "width_tiles": 96,
+      "height_tiles": 96,
+      "recommended_players": "2",
+      "max_players": 2
+    },
+    {
+      "id": "small",
+      "name": "Small",
+      "width_tiles": 128,
+      "height_tiles": 128,
+      "recommended_players": "2–4",
+      "max_players": 4
+    },
+    {
+      "id": "medium",
+      "name": "Medium",
+      "width_tiles": 160,
+      "height_tiles": 160,
+      "recommended_players": "4–6",
+      "max_players": 6
+    },
+    {
+      "id": "large",
+      "name": "Large",
+      "width_tiles": 192,
+      "height_tiles": 192,
+      "recommended_players": "6–8",
+      "max_players": 8
+    },
+    {
+      "id": "huge",
+      "name": "Huge",
+      "width_tiles": 224,
+      "height_tiles": 224,
+      "recommended_players": "6–8",
+      "max_players": 8
+    },
+    {
+      "id": "gigantic",
+      "name": "Gigantic",
+      "width_tiles": 256,
+      "height_tiles": 256,
+      "recommended_players": "8",
+      "max_players": 8
+    }
+  ],
+  "types": [
+    {
+      "id": "river_valley",
+      "name": "River Valley",
+      "water_pct": 22,
+      "forest_pct": 20,
+      "description": "Signature map: central navigable river with shallow fords, 6-cap riverbank springs, flanking Gold/Copper ridges."
+    },
+    {
+      "id": "twin_continents",
+      "name": "Twin Continents",
+      "water_pct": 40,
+      "forest_pct": 22,
+      "description": "Two major landmasses separated by a deep sea channel; rewards navy, transports, and air power."
+    },
+    {
+      "id": "highlands",
+      "name": "Highland Plateaus",
+      "water_pct": 12,
+      "forest_pct": 18,
+      "description": "Multi-tier cliffs with high-ground combat choke points and rich elevated Stone/Gold plateaus."
+    },
+    {
+      "id": "archipelago",
+      "name": "Archipelago",
+      "water_pct": 58,
+      "forest_pct": 18,
+      "description": "Island clusters with coastal springs and outer-island Gold/Copper treasure islets."
+    },
+    {
+      "id": "large_islands",
+      "name": "Large Islands",
+      "water_pct": 48,
+      "forest_pct": 22,
+      "description": "Each player/team gets a spacious home island with full starting resources; intense naval & carrier wars."
+    },
+    {
+      "id": "inland_sea",
+      "name": "Mediterranean / Inland Sea",
+      "water_pct": 32,
+      "forest_pct": 20,
+      "description": "Ring of land encircling a rich central sea; simultaneous land-border and central-navy warfare."
+    },
+    {
+      "id": "great_plains",
+      "name": "Great Plains",
+      "water_pct": 8,
+      "forest_pct": 12,
+      "description": "Wide open terrain for massive cavalry, tank, and mech battles around contested central Aquifer Wells."
+    },
+    {
+      "id": "deep_timberlands",
+      "name": "Deep Timberlands",
+      "water_pct": 15,
+      "forest_pct": 42,
+      "description": "Forest-heavy map where chopping depleting Wood corridors opens new flanking lanes across the match."
+    },
+    {
+      "id": "desert_oases",
+      "name": "Desert Oases",
+      "water_pct": 10,
+      "forest_pct": 8,
+      "description": "Sparse wood and scarce central Water oases ringed by rich Gold/Copper veins — fierce territory fights."
+    },
+    {
+      "id": "tournament",
+      "name": "Tournament (Balanced)",
+      "water_pct": 18,
+      "forest_pct": 22,
+      "description": "Mathematically mirrored competitive layout with equalized distances to all 6 resources and clean fair choke points."
+    },
+    {
+      "id": "random",
+      "name": "Random",
+      "water_pct": -1,
+      "forest_pct": -1,
+      "description": "Randomly selects one of the 10 map scripts at match launch."
+    }
+  ]
+}

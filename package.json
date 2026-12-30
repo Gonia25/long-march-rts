@@ -1,0 +1,23 @@
+{
+  "name": "long-march-rts",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Long March (working title): free TypeScript + Three.js 3D isometric RTS for desktop and iPad/iPhone Safari.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7"
+  }
+}

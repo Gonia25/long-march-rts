@@ -1,0 +1,134 @@
+{
+  "carry_load_base": 15,
+  "dropoff_bonus_radius_tiles": 4,
+  "dropoff_tiers": [
+    {
+      "structure": "Supply Outpost",
+      "populated_civilians": 0,
+      "load_delivered": 15,
+      "bonus_pct": 0
+    },
+    {
+      "structure": "Regional Hub",
+      "populated_civilians": 10,
+      "load_delivered": 19,
+      "bonus_pct": 25
+    },
+    {
+      "structure": "Home Base (Tier 2)",
+      "populated_civilians": 25,
+      "load_delivered": 23,
+      "bonus_pct": 50
+    },
+    {
+      "structure": "Grand Home Base (Tier 3)",
+      "populated_civilians": 50,
+      "load_delivered": 30,
+      "bonus_pct": 100
+    },
+    {
+      "structure": "Granary Silo (Improved)",
+      "populated_civilians": 8,
+      "load_delivered": 19,
+      "bonus_pct": 25
+    },
+    {
+      "structure": "Timber Yard (Improved)",
+      "populated_civilians": 6,
+      "load_delivered": 19,
+      "bonus_pct": 25
+    }
+  ],
+  "types": [
+    {
+      "id": "food",
+      "name": "Food",
+      "color_hex": "#C94A38",
+      "depletable": "Hunts/Forage deplete (400-600/patch); Farms are infinite (300,000)",
+      "site_type": "Depleting Hunts & Forage Groves (early) -> Infinite Farm Plots around Granary Silo (8 max) -> Bio-Vats (Era V+)",
+      "site_capacity": 300000,
+      "max_civilians_per_site": 8,
+      "base_gather_rate_per_sec": 0.65,
+      "era_meaning": {
+        "Era I-II": "Wild game, berries, grain farms — trains Civilians and biological armies.",
+        "Era III-IV": "Mechanized agriculture & military rations — fuels troops and crews.",
+        "Era V-VI": "Bio-Mass & Organic Feedstock — grows neural wetware, clone/synth cores, bio-reactors."
+      }
+    },
+    {
+      "id": "water",
+      "name": "Water",
+      "color_hex": "#2B7DE9",
+      "depletable": "Infinite (300,000) with per-site Civilian cap",
+      "site_type": "Riverbanks / Springs (6 max) & Aquifer Wells (4-6 max)",
+      "site_capacity": 300000,
+      "max_civilians_per_site": 6,
+      "base_gather_rate_per_sec": 0.6,
+      "era_meaning": {
+        "Era I-II": "Fresh drinking water & hydration — trains low-tier soldiers, slingers, and archers.",
+        "Era III-IV": "Steam boiler feedwater, industrial coolant & hydrogen fuel — powers engines, tanks, aircraft.",
+        "Era V-VI": "Cryo-Coolant & Fusion Deuterium — cools plasma conduits, railguns, orbital reactors."
+      }
+    },
+    {
+      "id": "wood",
+      "name": "Wood",
+      "color_hex": "#7A5230",
+      "depletable": "DEPLETES tree by tree (~500 Wood per tree; pathing-limited workers; Timber Yard drop-off)",
+      "site_type": "Forests (depleting trees, ~500 Wood each) -> Bio-Polymer Timber Plantations (Era V+ optional regrow tech)",
+      "site_capacity": 500,
+      "max_civilians_per_site": 0,
+      "base_gather_rate_per_sec": 0.62,
+      "era_meaning": {
+        "Era I-II": "Timber frames, early buildings, bows, spears, Spiked Ram-Carts, ships, siege frames.",
+        "Era III-IV": "Seasoned lumber, shipyards, crates, gunstocks, trench bracing, synthetic cellulose.",
+        "Era V-VI": "Engineered Carbon-Composites & Bio-Polymers — lightweight stealth hulls, drone airframes, habitat linings."
+      }
+    },
+    {
+      "id": "stone",
+      "name": "Stone",
+      "color_hex": "#8E949E",
+      "depletable": "Infinite (300,000) with per-site Civilian cap",
+      "site_type": "Surface Stone Quarries (6 max)",
+      "site_capacity": 300000,
+      "max_civilians_per_site": 6,
+      "base_gather_rate_per_sec": 0.55,
+      "era_meaning": {
+        "Era I-II": "Flint & granite — walls, towers, foundations, stone spikes, castles.",
+        "Era III-IV": "Masonry & Reinforced Concrete — bunkers, airfields, flak batteries.",
+        "Era V-VI": "Ceramic-Composite Armor & Orbital Shield Anchors — hardened silos, singularity foundations."
+      }
+    },
+    {
+      "id": "gold",
+      "name": "Gold",
+      "color_hex": "#E5B432",
+      "depletable": "Infinite (300,000) with per-site Civilian cap",
+      "site_type": "Exposed Gold Veins (6 max)",
+      "site_capacity": 300000,
+      "max_civilians_per_site": 6,
+      "base_gather_rate_per_sec": 0.5,
+      "era_meaning": {
+        "Era I-II": "Precious ore & wealth — buys cavalry, mounted archers, mercenaries, assassins, heroes.",
+        "Era III-IV": "Sovereign currency & precision alloys — elite troops, officers, aircraft, warships.",
+        "Era V-VI": "Ultra-conductive micro-circuitry & sovereign reserve — stealth optics, AI cores, orbital avatars."
+      }
+    },
+    {
+      "id": "copper",
+      "name": "Copper",
+      "color_hex": "#D46A34",
+      "depletable": "Infinite (300,000) with per-site Civilian cap",
+      "site_type": "Malachite & Copper Seams (6 max)",
+      "site_capacity": 300000,
+      "max_civilians_per_site": 6,
+      "base_gather_rate_per_sec": 0.55,
+      "era_meaning": {
+        "Era I-II": "Native copper & mineral ore — economy upgrades, alloy weapons, war-cart axles, siege fittings.",
+        "Era III-IV": "Industrial metallurgy, wiring & munitions — cannons, tanks, engines, factories, power grids.",
+        "Era V-VI": "Superconductors, plasma coils & quantum interconnects — mechs, drones, orbital weapons."
+      }
+    }
+  ]
+}

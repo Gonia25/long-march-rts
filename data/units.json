@@ -1,0 +1,6235 @@
+[
+  {
+    "id": "civilian",
+    "name": "Civilian",
+    "age": 1,
+    "era": 1,
+    "building_id": "home_base",
+    "role": "Worker",
+    "upgrade_line": "civilian",
+    "upgrades_from": null,
+    "cost": {
+      "food": 50,
+      "water": 0,
+      "wood": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 0
+    },
+    "pop": 1,
+    "train_time_s": 16,
+    "hard_cap": 0,
+    "hp": 55,
+    "attack": 4,
+    "attack_cooldown_s": 1.6,
+    "range_tiles": 0.8,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.4,
+    "armor_class": "light_bio",
+    "damage_class": "shock",
+    "vision_tiles": 7,
+    "special_abilities": [
+      "Gathers all 6 resources",
+      "Builds/repairs & auto-continues within 8t",
+      "Populates Hubs for drop-off bonus"
+    ],
+    "counters": [
+      "Unescorted siege"
+    ],
+    "countered_by": [
+      "All military"
+    ]
+  },
+  {
+    "id": "clubman",
+    "name": "Clubman",
+    "age": 1,
+    "era": 1,
+    "building_id": "war_camp",
+    "role": "Shock Infantry",
+    "upgrade_line": "shock_infantry",
+    "upgrades_from": null,
+    "cost": {
+      "food": 40,
+      "water": 15,
+      "wood": 10,
+      "stone": 0,
+      "gold": 0,
+      "copper": 0
+    },
+    "pop": 1,
+    "train_time_s": 15,
+    "hard_cap": 0,
+    "hp": 90,
+    "attack": 11,
+    "attack_cooldown_s": 1.4,
+    "range_tiles": 0.9,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.6,
+    "armor_class": "heavy_bio",
+    "damage_class": "shock",
+    "vision_tiles": 7,
+    "special_abilities": [
+      "Shielded vs arrows"
+    ],
+    "counters": [
+      "Rock Slinger",
+      "Spiked Ram-Cart"
+    ],
+    "countered_by": [
+      "Flint Spearman"
+    ]
+  },
+  {
+    "id": "copper_axeman",
+    "name": "Copper Axeman",
+    "age": 3,
+    "era": 1,
+    "building_id": "war_camp",
+    "role": "Shock Infantry",
+    "upgrade_line": "shock_infantry",
+    "upgrades_from": "clubman",
+    "cost": {
+      "food": 50,
+      "water": 20,
+      "wood": 10,
+      "stone": 0,
+      "gold": 0,
+      "copper": 20
+    },
+    "pop": 1,
+    "train_time_s": 16,
+    "hard_cap": 0,
+    "hp": 135,
+    "attack": 17,
+    "attack_cooldown_s": 1.35,
+    "range_tiles": 0.9,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.7,
+    "armor_class": "heavy_bio",
+    "damage_class": "shock",
+    "vision_tiles": 7,
+    "special_abilities": [
+      "Arrow resistance"
+    ],
+    "counters": [
+      "Archers",
+      "War-Carts"
+    ],
+    "countered_by": [
+      "Alloy Phalanx"
+    ]
+  },
+  {
+    "id": "legionary",
+    "name": "Banner Legionary",
+    "age": 5,
+    "era": 2,
+    "building_id": "war_camp",
+    "role": "Shock Infantry",
+    "upgrade_line": "shock_infantry",
+    "upgrades_from": "copper_axeman",
+    "cost": {
+      "food": 60,
+      "water": 25,
+      "wood": 10,
+      "stone": 0,
+      "gold": 25,
+      "copper": 25
+    },
+    "pop": 1,
+    "train_time_s": 17,
+    "hard_cap": 0,
+    "hp": 195,
+    "attack": 24,
+    "attack_cooldown_s": 1.3,
+    "range_tiles": 0.9,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.7,
+    "armor_class": "heavy_bio",
+    "damage_class": "shock",
+    "vision_tiles": 8,
+    "special_abilities": [
+      "Shield Wall (-20% ranged when holding)"
+    ],
+    "counters": [
+      "Bowmen",
+      "Rams"
+    ],
+    "countered_by": [
+      "Phalanx",
+      "Lancer"
+    ]
+  },
+  {
+    "id": "bastion_swordsman",
+    "name": "Bastion Greatsword",
+    "age": 6,
+    "era": 2,
+    "building_id": "war_camp",
+    "role": "Shock Infantry",
+    "upgrade_line": "shock_infantry",
+    "upgrades_from": "legionary",
+    "cost": {
+      "food": 70,
+      "water": 30,
+      "wood": 10,
+      "stone": 0,
+      "gold": 35,
+      "copper": 30
+    },
+    "pop": 1,
+    "train_time_s": 18,
+    "hard_cap": 0,
+    "hp": 250,
+    "attack": 32,
+    "attack_cooldown_s": 1.3,
+    "range_tiles": 1,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.7,
+    "armor_class": "heavy_bio",
+    "damage_class": "shock",
+    "vision_tiles": 8,
+    "special_abilities": [
+      "Melee cleave"
+    ],
+    "counters": [
+      "Crossbowmen",
+      "Siege"
+    ],
+    "countered_by": [
+      "Halberdier",
+      "Lancer"
+    ]
+  },
+  {
+    "id": "assault_grenadier",
+    "name": "Shock Grenadier",
+    "age": 8,
+    "era": 3,
+    "building_id": "war_camp",
+    "role": "Assault Infantry",
+    "upgrade_line": "shock_infantry",
+    "upgrades_from": "bastion_swordsman",
+    "cost": {
+      "food": 70,
+      "water": 45,
+      "wood": 15,
+      "stone": 0,
+      "gold": 40,
+      "copper": 40
+    },
+    "pop": 1,
+    "train_time_s": 18,
+    "hard_cap": 0,
+    "hp": 290,
+    "attack": 48,
+    "attack_cooldown_s": 1.7,
+    "range_tiles": 5.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.8,
+    "armor_class": "heavy_bio",
+    "damage_class": "explosive_aoe",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "Short-range hand grenades vs formations & buildings"
+    ],
+    "counters": [
+      "Musketeers",
+      "Fortifications"
+    ],
+    "countered_by": [
+      "Cuirassier",
+      "Snipers"
+    ]
+  },
+  {
+    "id": "trench_stormtrooper",
+    "name": "Trench Stormtrooper",
+    "age": 10,
+    "era": 4,
+    "building_id": "war_camp",
+    "role": "Assault Infantry",
+    "upgrade_line": "shock_infantry",
+    "upgrades_from": "assault_grenadier",
+    "cost": {
+      "food": 75,
+      "water": 55,
+      "wood": 15,
+      "stone": 0,
+      "gold": 50,
+      "copper": 55
+    },
+    "pop": 1,
+    "train_time_s": 18,
+    "hard_cap": 0,
+    "hp": 360,
+    "attack": 62,
+    "attack_cooldown_s": 1.4,
+    "range_tiles": 6,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.1,
+    "armor_class": "heavy_bio",
+    "damage_class": "explosive_aoe",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "Breaks entrenched lines"
+    ],
+    "counters": [
+      "Bolt-Action Infantry",
+      "MG Teams"
+    ],
+    "countered_by": [
+      "Assault Tanks",
+      "Snipers"
+    ]
+  },
+  {
+    "id": "exo_breacher",
+    "name": "Exo-Breacher",
+    "age": 13,
+    "era": 5,
+    "building_id": "war_camp",
+    "role": "Powered Shock",
+    "upgrade_line": "shock_infantry",
+    "upgrades_from": "trench_stormtrooper",
+    "cost": {
+      "food": 95,
+      "water": 80,
+      "wood": 30,
+      "stone": 0,
+      "gold": 85,
+      "copper": 110
+    },
+    "pop": 1,
+    "train_time_s": 19,
+    "hard_cap": 0,
+    "hp": 540,
+    "attack": 92,
+    "attack_cooldown_s": 1.2,
+    "range_tiles": 6.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.6,
+    "armor_class": "heavy_bio",
+    "damage_class": "explosive_aoe",
+    "vision_tiles": 10,
+    "special_abilities": [
+      "Kinetic breach charge"
+    ],
+    "counters": [
+      "Exo-Troopers",
+      "Structures"
+    ],
+    "countered_by": [
+      "Combat Walkers",
+      "Railgun Tanks"
+    ]
+  },
+  {
+    "id": "singularity_vanguard",
+    "name": "Singularity Vanguard",
+    "age": 16,
+    "era": 6,
+    "building_id": "war_camp",
+    "role": "Transcendent Shock",
+    "upgrade_line": "shock_infantry",
+    "upgrades_from": "exo_breacher",
+    "cost": {
+      "food": 120,
+      "water": 110,
+      "wood": 45,
+      "stone": 40,
+      "gold": 140,
+      "copper": 180
+    },
+    "pop": 2,
+    "train_time_s": 22,
+    "hard_cap": 0,
+    "hp": 920,
+    "attack": 155,
+    "attack_cooldown_s": 1.1,
+    "range_tiles": 7.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.1,
+    "armor_class": "heavy_bio",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "Phase-shield charge"
+    ],
+    "counters": [
+      "Light Constructs",
+      "Infantry"
+    ],
+    "countered_by": [
+      "Hover-Dreadnought",
+      "Artillery"
+    ]
+  },
+  {
+    "id": "rock_slinger",
+    "name": "Rock Slinger",
+    "age": 1,
+    "era": 1,
+    "building_id": "sling_grounds",
+    "role": "Ranged Infantry",
+    "upgrade_line": "archer_gun_line",
+    "upgrades_from": null,
+    "cost": {
+      "food": 30,
+      "water": 30,
+      "wood": 15,
+      "stone": 10,
+      "gold": 0,
+      "copper": 0
+    },
+    "pop": 1,
+    "train_time_s": 15,
+    "hard_cap": 0,
+    "hp": 65,
+    "attack": 9,
+    "attack_cooldown_s": 1.5,
+    "range_tiles": 5.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.6,
+    "armor_class": "light_bio",
+    "damage_class": "ranged_arrow",
+    "vision_tiles": 8,
+    "special_abilities": [
+      "0 min range; high-ground +1 range"
+    ],
+    "counters": [
+      "Flint Spearman",
+      "Civilians"
+    ],
+    "countered_by": [
+      "Clubman",
+      "Spiked Ram-Cart"
+    ]
+  },
+  {
+    "id": "shortbowman",
+    "name": "Shortbowman",
+    "age": 2,
+    "era": 1,
+    "building_id": "sling_grounds",
+    "role": "Ranged Infantry",
+    "upgrade_line": "archer_gun_line",
+    "upgrades_from": "rock_slinger",
+    "cost": {
+      "food": 35,
+      "water": 35,
+      "wood": 25,
+      "stone": 0,
+      "gold": 0,
+      "copper": 0
+    },
+    "pop": 1,
+    "train_time_s": 16,
+    "hard_cap": 0,
+    "hp": 75,
+    "attack": 13,
+    "attack_cooldown_s": 1.45,
+    "range_tiles": 6.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.6,
+    "armor_class": "light_bio",
+    "damage_class": "ranged_arrow",
+    "vision_tiles": 8,
+    "special_abilities": [
+      "0 min range"
+    ],
+    "counters": [
+      "Flint Spearman"
+    ],
+    "countered_by": [
+      "Clubman",
+      "Scout Rider"
+    ]
+  },
+  {
+    "id": "composite_bow",
+    "name": "Composite Bowman",
+    "age": 4,
+    "era": 2,
+    "building_id": "sling_grounds",
+    "role": "Ranged Infantry",
+    "upgrade_line": "archer_gun_line",
+    "upgrades_from": "shortbowman",
+    "cost": {
+      "food": 40,
+      "water": 45,
+      "wood": 30,
+      "stone": 0,
+      "gold": 15,
+      "copper": 10
+    },
+    "pop": 1,
+    "train_time_s": 16,
+    "hard_cap": 0,
+    "hp": 105,
+    "attack": 19,
+    "attack_cooldown_s": 1.4,
+    "range_tiles": 7.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.7,
+    "armor_class": "light_bio",
+    "damage_class": "ranged_arrow",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "0 min range; 10 archers kill a revealed Veiled Blade in 1 volley"
+    ],
+    "counters": [
+      "Alloy Phalanx",
+      "Revealed Veiled Blade"
+    ],
+    "countered_by": [
+      "Legionary",
+      "Cataphract"
+    ]
+  },
+  {
+    "id": "heavy_crossbow",
+    "name": "Heavy Crossbowman",
+    "age": 6,
+    "era": 2,
+    "building_id": "sling_grounds",
+    "role": "Heavy Ranged",
+    "upgrade_line": "archer_gun_line",
+    "upgrades_from": "composite_bow",
+    "cost": {
+      "food": 45,
+      "water": 50,
+      "wood": 35,
+      "stone": 0,
+      "gold": 25,
+      "copper": 25
+    },
+    "pop": 1,
+    "train_time_s": 18,
+    "hard_cap": 0,
+    "hp": 130,
+    "attack": 34,
+    "attack_cooldown_s": 2.1,
+    "range_tiles": 8,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.5,
+    "armor_class": "light_bio",
+    "damage_class": "ranged_arrow",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "0 min range; heavy bolt"
+    ],
+    "counters": [
+      "Halberdier",
+      "Light Bio"
+    ],
+    "countered_by": [
+      "Lancer",
+      "Catapult"
+    ]
+  },
+  {
+    "id": "matchlock_gunner",
+    "name": "Matchlock Arquebusier",
+    "age": 7,
+    "era": 3,
+    "building_id": "war_camp",
+    "role": "Gun Infantry",
+    "upgrade_line": "archer_gun_line",
+    "upgrades_from": "heavy_crossbow",
+    "cost": {
+      "food": 50,
+      "water": 45,
+      "wood": 25,
+      "stone": 0,
+      "gold": 30,
+      "copper": 30
+    },
+    "pop": 1,
+    "train_time_s": 17,
+    "hard_cap": 0,
+    "hp": 145,
+    "attack": 32,
+    "attack_cooldown_s": 1.8,
+    "range_tiles": 7.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.6,
+    "armor_class": "light_bio",
+    "damage_class": "ballistic",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "0 min range; pierces plate"
+    ],
+    "counters": [
+      "Halberdier",
+      "Greatsword"
+    ],
+    "countered_by": [
+      "Cuirassier",
+      "Bombard"
+    ]
+  },
+  {
+    "id": "line_musketeer",
+    "name": "Flintlock Musketeer",
+    "age": 8,
+    "era": 3,
+    "building_id": "war_camp",
+    "role": "Gun Infantry",
+    "upgrade_line": "archer_gun_line",
+    "upgrades_from": "matchlock_gunner",
+    "cost": {
+      "food": 55,
+      "water": 50,
+      "wood": 25,
+      "stone": 0,
+      "gold": 35,
+      "copper": 35
+    },
+    "pop": 1,
+    "train_time_s": 17,
+    "hard_cap": 0,
+    "hp": 175,
+    "attack": 40,
+    "attack_cooldown_s": 1.65,
+    "range_tiles": 8,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.7,
+    "armor_class": "light_bio",
+    "damage_class": "ballistic",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "0 min range; bayonet close fire"
+    ],
+    "counters": [
+      "Halberdier",
+      "Dragoons"
+    ],
+    "countered_by": [
+      "Cuirassier",
+      "Field Bombard"
+    ]
+  },
+  {
+    "id": "breech_rifleman",
+    "name": "Breech-Loader Rifleman",
+    "age": 9,
+    "era": 3,
+    "building_id": "war_camp",
+    "role": "Gun Infantry",
+    "upgrade_line": "archer_gun_line",
+    "upgrades_from": "line_musketeer",
+    "cost": {
+      "food": 60,
+      "water": 55,
+      "wood": 25,
+      "stone": 0,
+      "gold": 40,
+      "copper": 45
+    },
+    "pop": 1,
+    "train_time_s": 17,
+    "hard_cap": 0,
+    "hp": 210,
+    "attack": 48,
+    "attack_cooldown_s": 1.45,
+    "range_tiles": 8.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.8,
+    "armor_class": "light_bio",
+    "damage_class": "ballistic",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "0 min range; rapid volley"
+    ],
+    "counters": [
+      "Musketeers",
+      "Cavalry"
+    ],
+    "countered_by": [
+      "Gatling Team",
+      "Artillery"
+    ]
+  },
+  {
+    "id": "trench_rifleman",
+    "name": "Bolt-Action Infantry",
+    "age": 10,
+    "era": 4,
+    "building_id": "war_camp",
+    "role": "Gun Infantry",
+    "upgrade_line": "archer_gun_line",
+    "upgrades_from": "breech_rifleman",
+    "cost": {
+      "food": 65,
+      "water": 60,
+      "wood": 25,
+      "stone": 0,
+      "gold": 45,
+      "copper": 55
+    },
+    "pop": 1,
+    "train_time_s": 17,
+    "hard_cap": 0,
+    "hp": 255,
+    "attack": 58,
+    "attack_cooldown_s": 1.35,
+    "range_tiles": 8.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.9,
+    "armor_class": "light_bio",
+    "damage_class": "ballistic",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "0 min range; Entrench +20% armor"
+    ],
+    "counters": [
+      "AT/AA Squads"
+    ],
+    "countered_by": [
+      "Assault Tank",
+      "Howitzer"
+    ]
+  },
+  {
+    "id": "smg_trooper",
+    "name": "Blitz SMG Trooper",
+    "age": 11,
+    "era": 4,
+    "building_id": "war_camp",
+    "role": "Gun Infantry",
+    "upgrade_line": "archer_gun_line",
+    "upgrades_from": "trench_rifleman",
+    "cost": {
+      "food": 70,
+      "water": 65,
+      "wood": 25,
+      "stone": 0,
+      "gold": 55,
+      "copper": 65
+    },
+    "pop": 1,
+    "train_time_s": 17,
+    "hard_cap": 0,
+    "hp": 310,
+    "attack": 46,
+    "attack_cooldown_s": 0.85,
+    "range_tiles": 8,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.1,
+    "armor_class": "light_bio",
+    "damage_class": "ballistic",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "0 min range; rapid burst"
+    ],
+    "counters": [
+      "Bazooka Squad",
+      "Infantry"
+    ],
+    "countered_by": [
+      "Blitz AP Tank",
+      "Dive Bomber"
+    ]
+  },
+  {
+    "id": "assault_marine",
+    "name": "M16/AK Assault Marine",
+    "age": 12,
+    "era": 4,
+    "building_id": "war_camp",
+    "role": "Gun Infantry",
+    "upgrade_line": "archer_gun_line",
+    "upgrades_from": "smg_trooper",
+    "cost": {
+      "food": 80,
+      "water": 75,
+      "wood": 30,
+      "stone": 0,
+      "gold": 65,
+      "copper": 80
+    },
+    "pop": 1,
+    "train_time_s": 17,
+    "hard_cap": 0,
+    "hp": 380,
+    "attack": 58,
+    "attack_cooldown_s": 0.8,
+    "range_tiles": 9,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.2,
+    "armor_class": "light_bio",
+    "damage_class": "ballistic",
+    "vision_tiles": 10,
+    "special_abilities": [
+      "0 min range; frag burst"
+    ],
+    "counters": [
+      "AT/AA Squads",
+      "Light Bio"
+    ],
+    "countered_by": [
+      "Main Battle Tank",
+      "Attack Helicopter"
+    ]
+  },
+  {
+    "id": "exo_trooper",
+    "name": "Exo-Frame Trooper",
+    "age": 13,
+    "era": 5,
+    "building_id": "war_camp",
+    "role": "Powered Infantry",
+    "upgrade_line": "archer_gun_line",
+    "upgrades_from": "assault_marine",
+    "cost": {
+      "food": 90,
+      "water": 90,
+      "wood": 40,
+      "stone": 0,
+      "gold": 80,
+      "copper": 110
+    },
+    "pop": 1,
+    "train_time_s": 18,
+    "hard_cap": 0,
+    "hp": 490,
+    "attack": 74,
+    "attack_cooldown_s": 0.78,
+    "range_tiles": 9.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.5,
+    "armor_class": "heavy_bio",
+    "damage_class": "ballistic",
+    "vision_tiles": 10,
+    "special_abilities": [
+      "0 min range; Exo-Sprint"
+    ],
+    "counters": [
+      "Drones",
+      "AT Squads"
+    ],
+    "countered_by": [
+      "Combat Walker",
+      "Railgun Tank"
+    ]
+  },
+  {
+    "id": "pulse_vanguard",
+    "name": "Neural Pulse Trooper",
+    "age": 14,
+    "era": 5,
+    "building_id": "war_camp",
+    "role": "Energy Infantry",
+    "upgrade_line": "archer_gun_line",
+    "upgrades_from": "exo_trooper",
+    "cost": {
+      "food": 105,
+      "water": 110,
+      "wood": 45,
+      "stone": 0,
+      "gold": 100,
+      "copper": 145
+    },
+    "pop": 1,
+    "train_time_s": 18,
+    "hard_cap": 0,
+    "hp": 620,
+    "attack": 96,
+    "attack_cooldown_s": 0.8,
+    "range_tiles": 10,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.7,
+    "armor_class": "heavy_bio",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "0 min range; shielded exo"
+    ],
+    "counters": [
+      "Swarm Drones",
+      "Light Machines"
+    ],
+    "countered_by": [
+      "Railgun Tank",
+      "Plasma Mortar"
+    ]
+  },
+  {
+    "id": "synth_construct",
+    "name": "Lattice War-Construct",
+    "age": 15,
+    "era": 5,
+    "building_id": "war_camp",
+    "role": "Post-Soldier Core",
+    "upgrade_line": "archer_gun_line",
+    "upgrades_from": "pulse_vanguard",
+    "cost": {
+      "food": 115,
+      "water": 135,
+      "wood": 55,
+      "stone": 40,
+      "gold": 125,
+      "copper": 190
+    },
+    "pop": 1,
+    "train_time_s": 19,
+    "hard_cap": 0,
+    "hp": 790,
+    "attack": 125,
+    "attack_cooldown_s": 0.82,
+    "range_tiles": 10.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.9,
+    "armor_class": "light_machine",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "0 min range; post-biological"
+    ],
+    "counters": [
+      "Infantry",
+      "Drones"
+    ],
+    "countered_by": [
+      "Railgun Tank",
+      "Walkers"
+    ]
+  },
+  {
+    "id": "singularity_avatar",
+    "name": "Singularity Avatar",
+    "age": 18,
+    "era": 6,
+    "building_id": "cyber_foundry",
+    "role": "Transcendent Core",
+    "upgrade_line": "archer_gun_line",
+    "upgrades_from": "synth_construct",
+    "cost": {
+      "food": 220,
+      "water": 260,
+      "wood": 120,
+      "stone": 120,
+      "gold": 280,
+      "copper": 380
+    },
+    "pop": 3,
+    "train_time_s": 32,
+    "hard_cap": 0,
+    "hp": 1950,
+    "attack": 260,
+    "attack_cooldown_s": 1,
+    "range_tiles": 12,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.4,
+    "armor_class": "heavy_armor",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 13,
+    "special_abilities": [
+      "0 min range; Phase Blink & self-repair"
+    ],
+    "counters": [
+      "Constructs",
+      "Armor",
+      "Structures"
+    ],
+    "countered_by": [
+      "Relativistic Siege",
+      "Anti-Armor focus"
+    ]
+  },
+  {
+    "id": "spiked_ram_cart",
+    "name": "Spiked Ram-Cart",
+    "age": 1,
+    "era": 1,
+    "building_id": "cartwright_pit",
+    "role": "Improvised War Machine",
+    "upgrade_line": "siege_ram_assault",
+    "upgrades_from": null,
+    "cost": {
+      "food": 40,
+      "water": 0,
+      "wood": 35,
+      "stone": 20,
+      "gold": 0,
+      "copper": 0
+    },
+    "pop": 2,
+    "train_time_s": 20,
+    "hard_cap": 0,
+    "hp": 160,
+    "attack": 26,
+    "attack_cooldown_s": 2,
+    "range_tiles": 0.9,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.3,
+    "armor_class": "light_machine",
+    "damage_class": "shock",
+    "vision_tiles": 7,
+    "special_abilities": [
+      "Wood-framed cart with flint spikes; +50% first-hit Ram Charge & 0.8s knockback"
+    ],
+    "counters": [
+      "Rock Slinger",
+      "Early Buildings"
+    ],
+    "countered_by": [
+      "Clubman",
+      "Flint Spearman"
+    ]
+  },
+  {
+    "id": "copper_war_cart",
+    "name": "Copper-Axled War-Cart",
+    "age": 3,
+    "era": 1,
+    "building_id": "cartwright_pit",
+    "role": "Assault Cart",
+    "upgrade_line": "siege_ram_assault",
+    "upgrades_from": "spiked_ram_cart",
+    "cost": {
+      "food": 45,
+      "water": 0,
+      "wood": 40,
+      "stone": 15,
+      "gold": 0,
+      "copper": 40
+    },
+    "pop": 2,
+    "train_time_s": 21,
+    "hard_cap": 0,
+    "hp": 260,
+    "attack": 38,
+    "attack_cooldown_s": 1.9,
+    "range_tiles": 1,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.6,
+    "armor_class": "light_machine",
+    "damage_class": "siege",
+    "vision_tiles": 7,
+    "special_abilities": [
+      "2.2x vs Structures"
+    ],
+    "counters": [
+      "Walls",
+      "Towers",
+      "Archers"
+    ],
+    "countered_by": [
+      "Copper Axeman",
+      "Alloy Phalanx"
+    ]
+  },
+  {
+    "id": "battering_ram",
+    "name": "Ironclad Battering Ram",
+    "age": 5,
+    "era": 2,
+    "building_id": "cartwright_pit",
+    "role": "Melee Siege",
+    "upgrade_line": "siege_ram_assault",
+    "upgrades_from": "copper_war_cart",
+    "cost": {
+      "food": 55,
+      "water": 0,
+      "wood": 70,
+      "stone": 30,
+      "gold": 0,
+      "copper": 80
+    },
+    "pop": 2,
+    "train_time_s": 25,
+    "hard_cap": 0,
+    "hp": 540,
+    "attack": 65,
+    "attack_cooldown_s": 2.2,
+    "range_tiles": 1,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.1,
+    "armor_class": "heavy_armor",
+    "damage_class": "siege",
+    "vision_tiles": 6,
+    "special_abilities": [
+      "75% arrow/tower resistance"
+    ],
+    "counters": [
+      "Walls",
+      "Gates",
+      "Buildings"
+    ],
+    "countered_by": [
+      "Legionary",
+      "Cavalry"
+    ]
+  },
+  {
+    "id": "siege_breacher_wagon",
+    "name": "Powder Breacher Wagon",
+    "age": 7,
+    "era": 3,
+    "building_id": "cartwright_pit",
+    "role": "Assault Siege",
+    "upgrade_line": "siege_ram_assault",
+    "upgrades_from": "battering_ram",
+    "cost": {
+      "food": 60,
+      "water": 40,
+      "wood": 85,
+      "stone": 30,
+      "gold": 45,
+      "copper": 110
+    },
+    "pop": 3,
+    "train_time_s": 26,
+    "hard_cap": 0,
+    "hp": 680,
+    "attack": 95,
+    "attack_cooldown_s": 2.4,
+    "range_tiles": 5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.4,
+    "armor_class": "heavy_armor",
+    "damage_class": "explosive_aoe",
+    "vision_tiles": 8,
+    "special_abilities": [
+      "Armored close-assault mortar"
+    ],
+    "counters": [
+      "Walls",
+      "Gun Lines"
+    ],
+    "countered_by": [
+      "Cuirassier",
+      "Bombard"
+    ]
+  },
+  {
+    "id": "landship_tank",
+    "name": "Mk-I Assault Tank (HE)",
+    "age": 10,
+    "era": 4,
+    "building_id": "armor_foundry",
+    "role": "HE Assault Tank",
+    "upgrade_line": "siege_ram_assault",
+    "upgrades_from": "siege_breacher_wagon",
+    "cost": {
+      "food": 65,
+      "water": 90,
+      "wood": 40,
+      "stone": 0,
+      "gold": 80,
+      "copper": 170
+    },
+    "pop": 3,
+    "train_time_s": 28,
+    "hard_cap": 0,
+    "hp": 660,
+    "attack": 82,
+    "attack_cooldown_s": 2.3,
+    "range_tiles": 8,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.7,
+    "armor_class": "heavy_armor",
+    "damage_class": "explosive_aoe",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "Anti-infantry HE cannon"
+    ],
+    "counters": [
+      "Infantry",
+      "MG Teams",
+      "Howitzers"
+    ],
+    "countered_by": [
+      "Blitz AP Tank",
+      "Bazooka Squad"
+    ]
+  },
+  {
+    "id": "heavy_he_tank",
+    "name": "Flame/HE Assault Tank",
+    "age": 12,
+    "era": 4,
+    "building_id": "armor_foundry",
+    "role": "Heavy HE Tank",
+    "upgrade_line": "siege_ram_assault",
+    "upgrades_from": "landship_tank",
+    "cost": {
+      "food": 75,
+      "water": 130,
+      "wood": 50,
+      "stone": 30,
+      "gold": 130,
+      "copper": 250
+    },
+    "pop": 3,
+    "train_time_s": 29,
+    "hard_cap": 0,
+    "hp": 1120,
+    "attack": 140,
+    "attack_cooldown_s": 2.1,
+    "range_tiles": 9,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.4,
+    "armor_class": "heavy_armor",
+    "damage_class": "explosive_aoe",
+    "vision_tiles": 10,
+    "special_abilities": [
+      "Splash shells wreck infantry & bunkers"
+    ],
+    "counters": [
+      "Marines",
+      "Bunkers",
+      "Artillery"
+    ],
+    "countered_by": [
+      "Main Battle Tank",
+      "Attack Helicopter"
+    ]
+  },
+  {
+    "id": "siege_walker",
+    "name": "Autonomous Siege Walker",
+    "age": 14,
+    "era": 5,
+    "building_id": "cyber_foundry",
+    "role": "Siege Mech",
+    "upgrade_line": "siege_ram_assault",
+    "upgrades_from": "heavy_he_tank",
+    "cost": {
+      "food": 85,
+      "water": 180,
+      "wood": 80,
+      "stone": 80,
+      "gold": 190,
+      "copper": 360
+    },
+    "pop": 4,
+    "train_time_s": 34,
+    "hard_cap": 0,
+    "hp": 1850,
+    "attack": 220,
+    "attack_cooldown_s": 2,
+    "range_tiles": 10.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.2,
+    "armor_class": "heavy_armor",
+    "damage_class": "siege",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "Heavy demolition plasma"
+    ],
+    "counters": [
+      "Fortifications",
+      "Bases",
+      "Clumped Infantry"
+    ],
+    "countered_by": [
+      "Railgun Tank",
+      "Bombers"
+    ]
+  },
+  {
+    "id": "stellar_siege_titan",
+    "name": "Stellar Siege Titan",
+    "age": 17,
+    "era": 6,
+    "building_id": "cyber_foundry",
+    "role": "Super-Heavy Siege",
+    "upgrade_line": "siege_ram_assault",
+    "upgrades_from": "siege_walker",
+    "cost": {
+      "food": 120,
+      "water": 280,
+      "wood": 140,
+      "stone": 180,
+      "gold": 320,
+      "copper": 520
+    },
+    "pop": 5,
+    "train_time_s": 42,
+    "hard_cap": 0,
+    "hp": 3300,
+    "attack": 390,
+    "attack_cooldown_s": 2.2,
+    "range_tiles": 12.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.1,
+    "armor_class": "heavy_armor",
+    "damage_class": "siege",
+    "vision_tiles": 13,
+    "special_abilities": [
+      "Shielded orbital-grade demolition"
+    ],
+    "counters": [
+      "Shield Anchors",
+      "Bases",
+      "Wonders"
+    ],
+    "countered_by": [
+      "Swarm Titans",
+      "Orbital Gunships"
+    ]
+  },
+  {
+    "id": "trail_scout",
+    "name": "Trail Scout",
+    "age": 1,
+    "era": 1,
+    "building_id": "sling_grounds",
+    "role": "Recon / Detector",
+    "upgrade_line": "scout_detector",
+    "upgrades_from": null,
+    "cost": {
+      "food": 40,
+      "water": 20,
+      "wood": 10,
+      "stone": 0,
+      "gold": 0,
+      "copper": 0
+    },
+    "pop": 1,
+    "train_time_s": 12,
+    "hard_cap": 0,
+    "hp": 80,
+    "attack": 7,
+    "attack_cooldown_s": 1.3,
+    "range_tiles": 1,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.8,
+    "armor_class": "light_bio",
+    "damage_class": "shock",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "Fast map exploration + 9t stealth detection"
+    ],
+    "counters": [
+      "Fog of War",
+      "Early Raiders"
+    ],
+    "countered_by": [
+      "Clubman",
+      "Archers"
+    ]
+  },
+  {
+    "id": "scout_hound",
+    "name": "Scout Patrol & Hound",
+    "age": 4,
+    "era": 2,
+    "building_id": "sling_grounds",
+    "role": "Detector / Recon",
+    "upgrade_line": "scout_detector",
+    "upgrades_from": "trail_scout",
+    "cost": {
+      "food": 50,
+      "water": 25,
+      "wood": 10,
+      "stone": 0,
+      "gold": 15,
+      "copper": 0
+    },
+    "pop": 1,
+    "train_time_s": 12,
+    "hard_cap": 0,
+    "hp": 115,
+    "attack": 11,
+    "attack_cooldown_s": 1.2,
+    "range_tiles": 1,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.1,
+    "armor_class": "light_bio",
+    "damage_class": "shock",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Affordable 10t stealth detector (13t w/ Keen Watch)"
+    ],
+    "counters": [
+      "Veiled Blade",
+      "Hitmen"
+    ],
+    "countered_by": [
+      "Archers",
+      "Cavalry"
+    ]
+  },
+  {
+    "id": "obs_balloon",
+    "name": "Observation Balloon",
+    "age": 8,
+    "era": 3,
+    "building_id": "sling_grounds",
+    "role": "Aerial Recon",
+    "upgrade_line": "scout_detector",
+    "upgrades_from": "scout_hound",
+    "cost": {
+      "food": 40,
+      "water": 40,
+      "wood": 70,
+      "stone": 0,
+      "gold": 45,
+      "copper": 35
+    },
+    "pop": 1,
+    "train_time_s": 18,
+    "hard_cap": 0,
+    "hp": 180,
+    "attack": 0,
+    "attack_cooldown_s": 1,
+    "range_tiles": 0,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.4,
+    "armor_class": "air_unit",
+    "damage_class": "shock",
+    "vision_tiles": 16,
+    "special_abilities": [
+      "Floating vision over terrain/cliffs + 13t stealth detector"
+    ],
+    "counters": [
+      "Snipers",
+      "Hitmen",
+      "Ambush"
+    ],
+    "countered_by": [
+      "Musketeers",
+      "Fighters"
+    ]
+  },
+  {
+    "id": "recon_jeep",
+    "name": "Armored Recon Car",
+    "age": 10,
+    "era": 4,
+    "building_id": "sling_grounds",
+    "role": "Fast Detector",
+    "upgrade_line": "scout_detector",
+    "upgrades_from": "obs_balloon",
+    "cost": {
+      "food": 40,
+      "water": 60,
+      "wood": 30,
+      "stone": 0,
+      "gold": 50,
+      "copper": 80
+    },
+    "pop": 1,
+    "train_time_s": 15,
+    "hard_cap": 0,
+    "hp": 280,
+    "attack": 24,
+    "attack_cooldown_s": 1.1,
+    "range_tiles": 7,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 6.2,
+    "armor_class": "light_machine",
+    "damage_class": "ballistic",
+    "vision_tiles": 15,
+    "special_abilities": [
+      "High-speed 13t stealth detector"
+    ],
+    "counters": [
+      "Venom/Contract Hitmen",
+      "Snipers"
+    ],
+    "countered_by": [
+      "Tanks",
+      "AT Squads"
+    ]
+  },
+  {
+    "id": "sensor_drone",
+    "name": "Recon Sensor Drone",
+    "age": 13,
+    "era": 5,
+    "building_id": "sling_grounds",
+    "role": "Flying Detector",
+    "upgrade_line": "scout_detector",
+    "upgrades_from": "recon_jeep",
+    "cost": {
+      "food": 0,
+      "water": 50,
+      "wood": 40,
+      "stone": 0,
+      "gold": 65,
+      "copper": 110
+    },
+    "pop": 1,
+    "train_time_s": 16,
+    "hard_cap": 0,
+    "hp": 240,
+    "attack": 0,
+    "attack_cooldown_s": 1,
+    "range_tiles": 0,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 6.6,
+    "armor_class": "air_unit",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 17,
+    "special_abilities": [
+      "Flying 14t stealth detector (17t w/ Keen Watch)"
+    ],
+    "counters": [
+      "Saboteurs",
+      "Submarines"
+    ],
+    "countered_by": [
+      "AA Battery",
+      "Fighters"
+    ]
+  },
+  {
+    "id": "recon_satellite",
+    "name": "Orbital Recon Satellite",
+    "age": 16,
+    "era": 6,
+    "building_id": "sling_grounds",
+    "role": "Orbital Vision",
+    "upgrade_line": "scout_detector",
+    "upgrades_from": "sensor_drone",
+    "cost": {
+      "food": 0,
+      "water": 90,
+      "wood": 70,
+      "stone": 40,
+      "gold": 140,
+      "copper": 210
+    },
+    "pop": 2,
+    "train_time_s": 22,
+    "hard_cap": 0,
+    "hp": 520,
+    "attack": 0,
+    "attack_cooldown_s": 1,
+    "range_tiles": 0,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 7.5,
+    "armor_class": "air_unit",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 22,
+    "special_abilities": [
+      "Massive 22t vision & 18t stealth detection; high altitude"
+    ],
+    "counters": [
+      "Void Saboteur",
+      "Hidden Bases"
+    ],
+    "countered_by": [
+      "Interceptors",
+      "Laser AA"
+    ]
+  },
+  {
+    "id": "hearth_shaman",
+    "name": "Hearth Shaman",
+    "age": 1,
+    "era": 1,
+    "building_id": "sanctuary",
+    "role": "Priest / Healer",
+    "upgrade_line": "mystic_priest",
+    "upgrades_from": null,
+    "cost": {
+      "food": 45,
+      "water": 45,
+      "wood": 20,
+      "stone": 0,
+      "gold": 30,
+      "copper": 0
+    },
+    "pop": 1,
+    "train_time_s": 22,
+    "hard_cap": 0,
+    "hp": 95,
+    "attack": 0,
+    "attack_cooldown_s": 1.5,
+    "range_tiles": 6,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.4,
+    "armor_class": "light_bio",
+    "damage_class": "shock",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "Heals friendly bio (+10 HP/s); converts enemy units (Age 3+)"
+    ],
+    "counters": [
+      "Attrition",
+      "Expensive single units"
+    ],
+    "countered_by": [
+      "Archers",
+      "Scout Riders",
+      "Assassins"
+    ]
+  },
+  {
+    "id": "temple_oracle",
+    "name": "Temple Oracle",
+    "age": 4,
+    "era": 2,
+    "building_id": "sanctuary",
+    "role": "Priest / Converter",
+    "upgrade_line": "mystic_priest",
+    "upgrades_from": "hearth_shaman",
+    "cost": {
+      "food": 55,
+      "water": 55,
+      "wood": 20,
+      "stone": 0,
+      "gold": 75,
+      "copper": 0
+    },
+    "pop": 1,
+    "train_time_s": 24,
+    "hard_cap": 0,
+    "hp": 130,
+    "attack": 0,
+    "attack_cooldown_s": 1.4,
+    "range_tiles": 7.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.5,
+    "armor_class": "light_bio",
+    "damage_class": "shock",
+    "vision_tiles": 10,
+    "special_abilities": [
+      "Converts enemy units (6s channel, blocked by Faith techs) & heals +14 HP/s"
+    ],
+    "counters": [
+      "Cataphracts",
+      "Heavy Siege"
+    ],
+    "countered_by": [
+      "Archers",
+      "Veiled Blade",
+      "Snipers"
+    ]
+  },
+  {
+    "id": "field_chaplain",
+    "name": "Field Chaplain",
+    "age": 7,
+    "era": 3,
+    "building_id": "sanctuary",
+    "role": "Support / Converter",
+    "upgrade_line": "mystic_priest",
+    "upgrades_from": "temple_oracle",
+    "cost": {
+      "food": 65,
+      "water": 65,
+      "wood": 25,
+      "stone": 0,
+      "gold": 105,
+      "copper": 25
+    },
+    "pop": 1,
+    "train_time_s": 24,
+    "hard_cap": 0,
+    "hp": 180,
+    "attack": 0,
+    "attack_cooldown_s": 1.3,
+    "range_tiles": 8,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.7,
+    "armor_class": "light_bio",
+    "damage_class": "shock",
+    "vision_tiles": 10,
+    "special_abilities": [
+      "Converts enemy bio & inspires +1 Morale locally"
+    ],
+    "counters": [
+      "Heavy Cavalry",
+      "Artillery crews"
+    ],
+    "countered_by": [
+      "Sharpshooters",
+      "Hitmen"
+    ]
+  },
+  {
+    "id": "psi_splicer",
+    "name": "Neural Psi-Splicer",
+    "age": 13,
+    "era": 5,
+    "building_id": "sanctuary",
+    "role": "Cyber Converter",
+    "upgrade_line": "mystic_priest",
+    "upgrades_from": "field_chaplain",
+    "cost": {
+      "food": 85,
+      "water": 95,
+      "wood": 40,
+      "stone": 0,
+      "gold": 180,
+      "copper": 140
+    },
+    "pop": 2,
+    "train_time_s": 26,
+    "hard_cap": 0,
+    "hp": 360,
+    "attack": 0,
+    "attack_cooldown_s": 1.2,
+    "range_tiles": 9.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.3,
+    "armor_class": "light_bio",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Hacks/converts enemy vehicles & walkers (7s channel) + nano-heals"
+    ],
+    "counters": [
+      "Combat Walkers",
+      "Railgun Tanks"
+    ],
+    "countered_by": [
+      "Snipers",
+      "Saboteurs",
+      "Swarm Drones"
+    ]
+  },
+  {
+    "id": "singularity_harmonizer",
+    "name": "Singularity Harmonizer",
+    "age": 16,
+    "era": 6,
+    "building_id": "sanctuary",
+    "role": "Transcendent Support",
+    "upgrade_line": "mystic_priest",
+    "upgrades_from": "psi_splicer",
+    "cost": {
+      "food": 110,
+      "water": 130,
+      "wood": 60,
+      "stone": 30,
+      "gold": 260,
+      "copper": 240
+    },
+    "pop": 2,
+    "train_time_s": 28,
+    "hard_cap": 0,
+    "hp": 560,
+    "attack": 0,
+    "attack_cooldown_s": 1.1,
+    "range_tiles": 10.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.8,
+    "armor_class": "heavy_bio",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 13,
+    "special_abilities": [
+      "AoE heal aura + converts constructs/dreadnoughts"
+    ],
+    "counters": [
+      "Heavy Dreadnoughts",
+      "Attritional wars"
+    ],
+    "countered_by": [
+      "Phase Snipers",
+      "Orbital Bombers"
+    ]
+  },
+  {
+    "id": "storm_caller",
+    "name": "Storm Caller",
+    "age": 2,
+    "era": 1,
+    "building_id": "sanctuary",
+    "role": "Prophet / Calamity",
+    "upgrade_line": "calamity_seer",
+    "upgrades_from": null,
+    "cost": {
+      "food": 60,
+      "water": 60,
+      "wood": 30,
+      "stone": 0,
+      "gold": 90,
+      "copper": 0
+    },
+    "pop": 2,
+    "train_time_s": 32,
+    "hard_cap": 0,
+    "hp": 130,
+    "attack": 0,
+    "attack_cooldown_s": 1,
+    "range_tiles": 11,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.3,
+    "armor_class": "light_bio",
+    "damage_class": "shock",
+    "vision_tiles": 10,
+    "special_abilities": [
+      "Casts original Calamities (100 Energy, 60s CD): Tremor (structure dmg) & Blight (bio DoT); blocked inside Grand Academy 16t shield"
+    ],
+    "counters": [
+      "Fortified clusters",
+      "Turtled economies"
+    ],
+    "countered_by": [
+      "Archers",
+      "Cavalry",
+      "Assassins",
+      "Grand Academy shield"
+    ]
+  },
+  {
+    "id": "elder_prophet",
+    "name": "Ashfall Seer",
+    "age": 6,
+    "era": 2,
+    "building_id": "sanctuary",
+    "role": "Prophet / Calamity",
+    "upgrade_line": "calamity_seer",
+    "upgrades_from": "storm_caller",
+    "cost": {
+      "food": 80,
+      "water": 80,
+      "wood": 40,
+      "stone": 0,
+      "gold": 160,
+      "copper": 40
+    },
+    "pop": 2,
+    "train_time_s": 35,
+    "hard_cap": 0,
+    "hp": 200,
+    "attack": 0,
+    "attack_cooldown_s": 1,
+    "range_tiles": 12,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.5,
+    "armor_class": "light_bio",
+    "damage_class": "shock",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "Unlocks Ashfall (volcanic AoE) & Gale (slows/damages armies); blocked by Grand Academy shield"
+    ],
+    "counters": [
+      "Massed infantry",
+      "Siege lines"
+    ],
+    "countered_by": [
+      "Snipers",
+      "Lancers",
+      "Grand Academy shield"
+    ]
+  },
+  {
+    "id": "weather_controller",
+    "name": "Atmospheric Conduit",
+    "age": 12,
+    "era": 4,
+    "building_id": "sanctuary",
+    "role": "Tactical Calamity",
+    "upgrade_line": "calamity_seer",
+    "upgrades_from": "elder_prophet",
+    "cost": {
+      "food": 90,
+      "water": 140,
+      "wood": 60,
+      "stone": 0,
+      "gold": 260,
+      "copper": 220
+    },
+    "pop": 3,
+    "train_time_s": 38,
+    "hard_cap": 0,
+    "hp": 380,
+    "attack": 0,
+    "attack_cooldown_s": 1,
+    "range_tiles": 13.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.1,
+    "armor_class": "light_machine",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Casts Ion Storm (disables radar/shields 8s) & Seismic Surge; blocked by Grand Academy/Shield Anchor"
+    ],
+    "counters": [
+      "Shielded bases",
+      "Radar grids"
+    ],
+    "countered_by": [
+      "Fighters",
+      "Snipers",
+      "Saboteurs"
+    ]
+  },
+  {
+    "id": "singularity_harbinger",
+    "name": "Singularity Harbinger",
+    "age": 16,
+    "era": 6,
+    "building_id": "sanctuary",
+    "role": "Apex Calamity",
+    "upgrade_line": "calamity_seer",
+    "upgrades_from": "weather_controller",
+    "cost": {
+      "food": 120,
+      "water": 200,
+      "wood": 90,
+      "stone": 60,
+      "gold": 380,
+      "copper": 360
+    },
+    "pop": 3,
+    "train_time_s": 42,
+    "hard_cap": 0,
+    "hp": 640,
+    "attack": 0,
+    "attack_cooldown_s": 1,
+    "range_tiles": 15,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.6,
+    "armor_class": "heavy_armor",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 13,
+    "special_abilities": [
+      "Casts Solar Flare (heavy area burn) & Gravity Well; blocked by Orbital Shield Anchor"
+    ],
+    "counters": [
+      "Clumped dreadnoughts",
+      "Wonder pushes"
+    ],
+    "countered_by": [
+      "Void Interceptors",
+      "Phase Snipers"
+    ]
+  },
+  {
+    "id": "flint_spearman",
+    "name": "Flint Spearman",
+    "age": 2,
+    "era": 1,
+    "building_id": "war_camp",
+    "role": "Pierce Infantry",
+    "upgrade_line": "pierce_anti_armor_inf",
+    "upgrades_from": null,
+    "cost": {
+      "food": 40,
+      "water": 25,
+      "wood": 15,
+      "stone": 10,
+      "gold": 0,
+      "copper": 0
+    },
+    "pop": 1,
+    "train_time_s": 15,
+    "hard_cap": 0,
+    "hp": 95,
+    "attack": 12,
+    "attack_cooldown_s": 1.45,
+    "range_tiles": 1.1,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.5,
+    "armor_class": "light_bio",
+    "damage_class": "pierce",
+    "vision_tiles": 7,
+    "special_abilities": [
+      "1.75x vs Cavalry"
+    ],
+    "counters": [
+      "Clubman",
+      "Scout Rider"
+    ],
+    "countered_by": [
+      "Rock Slinger",
+      "Shortbowman"
+    ]
+  },
+  {
+    "id": "alloy_phalanx",
+    "name": "Alloy Phalanx",
+    "age": 4,
+    "era": 2,
+    "building_id": "war_camp",
+    "role": "Pierce Infantry",
+    "upgrade_line": "pierce_anti_armor_inf",
+    "upgrades_from": "flint_spearman",
+    "cost": {
+      "food": 50,
+      "water": 30,
+      "wood": 15,
+      "stone": 0,
+      "gold": 0,
+      "copper": 25
+    },
+    "pop": 1,
+    "train_time_s": 16,
+    "hard_cap": 0,
+    "hp": 160,
+    "attack": 19,
+    "attack_cooldown_s": 1.4,
+    "range_tiles": 1.2,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.4,
+    "armor_class": "light_bio",
+    "damage_class": "pierce",
+    "vision_tiles": 7,
+    "special_abilities": [
+      "1.75x vs Cavalry"
+    ],
+    "counters": [
+      "Copper Axeman",
+      "Cataphract"
+    ],
+    "countered_by": [
+      "Composite Bowman",
+      "Veiled Blade"
+    ]
+  },
+  {
+    "id": "halberdier",
+    "name": "Halberdier",
+    "age": 7,
+    "era": 3,
+    "building_id": "war_camp",
+    "role": "Pierce Infantry",
+    "upgrade_line": "pierce_anti_armor_inf",
+    "upgrades_from": "alloy_phalanx",
+    "cost": {
+      "food": 65,
+      "water": 40,
+      "wood": 20,
+      "stone": 0,
+      "gold": 20,
+      "copper": 35
+    },
+    "pop": 1,
+    "train_time_s": 17,
+    "hard_cap": 0,
+    "hp": 230,
+    "attack": 29,
+    "attack_cooldown_s": 1.35,
+    "range_tiles": 1.3,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.6,
+    "armor_class": "light_bio",
+    "damage_class": "pierce",
+    "vision_tiles": 8,
+    "special_abilities": [
+      "Pike-and-shot cavalry screen"
+    ],
+    "counters": [
+      "Lancer",
+      "Cuirassier",
+      "Greatsword"
+    ],
+    "countered_by": [
+      "Matchlock",
+      "Field Bombard"
+    ]
+  },
+  {
+    "id": "at_rifleman",
+    "name": "Anti-Tank Rifleman",
+    "age": 10,
+    "era": 4,
+    "building_id": "war_camp",
+    "role": "Anti-Armor Infantry",
+    "upgrade_line": "pierce_anti_armor_inf",
+    "upgrades_from": "halberdier",
+    "cost": {
+      "food": 65,
+      "water": 55,
+      "wood": 20,
+      "stone": 0,
+      "gold": 40,
+      "copper": 70
+    },
+    "pop": 1,
+    "train_time_s": 18,
+    "hard_cap": 0,
+    "hp": 220,
+    "attack": 68,
+    "attack_cooldown_s": 2.4,
+    "range_tiles": 8,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.8,
+    "armor_class": "light_bio",
+    "damage_class": "anti_armor",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "0 min range; 1.85x vs Heavy Armor"
+    ],
+    "counters": [
+      "Armored Cars",
+      "Mk-I Tanks"
+    ],
+    "countered_by": [
+      "Bolt-Action Infantry",
+      "MG Teams"
+    ]
+  },
+  {
+    "id": "bazooka_squad",
+    "name": "Bazooka Rocket Squad",
+    "age": 11,
+    "era": 4,
+    "building_id": "war_camp",
+    "role": "Anti-Tank Infantry",
+    "upgrade_line": "pierce_anti_armor_inf",
+    "upgrades_from": "at_rifleman",
+    "cost": {
+      "food": 70,
+      "water": 60,
+      "wood": 20,
+      "stone": 0,
+      "gold": 55,
+      "copper": 95
+    },
+    "pop": 1,
+    "train_time_s": 20,
+    "hard_cap": 0,
+    "hp": 250,
+    "attack": 98,
+    "attack_cooldown_s": 2.6,
+    "range_tiles": 8.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.8,
+    "armor_class": "light_bio",
+    "damage_class": "anti_armor",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "0 min range; shreds tanks & bunkers"
+    ],
+    "counters": [
+      "Blitz AP Tanks",
+      "Main Battle Tanks"
+    ],
+    "countered_by": [
+      "Assault Marines",
+      "Snipers"
+    ]
+  },
+  {
+    "id": "atgm_squad",
+    "name": "Guided ATGM Squad",
+    "age": 13,
+    "era": 5,
+    "building_id": "war_camp",
+    "role": "Anti-Armor Missile",
+    "upgrade_line": "pierce_anti_armor_inf",
+    "upgrades_from": "bazooka_squad",
+    "cost": {
+      "food": 85,
+      "water": 80,
+      "wood": 30,
+      "stone": 0,
+      "gold": 80,
+      "copper": 130
+    },
+    "pop": 1,
+    "train_time_s": 20,
+    "hard_cap": 0,
+    "hp": 340,
+    "attack": 150,
+    "attack_cooldown_s": 2.6,
+    "range_tiles": 10,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.1,
+    "armor_class": "light_bio",
+    "damage_class": "anti_armor",
+    "vision_tiles": 10,
+    "special_abilities": [
+      "0 min range; guided armor-piercer"
+    ],
+    "counters": [
+      "Railgun Tanks",
+      "Combat Walkers"
+    ],
+    "countered_by": [
+      "Exo-Troopers",
+      "Snipers"
+    ]
+  },
+  {
+    "id": "rail_lance_inf",
+    "name": "Rail-Lance Infantry",
+    "age": 16,
+    "era": 6,
+    "building_id": "war_camp",
+    "role": "Anti-Titan Infantry",
+    "upgrade_line": "pierce_anti_armor_inf",
+    "upgrades_from": "atgm_squad",
+    "cost": {
+      "food": 100,
+      "water": 110,
+      "wood": 40,
+      "stone": 30,
+      "gold": 130,
+      "copper": 190
+    },
+    "pop": 2,
+    "train_time_s": 22,
+    "hard_cap": 0,
+    "hp": 520,
+    "attack": 240,
+    "attack_cooldown_s": 2.4,
+    "range_tiles": 11.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.6,
+    "armor_class": "heavy_bio",
+    "damage_class": "anti_armor",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "0 min range; pierces dreadnought shields"
+    ],
+    "counters": [
+      "Hover-Dreadnoughts",
+      "Siege Titans"
+    ],
+    "countered_by": [
+      "Singularity Vanguards",
+      "Artillery"
+    ]
+  },
+  {
+    "id": "fishing_raft",
+    "name": "Fishing Raft",
+    "age": 2,
+    "era": 1,
+    "building_id": "dockyard",
+    "role": "Naval Economy",
+    "upgrade_line": "naval_eco",
+    "upgrades_from": null,
+    "cost": {
+      "food": 30,
+      "water": 20,
+      "wood": 55,
+      "stone": 0,
+      "gold": 0,
+      "copper": 0
+    },
+    "pop": 1,
+    "train_time_s": 16,
+    "hard_cap": 0,
+    "hp": 130,
+    "attack": 0,
+    "attack_cooldown_s": 1,
+    "range_tiles": 0,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.8,
+    "armor_class": "naval_hull",
+    "damage_class": "shock",
+    "vision_tiles": 8,
+    "special_abilities": [
+      "Harvests Food from fish shoals"
+    ],
+    "counters": [
+      "Eco boom"
+    ],
+    "countered_by": [
+      "All Warships"
+    ]
+  },
+  {
+    "id": "fishing_boat",
+    "name": "Fishing Boat",
+    "age": 4,
+    "era": 2,
+    "building_id": "dockyard",
+    "role": "Naval Economy",
+    "upgrade_line": "naval_eco",
+    "upgrades_from": "fishing_raft",
+    "cost": {
+      "food": 40,
+      "water": 30,
+      "wood": 75,
+      "stone": 0,
+      "gold": 0,
+      "copper": 15
+    },
+    "pop": 1,
+    "train_time_s": 18,
+    "hard_cap": 0,
+    "hp": 200,
+    "attack": 0,
+    "attack_cooldown_s": 1,
+    "range_tiles": 0,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.3,
+    "armor_class": "naval_hull",
+    "damage_class": "shock",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "+30% faster fishing"
+    ],
+    "counters": [
+      "Eco boom"
+    ],
+    "countered_by": [
+      "All Warships"
+    ]
+  },
+  {
+    "id": "steam_trawler",
+    "name": "Steam Trawler",
+    "age": 9,
+    "era": 3,
+    "building_id": "dockyard",
+    "role": "Naval Economy",
+    "upgrade_line": "naval_eco",
+    "upgrades_from": "fishing_boat",
+    "cost": {
+      "food": 50,
+      "water": 60,
+      "wood": 90,
+      "stone": 0,
+      "gold": 30,
+      "copper": 60
+    },
+    "pop": 1,
+    "train_time_s": 18,
+    "hard_cap": 0,
+    "hp": 360,
+    "attack": 0,
+    "attack_cooldown_s": 1,
+    "range_tiles": 0,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.9,
+    "armor_class": "naval_hull",
+    "damage_class": "shock",
+    "vision_tiles": 10,
+    "special_abilities": [
+      "+60% fishing rate"
+    ],
+    "counters": [
+      "Eco boom"
+    ],
+    "countered_by": [
+      "Submarines",
+      "Warships"
+    ]
+  },
+  {
+    "id": "auto_harvester_ship",
+    "name": "Automated Bio-Trawler",
+    "age": 14,
+    "era": 5,
+    "building_id": "dockyard",
+    "role": "Naval Economy",
+    "upgrade_line": "naval_eco",
+    "upgrades_from": "steam_trawler",
+    "cost": {
+      "food": 40,
+      "water": 90,
+      "wood": 100,
+      "stone": 0,
+      "gold": 70,
+      "copper": 130
+    },
+    "pop": 1,
+    "train_time_s": 18,
+    "hard_cap": 0,
+    "hp": 620,
+    "attack": 0,
+    "attack_cooldown_s": 1,
+    "range_tiles": 0,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.6,
+    "armor_class": "naval_hull",
+    "damage_class": "shock",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "High-yield ocean bio-mass"
+    ],
+    "counters": [
+      "Eco boom"
+    ],
+    "countered_by": [
+      "Drone Subs",
+      "Aircraft"
+    ]
+  },
+  {
+    "id": "log_ferry",
+    "name": "Log Ferry",
+    "age": 2,
+    "era": 1,
+    "building_id": "dockyard",
+    "role": "Naval Transport",
+    "upgrade_line": "naval_transport",
+    "upgrades_from": null,
+    "cost": {
+      "food": 20,
+      "water": 20,
+      "wood": 75,
+      "stone": 0,
+      "gold": 0,
+      "copper": 0
+    },
+    "pop": 1,
+    "train_time_s": 18,
+    "hard_cap": 0,
+    "hp": 200,
+    "attack": 0,
+    "attack_cooldown_s": 1,
+    "range_tiles": 0,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4,
+    "armor_class": "naval_hull",
+    "damage_class": "shock",
+    "vision_tiles": 8,
+    "special_abilities": [
+      "Carries 8 land units across rivers/seas"
+    ],
+    "counters": [
+      "Amphibious raids"
+    ],
+    "countered_by": [
+      "Warships"
+    ]
+  },
+  {
+    "id": "troop_galley",
+    "name": "Troop Galley",
+    "age": 4,
+    "era": 2,
+    "building_id": "dockyard",
+    "role": "Naval Transport",
+    "upgrade_line": "naval_transport",
+    "upgrades_from": "log_ferry",
+    "cost": {
+      "food": 40,
+      "water": 30,
+      "wood": 100,
+      "stone": 0,
+      "gold": 20,
+      "copper": 20
+    },
+    "pop": 2,
+    "train_time_s": 20,
+    "hard_cap": 0,
+    "hp": 380,
+    "attack": 0,
+    "attack_cooldown_s": 1,
+    "range_tiles": 0,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.6,
+    "armor_class": "naval_hull",
+    "damage_class": "shock",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "Carries 14 land units"
+    ],
+    "counters": [
+      "Amphibious invasions"
+    ],
+    "countered_by": [
+      "Warships"
+    ]
+  },
+  {
+    "id": "steam_transport",
+    "name": "Steam Troopship",
+    "age": 9,
+    "era": 3,
+    "building_id": "dockyard",
+    "role": "Naval Transport",
+    "upgrade_line": "naval_transport",
+    "upgrades_from": "troop_galley",
+    "cost": {
+      "food": 40,
+      "water": 70,
+      "wood": 110,
+      "stone": 0,
+      "gold": 40,
+      "copper": 80
+    },
+    "pop": 2,
+    "train_time_s": 22,
+    "hard_cap": 0,
+    "hp": 720,
+    "attack": 0,
+    "attack_cooldown_s": 1,
+    "range_tiles": 0,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.4,
+    "armor_class": "naval_hull",
+    "damage_class": "shock",
+    "vision_tiles": 10,
+    "special_abilities": [
+      "Carries 20 units / 6 tanks"
+    ],
+    "counters": [
+      "Naval landings"
+    ],
+    "countered_by": [
+      "Submarines",
+      "Battleships"
+    ]
+  },
+  {
+    "id": "hover_carrier",
+    "name": "Amphibious Hover-Carrier",
+    "age": 14,
+    "era": 5,
+    "building_id": "dockyard",
+    "role": "Hover Transport",
+    "upgrade_line": "naval_transport",
+    "upgrades_from": "steam_transport",
+    "cost": {
+      "food": 40,
+      "water": 120,
+      "wood": 120,
+      "stone": 40,
+      "gold": 100,
+      "copper": 180
+    },
+    "pop": 3,
+    "train_time_s": 24,
+    "hard_cap": 0,
+    "hp": 1300,
+    "attack": 0,
+    "attack_cooldown_s": 1,
+    "range_tiles": 0,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 6.6,
+    "armor_class": "naval_hull",
+    "damage_class": "shock",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Carries 24 units; crosses shallow shores"
+    ],
+    "counters": [
+      "Rapid landings"
+    ],
+    "countered_by": [
+      "Railgun Cruisers",
+      "Air"
+    ]
+  },
+  {
+    "id": "scout_rider",
+    "name": "Steppe Scout Rider",
+    "age": 3,
+    "era": 1,
+    "building_id": "corral_stables",
+    "role": "Shock Cavalry",
+    "upgrade_line": "cavalry_to_ap_tank",
+    "upgrades_from": null,
+    "cost": {
+      "food": 65,
+      "water": 0,
+      "wood": 15,
+      "stone": 0,
+      "gold": 45,
+      "copper": 0
+    },
+    "pop": 2,
+    "train_time_s": 20,
+    "hard_cap": 0,
+    "hp": 165,
+    "attack": 18,
+    "attack_cooldown_s": 1.4,
+    "range_tiles": 1,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.4,
+    "armor_class": "cavalry",
+    "damage_class": "shock",
+    "vision_tiles": 10,
+    "special_abilities": [
+      "Fast flanker"
+    ],
+    "counters": [
+      "Shortbowmen",
+      "Civilians"
+    ],
+    "countered_by": [
+      "Flint Spearman",
+      "Alloy Phalanx"
+    ]
+  },
+  {
+    "id": "cataphract",
+    "name": "Banner Cataphract",
+    "age": 5,
+    "era": 2,
+    "building_id": "corral_stables",
+    "role": "Shock Cavalry",
+    "upgrade_line": "cavalry_to_ap_tank",
+    "upgrades_from": "scout_rider",
+    "cost": {
+      "food": 80,
+      "water": 0,
+      "wood": 15,
+      "stone": 0,
+      "gold": 70,
+      "copper": 25
+    },
+    "pop": 2,
+    "train_time_s": 22,
+    "hard_cap": 0,
+    "hp": 270,
+    "attack": 28,
+    "attack_cooldown_s": 1.4,
+    "range_tiles": 1,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.2,
+    "armor_class": "cavalry",
+    "damage_class": "shock",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "Trample charge (+25% first hit)"
+    ],
+    "counters": [
+      "Archers",
+      "Siege"
+    ],
+    "countered_by": [
+      "Alloy Phalanx",
+      "Halberdier"
+    ]
+  },
+  {
+    "id": "bastion_knight",
+    "name": "Bastion Lancer",
+    "age": 6,
+    "era": 2,
+    "building_id": "corral_stables",
+    "role": "Pierce Cavalry",
+    "upgrade_line": "cavalry_to_ap_tank",
+    "upgrades_from": "cataphract",
+    "cost": {
+      "food": 90,
+      "water": 0,
+      "wood": 20,
+      "stone": 0,
+      "gold": 90,
+      "copper": 35
+    },
+    "pop": 2,
+    "train_time_s": 23,
+    "hard_cap": 0,
+    "hp": 360,
+    "attack": 38,
+    "attack_cooldown_s": 1.4,
+    "range_tiles": 1.1,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.2,
+    "armor_class": "cavalry",
+    "damage_class": "pierce",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "Lance charge (+35% first hit)"
+    ],
+    "counters": [
+      "Greatswords",
+      "Crossbows",
+      "Trebuchets"
+    ],
+    "countered_by": [
+      "Halberdier",
+      "Phalanx"
+    ]
+  },
+  {
+    "id": "cuirassier",
+    "name": "Imperial Cuirassier",
+    "age": 8,
+    "era": 3,
+    "building_id": "corral_stables",
+    "role": "Shock Cavalry",
+    "upgrade_line": "cavalry_to_ap_tank",
+    "upgrades_from": "bastion_knight",
+    "cost": {
+      "food": 100,
+      "water": 0,
+      "wood": 20,
+      "stone": 0,
+      "gold": 105,
+      "copper": 45
+    },
+    "pop": 2,
+    "train_time_s": 23,
+    "hard_cap": 0,
+    "hp": 440,
+    "attack": 48,
+    "attack_cooldown_s": 1.35,
+    "range_tiles": 1,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.4,
+    "armor_class": "cavalry",
+    "damage_class": "shock",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "Breaks gun lines"
+    ],
+    "counters": [
+      "Musketeers",
+      "Field Bombards"
+    ],
+    "countered_by": [
+      "Halberdier",
+      "Dragoons"
+    ]
+  },
+  {
+    "id": "armored_car",
+    "name": "Armored Cavalry Car",
+    "age": 10,
+    "era": 4,
+    "building_id": "armor_foundry",
+    "role": "Armored Recon/AP",
+    "upgrade_line": "cavalry_to_ap_tank",
+    "upgrades_from": "cuirassier",
+    "cost": {
+      "food": 40,
+      "water": 75,
+      "wood": 25,
+      "stone": 0,
+      "gold": 75,
+      "copper": 140
+    },
+    "pop": 2,
+    "train_time_s": 24,
+    "hard_cap": 0,
+    "hp": 520,
+    "attack": 68,
+    "attack_cooldown_s": 1.8,
+    "range_tiles": 8,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.8,
+    "armor_class": "light_machine",
+    "damage_class": "anti_armor",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "Fast armored cavalry successor"
+    ],
+    "counters": [
+      "Artillery",
+      "Infantry",
+      "Landships"
+    ],
+    "countered_by": [
+      "AT Rifleman",
+      "Blitz AP Tank"
+    ]
+  },
+  {
+    "id": "medium_ap_tank",
+    "name": "Blitz AP Tank",
+    "age": 11,
+    "era": 4,
+    "building_id": "armor_foundry",
+    "role": "AP Tank",
+    "upgrade_line": "cavalry_to_ap_tank",
+    "upgrades_from": "armored_car",
+    "cost": {
+      "food": 65,
+      "water": 110,
+      "wood": 30,
+      "stone": 0,
+      "gold": 105,
+      "copper": 210
+    },
+    "pop": 3,
+    "train_time_s": 29,
+    "hard_cap": 0,
+    "hp": 820,
+    "attack": 115,
+    "attack_cooldown_s": 2.5,
+    "range_tiles": 9,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.4,
+    "armor_class": "heavy_armor",
+    "damage_class": "anti_armor",
+    "vision_tiles": 10,
+    "special_abilities": [
+      "1.85x vs Heavy Armor"
+    ],
+    "counters": [
+      "Assault Tanks",
+      "Artillery"
+    ],
+    "countered_by": [
+      "Bazooka Squad",
+      "Dive Bomber"
+    ]
+  },
+  {
+    "id": "main_battle_tank",
+    "name": "Main Battle Tank",
+    "age": 12,
+    "era": 4,
+    "building_id": "armor_foundry",
+    "role": "Heavy AP Tank",
+    "upgrade_line": "cavalry_to_ap_tank",
+    "upgrades_from": "medium_ap_tank",
+    "cost": {
+      "food": 75,
+      "water": 140,
+      "wood": 40,
+      "stone": 40,
+      "gold": 140,
+      "copper": 270
+    },
+    "pop": 3,
+    "train_time_s": 30,
+    "hard_cap": 0,
+    "hp": 1180,
+    "attack": 155,
+    "attack_cooldown_s": 2.3,
+    "range_tiles": 10,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.7,
+    "armor_class": "heavy_armor",
+    "damage_class": "anti_armor",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "Reactive composite armor"
+    ],
+    "counters": [
+      "Tanks",
+      "Infantry",
+      "Artillery"
+    ],
+    "countered_by": [
+      "Attack Helicopter",
+      "ATGM Squad"
+    ]
+  },
+  {
+    "id": "railgun_tank",
+    "name": "Neural Railgun Tank",
+    "age": 14,
+    "era": 5,
+    "building_id": "armor_foundry",
+    "role": "Railgun Armor",
+    "upgrade_line": "cavalry_to_ap_tank",
+    "upgrades_from": "main_battle_tank",
+    "cost": {
+      "food": 0,
+      "water": 190,
+      "wood": 60,
+      "stone": 100,
+      "gold": 190,
+      "copper": 370
+    },
+    "pop": 3,
+    "train_time_s": 32,
+    "hard_cap": 0,
+    "hp": 1650,
+    "attack": 240,
+    "attack_cooldown_s": 2.4,
+    "range_tiles": 11.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5,
+    "armor_class": "heavy_armor",
+    "damage_class": "anti_armor",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Line-piercing rail shot"
+    ],
+    "counters": [
+      "Combat Walkers",
+      "Heavy Armor"
+    ],
+    "countered_by": [
+      "Swarm Titans",
+      "Orbital Gunships"
+    ]
+  },
+  {
+    "id": "hover_dreadnought",
+    "name": "Stellar Hover-Dreadnought",
+    "age": 17,
+    "era": 6,
+    "building_id": "armor_foundry",
+    "role": "Super-Heavy Armor",
+    "upgrade_line": "cavalry_to_ap_tank",
+    "upgrades_from": "railgun_tank",
+    "cost": {
+      "food": 100,
+      "water": 300,
+      "wood": 120,
+      "stone": 220,
+      "gold": 340,
+      "copper": 540
+    },
+    "pop": 5,
+    "train_time_s": 44,
+    "hard_cap": 0,
+    "hp": 3400,
+    "attack": 420,
+    "attack_cooldown_s": 2.5,
+    "range_tiles": 13,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.8,
+    "armor_class": "heavy_armor",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 14,
+    "special_abilities": [
+      "Relativistic lance + 600-HP shield"
+    ],
+    "counters": [
+      "Armor Columns",
+      "Walkers",
+      "Bases"
+    ],
+    "countered_by": [
+      "Orbital Gunships",
+      "Rail-Lance Inf"
+    ]
+  },
+  {
+    "id": "river_galley",
+    "name": "Copper-Prow Galley",
+    "age": 3,
+    "era": 1,
+    "building_id": "dockyard",
+    "role": "Light Warship",
+    "upgrade_line": "naval_light_warship",
+    "upgrades_from": null,
+    "cost": {
+      "food": 50,
+      "water": 60,
+      "wood": 110,
+      "stone": 0,
+      "gold": 30,
+      "copper": 45
+    },
+    "pop": 2,
+    "train_time_s": 24,
+    "hard_cap": 0,
+    "hp": 380,
+    "attack": 28,
+    "attack_cooldown_s": 1.8,
+    "range_tiles": 6.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.6,
+    "armor_class": "naval_hull",
+    "damage_class": "ranged_arrow",
+    "vision_tiles": 10,
+    "special_abilities": [
+      "Controls river crossings"
+    ],
+    "counters": [
+      "Fishing Boats",
+      "Shoreline Infantry"
+    ],
+    "countered_by": [
+      "Watchtowers",
+      "Quadrireme"
+    ]
+  },
+  {
+    "id": "war_trireme",
+    "name": "War Trireme",
+    "age": 5,
+    "era": 2,
+    "building_id": "dockyard",
+    "role": "Escort Warship",
+    "upgrade_line": "naval_light_warship",
+    "upgrades_from": "river_galley",
+    "cost": {
+      "food": 60,
+      "water": 70,
+      "wood": 130,
+      "stone": 0,
+      "gold": 50,
+      "copper": 60
+    },
+    "pop": 2,
+    "train_time_s": 25,
+    "hard_cap": 0,
+    "hp": 580,
+    "attack": 42,
+    "attack_cooldown_s": 1.8,
+    "range_tiles": 7.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.9,
+    "armor_class": "naval_hull",
+    "damage_class": "ranged_arrow",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "Fast naval escort"
+    ],
+    "counters": [
+      "Transports",
+      "Galleys"
+    ],
+    "countered_by": [
+      "Heavy Quadrireme"
+    ]
+  },
+  {
+    "id": "frigate",
+    "name": "Naval Frigate",
+    "age": 8,
+    "era": 3,
+    "building_id": "dockyard",
+    "role": "Fast Escort",
+    "upgrade_line": "naval_light_warship",
+    "upgrades_from": "war_trireme",
+    "cost": {
+      "food": 65,
+      "water": 90,
+      "wood": 160,
+      "stone": 0,
+      "gold": 75,
+      "copper": 90
+    },
+    "pop": 3,
+    "train_time_s": 27,
+    "hard_cap": 0,
+    "hp": 940,
+    "attack": 72,
+    "attack_cooldown_s": 2,
+    "range_tiles": 9.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.2,
+    "armor_class": "naval_hull",
+    "damage_class": "ballistic",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Fast screen warship"
+    ],
+    "counters": [
+      "Galleons",
+      "Transports"
+    ],
+    "countered_by": [
+      "Ironclads",
+      "Coastal Forts"
+    ]
+  },
+  {
+    "id": "gunboat_destroyer",
+    "name": "Torpedo Destroyer",
+    "age": 10,
+    "era": 4,
+    "building_id": "dockyard",
+    "role": "Anti-Sub Escort",
+    "upgrade_line": "naval_light_warship",
+    "upgrades_from": "frigate",
+    "cost": {
+      "food": 55,
+      "water": 130,
+      "wood": 110,
+      "stone": 0,
+      "gold": 110,
+      "copper": 180
+    },
+    "pop": 3,
+    "train_time_s": 29,
+    "hard_cap": 0,
+    "hp": 1350,
+    "attack": 115,
+    "attack_cooldown_s": 2,
+    "range_tiles": 11,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.6,
+    "armor_class": "naval_hull",
+    "damage_class": "anti_armor",
+    "vision_tiles": 13,
+    "special_abilities": [
+      "Depth charges + 11t Sonar detects Submarines"
+    ],
+    "counters": [
+      "Submarines",
+      "Transports"
+    ],
+    "countered_by": [
+      "Battleships",
+      "Dive Bombers"
+    ]
+  },
+  {
+    "id": "missile_destroyer",
+    "name": "Aegis Destroyer",
+    "age": 12,
+    "era": 4,
+    "building_id": "dockyard",
+    "role": "Escort / AA / Sonar",
+    "upgrade_line": "naval_light_warship",
+    "upgrades_from": "gunboat_destroyer",
+    "cost": {
+      "food": 60,
+      "water": 190,
+      "wood": 100,
+      "stone": 60,
+      "gold": 180,
+      "copper": 300
+    },
+    "pop": 4,
+    "train_time_s": 34,
+    "hard_cap": 0,
+    "hp": 2100,
+    "attack": 185,
+    "attack_cooldown_s": 2.1,
+    "range_tiles": 13.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.8,
+    "armor_class": "naval_hull",
+    "damage_class": "anti_air",
+    "vision_tiles": 15,
+    "special_abilities": [
+      "12t Sonar + heavy Anti-Air"
+    ],
+    "counters": [
+      "Submarines",
+      "Aircraft"
+    ],
+    "countered_by": [
+      "Railgun Cruisers",
+      "Bombers"
+    ]
+  },
+  {
+    "id": "orbital_corvette",
+    "name": "Orbital-Link Corvette",
+    "age": 16,
+    "era": 6,
+    "building_id": "dockyard",
+    "role": "Stealth-Hunter Ship",
+    "upgrade_line": "naval_light_warship",
+    "upgrades_from": "missile_destroyer",
+    "cost": {
+      "food": 60,
+      "water": 260,
+      "wood": 130,
+      "stone": 100,
+      "gold": 260,
+      "copper": 420
+    },
+    "pop": 4,
+    "train_time_s": 36,
+    "hard_cap": 0,
+    "hp": 3100,
+    "attack": 290,
+    "attack_cooldown_s": 1.9,
+    "range_tiles": 15,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 6.4,
+    "armor_class": "naval_hull",
+    "damage_class": "anti_air",
+    "vision_tiles": 17,
+    "special_abilities": [
+      "16t Sonar + Laser Point-Defense"
+    ],
+    "counters": [
+      "Drone Subs",
+      "Orbital Gunships"
+    ],
+    "countered_by": [
+      "Plasma Sea-Fortress"
+    ]
+  },
+  {
+    "id": "horse_archer",
+    "name": "Mounted Archer",
+    "age": 4,
+    "era": 2,
+    "building_id": "corral_stables",
+    "role": "Ranged Cavalry",
+    "upgrade_line": "ranged_cav_to_skimmer",
+    "upgrades_from": null,
+    "cost": {
+      "food": 0,
+      "water": 60,
+      "wood": 25,
+      "stone": 0,
+      "gold": 55,
+      "copper": 0
+    },
+    "pop": 2,
+    "train_time_s": 21,
+    "hard_cap": 0,
+    "hp": 155,
+    "attack": 20,
+    "attack_cooldown_s": 1.45,
+    "range_tiles": 6.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.3,
+    "armor_class": "cavalry",
+    "damage_class": "ranged_arrow",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "0 min range; fire-on-the-move"
+    ],
+    "counters": [
+      "Alloy Phalanx",
+      "Slow Infantry"
+    ],
+    "countered_by": [
+      "Composite Bowman",
+      "Cataphract"
+    ]
+  },
+  {
+    "id": "dragoon",
+    "name": "Flintlock Dragoon",
+    "age": 8,
+    "era": 3,
+    "building_id": "corral_stables",
+    "role": "Gun Cavalry",
+    "upgrade_line": "ranged_cav_to_skimmer",
+    "upgrades_from": "horse_archer",
+    "cost": {
+      "food": 0,
+      "water": 80,
+      "wood": 25,
+      "stone": 0,
+      "gold": 90,
+      "copper": 40
+    },
+    "pop": 2,
+    "train_time_s": 22,
+    "hard_cap": 0,
+    "hp": 310,
+    "attack": 44,
+    "attack_cooldown_s": 1.65,
+    "range_tiles": 6.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.5,
+    "armor_class": "cavalry",
+    "damage_class": "ballistic",
+    "vision_tiles": 10,
+    "special_abilities": [
+      "0 min range; mobile carbine"
+    ],
+    "counters": [
+      "Cuirassier",
+      "Raiders"
+    ],
+    "countered_by": [
+      "Musketeers",
+      "Halberdier"
+    ]
+  },
+  {
+    "id": "recon_gun_truck",
+    "name": "Fast Assault Halftrack",
+    "age": 10,
+    "era": 4,
+    "building_id": "corral_stables",
+    "role": "Mobile Skirmisher",
+    "upgrade_line": "ranged_cav_to_skimmer",
+    "upgrades_from": "dragoon",
+    "cost": {
+      "food": 30,
+      "water": 90,
+      "wood": 30,
+      "stone": 0,
+      "gold": 85,
+      "copper": 120
+    },
+    "pop": 2,
+    "train_time_s": 22,
+    "hard_cap": 0,
+    "hp": 460,
+    "attack": 64,
+    "attack_cooldown_s": 1.3,
+    "range_tiles": 8,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 6.1,
+    "armor_class": "light_machine",
+    "damage_class": "ballistic",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "0 min range; rapid raid vehicle"
+    ],
+    "counters": [
+      "Infantry",
+      "Artillery"
+    ],
+    "countered_by": [
+      "AP Tanks",
+      "Bazooka Squad"
+    ]
+  },
+  {
+    "id": "fast_hover_skimmer",
+    "name": "Neural Hover-Skimmer",
+    "age": 14,
+    "era": 5,
+    "building_id": "corral_stables",
+    "role": "Hover Raider",
+    "upgrade_line": "ranged_cav_to_skimmer",
+    "upgrades_from": "recon_gun_truck",
+    "cost": {
+      "food": 0,
+      "water": 130,
+      "wood": 50,
+      "stone": 40,
+      "gold": 140,
+      "copper": 200
+    },
+    "pop": 2,
+    "train_time_s": 23,
+    "hard_cap": 0,
+    "hp": 680,
+    "attack": 110,
+    "attack_cooldown_s": 1.15,
+    "range_tiles": 8.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 6.9,
+    "armor_class": "light_machine",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Hovers over water"
+    ],
+    "counters": [
+      "Artillery",
+      "Constructs"
+    ],
+    "countered_by": [
+      "Railgun Tanks",
+      "Fighters"
+    ]
+  },
+  {
+    "id": "grav_skimmer",
+    "name": "Orbital Grav-Skimmer",
+    "age": 16,
+    "era": 6,
+    "building_id": "corral_stables",
+    "role": "Apex Hover Cavalry",
+    "upgrade_line": "ranged_cav_to_skimmer",
+    "upgrades_from": "fast_hover_skimmer",
+    "cost": {
+      "food": 0,
+      "water": 160,
+      "wood": 70,
+      "stone": 60,
+      "gold": 180,
+      "copper": 240
+    },
+    "pop": 2,
+    "train_time_s": 24,
+    "hard_cap": 0,
+    "hp": 880,
+    "attack": 155,
+    "attack_cooldown_s": 1.1,
+    "range_tiles": 9.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 7.4,
+    "armor_class": "light_machine",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 13,
+    "special_abilities": [
+      "Hovers over water & cliffs"
+    ],
+    "counters": [
+      "Artillery",
+      "Harassment"
+    ],
+    "countered_by": [
+      "Hover-Dreadnought",
+      "Air"
+    ]
+  },
+  {
+    "id": "torsion_catapult",
+    "name": "Torsion Catapult",
+    "age": 4,
+    "era": 2,
+    "building_id": "cartwright_pit",
+    "role": "Ranged Siege",
+    "upgrade_line": "ranged_artillery",
+    "upgrades_from": null,
+    "cost": {
+      "food": 40,
+      "water": 0,
+      "wood": 90,
+      "stone": 60,
+      "gold": 30,
+      "copper": 50
+    },
+    "pop": 2,
+    "train_time_s": 26,
+    "hard_cap": 0,
+    "hp": 210,
+    "attack": 60,
+    "attack_cooldown_s": 4,
+    "range_tiles": 11,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 2.7,
+    "armor_class": "light_machine",
+    "damage_class": "siege",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "1.5t splash AoE; outranges Watchtowers"
+    ],
+    "counters": [
+      "Towers",
+      "Walls",
+      "Clumped Infantry"
+    ],
+    "countered_by": [
+      "Cavalry",
+      "Infantry"
+    ]
+  },
+  {
+    "id": "trebuchet",
+    "name": "Counterweight Trebuchet",
+    "age": 6,
+    "era": 2,
+    "building_id": "cartwright_pit",
+    "role": "Heavy Siege",
+    "upgrade_line": "ranged_artillery",
+    "upgrades_from": "torsion_catapult",
+    "cost": {
+      "food": 50,
+      "water": 0,
+      "wood": 120,
+      "stone": 90,
+      "gold": 50,
+      "copper": 80
+    },
+    "pop": 3,
+    "train_time_s": 30,
+    "hard_cap": 0,
+    "hp": 320,
+    "attack": 115,
+    "attack_cooldown_s": 5,
+    "range_tiles": 13.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 2.4,
+    "armor_class": "light_machine",
+    "damage_class": "siege",
+    "vision_tiles": 13,
+    "special_abilities": [
+      "2.0t AoE; wrecks Bastion Forts"
+    ],
+    "counters": [
+      "Forts",
+      "Walls",
+      "Buildings"
+    ],
+    "countered_by": [
+      "Lancers",
+      "Greatswords"
+    ]
+  },
+  {
+    "id": "field_cannon",
+    "name": "Field Bombard",
+    "age": 7,
+    "era": 3,
+    "building_id": "cartwright_pit",
+    "role": "Gunpowder Artillery",
+    "upgrade_line": "ranged_artillery",
+    "upgrades_from": "trebuchet",
+    "cost": {
+      "food": 45,
+      "water": 40,
+      "wood": 80,
+      "stone": 30,
+      "gold": 70,
+      "copper": 130
+    },
+    "pop": 3,
+    "train_time_s": 28,
+    "hard_cap": 0,
+    "hp": 360,
+    "attack": 135,
+    "attack_cooldown_s": 4.2,
+    "range_tiles": 13,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 2.8,
+    "armor_class": "light_machine",
+    "damage_class": "explosive_aoe",
+    "vision_tiles": 13,
+    "special_abilities": [
+      "2.2t explosive splash"
+    ],
+    "counters": [
+      "Musketeers",
+      "Halberdiers",
+      "Forts"
+    ],
+    "countered_by": [
+      "Cuirassier",
+      "Dragoon"
+    ]
+  },
+  {
+    "id": "heavy_howitzer",
+    "name": "Heavy Howitzer",
+    "age": 10,
+    "era": 4,
+    "building_id": "cartwright_pit",
+    "role": "Modern Artillery",
+    "upgrade_line": "ranged_artillery",
+    "upgrades_from": "field_cannon",
+    "cost": {
+      "food": 55,
+      "water": 80,
+      "wood": 60,
+      "stone": 0,
+      "gold": 100,
+      "copper": 200
+    },
+    "pop": 3,
+    "train_time_s": 32,
+    "hard_cap": 0,
+    "hp": 460,
+    "attack": 210,
+    "attack_cooldown_s": 4.5,
+    "range_tiles": 15.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 2.9,
+    "armor_class": "light_machine",
+    "damage_class": "explosive_aoe",
+    "vision_tiles": 14,
+    "special_abilities": [
+      "2.8t barrage"
+    ],
+    "counters": [
+      "Entrenched Infantry",
+      "Bunkers"
+    ],
+    "countered_by": [
+      "Tanks",
+      "Bombers"
+    ]
+  },
+  {
+    "id": "rocket_artillery",
+    "name": "MLRS Rocket Battery",
+    "age": 12,
+    "era": 4,
+    "building_id": "cartwright_pit",
+    "role": "Rocket Artillery",
+    "upgrade_line": "ranged_artillery",
+    "upgrades_from": "heavy_howitzer",
+    "cost": {
+      "food": 55,
+      "water": 110,
+      "wood": 70,
+      "stone": 0,
+      "gold": 140,
+      "copper": 260
+    },
+    "pop": 3,
+    "train_time_s": 33,
+    "hard_cap": 0,
+    "hp": 560,
+    "attack": 275,
+    "attack_cooldown_s": 4.6,
+    "range_tiles": 16.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.4,
+    "armor_class": "light_machine",
+    "damage_class": "explosive_aoe",
+    "vision_tiles": 15,
+    "special_abilities": [
+      "3.0t salvo saturation"
+    ],
+    "counters": [
+      "Massed Infantry",
+      "Light Armor"
+    ],
+    "countered_by": [
+      "Attack Helicopters",
+      "Tanks"
+    ]
+  },
+  {
+    "id": "plasma_artillery",
+    "name": "Lattice Plasma Mortar",
+    "age": 15,
+    "era": 5,
+    "building_id": "cartwright_pit",
+    "role": "Sci-Fi Artillery",
+    "upgrade_line": "ranged_artillery",
+    "upgrades_from": "rocket_artillery",
+    "cost": {
+      "food": 0,
+      "water": 160,
+      "wood": 90,
+      "stone": 80,
+      "gold": 180,
+      "copper": 340
+    },
+    "pop": 3,
+    "train_time_s": 34,
+    "hard_cap": 0,
+    "hp": 780,
+    "attack": 380,
+    "attack_cooldown_s": 4.2,
+    "range_tiles": 17.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.5,
+    "armor_class": "light_machine",
+    "damage_class": "explosive_aoe",
+    "vision_tiles": 16,
+    "special_abilities": [
+      "Drains Shield Anchors"
+    ],
+    "counters": [
+      "Shield Anchors",
+      "Massed Constructs"
+    ],
+    "countered_by": [
+      "Grav-Skimmers",
+      "Orbital Gunships"
+    ]
+  },
+  {
+    "id": "relativistic_cannon",
+    "name": "Relativistic Siege Cannon",
+    "age": 17,
+    "era": 6,
+    "building_id": "cartwright_pit",
+    "role": "Apex Artillery",
+    "upgrade_line": "ranged_artillery",
+    "upgrades_from": "plasma_artillery",
+    "cost": {
+      "food": 0,
+      "water": 220,
+      "wood": 120,
+      "stone": 140,
+      "gold": 280,
+      "copper": 460
+    },
+    "pop": 4,
+    "train_time_s": 38,
+    "hard_cap": 0,
+    "hp": 1150,
+    "attack": 560,
+    "attack_cooldown_s": 4.5,
+    "range_tiles": 19,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.6,
+    "armor_class": "heavy_armor",
+    "damage_class": "siege",
+    "vision_tiles": 17,
+    "special_abilities": [
+      "Extreme-range kinetic siege"
+    ],
+    "counters": [
+      "Wonders",
+      "Shield Anchors",
+      "Dreadnoughts"
+    ],
+    "countered_by": [
+      "Void Interceptors",
+      "Grav-Skimmers"
+    ]
+  },
+  {
+    "id": "heavy_quadrireme",
+    "name": "Heavy Quadrireme",
+    "age": 5,
+    "era": 2,
+    "building_id": "dockyard",
+    "role": "Capital Warship",
+    "upgrade_line": "naval_capital",
+    "upgrades_from": null,
+    "cost": {
+      "food": 70,
+      "water": 80,
+      "wood": 170,
+      "stone": 20,
+      "gold": 70,
+      "copper": 80
+    },
+    "pop": 3,
+    "train_time_s": 28,
+    "hard_cap": 0,
+    "hp": 760,
+    "attack": 62,
+    "attack_cooldown_s": 2.5,
+    "range_tiles": 8.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.3,
+    "armor_class": "naval_hull",
+    "damage_class": "siege",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "Heavy coastal bombard"
+    ],
+    "counters": [
+      "Docks",
+      "Light Ships"
+    ],
+    "countered_by": [
+      "Triremes (mass)",
+      "Coastal Artillery"
+    ]
+  },
+  {
+    "id": "war_galleon",
+    "name": "Broadside Galleon",
+    "age": 7,
+    "era": 3,
+    "building_id": "dockyard",
+    "role": "Capital Warship",
+    "upgrade_line": "naval_capital",
+    "upgrades_from": "heavy_quadrireme",
+    "cost": {
+      "food": 75,
+      "water": 100,
+      "wood": 200,
+      "stone": 20,
+      "gold": 90,
+      "copper": 120
+    },
+    "pop": 3,
+    "train_time_s": 30,
+    "hard_cap": 0,
+    "hp": 1080,
+    "attack": 100,
+    "attack_cooldown_s": 3,
+    "range_tiles": 10.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.6,
+    "armor_class": "naval_hull",
+    "damage_class": "siege",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Heavy broadside"
+    ],
+    "counters": [
+      "Docks",
+      "Frigates",
+      "Coastal Towers"
+    ],
+    "countered_by": [
+      "Submarines",
+      "Coastal Cannons"
+    ]
+  },
+  {
+    "id": "ironclad",
+    "name": "Steam Ironclad",
+    "age": 9,
+    "era": 3,
+    "building_id": "dockyard",
+    "role": "Armored Warship",
+    "upgrade_line": "naval_capital",
+    "upgrades_from": "war_galleon",
+    "cost": {
+      "food": 60,
+      "water": 140,
+      "wood": 140,
+      "stone": 60,
+      "gold": 120,
+      "copper": 220
+    },
+    "pop": 3,
+    "train_time_s": 32,
+    "hard_cap": 0,
+    "hp": 1680,
+    "attack": 150,
+    "attack_cooldown_s": 3,
+    "range_tiles": 11.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.9,
+    "armor_class": "naval_hull",
+    "damage_class": "anti_armor",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Steams upwind; armored"
+    ],
+    "counters": [
+      "Galleons",
+      "Coastal Forts"
+    ],
+    "countered_by": [
+      "Submarines",
+      "Bombers"
+    ]
+  },
+  {
+    "id": "dreadnought_bb",
+    "name": "Dreadnought Battleship",
+    "age": 11,
+    "era": 4,
+    "building_id": "dockyard",
+    "role": "Battleship",
+    "upgrade_line": "naval_capital",
+    "upgrades_from": "ironclad",
+    "cost": {
+      "food": 80,
+      "water": 210,
+      "wood": 130,
+      "stone": 80,
+      "gold": 210,
+      "copper": 340
+    },
+    "pop": 4,
+    "train_time_s": 38,
+    "hard_cap": 0,
+    "hp": 2800,
+    "attack": 260,
+    "attack_cooldown_s": 3.4,
+    "range_tiles": 14.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.8,
+    "armor_class": "naval_hull",
+    "damage_class": "siege",
+    "vision_tiles": 14,
+    "special_abilities": [
+      "Massive shore & fleet bombardment"
+    ],
+    "counters": [
+      "Destroyers",
+      "Coastal Bases"
+    ],
+    "countered_by": [
+      "Submarines",
+      "Dive Bombers",
+      "Carriers"
+    ]
+  },
+  {
+    "id": "railgun_cruiser",
+    "name": "Neural Railgun Cruiser",
+    "age": 14,
+    "era": 5,
+    "building_id": "dockyard",
+    "role": "Capital Cruiser",
+    "upgrade_line": "naval_capital",
+    "upgrades_from": "dreadnought_bb",
+    "cost": {
+      "food": 60,
+      "water": 260,
+      "wood": 150,
+      "stone": 120,
+      "gold": 290,
+      "copper": 460
+    },
+    "pop": 5,
+    "train_time_s": 40,
+    "hard_cap": 0,
+    "hp": 3800,
+    "attack": 390,
+    "attack_cooldown_s": 3.2,
+    "range_tiles": 16.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.4,
+    "armor_class": "naval_hull",
+    "damage_class": "anti_armor",
+    "vision_tiles": 15,
+    "special_abilities": [
+      "Hypersonic fleet & shore bombardment"
+    ],
+    "counters": [
+      "Carriers",
+      "Coastal Defenses"
+    ],
+    "countered_by": [
+      "Drone Subs",
+      "Orbital Bombers"
+    ]
+  },
+  {
+    "id": "plasma_sea_fortress",
+    "name": "Plasma Sea-Fortress",
+    "age": 17,
+    "era": 6,
+    "building_id": "dockyard",
+    "role": "Apex Capital Ship",
+    "upgrade_line": "naval_capital",
+    "upgrades_from": "railgun_cruiser",
+    "cost": {
+      "food": 80,
+      "water": 340,
+      "wood": 190,
+      "stone": 180,
+      "gold": 390,
+      "copper": 620
+    },
+    "pop": 6,
+    "train_time_s": 46,
+    "hard_cap": 0,
+    "hp": 5400,
+    "attack": 560,
+    "attack_cooldown_s": 3.2,
+    "range_tiles": 18,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.2,
+    "armor_class": "naval_hull",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 16,
+    "special_abilities": [
+      "Mobile naval shield dome"
+    ],
+    "counters": [
+      "Fleets",
+      "Coastal Wonders"
+    ],
+    "countered_by": [
+      "Void Interceptors",
+      "Drone Subs"
+    ]
+  },
+  {
+    "id": "sharpshooter",
+    "name": "Stealth Sharpshooter",
+    "age": 8,
+    "era": 3,
+    "building_id": "sling_grounds",
+    "role": "Stealth Sniper",
+    "upgrade_line": "stealth_sniper",
+    "upgrades_from": null,
+    "cost": {
+      "food": 60,
+      "water": 50,
+      "wood": 25,
+      "stone": 0,
+      "gold": 75,
+      "copper": 45
+    },
+    "pop": 1,
+    "train_time_s": 24,
+    "hard_cap": 0,
+    "hp": 120,
+    "attack": 165,
+    "attack_cooldown_s": 4.2,
+    "range_tiles": 12,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.4,
+    "armor_class": "stealth_bio",
+    "damage_class": "ballistic",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "0 min range; invisible until firing; 45% translucent to owner; 5s OOC re-stealth"
+    ],
+    "counters": [
+      "Musketeers",
+      "Medics",
+      "Priests"
+    ],
+    "countered_by": [
+      "Detectors",
+      "Cavalry",
+      "Artillery"
+    ]
+  },
+  {
+    "id": "modern_sniper",
+    "name": "Tactical Sniper",
+    "age": 11,
+    "era": 4,
+    "building_id": "sling_grounds",
+    "role": "Stealth Sniper",
+    "upgrade_line": "stealth_sniper",
+    "upgrades_from": "sharpshooter",
+    "cost": {
+      "food": 75,
+      "water": 65,
+      "wood": 25,
+      "stone": 0,
+      "gold": 105,
+      "copper": 75
+    },
+    "pop": 1,
+    "train_time_s": 25,
+    "hard_cap": 0,
+    "hp": 165,
+    "attack": 280,
+    "attack_cooldown_s": 4,
+    "range_tiles": 13.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.6,
+    "armor_class": "stealth_bio",
+    "damage_class": "ballistic",
+    "vision_tiles": 13,
+    "special_abilities": [
+      "0 min range; invisible until firing"
+    ],
+    "counters": [
+      "Infantry",
+      "Bazooka/SAM",
+      "Medics"
+    ],
+    "countered_by": [
+      "Radar/Sensor Drones",
+      "Tanks"
+    ]
+  },
+  {
+    "id": "rail_sniper",
+    "name": "Neural Rail-Sniper",
+    "age": 14,
+    "era": 5,
+    "building_id": "sling_grounds",
+    "role": "Stealth Sniper",
+    "upgrade_line": "stealth_sniper",
+    "upgrades_from": "modern_sniper",
+    "cost": {
+      "food": 90,
+      "water": 90,
+      "wood": 35,
+      "stone": 0,
+      "gold": 150,
+      "copper": 130
+    },
+    "pop": 2,
+    "train_time_s": 26,
+    "hard_cap": 0,
+    "hp": 250,
+    "attack": 440,
+    "attack_cooldown_s": 3.9,
+    "range_tiles": 15,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4,
+    "armor_class": "stealth_bio",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 14,
+    "special_abilities": [
+      "0 min range; invisible until firing"
+    ],
+    "counters": [
+      "Exo-Troopers",
+      "Psi-Splicers"
+    ],
+    "countered_by": [
+      "Sensor Drones",
+      "Walkers"
+    ]
+  },
+  {
+    "id": "phase_sniper",
+    "name": "Phase Sniper",
+    "age": 17,
+    "era": 6,
+    "building_id": "sling_grounds",
+    "role": "Apex Sniper",
+    "upgrade_line": "stealth_sniper",
+    "upgrades_from": "rail_sniper",
+    "cost": {
+      "food": 110,
+      "water": 120,
+      "wood": 50,
+      "stone": 20,
+      "gold": 220,
+      "copper": 190
+    },
+    "pop": 2,
+    "train_time_s": 27,
+    "hard_cap": 0,
+    "hp": 380,
+    "attack": 680,
+    "attack_cooldown_s": 3.8,
+    "range_tiles": 16.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.4,
+    "armor_class": "stealth_bio",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 16,
+    "special_abilities": [
+      "0 min range; invisible until firing"
+    ],
+    "counters": [
+      "Vanguards",
+      "Harmonizers",
+      "Heroes"
+    ],
+    "countered_by": [
+      "Recon Satellites",
+      "Orbital Bombers"
+    ]
+  },
+  {
+    "id": "field_medic",
+    "name": "Field Medic",
+    "age": 8,
+    "era": 3,
+    "building_id": "war_camp",
+    "role": "Healer",
+    "upgrade_line": "field_medic",
+    "upgrades_from": null,
+    "cost": {
+      "food": 55,
+      "water": 65,
+      "wood": 15,
+      "stone": 0,
+      "gold": 45,
+      "copper": 20
+    },
+    "pop": 1,
+    "train_time_s": 18,
+    "hard_cap": 0,
+    "hp": 140,
+    "attack": 0,
+    "attack_cooldown_s": 1,
+    "range_tiles": 4.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.8,
+    "armor_class": "light_bio",
+    "damage_class": "shock",
+    "vision_tiles": 8,
+    "special_abilities": [
+      "Auto-heals nearby bio (+18 HP/s)"
+    ],
+    "counters": [
+      "Sustained combat"
+    ],
+    "countered_by": [
+      "Sharpshooters",
+      "Hitmen",
+      "Artillery"
+    ]
+  },
+  {
+    "id": "trauma_team",
+    "name": "Combat Trauma Team",
+    "age": 11,
+    "era": 4,
+    "building_id": "war_camp",
+    "role": "Healer",
+    "upgrade_line": "field_medic",
+    "upgrades_from": "field_medic",
+    "cost": {
+      "food": 70,
+      "water": 80,
+      "wood": 20,
+      "stone": 0,
+      "gold": 65,
+      "copper": 45
+    },
+    "pop": 1,
+    "train_time_s": 18,
+    "hard_cap": 0,
+    "hp": 220,
+    "attack": 0,
+    "attack_cooldown_s": 1,
+    "range_tiles": 5.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.2,
+    "armor_class": "light_bio",
+    "damage_class": "shock",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "Auto-heals +30 HP/s & cleanses Hitman poison!"
+    ],
+    "counters": [
+      "Venom Hitman Poison",
+      "Attrition"
+    ],
+    "countered_by": [
+      "Snipers",
+      "Tanks"
+    ]
+  },
+  {
+    "id": "nano_medic",
+    "name": "Nano-Medic Drone",
+    "age": 14,
+    "era": 5,
+    "building_id": "war_camp",
+    "role": "Bio & Mech Healer",
+    "upgrade_line": "field_medic",
+    "upgrades_from": "trauma_team",
+    "cost": {
+      "food": 40,
+      "water": 100,
+      "wood": 40,
+      "stone": 0,
+      "gold": 100,
+      "copper": 120
+    },
+    "pop": 1,
+    "train_time_s": 19,
+    "hard_cap": 0,
+    "hp": 360,
+    "attack": 0,
+    "attack_cooldown_s": 1,
+    "range_tiles": 6.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5,
+    "armor_class": "light_machine",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 10,
+    "special_abilities": [
+      "Heals bio AND repairs machines (+45 HP/s)"
+    ],
+    "counters": [
+      "Attrition",
+      "Walkers"
+    ],
+    "countered_by": [
+      "AA",
+      "Railguns"
+    ]
+  },
+  {
+    "id": "bio_restorer",
+    "name": "Bio-Restoration Unit",
+    "age": 17,
+    "era": 6,
+    "building_id": "war_camp",
+    "role": "Apex Healer",
+    "upgrade_line": "field_medic",
+    "upgrades_from": "nano_medic",
+    "cost": {
+      "food": 60,
+      "water": 140,
+      "wood": 60,
+      "stone": 30,
+      "gold": 150,
+      "copper": 180
+    },
+    "pop": 2,
+    "train_time_s": 20,
+    "hard_cap": 0,
+    "hp": 580,
+    "attack": 0,
+    "attack_cooldown_s": 1,
+    "range_tiles": 7.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.4,
+    "armor_class": "light_machine",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "AoE heal & shield recharge"
+    ],
+    "counters": [
+      "Attrition"
+    ],
+    "countered_by": [
+      "Orbital Strikes",
+      "Focus fire"
+    ]
+  },
+  {
+    "id": "gatling_team",
+    "name": "Gatling Team",
+    "age": 9,
+    "era": 3,
+    "building_id": "war_camp",
+    "role": "Anti-Infantry",
+    "upgrade_line": "anti_infantry_suppression",
+    "upgrades_from": null,
+    "cost": {
+      "food": 70,
+      "water": 55,
+      "wood": 25,
+      "stone": 0,
+      "gold": 50,
+      "copper": 85
+    },
+    "pop": 2,
+    "train_time_s": 22,
+    "hard_cap": 0,
+    "hp": 230,
+    "attack": 28,
+    "attack_cooldown_s": 0.35,
+    "range_tiles": 8.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3,
+    "armor_class": "light_bio",
+    "damage_class": "ballistic",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "0 min range; suppresses infantry (-25% speed)"
+    ],
+    "counters": [
+      "All Infantry",
+      "Revealed Hitmen"
+    ],
+    "countered_by": [
+      "Tanks",
+      "Artillery",
+      "Snipers"
+    ]
+  },
+  {
+    "id": "heavy_mg",
+    "name": "Heavy Machine Gunner",
+    "age": 10,
+    "era": 4,
+    "building_id": "war_camp",
+    "role": "Anti-Infantry",
+    "upgrade_line": "anti_infantry_suppression",
+    "upgrades_from": "gatling_team",
+    "cost": {
+      "food": 75,
+      "water": 65,
+      "wood": 25,
+      "stone": 0,
+      "gold": 65,
+      "copper": 105
+    },
+    "pop": 2,
+    "train_time_s": 22,
+    "hard_cap": 0,
+    "hp": 290,
+    "attack": 36,
+    "attack_cooldown_s": 0.32,
+    "range_tiles": 9,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.2,
+    "armor_class": "light_bio",
+    "damage_class": "ballistic",
+    "vision_tiles": 9,
+    "special_abilities": [
+      "0 min range; shreds infantry waves"
+    ],
+    "counters": [
+      "Infantry",
+      "Revealed Hitmen"
+    ],
+    "countered_by": [
+      "Tanks",
+      "Howitzers"
+    ]
+  },
+  {
+    "id": "autocannon_squad",
+    "name": "Autocannon Squad",
+    "age": 12,
+    "era": 4,
+    "building_id": "war_camp",
+    "role": "Anti-Infantry",
+    "upgrade_line": "anti_infantry_suppression",
+    "upgrades_from": "heavy_mg",
+    "cost": {
+      "food": 85,
+      "water": 80,
+      "wood": 30,
+      "stone": 0,
+      "gold": 85,
+      "copper": 140
+    },
+    "pop": 2,
+    "train_time_s": 23,
+    "hard_cap": 0,
+    "hp": 410,
+    "attack": 52,
+    "attack_cooldown_s": 0.35,
+    "range_tiles": 9.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.6,
+    "armor_class": "light_bio",
+    "damage_class": "ballistic",
+    "vision_tiles": 10,
+    "special_abilities": [
+      "0 min range; rapid HE rounds"
+    ],
+    "counters": [
+      "Marines",
+      "AT/AA Squads"
+    ],
+    "countered_by": [
+      "Main Battle Tanks",
+      "Helicopters"
+    ]
+  },
+  {
+    "id": "plasma_suppressor",
+    "name": "Plasma Suppressor Pod",
+    "age": 15,
+    "era": 5,
+    "building_id": "war_camp",
+    "role": "Anti-Swarm",
+    "upgrade_line": "anti_infantry_suppression",
+    "upgrades_from": "autocannon_squad",
+    "cost": {
+      "food": 80,
+      "water": 120,
+      "wood": 50,
+      "stone": 30,
+      "gold": 130,
+      "copper": 220
+    },
+    "pop": 2,
+    "train_time_s": 24,
+    "hard_cap": 0,
+    "hp": 680,
+    "attack": 88,
+    "attack_cooldown_s": 0.38,
+    "range_tiles": 10.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.2,
+    "armor_class": "light_machine",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "0 min range; rapid plasma sweep"
+    ],
+    "counters": [
+      "Constructs",
+      "Exo-Troopers",
+      "Swarms"
+    ],
+    "countered_by": [
+      "Railgun Tanks",
+      "Artillery"
+    ]
+  },
+  {
+    "id": "mobile_flak",
+    "name": "Mobile Flak Halftrack",
+    "age": 10,
+    "era": 4,
+    "building_id": "armor_foundry",
+    "role": "Mobile Anti-Air",
+    "upgrade_line": "mobile_aa",
+    "upgrades_from": null,
+    "cost": {
+      "food": 45,
+      "water": 80,
+      "wood": 30,
+      "stone": 0,
+      "gold": 70,
+      "copper": 140
+    },
+    "pop": 2,
+    "train_time_s": 24,
+    "hard_cap": 0,
+    "hp": 480,
+    "attack": 68,
+    "attack_cooldown_s": 1.1,
+    "range_tiles": 11.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.6,
+    "armor_class": "light_machine",
+    "damage_class": "anti_air",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Fires on the move vs Air"
+    ],
+    "counters": [
+      "Fighters",
+      "Bombers"
+    ],
+    "countered_by": [
+      "AP Tanks",
+      "Bazooka Squad"
+    ]
+  },
+  {
+    "id": "mobile_sam",
+    "name": "Mobile SAM Carrier",
+    "age": 12,
+    "era": 4,
+    "building_id": "armor_foundry",
+    "role": "Mobile SAM",
+    "upgrade_line": "mobile_aa",
+    "upgrades_from": "mobile_flak",
+    "cost": {
+      "food": 45,
+      "water": 110,
+      "wood": 40,
+      "stone": 0,
+      "gold": 105,
+      "copper": 210
+    },
+    "pop": 2,
+    "train_time_s": 25,
+    "hard_cap": 0,
+    "hp": 680,
+    "attack": 115,
+    "attack_cooldown_s": 1.2,
+    "range_tiles": 13,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.9,
+    "armor_class": "light_machine",
+    "damage_class": "anti_air",
+    "vision_tiles": 13,
+    "special_abilities": [
+      "Long-range surface-to-air missiles"
+    ],
+    "counters": [
+      "Supersonic Jets",
+      "Helicopters"
+    ],
+    "countered_by": [
+      "Main Battle Tanks",
+      "Artillery"
+    ]
+  },
+  {
+    "id": "laser_aa_walker",
+    "name": "Laser AA Walker",
+    "age": 14,
+    "era": 5,
+    "building_id": "armor_foundry",
+    "role": "Laser Anti-Air",
+    "upgrade_line": "mobile_aa",
+    "upgrades_from": "mobile_sam",
+    "cost": {
+      "food": 40,
+      "water": 150,
+      "wood": 60,
+      "stone": 40,
+      "gold": 150,
+      "copper": 290
+    },
+    "pop": 3,
+    "train_time_s": 27,
+    "hard_cap": 0,
+    "hp": 1050,
+    "attack": 175,
+    "attack_cooldown_s": 1,
+    "range_tiles": 14.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.8,
+    "armor_class": "heavy_armor",
+    "damage_class": "anti_air",
+    "vision_tiles": 14,
+    "special_abilities": [
+      "Instant beam AA"
+    ],
+    "counters": [
+      "Stealth Bombers",
+      "Gunships",
+      "Drones"
+    ],
+    "countered_by": [
+      "Railgun Tanks",
+      "Siege Walkers"
+    ]
+  },
+  {
+    "id": "orbital_pd_skimmer",
+    "name": "Orbital Point-Defense Skimmer",
+    "age": 17,
+    "era": 6,
+    "building_id": "armor_foundry",
+    "role": "Apex Anti-Air",
+    "upgrade_line": "mobile_aa",
+    "upgrades_from": "laser_aa_walker",
+    "cost": {
+      "food": 40,
+      "water": 210,
+      "wood": 80,
+      "stone": 80,
+      "gold": 220,
+      "copper": 400
+    },
+    "pop": 3,
+    "train_time_s": 28,
+    "hard_cap": 0,
+    "hp": 1600,
+    "attack": 270,
+    "attack_cooldown_s": 0.9,
+    "range_tiles": 16,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.8,
+    "armor_class": "heavy_armor",
+    "damage_class": "anti_air",
+    "vision_tiles": 16,
+    "special_abilities": [
+      "Intercepts air & orbital beams"
+    ],
+    "counters": [
+      "Void Interceptors",
+      "Orbital Bombers"
+    ],
+    "countered_by": [
+      "Hover-Dreadnoughts"
+    ]
+  },
+  {
+    "id": "biplane_fighter",
+    "name": "Biplane Fighter",
+    "age": 10,
+    "era": 4,
+    "building_id": "airfield",
+    "role": "Air Superiority",
+    "upgrade_line": "air_fighter",
+    "upgrades_from": null,
+    "cost": {
+      "food": 40,
+      "water": 85,
+      "wood": 55,
+      "stone": 0,
+      "gold": 90,
+      "copper": 140
+    },
+    "pop": 2,
+    "train_time_s": 24,
+    "hard_cap": 0,
+    "hp": 340,
+    "attack": 62,
+    "attack_cooldown_s": 0.9,
+    "range_tiles": 7,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 8.5,
+    "armor_class": "air_unit",
+    "damage_class": "anti_air",
+    "vision_tiles": 13,
+    "special_abilities": [
+      "Intercepts bombers & balloons"
+    ],
+    "counters": [
+      "Bombers",
+      "Balloons"
+    ],
+    "countered_by": [
+      "AA Battery",
+      "Mobile Flak"
+    ]
+  },
+  {
+    "id": "prop_interceptor",
+    "name": "Blitz Prop Interceptor",
+    "age": 11,
+    "era": 4,
+    "building_id": "airfield",
+    "role": "Air Superiority",
+    "upgrade_line": "air_fighter",
+    "upgrades_from": "biplane_fighter",
+    "cost": {
+      "food": 40,
+      "water": 110,
+      "wood": 45,
+      "stone": 0,
+      "gold": 120,
+      "copper": 190
+    },
+    "pop": 2,
+    "train_time_s": 25,
+    "hard_cap": 0,
+    "hp": 460,
+    "attack": 88,
+    "attack_cooldown_s": 0.85,
+    "range_tiles": 8,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 9.6,
+    "armor_class": "air_unit",
+    "damage_class": "anti_air",
+    "vision_tiles": 14,
+    "special_abilities": [
+      "High-speed dogfighter"
+    ],
+    "counters": [
+      "Dive Bombers",
+      "Fighters"
+    ],
+    "countered_by": [
+      "Flak",
+      "SAM"
+    ]
+  },
+  {
+    "id": "supersonic_jet",
+    "name": "Supersonic Jet",
+    "age": 12,
+    "era": 4,
+    "building_id": "airfield",
+    "role": "Air Superiority",
+    "upgrade_line": "air_fighter",
+    "upgrades_from": "prop_interceptor",
+    "cost": {
+      "food": 40,
+      "water": 140,
+      "wood": 50,
+      "stone": 0,
+      "gold": 150,
+      "copper": 240
+    },
+    "pop": 2,
+    "train_time_s": 26,
+    "hard_cap": 0,
+    "hp": 600,
+    "attack": 120,
+    "attack_cooldown_s": 0.85,
+    "range_tiles": 9,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 11,
+    "armor_class": "air_unit",
+    "damage_class": "anti_air",
+    "vision_tiles": 15,
+    "special_abilities": [
+      "Afterburner intercept"
+    ],
+    "counters": [
+      "Bombers",
+      "Helicopters"
+    ],
+    "countered_by": [
+      "SAM Site",
+      "Stinger Squad"
+    ]
+  },
+  {
+    "id": "stealth_fighter",
+    "name": "Stealth Air-Superiority Fighter",
+    "age": 14,
+    "era": 5,
+    "building_id": "airfield",
+    "role": "Stealth Fighter",
+    "upgrade_line": "air_fighter",
+    "upgrades_from": "supersonic_jet",
+    "cost": {
+      "food": 40,
+      "water": 190,
+      "wood": 70,
+      "stone": 0,
+      "gold": 220,
+      "copper": 330
+    },
+    "pop": 3,
+    "train_time_s": 28,
+    "hard_cap": 0,
+    "hp": 920,
+    "attack": 185,
+    "attack_cooldown_s": 0.8,
+    "range_tiles": 10.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 12.2,
+    "armor_class": "air_unit",
+    "damage_class": "anti_air",
+    "vision_tiles": 16,
+    "special_abilities": [
+      "Low radar signature"
+    ],
+    "counters": [
+      "Stealth Bombers",
+      "Gunships"
+    ],
+    "countered_by": [
+      "Laser AA",
+      "Radar + Fighters"
+    ]
+  },
+  {
+    "id": "void_interceptor",
+    "name": "Void Interceptor",
+    "age": 17,
+    "era": 6,
+    "building_id": "airfield",
+    "role": "Apex Fighter",
+    "upgrade_line": "air_fighter",
+    "upgrades_from": "stealth_fighter",
+    "cost": {
+      "food": 40,
+      "water": 260,
+      "wood": 100,
+      "stone": 40,
+      "gold": 320,
+      "copper": 460
+    },
+    "pop": 3,
+    "train_time_s": 30,
+    "hard_cap": 0,
+    "hp": 1450,
+    "attack": 290,
+    "attack_cooldown_s": 0.75,
+    "range_tiles": 12,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 13.5,
+    "armor_class": "air_unit",
+    "damage_class": "anti_air",
+    "vision_tiles": 18,
+    "special_abilities": [
+      "Dominates skies & orbit"
+    ],
+    "counters": [
+      "Orbital Bombers",
+      "Satellites",
+      "Gunships"
+    ],
+    "countered_by": [
+      "Orbital PD Skimmer",
+      "Laser AA"
+    ]
+  },
+  {
+    "id": "biplane_bomber",
+    "name": "Biplane Bomber",
+    "age": 10,
+    "era": 4,
+    "building_id": "airfield",
+    "role": "Early Bomber",
+    "upgrade_line": "air_bomber",
+    "upgrades_from": null,
+    "cost": {
+      "food": 45,
+      "water": 100,
+      "wood": 70,
+      "stone": 0,
+      "gold": 100,
+      "copper": 170
+    },
+    "pop": 3,
+    "train_time_s": 28,
+    "hard_cap": 0,
+    "hp": 420,
+    "attack": 175,
+    "attack_cooldown_s": 6,
+    "range_tiles": 2,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 6.8,
+    "armor_class": "air_unit",
+    "damage_class": "siege",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "Rearms after 3 sorties"
+    ],
+    "counters": [
+      "Artillery",
+      "Buildings",
+      "Tanks"
+    ],
+    "countered_by": [
+      "Biplane Fighters",
+      "AA Battery"
+    ]
+  },
+  {
+    "id": "dive_bomber",
+    "name": "Blitz Dive Bomber",
+    "age": 11,
+    "era": 4,
+    "building_id": "airfield",
+    "role": "Tactical Bomber",
+    "upgrade_line": "air_bomber",
+    "upgrades_from": "biplane_bomber",
+    "cost": {
+      "food": 50,
+      "water": 120,
+      "wood": 60,
+      "stone": 0,
+      "gold": 120,
+      "copper": 210
+    },
+    "pop": 3,
+    "train_time_s": 28,
+    "hard_cap": 0,
+    "hp": 540,
+    "attack": 260,
+    "attack_cooldown_s": 6,
+    "range_tiles": 2,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 7.5,
+    "armor_class": "air_unit",
+    "damage_class": "siege",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "Rearms after 3 sorties"
+    ],
+    "counters": [
+      "Tanks",
+      "Battleships",
+      "Buildings"
+    ],
+    "countered_by": [
+      "Prop Interceptors",
+      "Mobile Flak"
+    ]
+  },
+  {
+    "id": "stealth_bomber",
+    "name": "Strategic Stealth Bomber",
+    "age": 13,
+    "era": 5,
+    "building_id": "airfield",
+    "role": "Heavy Bomber",
+    "upgrade_line": "air_bomber",
+    "upgrades_from": "dive_bomber",
+    "cost": {
+      "food": 50,
+      "water": 190,
+      "wood": 90,
+      "stone": 0,
+      "gold": 220,
+      "copper": 340
+    },
+    "pop": 4,
+    "train_time_s": 34,
+    "hard_cap": 0,
+    "hp": 980,
+    "attack": 460,
+    "attack_cooldown_s": 6,
+    "range_tiles": 3,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 8.6,
+    "armor_class": "air_unit",
+    "damage_class": "siege",
+    "vision_tiles": 13,
+    "special_abilities": [
+      "Stealth approach until drop; 3 sorties"
+    ],
+    "counters": [
+      "Power Plants",
+      "Bases",
+      "Armor"
+    ],
+    "countered_by": [
+      "Radar + Stealth Fighters",
+      "SAM"
+    ]
+  },
+  {
+    "id": "orbital_bomber",
+    "name": "Orbital Plasma Bomber",
+    "age": 16,
+    "era": 6,
+    "building_id": "airfield",
+    "role": "Apex Bomber",
+    "upgrade_line": "air_bomber",
+    "upgrades_from": "stealth_bomber",
+    "cost": {
+      "food": 60,
+      "water": 280,
+      "wood": 130,
+      "stone": 60,
+      "gold": 340,
+      "copper": 500
+    },
+    "pop": 4,
+    "train_time_s": 38,
+    "hard_cap": 0,
+    "hp": 1650,
+    "attack": 780,
+    "attack_cooldown_s": 6,
+    "range_tiles": 4,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 9.6,
+    "armor_class": "air_unit",
+    "damage_class": "siege",
+    "vision_tiles": 15,
+    "special_abilities": [
+      "Heavy plasma carpet payload"
+    ],
+    "counters": [
+      "Wonders",
+      "Shield Anchors",
+      "Fleets"
+    ],
+    "countered_by": [
+      "Void Interceptors",
+      "Orbital PD"
+    ]
+  },
+  {
+    "id": "attack_sub",
+    "name": "Diesel Attack Sub",
+    "age": 10,
+    "era": 4,
+    "building_id": "dockyard",
+    "role": "Stealth Naval",
+    "upgrade_line": "naval_submarine",
+    "upgrades_from": null,
+    "cost": {
+      "food": 45,
+      "water": 130,
+      "wood": 50,
+      "stone": 0,
+      "gold": 120,
+      "copper": 200
+    },
+    "pop": 3,
+    "train_time_s": 30,
+    "hard_cap": 0,
+    "hp": 740,
+    "attack": 185,
+    "attack_cooldown_s": 3.4,
+    "range_tiles": 9,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5,
+    "armor_class": "naval_hull",
+    "damage_class": "anti_armor",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "Submerged stealth; revealed by Sonar"
+    ],
+    "counters": [
+      "Ironclads",
+      "Battleships",
+      "Carriers"
+    ],
+    "countered_by": [
+      "Torpedo Destroyer",
+      "Sensor Drones"
+    ]
+  },
+  {
+    "id": "nuclear_sub",
+    "name": "Nuclear Attack Sub",
+    "age": 12,
+    "era": 4,
+    "building_id": "dockyard",
+    "role": "Stealth Naval",
+    "upgrade_line": "naval_submarine",
+    "upgrades_from": "attack_sub",
+    "cost": {
+      "food": 50,
+      "water": 190,
+      "wood": 60,
+      "stone": 0,
+      "gold": 190,
+      "copper": 310
+    },
+    "pop": 3,
+    "train_time_s": 32,
+    "hard_cap": 0,
+    "hp": 1250,
+    "attack": 290,
+    "attack_cooldown_s": 3.2,
+    "range_tiles": 11,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.6,
+    "armor_class": "naval_hull",
+    "damage_class": "anti_armor",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Submerged stealth + heavy torpedoes"
+    ],
+    "counters": [
+      "Battleships",
+      "Carriers"
+    ],
+    "countered_by": [
+      "Aegis Destroyer",
+      "Sensor Drones"
+    ]
+  },
+  {
+    "id": "drone_sub",
+    "name": "Stealth Drone Sub",
+    "age": 15,
+    "era": 5,
+    "building_id": "dockyard",
+    "role": "Autonomous Sub",
+    "upgrade_line": "naval_submarine",
+    "upgrades_from": "nuclear_sub",
+    "cost": {
+      "food": 40,
+      "water": 260,
+      "wood": 90,
+      "stone": 40,
+      "gold": 280,
+      "copper": 440
+    },
+    "pop": 4,
+    "train_time_s": 34,
+    "hard_cap": 0,
+    "hp": 1950,
+    "attack": 440,
+    "attack_cooldown_s": 3,
+    "range_tiles": 13,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 6.3,
+    "armor_class": "naval_hull",
+    "damage_class": "anti_armor",
+    "vision_tiles": 14,
+    "special_abilities": [
+      "Submerged stealth + micro-torpedo swarm"
+    ],
+    "counters": [
+      "Railgun Cruisers",
+      "Plasma Sea-Fortress"
+    ],
+    "countered_by": [
+      "Orbital-Link Corvette",
+      "Satellites"
+    ]
+  },
+  {
+    "id": "fleet_carrier",
+    "name": "Fleet Aircraft Carrier",
+    "age": 11,
+    "era": 4,
+    "building_id": "dockyard",
+    "role": "Naval Carrier",
+    "upgrade_line": "naval_carrier",
+    "upgrades_from": null,
+    "cost": {
+      "food": 90,
+      "water": 220,
+      "wood": 160,
+      "stone": 60,
+      "gold": 240,
+      "copper": 380
+    },
+    "pop": 5,
+    "train_time_s": 44,
+    "hard_cap": 0,
+    "hp": 2400,
+    "attack": 120,
+    "attack_cooldown_s": 3,
+    "range_tiles": 16,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.6,
+    "armor_class": "naval_hull",
+    "damage_class": "explosive_aoe",
+    "vision_tiles": 15,
+    "special_abilities": [
+      "Launches carrier strike wings (auto-rebuilds drones/planes)"
+    ],
+    "counters": [
+      "Battleships",
+      "Coastal Bases"
+    ],
+    "countered_by": [
+      "Submarines",
+      "Fighters"
+    ]
+  },
+  {
+    "id": "supercarrier",
+    "name": "Nuclear Supercarrier",
+    "age": 13,
+    "era": 5,
+    "building_id": "dockyard",
+    "role": "Heavy Carrier",
+    "upgrade_line": "naval_carrier",
+    "upgrades_from": "fleet_carrier",
+    "cost": {
+      "food": 100,
+      "water": 290,
+      "wood": 180,
+      "stone": 80,
+      "gold": 320,
+      "copper": 500
+    },
+    "pop": 5,
+    "train_time_s": 46,
+    "hard_cap": 0,
+    "hp": 3500,
+    "attack": 210,
+    "attack_cooldown_s": 2.8,
+    "range_tiles": 18,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5,
+    "armor_class": "naval_hull",
+    "damage_class": "explosive_aoe",
+    "vision_tiles": 16,
+    "special_abilities": [
+      "Long-range jet & UCAV strike wings"
+    ],
+    "counters": [
+      "Fleets",
+      "Coastal Industry"
+    ],
+    "countered_by": [
+      "Nuclear Subs",
+      "Stealth Bombers"
+    ]
+  },
+  {
+    "id": "drone_carrier",
+    "name": "Drone-Swarm Carrier",
+    "age": 16,
+    "era": 6,
+    "building_id": "dockyard",
+    "role": "Apex Carrier",
+    "upgrade_line": "naval_carrier",
+    "upgrades_from": "supercarrier",
+    "cost": {
+      "food": 100,
+      "water": 360,
+      "wood": 220,
+      "stone": 120,
+      "gold": 420,
+      "copper": 640
+    },
+    "pop": 6,
+    "train_time_s": 48,
+    "hard_cap": 0,
+    "hp": 4900,
+    "attack": 340,
+    "attack_cooldown_s": 2.6,
+    "range_tiles": 20,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.5,
+    "armor_class": "naval_hull",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 18,
+    "special_abilities": [
+      "Autonomous orbital drone waves"
+    ],
+    "counters": [
+      "Fleets",
+      "Coastal Wonders"
+    ],
+    "countered_by": [
+      "Drone Subs",
+      "Void Interceptors"
+    ]
+  },
+  {
+    "id": "manpads_squad",
+    "name": "Stinger AA Squad",
+    "age": 12,
+    "era": 4,
+    "building_id": "war_camp",
+    "role": "Anti-Air Infantry",
+    "upgrade_line": "anti_air_infantry",
+    "upgrades_from": null,
+    "cost": {
+      "food": 70,
+      "water": 65,
+      "wood": 20,
+      "stone": 0,
+      "gold": 65,
+      "copper": 100
+    },
+    "pop": 1,
+    "train_time_s": 20,
+    "hard_cap": 0,
+    "hp": 240,
+    "attack": 85,
+    "attack_cooldown_s": 2.2,
+    "range_tiles": 11,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 3.9,
+    "armor_class": "light_bio",
+    "damage_class": "anti_air",
+    "vision_tiles": 11,
+    "special_abilities": [
+      "0 min range; 2.25x vs Air"
+    ],
+    "counters": [
+      "Fighters",
+      "Bombers",
+      "Helicopters"
+    ],
+    "countered_by": [
+      "Infantry",
+      "Tanks",
+      "Artillery"
+    ]
+  },
+  {
+    "id": "de_aa_squad",
+    "name": "Directed-Energy AA Squad",
+    "age": 15,
+    "era": 5,
+    "building_id": "war_camp",
+    "role": "Laser AA Infantry",
+    "upgrade_line": "anti_air_infantry",
+    "upgrades_from": "manpads_squad",
+    "cost": {
+      "food": 85,
+      "water": 95,
+      "wood": 35,
+      "stone": 0,
+      "gold": 110,
+      "copper": 170
+    },
+    "pop": 1,
+    "train_time_s": 21,
+    "hard_cap": 0,
+    "hp": 420,
+    "attack": 155,
+    "attack_cooldown_s": 1.9,
+    "range_tiles": 13,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.4,
+    "armor_class": "heavy_bio",
+    "damage_class": "anti_air",
+    "vision_tiles": 13,
+    "special_abilities": [
+      "0 min range; instant beam AA"
+    ],
+    "counters": [
+      "Orbital Gunships",
+      "Stealth Bombers",
+      "Drones"
+    ],
+    "countered_by": [
+      "Walkers",
+      "Artillery"
+    ]
+  },
+  {
+    "id": "attack_heli",
+    "name": "Attack Helicopter",
+    "age": 12,
+    "era": 4,
+    "building_id": "airfield",
+    "role": "Hover Gunship",
+    "upgrade_line": "air_gunship",
+    "upgrades_from": null,
+    "cost": {
+      "food": 50,
+      "water": 130,
+      "wood": 50,
+      "stone": 0,
+      "gold": 145,
+      "copper": 230
+    },
+    "pop": 3,
+    "train_time_s": 27,
+    "hard_cap": 0,
+    "hp": 640,
+    "attack": 105,
+    "attack_cooldown_s": 1.4,
+    "range_tiles": 9,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 6.8,
+    "armor_class": "air_unit",
+    "damage_class": "anti_armor",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Hovers & strafes tanks; no rearm trip"
+    ],
+    "counters": [
+      "Main Battle Tanks",
+      "Artillery"
+    ],
+    "countered_by": [
+      "Supersonic Jets",
+      "SAM Site",
+      "Stinger AA"
+    ]
+  },
+  {
+    "id": "stealth_gunship",
+    "name": "Tilt-Rotor Stealth Gunship",
+    "age": 14,
+    "era": 5,
+    "building_id": "airfield",
+    "role": "Stealth Gunship",
+    "upgrade_line": "air_gunship",
+    "upgrades_from": "attack_heli",
+    "cost": {
+      "food": 50,
+      "water": 190,
+      "wood": 70,
+      "stone": 40,
+      "gold": 210,
+      "copper": 320
+    },
+    "pop": 3,
+    "train_time_s": 30,
+    "hard_cap": 0,
+    "hp": 1050,
+    "attack": 175,
+    "attack_cooldown_s": 1.4,
+    "range_tiles": 10.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 7.6,
+    "armor_class": "air_unit",
+    "damage_class": "anti_armor",
+    "vision_tiles": 14,
+    "special_abilities": [
+      "Rapid anti-mech hover strike"
+    ],
+    "counters": [
+      "Railgun Tanks",
+      "Walkers"
+    ],
+    "countered_by": [
+      "Stealth Fighters",
+      "Laser AA"
+    ]
+  },
+  {
+    "id": "orbital_gunship",
+    "name": "Orbital Drop-Gunship",
+    "age": 16,
+    "era": 6,
+    "building_id": "airfield",
+    "role": "Apex Gunship",
+    "upgrade_line": "air_gunship",
+    "upgrades_from": "stealth_gunship",
+    "cost": {
+      "food": 60,
+      "water": 260,
+      "wood": 100,
+      "stone": 80,
+      "gold": 280,
+      "copper": 420
+    },
+    "pop": 4,
+    "train_time_s": 36,
+    "hard_cap": 0,
+    "hp": 1700,
+    "attack": 285,
+    "attack_cooldown_s": 1.4,
+    "range_tiles": 12,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 8.6,
+    "armor_class": "air_unit",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 15,
+    "special_abilities": [
+      "Orbital strike beam; bypasses terrain"
+    ],
+    "counters": [
+      "Hover-Dreadnoughts",
+      "Shield Anchors"
+    ],
+    "countered_by": [
+      "Void Interceptors",
+      "Orbital PD"
+    ]
+  },
+  {
+    "id": "combat_walker",
+    "name": "Autonomous Assault Walker",
+    "age": 14,
+    "era": 5,
+    "building_id": "cyber_foundry",
+    "role": "Heavy Mech",
+    "upgrade_line": "heavy_mech_walker",
+    "upgrades_from": null,
+    "cost": {
+      "food": 85,
+      "water": 180,
+      "wood": 80,
+      "stone": 80,
+      "gold": 210,
+      "copper": 390
+    },
+    "pop": 4,
+    "train_time_s": 36,
+    "hard_cap": 0,
+    "hp": 1950,
+    "attack": 215,
+    "attack_cooldown_s": 1.6,
+    "range_tiles": 10.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.4,
+    "armor_class": "heavy_armor",
+    "damage_class": "explosive_aoe",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Dual anti-ground + light AA"
+    ],
+    "counters": [
+      "Exo-Troopers",
+      "Light Machines"
+    ],
+    "countered_by": [
+      "Railgun Tanks",
+      "Stealth Gunships"
+    ]
+  },
+  {
+    "id": "swarm_titan",
+    "name": "Lattice Swarm Titan",
+    "age": 15,
+    "era": 5,
+    "building_id": "cyber_foundry",
+    "role": "Mech Carrier",
+    "upgrade_line": "heavy_mech_walker",
+    "upgrades_from": "combat_walker",
+    "cost": {
+      "food": 95,
+      "water": 220,
+      "wood": 100,
+      "stone": 100,
+      "gold": 260,
+      "copper": 460
+    },
+    "pop": 4,
+    "train_time_s": 38,
+    "hard_cap": 0,
+    "hp": 2550,
+    "attack": 290,
+    "attack_cooldown_s": 1.4,
+    "range_tiles": 11.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.6,
+    "armor_class": "heavy_armor",
+    "damage_class": "anti_armor",
+    "vision_tiles": 13,
+    "special_abilities": [
+      "Deploys micro-drone volley vs heavy armor"
+    ],
+    "counters": [
+      "Railgun Tanks",
+      "Hover-Dreadnoughts"
+    ],
+    "countered_by": [
+      "Plasma Suppressors",
+      "Orbital Bombers"
+    ]
+  },
+  {
+    "id": "singularity_colossus",
+    "name": "Singularity Colossus",
+    "age": 18,
+    "era": 6,
+    "building_id": "cyber_foundry",
+    "role": "Apex Mech",
+    "upgrade_line": "heavy_mech_walker",
+    "upgrades_from": "swarm_titan",
+    "cost": {
+      "food": 160,
+      "water": 340,
+      "wood": 180,
+      "stone": 220,
+      "gold": 440,
+      "copper": 680
+    },
+    "pop": 6,
+    "train_time_s": 48,
+    "hard_cap": 0,
+    "hp": 4800,
+    "attack": 520,
+    "attack_cooldown_s": 1.8,
+    "range_tiles": 13.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.7,
+    "armor_class": "heavy_armor",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 15,
+    "special_abilities": [
+      "Reality-distortion beam & regenerating shield"
+    ],
+    "counters": [
+      "Dreadnoughts",
+      "Bases",
+      "Constructs"
+    ],
+    "countered_by": [
+      "Singularity Saboteur detonators",
+      "Relativistic Siege"
+    ]
+  },
+  {
+    "id": "hero_a1",
+    "name": "Korr the Flint-Breaker",
+    "age": 1,
+    "era": 1,
+    "building_id": "home_base",
+    "role": "Warrior Hero",
+    "upgrade_line": "hero_warrior",
+    "upgrades_from": null,
+    "cost": {
+      "food": 220,
+      "water": 80,
+      "wood": 100,
+      "stone": 60,
+      "gold": 0,
+      "copper": 0
+    },
+    "pop": 3,
+    "train_time_s": 40,
+    "hard_cap": 0,
+    "hp": 460,
+    "attack": 32,
+    "attack_cooldown_s": 1.4,
+    "range_tiles": 1,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.3,
+    "armor_class": "heavy_bio",
+    "damage_class": "shock",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Shatter Swing: every 3rd club blow cracks target armor (-25% effective HP for 4s) and knocks back light infantry."
+    ],
+    "counters": [
+      "Frontline formations",
+      "Key enemy targets"
+    ],
+    "countered_by": [
+      "Focus fire",
+      "Snipers",
+      "Anti-Armor / Massed counter-class"
+    ]
+  },
+  {
+    "id": "hero_a2",
+    "name": "Tala the Spear-Runner",
+    "age": 2,
+    "era": 1,
+    "building_id": "home_base",
+    "role": "Warrior Hero",
+    "upgrade_line": "hero_warrior",
+    "upgrades_from": "hero_a1",
+    "cost": {
+      "food": 240,
+      "water": 100,
+      "wood": 110,
+      "stone": 50,
+      "gold": 60,
+      "copper": 0
+    },
+    "pop": 3,
+    "train_time_s": 41,
+    "hard_cap": 0,
+    "hp": 560,
+    "attack": 40,
+    "attack_cooldown_s": 1.35,
+    "range_tiles": 1.3,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.6,
+    "armor_class": "heavy_bio",
+    "damage_class": "pierce",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Impale Lunge: sprints 25% faster when closing on archers/slingers and deals double damage on first strike."
+    ],
+    "counters": [
+      "Frontline formations",
+      "Key enemy targets"
+    ],
+    "countered_by": [
+      "Focus fire",
+      "Snipers",
+      "Anti-Armor / Massed counter-class"
+    ]
+  },
+  {
+    "id": "hero_a3",
+    "name": "Bram Copper-Hand",
+    "age": 3,
+    "era": 1,
+    "building_id": "home_base",
+    "role": "Warrior Hero",
+    "upgrade_line": "hero_warrior",
+    "upgrades_from": "hero_a2",
+    "cost": {
+      "food": 260,
+      "water": 100,
+      "wood": 100,
+      "stone": 40,
+      "gold": 160,
+      "copper": 120
+    },
+    "pop": 3,
+    "train_time_s": 42,
+    "hard_cap": 0,
+    "hp": 700,
+    "attack": 48,
+    "attack_cooldown_s": 1.35,
+    "range_tiles": 1.1,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.7,
+    "armor_class": "heavy_bio",
+    "damage_class": "shock",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Molten Edge: copper-studded war-maul deals +40% bonus damage to carts, siege, and early buildings."
+    ],
+    "counters": [
+      "Frontline formations",
+      "Key enemy targets"
+    ],
+    "countered_by": [
+      "Focus fire",
+      "Snipers",
+      "Anti-Armor / Massed counter-class"
+    ]
+  },
+  {
+    "id": "hero_a4",
+    "name": "Thalassa the Phalanx-Cleaver",
+    "age": 4,
+    "era": 2,
+    "building_id": "home_base",
+    "role": "Warrior Hero",
+    "upgrade_line": "hero_warrior",
+    "upgrades_from": "hero_a3",
+    "cost": {
+      "food": 280,
+      "water": 110,
+      "wood": 90,
+      "stone": 0,
+      "gold": 260,
+      "copper": 150
+    },
+    "pop": 3,
+    "train_time_s": 43,
+    "hard_cap": 0,
+    "hp": 880,
+    "attack": 58,
+    "attack_cooldown_s": 1.35,
+    "range_tiles": 1.2,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.8,
+    "armor_class": "heavy_bio",
+    "damage_class": "shock",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Breaker's Leap: ignores spear/phalanx brace bonuses and cleaves up to 3 frontline enemies in a 120-deg arc."
+    ],
+    "counters": [
+      "Frontline formations",
+      "Key enemy targets"
+    ],
+    "countered_by": [
+      "Focus fire",
+      "Snipers",
+      "Anti-Armor / Massed counter-class"
+    ]
+  },
+  {
+    "id": "hero_a5",
+    "name": "General Drusus of the Banner",
+    "age": 5,
+    "era": 2,
+    "building_id": "home_base",
+    "role": "Warrior Hero",
+    "upgrade_line": "hero_warrior",
+    "upgrades_from": "hero_a4",
+    "cost": {
+      "food": 300,
+      "water": 120,
+      "wood": 80,
+      "stone": 0,
+      "gold": 340,
+      "copper": 170
+    },
+    "pop": 3,
+    "train_time_s": 44,
+    "hard_cap": 0,
+    "hp": 1120,
+    "attack": 68,
+    "attack_cooldown_s": 1.35,
+    "range_tiles": 1.2,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.2,
+    "armor_class": "cavalry",
+    "damage_class": "shock",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Iron Trample: mounted charge reduces incoming arrow fire by 40% while moving and inspires +15% attack speed to adjacent troops."
+    ],
+    "counters": [
+      "Frontline formations",
+      "Key enemy targets"
+    ],
+    "countered_by": [
+      "Focus fire",
+      "Snipers",
+      "Anti-Armor / Massed counter-class"
+    ]
+  },
+  {
+    "id": "hero_a6",
+    "name": "Sir Aldric the Bastion-Breaker",
+    "age": 6,
+    "era": 2,
+    "building_id": "home_base",
+    "role": "Warrior Hero",
+    "upgrade_line": "hero_warrior",
+    "upgrades_from": "hero_a5",
+    "cost": {
+      "food": 320,
+      "water": 130,
+      "wood": 80,
+      "stone": 0,
+      "gold": 420,
+      "copper": 190
+    },
+    "pop": 4,
+    "train_time_s": 45,
+    "hard_cap": 0,
+    "hp": 1420,
+    "attack": 82,
+    "attack_cooldown_s": 1.35,
+    "range_tiles": 1.2,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.2,
+    "armor_class": "cavalry",
+    "damage_class": "pierce",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Siege Lance: jousting strike deals 3x damage to Gates, Rams, and Trebuchets while granting temporary 250-HP plate shield on kill."
+    ],
+    "counters": [
+      "Frontline formations",
+      "Key enemy targets"
+    ],
+    "countered_by": [
+      "Focus fire",
+      "Snipers",
+      "Anti-Armor / Massed counter-class"
+    ]
+  },
+  {
+    "id": "hero_a7",
+    "name": "Captain Vane of the Broadside",
+    "age": 7,
+    "era": 3,
+    "building_id": "home_base",
+    "role": "Warrior Hero",
+    "upgrade_line": "hero_warrior",
+    "upgrades_from": "hero_a6",
+    "cost": {
+      "food": 320,
+      "water": 150,
+      "wood": 90,
+      "stone": 0,
+      "gold": 480,
+      "copper": 220
+    },
+    "pop": 4,
+    "train_time_s": 46,
+    "hard_cap": 0,
+    "hp": 1650,
+    "attack": 96,
+    "attack_cooldown_s": 1.4,
+    "range_tiles": 6.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.7,
+    "armor_class": "heavy_bio",
+    "damage_class": "ballistic",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Powder & Cutlass: alternates a twin flintlock salvo (ignites siege/artillery for +40% dmg) with lethal close-quarters melee at 0 min range."
+    ],
+    "counters": [
+      "Frontline formations",
+      "Key enemy targets"
+    ],
+    "countered_by": [
+      "Focus fire",
+      "Snipers",
+      "Anti-Armor / Massed counter-class"
+    ]
+  },
+  {
+    "id": "hero_a8",
+    "name": "Duchess Mireille the Duelist",
+    "age": 8,
+    "era": 3,
+    "building_id": "home_base",
+    "role": "Warrior Hero",
+    "upgrade_line": "hero_warrior",
+    "upgrades_from": "hero_a7",
+    "cost": {
+      "food": 330,
+      "water": 160,
+      "wood": 80,
+      "stone": 0,
+      "gold": 540,
+      "copper": 250
+    },
+    "pop": 4,
+    "train_time_s": 46,
+    "hard_cap": 0,
+    "hp": 1920,
+    "attack": 115,
+    "attack_cooldown_s": 1.25,
+    "range_tiles": 7.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.3,
+    "armor_class": "cavalry",
+    "damage_class": "ballistic",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Sabre Riposte: deflects the first musket/sniper shot every 6s and counters with an instant high-velocity carbine round."
+    ],
+    "counters": [
+      "Frontline formations",
+      "Key enemy targets"
+    ],
+    "countered_by": [
+      "Focus fire",
+      "Snipers",
+      "Anti-Armor / Massed counter-class"
+    ]
+  },
+  {
+    "id": "hero_a9",
+    "name": "Marshal Kessel 'Iron Steam'",
+    "age": 9,
+    "era": 3,
+    "building_id": "home_base",
+    "role": "Warrior Hero",
+    "upgrade_line": "hero_warrior",
+    "upgrades_from": "hero_a8",
+    "cost": {
+      "food": 340,
+      "water": 180,
+      "wood": 90,
+      "stone": 0,
+      "gold": 600,
+      "copper": 300
+    },
+    "pop": 4,
+    "train_time_s": 47,
+    "hard_cap": 0,
+    "hp": 2280,
+    "attack": 138,
+    "attack_cooldown_s": 1.3,
+    "range_tiles": 8,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.9,
+    "armor_class": "heavy_armor",
+    "damage_class": "explosive_aoe",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Boiler Overpressure: steam-armored command wagon vents scalding AoE burst when surrounded, slowing nearby enemies by 40%."
+    ],
+    "counters": [
+      "Frontline formations",
+      "Key enemy targets"
+    ],
+    "countered_by": [
+      "Focus fire",
+      "Snipers",
+      "Anti-Armor / Massed counter-class"
+    ]
+  },
+  {
+    "id": "hero_a10",
+    "name": "Major Orlov the Trench-Wolf",
+    "age": 10,
+    "era": 4,
+    "building_id": "home_base",
+    "role": "Warrior Hero",
+    "upgrade_line": "hero_warrior",
+    "upgrades_from": "hero_a9",
+    "cost": {
+      "food": 350,
+      "water": 200,
+      "wood": 90,
+      "stone": 0,
+      "gold": 660,
+      "copper": 340
+    },
+    "pop": 4,
+    "train_time_s": 48,
+    "hard_cap": 0,
+    "hp": 2650,
+    "attack": 162,
+    "attack_cooldown_s": 1.2,
+    "range_tiles": 8.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 4.9,
+    "armor_class": "heavy_bio",
+    "damage_class": "explosive_aoe",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "No-Man's-Land Surge: immune to MG suppression slow and throws gas/frag clusters that strip enemy Entrench armor bonuses."
+    ],
+    "counters": [
+      "Frontline formations",
+      "Key enemy targets"
+    ],
+    "countered_by": [
+      "Focus fire",
+      "Snipers",
+      "Anti-Armor / Massed counter-class"
+    ]
+  },
+  {
+    "id": "hero_a11",
+    "name": "Colonel Vance 'Iron Wedge'",
+    "age": 11,
+    "era": 4,
+    "building_id": "home_base",
+    "role": "Warrior Hero",
+    "upgrade_line": "hero_warrior",
+    "upgrades_from": "hero_a10",
+    "cost": {
+      "food": 360,
+      "water": 230,
+      "wood": 100,
+      "stone": 60,
+      "gold": 740,
+      "copper": 400
+    },
+    "pop": 5,
+    "train_time_s": 50,
+    "hard_cap": 0,
+    "hp": 3250,
+    "attack": 205,
+    "attack_cooldown_s": 1.6,
+    "range_tiles": 9.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.1,
+    "armor_class": "heavy_armor",
+    "damage_class": "anti_armor",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Sloped Glacis: custom command tank deflects 25% of frontal anti-armor hits and marks targeted enemy tanks for +20% allied focus damage."
+    ],
+    "counters": [
+      "Frontline formations",
+      "Key enemy targets"
+    ],
+    "countered_by": [
+      "Focus fire",
+      "Snipers",
+      "Anti-Armor / Massed counter-class"
+    ]
+  },
+  {
+    "id": "hero_a12",
+    "name": "Commander Reyes 'Shockwave'",
+    "age": 12,
+    "era": 4,
+    "building_id": "home_base",
+    "role": "Warrior Hero",
+    "upgrade_line": "hero_warrior",
+    "upgrades_from": "hero_a11",
+    "cost": {
+      "food": 360,
+      "water": 260,
+      "wood": 110,
+      "stone": 60,
+      "gold": 820,
+      "copper": 460
+    },
+    "pop": 5,
+    "train_time_s": 51,
+    "hard_cap": 0,
+    "hp": 3850,
+    "attack": 245,
+    "attack_cooldown_s": 1.4,
+    "range_tiles": 10.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.6,
+    "armor_class": "heavy_armor",
+    "damage_class": "anti_armor",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Reactive Salvo: fires dual anti-armor & AA micro-missiles simultaneously, swatting Attack Helicopters while dueling MBTs."
+    ],
+    "counters": [
+      "Frontline formations",
+      "Key enemy targets"
+    ],
+    "countered_by": [
+      "Focus fire",
+      "Snipers",
+      "Anti-Armor / Massed counter-class"
+    ]
+  },
+  {
+    "id": "hero_a13",
+    "name": "Director Kaelen-X",
+    "age": 13,
+    "era": 5,
+    "building_id": "home_base",
+    "role": "Warrior Hero",
+    "upgrade_line": "hero_warrior",
+    "upgrades_from": "hero_a12",
+    "cost": {
+      "food": 380,
+      "water": 290,
+      "wood": 120,
+      "stone": 80,
+      "gold": 920,
+      "copper": 540
+    },
+    "pop": 5,
+    "train_time_s": 52,
+    "hard_cap": 0,
+    "hp": 4450,
+    "attack": 295,
+    "attack_cooldown_s": 1.2,
+    "range_tiles": 11,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.6,
+    "armor_class": "heavy_bio",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Active Counter-Matrix: exo-frame shoots down 1 incoming artillery shell or missile every 8s and grants nearby infantry +15% speed."
+    ],
+    "counters": [
+      "Frontline formations",
+      "Key enemy targets"
+    ],
+    "countered_by": [
+      "Focus fire",
+      "Snipers",
+      "Anti-Armor / Massed counter-class"
+    ]
+  },
+  {
+    "id": "hero_a14",
+    "name": "Valkyrie-09",
+    "age": 14,
+    "era": 5,
+    "building_id": "home_base",
+    "role": "Warrior Hero",
+    "upgrade_line": "hero_warrior",
+    "upgrades_from": "hero_a13",
+    "cost": {
+      "food": 380,
+      "water": 320,
+      "wood": 130,
+      "stone": 100,
+      "gold": 1020,
+      "copper": 620
+    },
+    "pop": 5,
+    "train_time_s": 53,
+    "hard_cap": 0,
+    "hp": 5100,
+    "attack": 345,
+    "attack_cooldown_s": 1.35,
+    "range_tiles": 11.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.4,
+    "armor_class": "heavy_armor",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Arc-Rail Chain: heavy rail-lance chains electromagnetic arcs to 2 nearby enemy vehicles/mechs for 50% damage, briefly slowing their fire rate."
+    ],
+    "counters": [
+      "Frontline formations",
+      "Key enemy targets"
+    ],
+    "countered_by": [
+      "Focus fire",
+      "Snipers",
+      "Anti-Armor / Massed counter-class"
+    ]
+  },
+  {
+    "id": "hero_a15",
+    "name": "Nexus-Zero 'Swarm-Bane'",
+    "age": 15,
+    "era": 5,
+    "building_id": "home_base",
+    "role": "Warrior Hero",
+    "upgrade_line": "hero_warrior",
+    "upgrades_from": "hero_a14",
+    "cost": {
+      "food": 400,
+      "water": 350,
+      "wood": 150,
+      "stone": 120,
+      "gold": 1140,
+      "copper": 700
+    },
+    "pop": 5,
+    "train_time_s": 54,
+    "hard_cap": 0,
+    "hp": 5800,
+    "attack": 405,
+    "attack_cooldown_s": 1.2,
+    "range_tiles": 12,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 5.6,
+    "armor_class": "heavy_armor",
+    "damage_class": "explosive_aoe",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Pulse Nova: autonomous command construct emits a 4-tile EMP shockwave on kill, vaporizing micro-drones and draining shields."
+    ],
+    "counters": [
+      "Frontline formations",
+      "Key enemy targets"
+    ],
+    "countered_by": [
+      "Focus fire",
+      "Snipers",
+      "Anti-Armor / Massed counter-class"
+    ]
+  },
+  {
+    "id": "hero_a16",
+    "name": "Admiral Solis of the Tether",
+    "age": 16,
+    "era": 6,
+    "building_id": "home_base",
+    "role": "Warrior Hero",
+    "upgrade_line": "hero_warrior",
+    "upgrades_from": "hero_a15",
+    "cost": {
+      "food": 420,
+      "water": 390,
+      "wood": 170,
+      "stone": 140,
+      "gold": 1280,
+      "copper": 800
+    },
+    "pop": 6,
+    "train_time_s": 55,
+    "hard_cap": 0,
+    "hp": 6600,
+    "attack": 470,
+    "attack_cooldown_s": 1.3,
+    "range_tiles": 12.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 6.2,
+    "armor_class": "heavy_armor",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Orbital Lock: hover-command suit paints high-value targets for a mini kinetic drop every 15s (bonus vs Shield Anchors & Dreadnoughts)."
+    ],
+    "counters": [
+      "Frontline formations",
+      "Key enemy targets"
+    ],
+    "countered_by": [
+      "Focus fire",
+      "Snipers",
+      "Anti-Armor / Massed counter-class"
+    ]
+  },
+  {
+    "id": "hero_a17",
+    "name": "Seraph-VII 'Star-Lance'",
+    "age": 17,
+    "era": 6,
+    "building_id": "home_base",
+    "role": "Warrior Hero",
+    "upgrade_line": "hero_warrior",
+    "upgrades_from": "hero_a16",
+    "cost": {
+      "food": 440,
+      "water": 430,
+      "wood": 190,
+      "stone": 160,
+      "gold": 1440,
+      "copper": 900
+    },
+    "pop": 6,
+    "train_time_s": 56,
+    "hard_cap": 0,
+    "hp": 7500,
+    "attack": 545,
+    "attack_cooldown_s": 1.3,
+    "range_tiles": 13,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 6.4,
+    "armor_class": "heavy_armor",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Relativistic Piercer: lance beam penetrates straight through a line of up to 4 units, ignoring 50% of heavy armor mitigation."
+    ],
+    "counters": [
+      "Frontline formations",
+      "Key enemy targets"
+    ],
+    "countered_by": [
+      "Focus fire",
+      "Snipers",
+      "Anti-Armor / Massed counter-class"
+    ]
+  },
+  {
+    "id": "hero_a18",
+    "name": "Aethel, the Singularity Blade",
+    "age": 18,
+    "era": 6,
+    "building_id": "home_base",
+    "role": "Warrior Hero",
+    "upgrade_line": "hero_warrior",
+    "upgrades_from": "hero_a17",
+    "cost": {
+      "food": 480,
+      "water": 480,
+      "wood": 220,
+      "stone": 200,
+      "gold": 1650,
+      "copper": 1050
+    },
+    "pop": 6,
+    "train_time_s": 58,
+    "hard_cap": 0,
+    "hp": 8800,
+    "attack": 660,
+    "attack_cooldown_s": 1.15,
+    "range_tiles": 13.5,
+    "min_range_tiles": 0,
+    "speed_tiles_s": 6.8,
+    "armor_class": "heavy_armor",
+    "damage_class": "energy_singularity",
+    "vision_tiles": 12,
+    "special_abilities": [
+      "Phase Shift: automatically phases out of the next lethal/heavy hit every 12s (0 dmg taken) and slices cleanly through energy shields."
+    ],
+    "counters": [
+      "Frontline formations",
+      "Key enemy targets"
+    ],
+    "countered_by": [
+      "Focus fire",
+      "Snipers",
+      "Anti-Armor / Massed counter-class"
+    ]
+  }
+]

@@ -1,0 +1,1073 @@
+[
+  {
+    "id": "tech_a1_eco",
+    "name": "Flint Harvesting",
+    "age": 1,
+    "category": "economy",
+    "building_id": "granary_silo",
+    "cost": {
+      "food": 60,
+      "water": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 50,
+      "wood": 30
+    },
+    "research_time_s": 22,
+    "effect": "+15% Food gather rate"
+  },
+  {
+    "id": "tech_a1_mil",
+    "name": "Hardened Spikes",
+    "age": 1,
+    "category": "military",
+    "building_id": "cartwright_pit",
+    "cost": {
+      "food": 40,
+      "water": 30,
+      "stone": 0,
+      "gold": 40,
+      "copper": 35,
+      "wood": 21
+    },
+    "research_time_s": 24,
+    "effect": "+20% Spiked Ram-Cart charge damage"
+  },
+  {
+    "id": "tech_a1_util",
+    "name": "Clay Water Vessels",
+    "age": 1,
+    "category": "utility",
+    "building_id": "home_base",
+    "cost": {
+      "food": 0,
+      "water": 30,
+      "stone": 40,
+      "gold": 25,
+      "copper": 40,
+      "wood": 24
+    },
+    "research_time_s": 24,
+    "effect": "+15% Water gather rate & +3 carry load"
+  },
+  {
+    "id": "tech_a2_eco",
+    "name": "Quarry Wedges",
+    "age": 2,
+    "category": "economy",
+    "building_id": "home_base",
+    "cost": {
+      "food": 74,
+      "water": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 62,
+      "wood": 37
+    },
+    "research_time_s": 24,
+    "effect": "+15% Stone gather rate"
+  },
+  {
+    "id": "tech_a2_mil",
+    "name": "Sinew Bowstrings",
+    "age": 2,
+    "category": "military",
+    "building_id": "sling_grounds",
+    "cost": {
+      "food": 50,
+      "water": 37,
+      "stone": 0,
+      "gold": 50,
+      "copper": 43,
+      "wood": 26
+    },
+    "research_time_s": 26,
+    "effect": "+1 range for Archers"
+  },
+  {
+    "id": "tech_a2_util",
+    "name": "Dry-Stone Masonry",
+    "age": 2,
+    "category": "utility",
+    "building_id": "home_base",
+    "cost": {
+      "food": 0,
+      "water": 37,
+      "stone": 50,
+      "gold": 31,
+      "copper": 50,
+      "wood": 30
+    },
+    "research_time_s": 26,
+    "effect": "+20% Wall & Watchtower HP"
+  },
+  {
+    "id": "tech_a3_eco",
+    "name": "Surface Smelting",
+    "age": 3,
+    "category": "economy",
+    "building_id": "home_base",
+    "cost": {
+      "food": 92,
+      "water": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 77,
+      "wood": 46
+    },
+    "research_time_s": 26,
+    "effect": "+15% Copper & Gold gather rate"
+  },
+  {
+    "id": "tech_a3_mil",
+    "name": "Copper Axles",
+    "age": 3,
+    "category": "military",
+    "building_id": "cartwright_pit",
+    "cost": {
+      "food": 62,
+      "water": 46,
+      "stone": 0,
+      "gold": 62,
+      "copper": 54,
+      "wood": 32
+    },
+    "research_time_s": 28,
+    "effect": "+15% War-Cart speed & HP"
+  },
+  {
+    "id": "tech_a3_util",
+    "name": "Bridle & Stirrup",
+    "age": 3,
+    "category": "utility",
+    "building_id": "corral_stables",
+    "cost": {
+      "food": 0,
+      "water": 46,
+      "stone": 62,
+      "gold": 39,
+      "copper": 62,
+      "wood": 37
+    },
+    "research_time_s": 28,
+    "effect": "+10% Cavalry speed"
+  },
+  {
+    "id": "tech_a4_eco",
+    "name": "Alloy Plowshares",
+    "age": 4,
+    "category": "economy",
+    "building_id": "granary_silo",
+    "cost": {
+      "food": 114,
+      "water": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 95,
+      "wood": 57
+    },
+    "research_time_s": 28,
+    "effect": "+20% Farm Food gather rate"
+  },
+  {
+    "id": "tech_a4_mil",
+    "name": "Phalanx Drill",
+    "age": 4,
+    "category": "military",
+    "building_id": "war_camp",
+    "cost": {
+      "food": 76,
+      "water": 57,
+      "stone": 0,
+      "gold": 76,
+      "copper": 67,
+      "wood": 40
+    },
+    "research_time_s": 30,
+    "effect": "+15% Pierce Infantry HP"
+  },
+  {
+    "id": "tech_a4_util",
+    "name": "Mercenary Retainers",
+    "age": 4,
+    "category": "utility",
+    "building_id": "mercenary_guild",
+    "cost": {
+      "food": 0,
+      "water": 57,
+      "stone": 76,
+      "gold": 48,
+      "copper": 76,
+      "wood": 46
+    },
+    "research_time_s": 30,
+    "effect": "-15% Mercenary train time & -10% Mercenary Water cost"
+  },
+  {
+    "id": "tech_a5_eco",
+    "name": "Aqueduct Channels",
+    "age": 5,
+    "category": "economy",
+    "building_id": "home_base",
+    "cost": {
+      "food": 142,
+      "water": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 118,
+      "wood": 71
+    },
+    "research_time_s": 30,
+    "effect": "+20% Water gather rate"
+  },
+  {
+    "id": "tech_a5_mil",
+    "name": "Composite Laminates",
+    "age": 5,
+    "category": "military",
+    "building_id": "sling_grounds",
+    "cost": {
+      "food": 94,
+      "water": 71,
+      "stone": 0,
+      "gold": 94,
+      "copper": 83,
+      "wood": 50
+    },
+    "research_time_s": 32,
+    "effect": "+15% Archer & Horse Archer attack"
+  },
+  {
+    "id": "tech_a5_util",
+    "name": "Field Triage",
+    "age": 5,
+    "category": "utility",
+    "building_id": "field_clinic",
+    "cost": {
+      "food": 0,
+      "water": 71,
+      "stone": 94,
+      "gold": 59,
+      "copper": 94,
+      "wood": 56
+    },
+    "research_time_s": 32,
+    "effect": "+35% Field Clinic heal rate"
+  },
+  {
+    "id": "tech_a6_eco",
+    "name": "Deep Shaft Mining",
+    "age": 6,
+    "category": "economy",
+    "building_id": "research_hall",
+    "cost": {
+      "food": 176,
+      "water": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 147,
+      "wood": 88
+    },
+    "research_time_s": 32,
+    "effect": "+20% Gold, Stone & Copper gather rate"
+  },
+  {
+    "id": "tech_a6_mil",
+    "name": "Heavy Barding",
+    "age": 6,
+    "category": "military",
+    "building_id": "corral_stables",
+    "cost": {
+      "food": 118,
+      "water": 88,
+      "stone": 0,
+      "gold": 118,
+      "copper": 103,
+      "wood": 62
+    },
+    "research_time_s": 34,
+    "effect": "+20% Cavalry HP"
+  },
+  {
+    "id": "tech_a6_util",
+    "name": "Machicolations",
+    "age": 6,
+    "category": "utility",
+    "building_id": "research_hall",
+    "cost": {
+      "food": 0,
+      "water": 88,
+      "stone": 118,
+      "gold": 74,
+      "copper": 118,
+      "wood": 71
+    },
+    "research_time_s": 34,
+    "effect": "+25% Watchtower & Bastion Fort damage"
+  },
+  {
+    "id": "tech_a7_eco",
+    "name": "Granulated Powder",
+    "age": 7,
+    "category": "economy",
+    "building_id": "research_hall",
+    "cost": {
+      "food": 218,
+      "water": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 182,
+      "wood": 109
+    },
+    "research_time_s": 34,
+    "effect": "+15% Copper gather rate & -10% Artillery cost"
+  },
+  {
+    "id": "tech_a7_mil",
+    "name": "Corning & Pike Drill",
+    "age": 7,
+    "category": "military",
+    "building_id": "war_camp",
+    "cost": {
+      "food": 146,
+      "water": 109,
+      "stone": 0,
+      "gold": 146,
+      "copper": 127,
+      "wood": 76
+    },
+    "research_time_s": 36,
+    "effect": "+15% Gun & Pierce Infantry attack"
+  },
+  {
+    "id": "tech_a7_util",
+    "name": "Naval Copper Sheathing",
+    "age": 7,
+    "category": "utility",
+    "building_id": "dockyard",
+    "cost": {
+      "food": 0,
+      "water": 109,
+      "stone": 146,
+      "gold": 91,
+      "copper": 146,
+      "wood": 88
+    },
+    "research_time_s": 36,
+    "effect": "+15% Warship speed & HP"
+  },
+  {
+    "id": "tech_a8_eco",
+    "name": "Crop Rotation",
+    "age": 8,
+    "category": "economy",
+    "building_id": "granary_silo",
+    "cost": {
+      "food": 270,
+      "water": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 225,
+      "wood": 135
+    },
+    "research_time_s": 36,
+    "effect": "+25% Farm Food gather rate"
+  },
+  {
+    "id": "tech_a8_mil",
+    "name": "Rifled Barrels",
+    "age": 8,
+    "category": "military",
+    "building_id": "war_camp",
+    "cost": {
+      "food": 180,
+      "water": 135,
+      "stone": 0,
+      "gold": 180,
+      "copper": 158,
+      "wood": 95
+    },
+    "research_time_s": 38,
+    "effect": "+1.0 range for Gun Infantry & Sharpshooters"
+  },
+  {
+    "id": "tech_a8_util",
+    "name": "Military Academy",
+    "age": 8,
+    "category": "utility",
+    "building_id": "research_hall",
+    "cost": {
+      "food": 0,
+      "water": 135,
+      "stone": 180,
+      "gold": 113,
+      "copper": 180,
+      "wood": 108
+    },
+    "research_time_s": 38,
+    "effect": "+20% Hero aura radius & -20% Hero cooldowns"
+  },
+  {
+    "id": "tech_a9_eco",
+    "name": "Steam Pumps",
+    "age": 9,
+    "category": "economy",
+    "building_id": "research_hall",
+    "cost": {
+      "food": 335,
+      "water": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 279,
+      "wood": 167
+    },
+    "research_time_s": 38,
+    "effect": "+25% Water & Copper gather rate; Wells hold 6 Civilians"
+  },
+  {
+    "id": "tech_a9_mil",
+    "name": "Breech Mechanisms",
+    "age": 9,
+    "category": "military",
+    "building_id": "war_camp",
+    "cost": {
+      "food": 223,
+      "water": 167,
+      "stone": 0,
+      "gold": 223,
+      "copper": 195,
+      "wood": 117
+    },
+    "research_time_s": 40,
+    "effect": "+15% Gun Infantry fire rate"
+  },
+  {
+    "id": "tech_a9_util",
+    "name": "Reinforced Concrete",
+    "age": 9,
+    "category": "utility",
+    "building_id": "research_hall",
+    "cost": {
+      "food": 0,
+      "water": 167,
+      "stone": 223,
+      "gold": 140,
+      "copper": 223,
+      "wood": 134
+    },
+    "research_time_s": 40,
+    "effect": "+30% Fortification HP"
+  },
+  {
+    "id": "tech_a10_eco",
+    "name": "Assembly Lines",
+    "age": 10,
+    "category": "economy",
+    "building_id": "research_hall",
+    "cost": {
+      "food": 416,
+      "water": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 347,
+      "wood": 208
+    },
+    "research_time_s": 40,
+    "effect": "-15% Armor Foundry & Airfield build time"
+  },
+  {
+    "id": "tech_a10_mil",
+    "name": "Armor-Piercing Shells",
+    "age": 10,
+    "category": "military",
+    "building_id": "armor_foundry",
+    "cost": {
+      "food": 278,
+      "water": 208,
+      "stone": 0,
+      "gold": 278,
+      "copper": 243,
+      "wood": 146
+    },
+    "research_time_s": 42,
+    "effect": "+15% Tank attack"
+  },
+  {
+    "id": "tech_a10_util",
+    "name": "High-Voltage Grid",
+    "age": 10,
+    "category": "utility",
+    "building_id": "power_plant",
+    "cost": {
+      "food": 0,
+      "water": 208,
+      "stone": 278,
+      "gold": 174,
+      "copper": 278,
+      "wood": 167
+    },
+    "research_time_s": 42,
+    "effect": "+25% Power Plant output"
+  },
+  {
+    "id": "tech_a11_eco",
+    "name": "Synthetic Fertilizers",
+    "age": 11,
+    "category": "economy",
+    "building_id": "granary_silo",
+    "cost": {
+      "food": 516,
+      "water": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 430,
+      "wood": 258
+    },
+    "research_time_s": 42,
+    "effect": "+25% Food gather rate"
+  },
+  {
+    "id": "tech_a11_mil",
+    "name": "Combined Arms Doctrine",
+    "age": 11,
+    "category": "military",
+    "building_id": "research_hall",
+    "cost": {
+      "food": 344,
+      "water": 258,
+      "stone": 0,
+      "gold": 344,
+      "copper": 301,
+      "wood": 181
+    },
+    "research_time_s": 44,
+    "effect": "+10% attack for Tanks & Infantry fighting within 8 tiles of each other"
+  },
+  {
+    "id": "tech_a11_util",
+    "name": "Early-Warning Radar",
+    "age": 11,
+    "category": "utility",
+    "building_id": "radar_array",
+    "cost": {
+      "food": 0,
+      "water": 258,
+      "stone": 344,
+      "gold": 215,
+      "copper": 344,
+      "wood": 206
+    },
+    "research_time_s": 44,
+    "effect": "+4 Radar detection radius"
+  },
+  {
+    "id": "tech_a12_eco",
+    "name": "Automated Extraction",
+    "age": 12,
+    "category": "economy",
+    "building_id": "research_hall",
+    "cost": {
+      "food": 640,
+      "water": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 533,
+      "wood": 320
+    },
+    "research_time_s": 44,
+    "effect": "+25% Gold, Stone & Copper gather rate"
+  },
+  {
+    "id": "tech_a12_mil",
+    "name": "Composite Chobham Armor",
+    "age": 12,
+    "category": "military",
+    "building_id": "armor_foundry",
+    "cost": {
+      "food": 426,
+      "water": 320,
+      "stone": 0,
+      "gold": 426,
+      "copper": 373,
+      "wood": 224
+    },
+    "research_time_s": 46,
+    "effect": "+20% Heavy Armor HP"
+  },
+  {
+    "id": "tech_a12_util",
+    "name": "Guided SAM Lock",
+    "age": 12,
+    "category": "utility",
+    "building_id": "flak_battery",
+    "cost": {
+      "food": 0,
+      "water": 320,
+      "stone": 426,
+      "gold": 267,
+      "copper": 426,
+      "wood": 256
+    },
+    "research_time_s": 46,
+    "effect": "+20% Anti-Air range & damage"
+  },
+  {
+    "id": "tech_a13_eco",
+    "name": "Hydroponic Domes",
+    "age": 13,
+    "category": "economy",
+    "building_id": "granary_silo",
+    "cost": {
+      "food": 793,
+      "water": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 661,
+      "wood": 397
+    },
+    "research_time_s": 46,
+    "effect": "+30% Food/Bio-Mass gather rate"
+  },
+  {
+    "id": "tech_a13_mil",
+    "name": "Active Protection Systems",
+    "age": 13,
+    "category": "military",
+    "building_id": "armor_foundry",
+    "cost": {
+      "food": 529,
+      "water": 397,
+      "stone": 0,
+      "gold": 529,
+      "copper": 463,
+      "wood": 278
+    },
+    "research_time_s": 48,
+    "effect": "-15% incoming explosive/anti-armor damage on Tanks"
+  },
+  {
+    "id": "tech_a13_util",
+    "name": "Optical Counter-Measures",
+    "age": 13,
+    "category": "utility",
+    "building_id": "research_hall",
+    "cost": {
+      "food": 0,
+      "water": 397,
+      "stone": 529,
+      "gold": 331,
+      "copper": 529,
+      "wood": 317
+    },
+    "research_time_s": 48,
+    "effect": "+3 stealth detection range for Detectors & Towers"
+  },
+  {
+    "id": "tech_a14_eco",
+    "name": "Cryo-Deuterium Refining",
+    "age": 14,
+    "category": "economy",
+    "building_id": "research_hall",
+    "cost": {
+      "food": 983,
+      "water": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 819,
+      "wood": 491
+    },
+    "research_time_s": 48,
+    "effect": "+30% Water/Coolant gather rate"
+  },
+  {
+    "id": "tech_a14_mil",
+    "name": "Railgun Capacitors",
+    "age": 14,
+    "category": "military",
+    "building_id": "armor_foundry",
+    "cost": {
+      "food": 655,
+      "water": 491,
+      "stone": 0,
+      "gold": 655,
+      "copper": 573,
+      "wood": 344
+    },
+    "research_time_s": 50,
+    "effect": "+20% Railgun & Walker attack"
+  },
+  {
+    "id": "tech_a14_util",
+    "name": "Nano-Repair Swarms",
+    "age": 14,
+    "category": "utility",
+    "building_id": "field_clinic",
+    "cost": {
+      "food": 0,
+      "water": 491,
+      "stone": 655,
+      "gold": 410,
+      "copper": 655,
+      "wood": 393
+    },
+    "research_time_s": 50,
+    "effect": "Field Clinics repair mechanical units at +12 HP/s"
+  },
+  {
+    "id": "tech_a15_eco",
+    "name": "Quantum Superconductors",
+    "age": 15,
+    "category": "economy",
+    "building_id": "research_hall",
+    "cost": {
+      "food": 1219,
+      "water": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 1016,
+      "wood": 610
+    },
+    "research_time_s": 50,
+    "effect": "+30% Copper & Gold gather rate"
+  },
+  {
+    "id": "tech_a15_mil",
+    "name": "Swarm Lattice Link",
+    "age": 15,
+    "category": "military",
+    "building_id": "cyber_foundry",
+    "cost": {
+      "food": 813,
+      "water": 610,
+      "stone": 0,
+      "gold": 813,
+      "copper": 711,
+      "wood": 427
+    },
+    "research_time_s": 52,
+    "effect": "+15% Construct & Swarm attack speed"
+  },
+  {
+    "id": "tech_a15_util",
+    "name": "Hardened Grid Nodes",
+    "age": 15,
+    "category": "utility",
+    "building_id": "power_plant",
+    "cost": {
+      "food": 0,
+      "water": 610,
+      "stone": 813,
+      "gold": 508,
+      "copper": 813,
+      "wood": 488
+    },
+    "research_time_s": 52,
+    "effect": "+40% Power Plant HP & +30% output"
+  },
+  {
+    "id": "tech_a16_eco",
+    "name": "Antimatter Synthesis",
+    "age": 16,
+    "category": "economy",
+    "building_id": "power_plant",
+    "cost": {
+      "food": 1512,
+      "water": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 1260,
+      "wood": 756
+    },
+    "research_time_s": 52,
+    "effect": "+40% Power output & -15% Orbital unit cost"
+  },
+  {
+    "id": "tech_a16_mil",
+    "name": "Gravitic Thrusters",
+    "age": 16,
+    "category": "military",
+    "building_id": "airfield",
+    "cost": {
+      "food": 1008,
+      "water": 756,
+      "stone": 0,
+      "gold": 1008,
+      "copper": 882,
+      "wood": 529
+    },
+    "research_time_s": 54,
+    "effect": "+15% Air & Hover unit speed"
+  },
+  {
+    "id": "tech_a16_util",
+    "name": "Harmonic Shielding",
+    "age": 16,
+    "category": "utility",
+    "building_id": "shield_anchor",
+    "cost": {
+      "food": 0,
+      "water": 756,
+      "stone": 1008,
+      "gold": 630,
+      "copper": 1008,
+      "wood": 605
+    },
+    "research_time_s": 54,
+    "effect": "+30% Shield Anchor capacity & -10s recharge"
+  },
+  {
+    "id": "tech_a17_eco",
+    "name": "Matter Compilers",
+    "age": 17,
+    "category": "economy",
+    "building_id": "research_hall",
+    "cost": {
+      "food": 1874,
+      "water": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 1562,
+      "wood": 937
+    },
+    "research_time_s": 54,
+    "effect": "+35% all 5 resource gather rates"
+  },
+  {
+    "id": "tech_a17_mil",
+    "name": "Relativistic Focusing",
+    "age": 17,
+    "category": "military",
+    "building_id": "cyber_foundry",
+    "cost": {
+      "food": 1250,
+      "water": 937,
+      "stone": 0,
+      "gold": 1250,
+      "copper": 1093,
+      "wood": 656
+    },
+    "research_time_s": 56,
+    "effect": "+20% Energy/Singularity damage"
+  },
+  {
+    "id": "tech_a17_util",
+    "name": "Warp Logistics",
+    "age": 17,
+    "category": "utility",
+    "building_id": "home_base",
+    "cost": {
+      "food": 0,
+      "water": 937,
+      "stone": 1250,
+      "gold": 781,
+      "copper": 1250,
+      "wood": 750
+    },
+    "research_time_s": 56,
+    "effect": "-25% unit training time globally"
+  },
+  {
+    "id": "tech_a18_eco",
+    "name": "Recursive Fabrication",
+    "age": 18,
+    "category": "economy",
+    "building_id": "home_base",
+    "cost": {
+      "food": 2324,
+      "water": 0,
+      "stone": 0,
+      "gold": 0,
+      "copper": 1937,
+      "wood": 1162
+    },
+    "research_time_s": 56,
+    "effect": "+50% Civilian build/repair speed & +25% drop-off"
+  },
+  {
+    "id": "tech_a18_mil",
+    "name": "Transcendent Overclock",
+    "age": 18,
+    "category": "military",
+    "building_id": "cyber_foundry",
+    "cost": {
+      "food": 1550,
+      "water": 1162,
+      "stone": 0,
+      "gold": 1550,
+      "copper": 1356,
+      "wood": 814
+    },
+    "research_time_s": 58,
+    "effect": "+25% HP & ATK for Singularity Avatars"
+  },
+  {
+    "id": "tech_a18_util",
+    "name": "Reality Anchor",
+    "age": 18,
+    "category": "utility",
+    "building_id": "home_base",
+    "cost": {
+      "food": 0,
+      "water": 1162,
+      "stone": 1550,
+      "gold": 969,
+      "copper": 1550,
+      "wood": 930
+    },
+    "research_time_s": 58,
+    "effect": "+40% Wonder & Home Base HP"
+  },
+  {
+    "id": "tech_crucible_keen_watch",
+    "name": "Keen Watch",
+    "age": 4,
+    "category": "special_crucible",
+    "building_id": "war_crucible",
+    "cost": {
+      "food": 100,
+      "water": 80,
+      "stone": 60,
+      "gold": 0,
+      "copper": 60,
+      "wood": 36
+    },
+    "research_time_s": 25,
+    "effect": "Affordable anti-stealth upgrade: +3.0t detection radius for Watchtowers (9->12t), Scout Patrols (10->13t), Bastion Forts (11->14t), and Sensor Drones (13->16t); -25% Scout Patrol train time."
+  },
+  {
+    "id": "tech_crucible_tempered_plate",
+    "name": "Tempered Plate & Munitions",
+    "age": 5,
+    "category": "special_crucible",
+    "building_id": "war_crucible",
+    "cost": {
+      "food": 150,
+      "water": 100,
+      "stone": 100,
+      "gold": 180,
+      "copper": 220,
+      "wood": 132
+    },
+    "research_time_s": 40,
+    "effect": "Global +10% HP and +10% Attack for all non-hero military units."
+  },
+  {
+    "id": "tech_crucible_shadow_stride",
+    "name": "Assassin: Shadow Stride",
+    "age": 5,
+    "category": "special_crucible",
+    "building_id": "war_crucible",
+    "cost": {
+      "food": 0,
+      "water": 200,
+      "stone": 0,
+      "gold": 350,
+      "copper": 200,
+      "wood": 120
+    },
+    "research_time_s": 45,
+    "effect": "+20% movement speed while invisible for all Assassin tiers (enables rapid flanking for full-Assassin armies)."
+  },
+  {
+    "id": "tech_crucible_swift_footwork",
+    "name": "Assassin: Swift Footwork",
+    "age": 6,
+    "category": "special_crucible",
+    "building_id": "war_crucible",
+    "cost": {
+      "food": 0,
+      "water": 250,
+      "stone": 0,
+      "gold": 450,
+      "copper": 250,
+      "wood": 150
+    },
+    "research_time_s": 50,
+    "effect": "+15% permanent base movement speed for all Assassin tiers (stacks with Shadow Stride & passive escape boost)."
+  },
+  {
+    "id": "tech_crucible_twin_strike",
+    "name": "Assassin: Twin Strike",
+    "age": 7,
+    "category": "special_crucible",
+    "building_id": "war_crucible",
+    "cost": {
+      "food": 0,
+      "water": 350,
+      "stone": 0,
+      "gold": 700,
+      "copper": 400,
+      "wood": 240
+    },
+    "research_time_s": 60,
+    "effect": "Carries over across the entire Assassin/Hitman/Saboteur line: Veiled Blade (+1 adjacent bio kill within 1.6t), Poisoner Hitman (Contagion Spreads poison to +1 adjacent bio within 1.8t), Marksman Hitman (Piercing Round kills +1 bio behind target within 2.0t), Saboteur (Dual-Charge / Contagion)."
+  },
+  {
+    "id": "tech_timber_axes",
+    "name": "Flint & Copper Logging Axes",
+    "age": 1,
+    "category": "economy",
+    "building_id": "timber_yard",
+    "cost": {
+      "food": 60,
+      "water": 0,
+      "wood": 50,
+      "stone": 0,
+      "gold": 0,
+      "copper": 40
+    },
+    "research_time_s": 22,
+    "effect": "+20% Wood gather rate from forests & +3 Wood carry load."
+  },
+  {
+    "id": "tech_timber_biopolymer",
+    "name": "Bio-Polymer Synthesis",
+    "age": 13,
+    "category": "economy",
+    "building_id": "timber_yard",
+    "cost": {
+      "food": 220,
+      "water": 180,
+      "wood": 260,
+      "stone": 0,
+      "gold": 0,
+      "copper": 260
+    },
+    "research_time_s": 42,
+    "effect": "+35% Wood/Composite gather rate & enables Timber Yards to passively synthesize +40 Wood/min when forests are depleted."
+  },
+  {
+    "id": "tech_faith_iron_will",
+    "name": "Iron Will (Anti-Conversion)",
+    "age": 4,
+    "category": "support",
+    "building_id": "sanctuary",
+    "cost": {
+      "food": 100,
+      "water": 80,
+      "wood": 60,
+      "stone": 0,
+      "gold": 120,
+      "copper": 40
+    },
+    "research_time_s": 30,
+    "effect": "+50% resistance to enemy Priest/Oracle/Psi-Splicer conversion across all units."
+  },
+  {
+    "id": "tech_academy_calamity_ward",
+    "name": "Calamity Ward Network",
+    "age": 4,
+    "category": "civic",
+    "building_id": "research_hall",
+    "cost": {
+      "food": 120,
+      "water": 100,
+      "wood": 100,
+      "stone": 120,
+      "gold": 100,
+      "copper": 100
+    },
+    "research_time_s": 32,
+    "effect": "Grand Academies project a 16-tile protective dome that blocks enemy Prophet/Seer Calamities (Tremor, Blight, Ashfall, Gale, Ion Storm, Solar Flare)."
+  }
+]

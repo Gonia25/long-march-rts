@@ -1,0 +1,295 @@
+{
+  "total_civ_points": 100,
+  "max_in_game_unit_upgrades_per_stat": 2,
+  "max_combined_stat_tiers": 3,
+  "escalating_cost_rule": "Within any single category (Economy or a Military Class), the 1st bonus costs base_pts, 2nd costs base_pts + 5, 3rd costs base_pts + 12, 4th+ costs base_pts + 20 — preventing broken single-stat min-maxing while rewarding focused strategies.",
+  "bonuses": [
+    {
+      "id": "eco_food_20",
+      "category": "economy",
+      "label": "+20% Food Gather Rate (Farms/Hunts/Fishing)",
+      "cost_pts": 18,
+      "effect": {
+        "stat": "gather_food",
+        "pct": 20
+      }
+    },
+    {
+      "id": "eco_water_20",
+      "category": "economy",
+      "label": "+20% Water Gather Rate (Springs/Wells)",
+      "cost_pts": 18,
+      "effect": {
+        "stat": "gather_water",
+        "pct": 20
+      }
+    },
+    {
+      "id": "eco_wood_20",
+      "category": "economy",
+      "label": "+20% Wood Gather Rate (Forests)",
+      "cost_pts": 18,
+      "effect": {
+        "stat": "gather_wood",
+        "pct": 20
+      }
+    },
+    {
+      "id": "eco_stone_20",
+      "category": "economy",
+      "label": "+20% Stone Gather Rate (Quarries)",
+      "cost_pts": 16,
+      "effect": {
+        "stat": "gather_stone",
+        "pct": 20
+      }
+    },
+    {
+      "id": "eco_gold_20",
+      "category": "economy",
+      "label": "+20% Gold Gather Rate (Gold Veins)",
+      "cost_pts": 22,
+      "effect": {
+        "stat": "gather_gold",
+        "pct": 20
+      }
+    },
+    {
+      "id": "eco_copper_20",
+      "category": "economy",
+      "label": "+20% Copper Gather Rate (Copper Seams)",
+      "cost_pts": 22,
+      "effect": {
+        "stat": "gather_copper",
+        "pct": 20
+      }
+    },
+    {
+      "id": "eco_build_time_20",
+      "category": "economy",
+      "label": "-20% Building Construction Time",
+      "cost_pts": 16,
+      "effect": {
+        "stat": "build_time",
+        "pct": -20
+      }
+    },
+    {
+      "id": "eco_bldg_hp_25",
+      "category": "economy",
+      "label": "+25% All Building & Wall HP",
+      "cost_pts": 20,
+      "effect": {
+        "stat": "building_hp",
+        "pct": 25
+      }
+    },
+    {
+      "id": "eco_ageup_cost_15",
+      "category": "economy",
+      "label": "-15% Age-Up Resource Cost",
+      "cost_pts": 24,
+      "effect": {
+        "stat": "age_up_cost",
+        "pct": -15
+      }
+    },
+    {
+      "id": "eco_conv_resist_40",
+      "category": "economy",
+      "label": "+40% Unit Conversion Resistance",
+      "cost_pts": 14,
+      "effect": {
+        "stat": "conversion_resist",
+        "pct": 40
+      }
+    },
+    {
+      "id": "mil_inf_hp_20",
+      "category": "infantry",
+      "label": "+20% Infantry HP",
+      "cost_pts": 18,
+      "effect": {
+        "class": "infantry",
+        "stat": "hp",
+        "pct": 20
+      }
+    },
+    {
+      "id": "mil_inf_atk_20",
+      "category": "infantry",
+      "label": "+20% Infantry Attack",
+      "cost_pts": 20,
+      "effect": {
+        "class": "infantry",
+        "stat": "attack",
+        "pct": 20
+      }
+    },
+    {
+      "id": "mil_inf_cost_15",
+      "category": "infantry",
+      "label": "-15% Infantry Cost & Train Time",
+      "cost_pts": 22,
+      "effect": {
+        "class": "infantry",
+        "stat": "cost_and_time",
+        "pct": -15
+      }
+    },
+    {
+      "id": "mil_ranged_rng_15",
+      "category": "ranged",
+      "label": "+15% Archer & Gun Infantry Range",
+      "cost_pts": 22,
+      "effect": {
+        "class": "ranged",
+        "stat": "range",
+        "pct": 15
+      }
+    },
+    {
+      "id": "mil_ranged_atk_20",
+      "category": "ranged",
+      "label": "+20% Archer & Gun Infantry Attack",
+      "cost_pts": 20,
+      "effect": {
+        "class": "ranged",
+        "stat": "attack",
+        "pct": 20
+      }
+    },
+    {
+      "id": "mil_cav_spd_15",
+      "category": "cavalry_armor",
+      "label": "+15% Cavalry, Tank & Skimmer Speed",
+      "cost_pts": 20,
+      "effect": {
+        "class": "cavalry_armor",
+        "stat": "speed",
+        "pct": 15
+      }
+    },
+    {
+      "id": "mil_cav_hp_20",
+      "category": "cavalry_armor",
+      "label": "+20% Cavalry & Tank HP",
+      "cost_pts": 22,
+      "effect": {
+        "class": "cavalry_armor",
+        "stat": "hp",
+        "pct": 20
+      }
+    },
+    {
+      "id": "mil_cav_atk_20",
+      "category": "cavalry_armor",
+      "label": "+20% Cavalry & Tank Attack",
+      "cost_pts": 22,
+      "effect": {
+        "class": "cavalry_armor",
+        "stat": "attack",
+        "pct": 20
+      }
+    },
+    {
+      "id": "mil_siege_rng_15",
+      "category": "siege",
+      "label": "+15% Siege & Artillery Range",
+      "cost_pts": 20,
+      "effect": {
+        "class": "siege",
+        "stat": "range",
+        "pct": 15
+      }
+    },
+    {
+      "id": "mil_siege_atk_25",
+      "category": "siege",
+      "label": "+25% Siege & Artillery Attack",
+      "cost_pts": 20,
+      "effect": {
+        "class": "siege",
+        "stat": "attack",
+        "pct": 25
+      }
+    },
+    {
+      "id": "mil_navy_hp_25",
+      "category": "navy",
+      "label": "+25% Warship HP & +15% Speed",
+      "cost_pts": 18,
+      "effect": {
+        "class": "navy",
+        "stat": "hp_speed",
+        "pct": 25
+      }
+    },
+    {
+      "id": "mil_navy_cost_20",
+      "category": "navy",
+      "label": "-20% Warship Cost",
+      "cost_pts": 18,
+      "effect": {
+        "class": "navy",
+        "stat": "cost",
+        "pct": -20
+      }
+    },
+    {
+      "id": "mil_air_atk_20",
+      "category": "air",
+      "label": "+20% Aircraft Attack & +15% Speed",
+      "cost_pts": 22,
+      "effect": {
+        "class": "air",
+        "stat": "atk_speed",
+        "pct": 20
+      }
+    },
+    {
+      "id": "mil_mech_hp_20",
+      "category": "mech",
+      "label": "+20% Cyber & Mech HP",
+      "cost_pts": 22,
+      "effect": {
+        "class": "mech",
+        "stat": "hp",
+        "pct": 20
+      }
+    },
+    {
+      "id": "mil_merc_cost_20",
+      "category": "mercenary",
+      "label": "-20% Mercenary & Assassin Gold Cost",
+      "cost_pts": 22,
+      "effect": {
+        "class": "mercenary",
+        "stat": "gold_cost",
+        "pct": -20
+      }
+    },
+    {
+      "id": "mil_hero_hp_25",
+      "category": "hero",
+      "label": "+25% Warrior Hero HP & -20% Hero Train Time",
+      "cost_pts": 16,
+      "effect": {
+        "class": "hero",
+        "stat": "hp_time",
+        "pct": 25
+      }
+    },
+    {
+      "id": "mil_priest_energy_25",
+      "category": "support",
+      "label": "+25% Priest/Prophet Energy Regen & Range",
+      "cost_pts": 18,
+      "effect": {
+        "class": "support",
+        "stat": "energy_range",
+        "pct": 25
+      }
+    }
+  ]
+}

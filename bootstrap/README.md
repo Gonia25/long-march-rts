@@ -1,1 +1,0 @@
-Base64 of a gzipped tarball holding the source-of-truth design package. sha256 of the decoded .tgz: f6a4cd8e221343784b23277129084cb53efe98cb0851f848646c7f1b00785cc5. Unpack: base64 -d bootstrap/package.tgz.b64 > /tmp/p.tgz && tar xzf /tmp/p.tgz. Place *.md into docs/, prompts/ into docs/prompts/, data/ into data/, scripts/ into scripts/. Then delete bootstrap/.
