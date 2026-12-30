@@ -88,9 +88,10 @@ export const CARVED_PANEL_CSS = `
 }
 .lm-phone .lm-cmd { grid-template-columns: repeat(2, 46px) !important; }
 .lm-command-dock {
-  min-width: min(40rem, 84vw);
-  padding: 0.75rem 0.95rem 0.8rem;
+  min-width: min(44rem, 88vw);
+  padding: 0.85rem 1.05rem 0.9rem;
   overflow: hidden;
+  border-width: 5px;
   background:
     radial-gradient(70% 80% at 8% 0%, rgba(232,210,160,0.2), transparent 48%),
     repeating-linear-gradient(90deg, rgba(90,58,34,0.0) 0 9px, rgba(26,18,12,0.2) 9px 10px),
