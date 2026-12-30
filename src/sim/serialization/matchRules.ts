@@ -217,6 +217,31 @@ export function applyLobbyMatchSetup(session: EconomySession, config: SkirmishLo
   }
 }
 
+export function setPlayerStance(world: SimWorld, playerId: number, stance: string): boolean {
+  const state = states.get(world);
+  if (state === undefined || state.config.diplomacy !== true) return false;
+  if (state.config.lockTeams) return false;
+  const slot = state.config.slots[playerId];
+  if (slot === undefined) return false;
+  if (!state.config.slots.some((entry) => entry.stance === stance) && !["Ally", "Neutral", "Enemy"].includes(stance)) {
+    return false;
+  }
+  slot.stance = stance;
+  return true;
+}
+
+export function calamitiesEnabled(world: SimWorld): boolean {
+  const state = states.get(world);
+  if (state === undefined) return true;
+  return state.config.calamities !== false;
+}
+
+export function wondersAllowed(world: SimWorld): boolean {
+  const state = states.get(world);
+  if (state === undefined) return true;
+  return state.config.wonders !== false;
+}
+
 export function applyTribute(
   world: SimWorld,
   fromPlayer: number,

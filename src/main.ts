@@ -23,8 +23,12 @@ import {
   MainMenuScreen,
   OptionsScreen,
   PauseMenuScreen,
+  StatsScreen,
+  type StatsScreenData,
 } from "./ui/screens/index";
 import { LobbyScreen, type SkirmishLobbyConfig } from "./ui/lobby";
+import { ScenarioEditorScreen } from "./ui/scenarioEditor";
+import { mountMatchDiplomacy } from "./ui/matchDiplomacy";
 import { applyTheme, createEndScreen, setThemeEra, themeEraFromAge } from "./ui/theme/index";
 import type { ThemeEraId } from "./ui/theme/types";
 import * as THREE from "three";
@@ -382,23 +386,26 @@ function optionsFromLobby(settings: SkirmishLobbyConfig): SkirmishOptions {
   };
 }
 
-async function showFrontEnd(root: HTMLElement, audio: AudioEngine): Promise<SkirmishOptions> {
+async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: DataRegistry): Promise<SkirmishOptions> {
   const data = await loadUiData(import.meta.env.BASE_URL);
   return new Promise((resolve) => {
     let menu: MainMenuScreen | undefined;
     let lobby: LobbyScreen | undefined;
     let campaign: CampaignSelectScreen | undefined;
     let options: OptionsScreen | undefined;
+    let editor: ScenarioEditorScreen | undefined;
 
     const clearScreens = (): void => {
       menu?.unmount();
       lobby?.unmount();
       campaign?.unmount();
       options?.unmount();
+      editor?.unmount();
       menu = undefined;
       lobby = undefined;
       campaign = undefined;
       options = undefined;
+      editor = undefined;
     };
 
     const showMenuScreen = (): void => {
@@ -415,6 +422,10 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine): Promise<Skir
           }
           if (action === "options") {
             showOptions();
+            return;
+          }
+          if (action === "mapEditor") {
+            showEditor();
             return;
           }
           showNotice(root, `${action} is not available in this First Playable build.`);
@@ -451,6 +462,16 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine): Promise<Skir
       campaign.mount(root);
     };
 
+    const showEditor = (): void => {
+      clearScreens();
+      editor = new ScenarioEditorScreen(data, registry, {
+        onBack() {
+          showMenuScreen();
+        },
+      });
+      editor.mount(root);
+    };
+
     const showOptions = (): void => {
       clearScreens();
       options = new OptionsScreen(data, {
@@ -483,8 +504,21 @@ function showNotice(root: HTMLElement, text: string): void {
   root.append(notice);
 }
 
-function showVictory(root: HTMLElement, winner: number, era: ThemeEraId): void {
-  if (root.querySelector("#victory-screen") !== null) return;
+function showVictory(root: HTMLElement, winner: number, era: ThemeEraId, stats?: StatsScreenData): void {
+  if (root.querySelector("#victory-screen") !== null || root.querySelector("[data-testid='screen-stats']") !== null) return;
+  if (stats !== undefined) {
+    const screen = new StatsScreen(
+      stats,
+      {
+        onContinue() {
+          window.location.reload();
+        },
+      },
+      era,
+    );
+    screen.mount(root);
+    return;
+  }
   const overlay = createEndScreen(
     document,
     era,
@@ -557,7 +591,7 @@ async function boot(): Promise<void> {
   window.__LONG_MARCH__ = api;
   document.documentElement.dataset.menuReady = "true";
 
-  const options = await showFrontEnd(root, audio);
+  const options = await showFrontEnd(root, audio, registry);
 
   stabilizeRendererSize();
   const width = Math.max(1, canvas.clientWidth || window.innerWidth);
@@ -702,7 +736,14 @@ async function boot(): Promise<void> {
     api.trainedCount = curr.entities.length;
     api.winner = hud.winner;
     setThemeEra(document.documentElement, themeEraFromAge(hud.age, registry.ages));
-    if (hud.winner >= 0) showVictory(root, hud.winner, themeEraFromAge(hud.age, registry.ages));
+    if (hud.winner >= 0) {
+      showVictory(
+        root,
+        hud.winner,
+        themeEraFromAge(hud.age, registry.ages),
+        message["stats"] as StatsScreenData | undefined,
+      );
+    }
     window.clearTimeout(snapshotTimeout);
     resolveFirstSnapshot?.();
   };
@@ -723,33 +764,11 @@ async function boot(): Promise<void> {
     lobby: options.lobby,
   });
 
-  if (options.lobby.tribute) {
-    const tributeBar = document.createElement("div");
-    tributeBar.dataset.testid = "tribute-bar";
-    tributeBar.style.cssText =
-      "position:absolute;left:0.5rem;bottom:0.5rem;z-index:7;display:flex;gap:0.35rem;pointer-events:auto;";
-    for (let r = 0; r < registry.resources.types.length; r++) {
-      const res = registry.resources.types[r];
-      if (res === undefined) continue;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.dataset.testid = `tribute-${res.id}`;
-      btn.textContent = `Tribute ${res.name}`;
-      btn.addEventListener("click", () => {
-        worker.postMessage({
-          type: "tribute",
-          tribute: {
-            fromPlayer: 0,
-            toPlayer: 1,
-            resourceIndex: r,
-            amount: registry.resources.carry_load_base,
-          },
-        });
-      });
-      tributeBar.append(btn);
-    }
-    root.append(tributeBar);
-  }
+  mountMatchDiplomacy(root, registry, options.lobby, {
+    post(message) {
+      worker.postMessage(message);
+    },
+  });
 
   await firstSnapshot;
 

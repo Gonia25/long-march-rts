@@ -56,13 +56,19 @@ export function collectMatchStatistics(
     economy.push({ label: def?.name ?? `Resource ${r}`, values });
   }
 
-  let liveUnits = 0;
-  for (let i = 0; i < world.entities.count; i++) {
-    if (world.entities.alive[i] === 1) liveUnits += 1;
-  }
-  let liveBuildings = 0;
-  for (let i = 0; i < world.buildings.count; i++) {
-    if (world.buildings.alive[i] === 1) liveBuildings += 1;
+  const liveUnits: string[] = [];
+  const liveBuildings: string[] = [];
+  for (let p = 0; p < world.players.count; p++) {
+    let units = 0;
+    for (let i = 0; i < world.entities.count; i++) {
+      if (world.entities.alive[i] === 1 && (world.entities.owner[i] ?? 0) === p) units += 1;
+    }
+    let buildings = 0;
+    for (let i = 0; i < world.buildings.count; i++) {
+      if (world.buildings.alive[i] === 1 && (world.buildings.owner[i] ?? 0) === p) buildings += 1;
+    }
+    liveUnits.push(String(units));
+    liveBuildings.push(String(buildings));
   }
 
   return {
@@ -71,8 +77,8 @@ export function collectMatchStatistics(
     winner: world.match.winner,
     players,
     military: [
-      { label: "Live units", values: [String(liveUnits)] },
-      { label: "Live buildings", values: [String(liveBuildings)] },
+      { label: "Live units", values: liveUnits },
+      { label: "Live buildings", values: liveBuildings },
       { label: "Status", values: defeatValues },
     ],
     economy: [
@@ -92,4 +98,34 @@ export function sampleTimelinePoint(world: SimWorld): number {
   let pop = 0;
   for (let p = 0; p < world.players.count; p++) pop += world.players.pop[p] ?? 0;
   return pop;
+}
+
+export function statsScreenPayload(
+  stats: MatchStatistics,
+  localPlayer = 0,
+): {
+  outcome: "victory" | "defeat";
+  title: string;
+  durationLabel: string;
+  players: string[];
+  military: MatchStatRow[];
+  economy: MatchStatRow[];
+  tech: MatchStatRow[];
+  score: MatchStatRow[];
+  timeline: number[];
+} {
+  const minutes = Math.floor(stats.durationSeconds / 60);
+  const seconds = stats.durationSeconds % 60;
+  const won = stats.winner === localPlayer || stats.winner < 0;
+  return {
+    outcome: stats.winner === localPlayer ? "victory" : won && stats.winner < 0 ? "victory" : "defeat",
+    title: stats.winner === localPlayer ? "Victory" : "Defeat",
+    durationLabel: `${minutes}:${String(seconds).padStart(2, "0")}`,
+    players: stats.players,
+    military: stats.military,
+    economy: stats.economy,
+    tech: stats.tech,
+    score: stats.score,
+    timeline: stats.timeline,
+  };
 }

@@ -28,9 +28,13 @@ import { applyStandardStart, createEconomySession, type EconomySession } from ".
 import {
   applyLobbyMatchSetup,
   applyTribute,
+  collectMatchStatistics,
   lobbyConfigFromSetup,
   lobbyTickIntervalMs,
   playerCountFromLobby,
+  sampleTimelinePoint,
+  setPlayerStance,
+  statsScreenPayload,
   type SkirmishLobbyConfig,
 } from "./serialization/index";
 import { parseFootprint } from "./world/dataAccess";
@@ -117,6 +121,7 @@ export interface DawnRuntime {
   lastAge: Int32Array;
   blockedBuildings: Uint8Array;
   difficulty: string;
+  timeline: number[];
 }
 
 export interface HeadlessMatchResult {
@@ -139,6 +144,7 @@ interface WorkerInbound {
   unitId?: string;
   lobby?: Partial<SkirmishLobbyConfig>;
   tribute?: { fromPlayer: number; toPlayer: number; resourceIndex: number; amount: number };
+  stance?: { playerId: number; stance: string };
 }
 
 export interface MatchSetupOptions {
@@ -319,6 +325,7 @@ export function createDawnRuntime(
     lastAge: new Int32Array(world.players.capacity),
     blockedBuildings: new Uint8Array(world.buildings.capacity),
     difficulty: setup.difficulty ?? "normal",
+    timeline: [],
   };
   blockWaterTiles(runtime);
   choosePlaceTile(runtime);
@@ -404,6 +411,7 @@ export function stepDawnRuntime(
   syncCombatContent(runtime);
   syncAiAdapters(runtime);
   stepMatch(runtime.economy, { aiMode, difficulty });
+  if (runtime.world.tick % SIM_TICK_HZ === 0) runtime.timeline.push(sampleTimelinePoint(runtime.world));
   syncCombatContent(runtime);
   syncAiAdapters(runtime);
   collectCombatAudio(runtime);
@@ -655,6 +663,7 @@ function startWorkerLoop(): void {
         events,
         fog,
         hud: packet.hud,
+        stats: statsScreenPayload(collectMatchStatistics(runtime.world, runtime.registry, runtime.timeline), 0),
       },
       [packet.snapshot, events, fog],
     );
@@ -724,6 +733,9 @@ function startWorkerLoop(): void {
         message.tribute.resourceIndex,
         message.tribute.amount,
       );
+    }
+    if (message.type === "stance" && runtime !== undefined && message.stance !== undefined) {
+      setPlayerStance(runtime.world, message.stance.playerId, message.stance.stance);
     }
   };
 }

@@ -4,7 +4,13 @@ import { describe, expect, it } from "vitest";
 import { DataRegistry, DATA_FILE_NAMES, type DataBundleInput } from "../../src/sim/data/registry";
 import { computeSimStateHash64 } from "../../src/sim/worldState";
 import { createDawnRuntime, stepDawnRuntime } from "../../src/sim/simWorker";
-import { applyTribute, defaultSkirmishLobbyConfig as defaultLobby } from "../../src/sim/serialization/index";
+import {
+  applyTribute,
+  arePlayersAllied,
+  defaultSkirmishLobbyConfig as defaultLobby,
+  setPlayerStance,
+  statsScreenPayload,
+} from "../../src/sim/serialization/index";
 import { getPlayerStock } from "../../src/sim/worldState";
 import {
   MAP_SCRIPT_IDS,
@@ -191,6 +197,29 @@ describe("Wave 4 save/load, scenarios, and statistics", () => {
     );
     expect(stats.tech[0]?.values[0]).toBe(registry.ages[0]?.name);
     expect(stats.timeline).toEqual([6, 8]);
+    expect(stats.military[0]?.values).toHaveLength(2);
+  });
+
+  it("maps collected statistics onto the post-game stats screen payload", () => {
+    const registry = loadRegistry();
+    const runtime = createDawnRuntime(registry, 0x51a7e, 2, { mapSize: "tiny" });
+    const payload = statsScreenPayload(collectMatchStatistics(runtime.world, registry, [4, 9]), 0);
+    expect(payload.players).toHaveLength(2);
+    expect(payload.timeline).toEqual([4, 9]);
+    expect(payload.durationLabel).toMatch(/^\d+:\d{2}$/);
+  });
+
+  it("lets diplomacy stances change in-match unless teams are locked", () => {
+    const registry = loadRegistry();
+    const lobby = defaultLobby(registry, 8);
+    lobby.diplomacy = true;
+    lobby.lockTeams = false;
+    const runtime = createDawnRuntime(registry, 8, 2, { mapSize: "tiny", lobby });
+    expect(setPlayerStance(runtime.world, 1, "Ally")).toBe(true);
+    expect(arePlayersAllied(runtime.world, 0, 1)).toBe(true);
+    lobby.lockTeams = true;
+    const locked = createDawnRuntime(registry, 9, 2, { mapSize: "tiny", lobby });
+    expect(setPlayerStance(locked.world, 1, "Ally")).toBe(false);
   });
 });
 
