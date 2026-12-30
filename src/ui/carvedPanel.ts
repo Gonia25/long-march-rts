@@ -83,7 +83,8 @@ export const CARVED_PANEL_CSS = `
   border-radius: 6px;
   box-shadow: inset 0 0 0 1px rgba(196,164,106,0.25);
 }
-.lm-phone .lm-cmd { grid-template-columns: repeat(2, 46px); }
+.lm-phone .lm-cmd { grid-template-columns: repeat(2, 46px) !important; }
+.lm-command-dock { min-width: min(38rem, 82vw); }
 .lm-cmd button {
   width: 52px;
   height: 52px;

@@ -91,6 +91,13 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+function qualityFromQuery(): "low" | "medium" | "high" | null {
+  if (typeof window === "undefined") return null;
+  const value = new URLSearchParams(window.location.search).get("quality");
+  if (value === "low" || value === "medium" || value === "high") return value;
+  return null;
+}
+
 function stabilizeRendererSize(): void {
   const proto = THREE.WebGLRenderer.prototype;
   const originalSetSize = proto.setSize;
@@ -610,7 +617,7 @@ async function boot(): Promise<void> {
     catalog,
     width: Math.max(1, Math.floor(width * renderScale)),
     height: Math.max(1, Math.floor(height * renderScale)),
-    quality: navigator.webdriver ? "low" : detectDefaultQuality(),
+    quality: qualityFromQuery() ?? (navigator.webdriver ? "low" : detectDefaultQuality()),
     mapWidthTiles: sizeDef.width_tiles,
     mapHeightTiles: sizeDef.height_tiles,
     registry,

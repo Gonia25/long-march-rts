@@ -51,9 +51,9 @@ export class ColorGrade {
     this.material = new THREE.ShaderMaterial({
       uniforms: {
         tDiffuse: { value: this.target.texture },
-        uWarm: { value: 0.72 },
-        uContrast: { value: 1.08 },
-        uVignette: { value: 0.22 },
+        uWarm: { value: 0.48 },
+        uContrast: { value: 1.06 },
+        uVignette: { value: 0.14 },
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -75,10 +75,14 @@ export class ColorGrade {
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(this.target);
     renderer.render(scene, camera);
+    const sceneCalls = renderer.info.render.calls;
+    const sceneTris = renderer.info.render.triangles;
     renderer.setRenderTarget(prev);
     const diffuse = this.material.uniforms.tDiffuse;
     if (diffuse !== undefined) diffuse.value = this.target.texture;
     renderer.render(this.scene, this.camera);
+    renderer.info.render.calls = sceneCalls + 1;
+    renderer.info.render.triangles = sceneTris;
   }
 
   dispose(): void {

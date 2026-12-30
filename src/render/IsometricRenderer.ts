@@ -26,6 +26,8 @@ import { ColorGrade, LightingRig } from "./lighting/index";
 import { Age1Environment, type TerrainMapView } from "./terrain/index";
 import { Age1PropsLayer } from "./age1/props/index";
 import { HearthFireLayer } from "./age1/hearthFire";
+import { VillageDressingLayer } from "./age1/villageDressing";
+import { villageHutStamps } from "./age1/villageLayout";
 import { registerEra2Archetypes, type Era2ArchetypeSink } from "./era2/index";
 import { registerEra34Archetypes, type Era34ArchetypeSink } from "./era3_4/index";
 import { createArchetypeRegistry, registerEra56Archetypes } from "./era5_6/index";
@@ -100,6 +102,7 @@ export class IsometricRenderer {
   private readonly lighting: LightingRig;
   private readonly environment: Age1Environment;
   private readonly age1Props: Age1PropsLayer;
+  private readonly villageDressing: VillageDressingLayer;
   private readonly hearthFire: HearthFireLayer;
   private readonly colorGrade: ColorGrade | null;
   private elapsedSec = 0;
@@ -170,6 +173,8 @@ export class IsometricRenderer {
     void this.environment.startLoad();
     this.age1Props = new Age1PropsLayer(this.quality);
     this.scene.add(this.age1Props.group);
+    this.villageDressing = new VillageDressingLayer(this.age1Material, this.quality);
+    this.scene.add(this.villageDressing.group);
     this.hearthFire = new HearthFireLayer(this.quality);
     this.scene.add(this.hearthFire.group);
     this.colorGrade = this.quality === "low" || this.renderer === null ? null : new ColorGrade(this.width, this.height);
@@ -203,6 +208,7 @@ export class IsometricRenderer {
     this.mapHeightTiles = Math.max(1, view.height);
     this.environment.setMapView(view);
     this.age1Props.setMapView(view);
+    this.villageDressing.setMapView(view);
   }
 
   pickWorldTile(ndc: NdcPoint): WorldTile | null {
@@ -276,6 +282,7 @@ export class IsometricRenderer {
       this.catalog.lod,
       this.cameraController.getYawDeg(),
     );
+    this.villageDressing.update(this.lodTier);
     this.hearthFire.update(Math.max(0, frameTimeMs) / 1000);
     if (this.renderer === null) return;
     this.renderer.setPixelRatio(this.dpr);
@@ -303,6 +310,7 @@ export class IsometricRenderer {
     }
     this.environment.dispose();
     this.age1Props.dispose();
+    this.villageDressing.dispose();
     this.hearthFire.dispose();
     this.colorGrade?.dispose();
     this.vfx.dispose();
@@ -546,6 +554,8 @@ export class IsometricRenderer {
     this.age1Units.applySnapshot(snap, this.catalog);
     this.environment.applySnapshot(snap, this.catalog);
     this.age1Props.applySnapshot(snap, this.catalog);
+    this.villageDressing.applySnapshot(snap, this.catalog);
+    this.environment.setDressingStamps(villageHutStamps(this.villageDressing.huts()));
     this.hearthFire.applySnapshot(snap, this.catalog);
 
     const unitOpaqueOwners = new Map<string, number[]>();
@@ -679,7 +689,7 @@ export class IsometricRenderer {
   }
 
   private estimateDrawCalls(): number {
-    let calls = this.environment.drawCalls() + this.age1Props.drawCalls() + this.hearthFire.drawCalls();
+    let calls = this.environment.drawCalls() + this.age1Props.drawCalls() + this.villageDressing.drawCalls() + this.hearthFire.drawCalls();
     const countBatch = (batch: Batch): void => {
       if (batch.opaque.count > 0) calls += 1;
       if (batch.stealth.count > 0) calls += 1;

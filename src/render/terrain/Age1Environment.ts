@@ -60,6 +60,7 @@ export class Age1Environment {
   private heightTex: THREE.DataTexture | null = null;
   private mapView: TerrainMapView | null = null;
   private buildings: BuildingStamp[] = [];
+  private dressing: BuildingStamp[] = [];
   private depleted: DepletedWoodSite[] = [];
   private batches: ScatterBatch[] = [];
   private leafyKit: FoliageKit = buildLeafyTreeKit();
@@ -101,6 +102,17 @@ export class Age1Environment {
     this.mapWidth = view.width;
     this.mapHeight = view.height;
     this.rebuildWorld();
+  }
+
+  setDressingStamps(stamps: readonly BuildingStamp[]): void {
+    const changed =
+      stamps.length !== this.dressing.length ||
+      stamps.some((stamp, i) => {
+        const prev = this.dressing[i];
+        return prev === undefined || prev.tileX !== stamp.tileX || prev.tileY !== stamp.tileY;
+      });
+    this.dressing = stamps.map((stamp) => ({ ...stamp }));
+    if (changed && this.mapView !== null) this.rebuildWorld();
   }
 
   applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog): void {
@@ -302,7 +314,8 @@ export class Age1Environment {
       for (const batch of this.batches) fillInstances(batch.mesh, [], this.dummy);
       return;
     }
-    const maps = buildSplatMaps(this.mapView, this.buildings);
+    const wearStamps = [...this.buildings, ...this.dressing];
+    const maps = buildSplatMaps(this.mapView, wearStamps);
     this.splat0?.dispose();
     this.splat1?.dispose();
     this.heightTex?.dispose();
@@ -313,7 +326,7 @@ export class Age1Environment {
       bindSplatTextures(this.terrainHandles, this.splat0, this.splat1, this.heightTex, this.mapView.width, this.mapView.height);
     }
     this.water?.setMaps(this.splat1, this.mapView.width, this.mapView.height);
-    const layout = buildAge1EnvironmentLayout(this.mapView, this.buildings, this.depleted);
+    const layout = buildAge1EnvironmentLayout(this.mapView, wearStamps, this.depleted);
     for (const batch of this.batches) {
       fillInstances(batch.mesh, layout[batch.itemsKey], this.dummy);
     }

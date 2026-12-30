@@ -118,7 +118,7 @@ export function buildAge1EnvironmentLayout(
           }
           continue;
         }
-        if (h < 0.1) continue;
+        if (h < 0.04) continue;
         const pineBias = fbm(x * 0.08, y * 0.08, 4, 3);
         const scale = 0.86 + h2 * 0.5;
         if (pineBias > 0.58) {
@@ -178,7 +178,7 @@ export function buildAge1EnvironmentLayout(
         push(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.4 + h2 * 0.45, kind: 1 });
       }
 
-      if (h2 > 0.58) {
+      if (h2 > 0.42) {
         push(grassClumps, MAX_GRASS, { x: px, z: pz, yaw, scale: 0.85 + h * 0.6, kind: 0 });
       }
       if (neighborTerrain(map, x, y, TerrainId.Forest) && h3 > 0.48) {
@@ -187,7 +187,7 @@ export function buildAge1EnvironmentLayout(
         push(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.6 + h2 * 0.4, kind: 0 });
       }
 
-      if (h > 0.978) {
+      if (h > 0.955) {
         const scale = 0.9 + h2 * 0.3;
         if (h2 > 0.5) push(pineTrees, MAX_PINES, { x: px, z: pz, yaw, scale, kind: 1 });
         else push(leafyTrees, MAX_TREES, { x: px, z: pz, yaw, scale, kind: 0 });

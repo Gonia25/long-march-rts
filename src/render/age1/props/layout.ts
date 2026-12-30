@@ -4,6 +4,7 @@
  */
 
 import { TerrainId, type TerrainMapView } from "../../terrain/types";
+import { villageHutsForHomes } from "../villageLayout";
 
 export interface PropInstance {
   readonly x: number;
@@ -105,15 +106,24 @@ export function buildAge1PropLayout(
     const c = centerOf(building);
     const seed = building.tileX * 17 + building.tileY * 31 + building.owner * 13;
     if (building.id === "home_base") {
-      const span = Math.max(building.footprintW, building.footprintH) + 3.4;
-      for (let i = 0; i < 7; i++) {
-        const t = i / 6;
+      const radius = 8.4;
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2 + 0.18;
+        if (a > 1.15 && a < 1.95) continue;
         push(palisades, MAX_PALISADE, {
-          x: c.x + span * 0.55,
-          z: c.z - span * 0.45 + t * span * 0.9,
-          yaw: Math.PI * 0.5,
+          x: c.x + Math.cos(a) * radius,
+          z: c.z + Math.sin(a) * radius,
+          yaw: a + Math.PI * 0.5,
           scale: 0.95 + hash2(i, seed, 3) * 0.12,
         });
+      }
+      const huts = villageHutsForHomes(
+        [{ id: "home_base", tileX: building.tileX, tileY: building.tileY, footprintW: building.footprintW, footprintH: building.footprintH }],
+        null,
+      );
+      for (const hut of huts) {
+        push(berryBushes, MAX_BERRIES, { x: hut.tileX + 2.3, z: hut.tileY + 0.4, yaw: hut.yaw, scale: 0.9 });
+        push(logPiles, MAX_LOGS, { x: hut.tileX - 0.4, z: hut.tileY + 2.2, yaw: hut.yaw + 0.6, scale: 0.78 });
       }
       push(logPiles, MAX_LOGS, { x: c.x - 2.4, z: c.z + 1.6, yaw: 0.4, scale: 1 });
       push(logPiles, MAX_LOGS, { x: c.x - 2.1, z: c.z + 2.5, yaw: 1.1, scale: 0.88 });
@@ -181,7 +191,7 @@ export function buildAge1PropLayout(
       } else if (h2 > 0.86) {
         push(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.65 + h * 0.3 });
       }
-      if (terrain !== TerrainId.Forest && h > 0.38) {
+      if (terrain !== TerrainId.Forest && h > 0.22) {
         push(grassTufts, MAX_GRASS, { x: px, z: pz, yaw, scale: 0.8 + h2 * 0.5 });
       }
     }
