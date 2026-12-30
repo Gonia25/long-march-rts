@@ -92,22 +92,11 @@ interface EmpRules {
   cooldownSecondsFx: Fixed;
 }
 
-interface DetonatorRules {
-  plantSecondsFx: Fixed;
-  fuseSecondsFx: Fixed;
-  cooldownSecondsFx: Fixed;
-}
-
 interface FutureRuntime {
   rules: FutureEraRules;
   economy: EconomySession | undefined;
   emp: EmpRules;
   empCooldown: Int32Array;
-  detonatorPlant: Int32Array;
-  detonatorFuse: Int32Array;
-  detonatorCd: Int32Array;
-  detonatorTarget: Int32Array;
-  detonatorBuilding: Uint8Array;
 }
 
 const sessions = new WeakMap<SimWorld, FutureRuntime>();
@@ -177,11 +166,6 @@ export function attachFutureEra(
       cooldownSecondsFx: requireFx(empCd, "Void Corsair EMP cooldown"),
     },
     empCooldown: new Int32Array(SIM_WORLD_CAPACITY),
-    detonatorPlant: new Int32Array(SIM_WORLD_CAPACITY),
-    detonatorFuse: new Int32Array(SIM_WORLD_CAPACITY),
-    detonatorCd: new Int32Array(SIM_WORLD_CAPACITY),
-    detonatorTarget: new Int32Array(SIM_WORLD_CAPACITY).fill(-1),
-    detonatorBuilding: new Uint8Array(SIM_WORLD_CAPACITY),
   };
   sessions.set(world, runtime);
   return runtime;
@@ -459,22 +443,7 @@ function stepFutureAssassins(world: SimWorld): void {
   }
 }
 
-function detonatorStats(merc: MercenaryDef): DetonatorRules | undefined {
-  if (merc.detonatorPlantTimeFx === undefined || merc.detonatorFuseFx === undefined || merc.detonatorCooldownFx === undefined) {
-    return undefined;
-  }
-  return {
-    plantSecondsFx: merc.detonatorPlantTimeFx,
-    fuseSecondsFx: merc.detonatorFuseFx,
-    cooldownSecondsFx: merc.detonatorCooldownFx,
-  };
-}
-
-function isMachineArmor(armor: string): boolean {
-  return armor === "light_machine" || armor === "heavy_armor" || armor === "naval_hull" || armor === "structure" || armor === "fortification";
-}
-
-function stepEmpAndDetonators(session: EconomySession): void {
+function stepVoidCorsairEmp(session: EconomySession): void {
   const future = getFutureEra(session.world);
   const combat = tryGetCombatPathing(session.world);
   if (combat === undefined) return;
@@ -482,80 +451,25 @@ function stepEmpAndDetonators(session: EconomySession): void {
   const b = session.world.buildings;
   for (let slot = 0; slot < e.count; slot++) {
     if ((future.empCooldown[slot] ?? 0) > 0) future.empCooldown[slot] = (future.empCooldown[slot] ?? 0) - 1;
-    if ((future.detonatorCd[slot] ?? 0) > 0) future.detonatorCd[slot] = (future.detonatorCd[slot] ?? 0) - 1;
     if (e.alive[slot] !== 1) continue;
     const contentId = combat.entityContentId[slot] ?? "";
-    const merc = session.registry.mercenariesById.get(contentId);
-    if (merc === undefined) continue;
-
-    if (contentId === "merc_void_corsair" && (future.empCooldown[slot] ?? 0) <= 0) {
-      if ((e.orderType[slot] ?? 0) === ORDER_ATTACK && (combat.targetKind[slot] ?? 0) === TARGET_BUILDING) {
-        const target = e.orderTarget[slot] ?? -1;
-        if (target >= 0 && b.alive[target] === 1) {
-          const def = session.registry.buildings[b.typeIndex[target] ?? 0];
-          if (def?.id === "shield_anchor" || def?.id === "power_plant") {
-            const stats = combat.statsForSlot(slot);
-            const range = stats?.rangeFx ?? 0;
-            const dSq = fxDistSq(
-              e.posX[slot] ?? 0,
-              e.posY[slot] ?? 0,
-              fxFromInt(b.tileX[target] ?? 0),
-              fxFromInt(b.tileY[target] ?? 0),
-            );
-            if (dSq <= BigInt(range) * BigInt(range)) {
-              disableShieldOrPlant(session.world, target, future.emp.disableSecondsFx);
-              future.empCooldown[slot] = secondsFxToTicks(future.emp.cooldownSecondsFx, combat.rules.ticksPerSecond);
-            }
-          }
-        }
-      }
-    }
-
-    const det = detonatorStats(merc);
-    if (det === undefined || merc.detonator_damage === undefined) continue;
-    if ((future.detonatorFuse[slot] ?? 0) > 0) {
-      future.detonatorFuse[slot] = (future.detonatorFuse[slot] ?? 0) - 1;
-      if ((future.detonatorFuse[slot] ?? 0) > 0) continue;
-      const target = future.detonatorTarget[slot] ?? -1;
-      const dmg = merc.detonator_damage;
-      if ((future.detonatorBuilding[slot] ?? 0) === 1) {
-        if (target >= 0 && b.alive[target] === 1) {
-          b.hp[target] = (b.hp[target] ?? 0) - dmg;
-          if ((b.hp[target] ?? 0) <= 0) b.alive[target] = 0;
-        }
-      } else if (target >= 0 && e.alive[target] === 1) {
-        e.hp[target] = (e.hp[target] ?? 0) - dmg;
-        if ((e.hp[target] ?? 0) <= 0) despawnEntity(session.world, target);
-      }
-      future.detonatorTarget[slot] = -1;
-      future.detonatorCd[slot] = secondsFxToTicks(det.cooldownSecondsFx, combat.rules.ticksPerSecond);
-      continue;
-    }
-    if ((future.detonatorPlant[slot] ?? 0) > 0) {
-      future.detonatorPlant[slot] = (future.detonatorPlant[slot] ?? 0) - 1;
-      if ((future.detonatorPlant[slot] ?? 0) <= 0) {
-        future.detonatorFuse[slot] = secondsFxToTicks(det.fuseSecondsFx, combat.rules.ticksPerSecond);
-        breakStealth(combat, slot);
-      }
-      continue;
-    }
-    if ((future.detonatorCd[slot] ?? 0) > 0) continue;
-    if ((e.orderType[slot] ?? 0) !== ORDER_ATTACK) continue;
-    const kind = combat.targetKind[slot] ?? 0;
+    if (contentId !== "merc_void_corsair" || (future.empCooldown[slot] ?? 0) > 0) continue;
+    if ((e.orderType[slot] ?? 0) !== ORDER_ATTACK || (combat.targetKind[slot] ?? 0) !== TARGET_BUILDING) continue;
     const target = e.orderTarget[slot] ?? -1;
-    if (kind === TARGET_BUILDING && target >= 0 && b.alive[target] === 1) {
-      future.detonatorPlant[slot] = secondsFxToTicks(det.plantSecondsFx, combat.rules.ticksPerSecond);
-      future.detonatorTarget[slot] = target;
-      future.detonatorBuilding[slot] = 1;
-      breakStealth(combat, slot);
-    } else if (kind === TARGET_UNIT && target >= 0 && e.alive[target] === 1) {
-      const armor = combat.statsForSlot(target)?.armorClass ?? "";
-      if (!isMachineArmor(armor)) continue;
-      future.detonatorPlant[slot] = secondsFxToTicks(det.plantSecondsFx, combat.rules.ticksPerSecond);
-      future.detonatorTarget[slot] = target;
-      future.detonatorBuilding[slot] = 0;
-      breakStealth(combat, slot);
-    }
+    if (target < 0 || b.alive[target] !== 1) continue;
+    const def = session.registry.buildings[b.typeIndex[target] ?? 0];
+    if (def?.id !== "shield_anchor" && def?.id !== "power_plant") continue;
+    const stats = combat.statsForSlot(slot);
+    const range = stats?.rangeFx ?? 0;
+    const dSq = fxDistSq(
+      e.posX[slot] ?? 0,
+      e.posY[slot] ?? 0,
+      fxFromInt(b.tileX[target] ?? 0),
+      fxFromInt(b.tileY[target] ?? 0),
+    );
+    if (dSq > BigInt(range) * BigInt(range)) continue;
+    disableShieldOrPlant(session.world, target, future.emp.disableSecondsFx);
+    future.empCooldown[slot] = secondsFxToTicks(future.emp.cooldownSecondsFx, combat.rules.ticksPerSecond);
   }
 }
 
@@ -566,7 +480,7 @@ export function stepFutureEra(session: EconomySession): number {
   }
   runtime.economy = session;
   stepFutureAssassins(session.world);
-  stepEmpAndDetonators(session);
+  stepVoidCorsairEmp(session);
   stepShieldAnchors(session.world, session.registry, session);
   return stepSingularityVictory(session.world, session.registry, session);
 }
