@@ -14,6 +14,12 @@ const VERT = /* glsl */ `
 #ifdef DAYLIGHT
   #include <shadowmap_pars_vertex>
 #endif
+#ifdef HEARTH_LIGHTS
+  uniform vec3 uPits[HEARTH_LIGHTS];
+  uniform int uLitPits;
+  uniform float uPulse;
+  varying float vHeat;
+#endif
 attribute float teamMask;
 attribute float vertexIndex;
 attribute vec3 instanceTeamColor;
@@ -120,6 +126,19 @@ void main() {
   worldPos = modelMatrix * worldPos;
   vWorldPos = worldPos.xyz;
   vWorldNormal = normalize(mat3(modelMatrix) * worldN);
+  #ifdef HEARTH_LIGHTS
+    vHeat=0.;
+    for(int i=0;i<HEARTH_LIGHTS;++i) {
+      if(i>=uLitPits) break;
+      vec3 lamp=uPits[i]-worldPos.xyz;
+      float d=dot(lamp,lamp);
+      if(d<5.76) {
+        float edge=1.-d/5.76;
+        float incidence=max(dot(vWorldNormal,lamp)*inversesqrt(.01+d),0.);
+        vHeat+=uPulse*edge*edge*(.09+.91*incidence)/(.73+.47*d);
+      }
+    }
+  #endif
   #ifdef DAYLIGHT
     vec3 transformedNormal = mat3(viewMatrix) * vWorldNormal;
     vec4 worldPosition = worldPos;
@@ -136,6 +155,9 @@ const FRAG = /* glsl */ `
   #include <packing>
   #include <shadowmap_pars_fragment>
   #include <shadowmask_pars_fragment>
+#endif
+#ifdef HEARTH_LIGHTS
+  varying float vHeat;
 #endif
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
@@ -179,6 +201,13 @@ void main() {
     float strap = max(smoothstep(.15,.83, vTeamMask), smoothstep(.024,.116, dyed.b - max(dyed.r,dyed.g)));
     float skin = vSurface.g, hair = min(1., vSurface.b*2.), cloth = vSurface.a;
     vec3 base = dyed * mix(vec3(1.), vDye, cloth);
+    #ifdef RAM
+      // Weather the hide and oak without staining the crew or crest.
+      float frame=step(.99,vSurface.r)*(1.-strap);
+      float timber=sin(22.*vBind.z+4.3*vBind.x)*sin(9.7*vBind.y-2.6*vBind.z);
+      vec3 oak=mix(base,vec3(dot(base,vec3(.28,.54,.18))),.25);
+      base=mix(base,oak*vec3(.665,.63,.56)*(.94+.093*timber),frame);
+    #endif
     float tone = vSeed - .5;
     base *= 1. + skin * tone * vec3(.64,.77,.94);
     // Independent of skin and allegiance. Retain the painted highlights
@@ -215,6 +244,9 @@ void main() {
     lit += vec3(1.,.78,.56) * sheen * (.061 + .057*skin + .03*hair);
     lit *= mix(vec3(.82,.86,.95),vec3(1.),visibility);
     lit *= mix(.46,1.,vSurface.r) * mix(.58,1.,smoothstep(.06,.68,vWorldPos.y));
+    #ifdef HEARTH_LIGHTS
+      lit+=vHeat*vec3(1.,.316,.042)*(.156+base*2.74);
+    #endif
     lit /= 1. + .57 * max(lit.r - .59, 0.);
     float alpha = uOpacity * vOpacity;
     if (alpha < .04) discard;

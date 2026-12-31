@@ -37,6 +37,7 @@ function silhouette(source:THREE.InstancedMesh) {
   // publish the sun map through a roof.
   const defines = {...mat.defines};
   delete defines.DAYLIGHT;
+  delete defines.HEARTH_LIGHTS;
   const shader = new THREE.ShaderMaterial({
     vertexShader:mat.vertexShader, defines, uniforms:mat.uniforms,
     fragmentShader, transparent:true, depthWrite:false, depthFunc:THREE.GreaterDepth,

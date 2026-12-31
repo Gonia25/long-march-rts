@@ -6,6 +6,7 @@
 import { ClubmanMotion, fallDuration, travelClip, usesStrikeTiming } from "./clubmanMotion";
 import { LOADS, LoadMesh, type Load } from "./loads";
 import { PoseBlend, HearthTriage, WorkSites, isWork, settleWeight, workDirection } from "./poseBlend";
+import type { HearthFireLayer } from "../hearthFire";
 import { EMBLEM_IDS } from "../emblems";
 import { displayAtlas, unitTextureBytes as footprint } from "./atlasBudget";
 import { scoopAngle, WATER_FILLED } from "./grip";
@@ -219,6 +220,7 @@ export class Age1UnitLayer {
     scene: THREE.Scene,
     private readonly workImpact?: (clip: Age1Clip, x: number, z: number) => void,
     private readonly quality: GraphicsQualityPreset = "high",
+    private readonly radiance?: HearthFireLayer["radiance"],
   ) {
     this.scene = scene;
     this.contacts.mesh.material.uniforms.uFoot!.value = quality === "low" ? 0 : .036;
@@ -485,6 +487,13 @@ export class Age1UnitLayer {
     const graded = this.quality !== "low";
     const vatMaterial = createAge1VatMaterial(vat.texture, vat.normalTexture, vat.width, vat.height, false, vat.hearth?.atlas, layers, wildlife, graded);
     const vatStealth = createAge1VatMaterial(vat.texture, vat.normalTexture, vat.width, vat.height, true, vat.hearth?.atlas, layers, wildlife, graded);
+    if (this.quality === "high" && this.radiance && vat.hearth) {
+      vatMaterial.defines.HEARTH_LIGHTS = this.radiance.uPits.value.length;
+      Object.assign(vatMaterial.uniforms, this.radiance);
+    }
+    if (visualId === "spiked_ram_cart") {
+      vatMaterial.defines.RAM = vatStealth.defines.RAM = 1;
+    }
     if(visualId==="sheep"){
       vatMaterial.defines.FLEECE=vatStealth.defines.FLEECE=1;
     }
