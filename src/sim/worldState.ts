@@ -264,6 +264,39 @@ function findFreeSlot(alive: Uint8Array, count: number, capacity: number, orders
   return -1;
 }
 
+/** Commands already queued for a later tick name stable slot IDs. Until
+ * consumed, a destroyed subject/target cannot be recycled into an
+ * unrelated actor or building that would accept that old command. */
+function freeCommandSafeSlot(world:SimWorld,kind:"unit"|"building"):number {
+  const table=kind==="unit"?world.entities:world.buildings;
+  const orders=kind==="unit"?world.entities.orderType:undefined;
+  const first=findFreeSlot(table.alive,table.count,table.capacity,orders);
+  if(first<0 || !world.commandQueue.count)return first;
+  const held=new Set<number>();
+  const reserve=(id:number)=>{
+    if(id>=first && id<table.capacity && !table.alive[id])held.add(id);
+  };
+  for(const command of world.commandQueue.commands){
+    if(kind==="unit"){
+      if("entityIds" in command)for(const id of command.entityIds)reserve(id);
+      if(command.type==="embark" || command.type==="land")reserve(command.transport);
+      if(command.type==="ability" && command.action!=="launch")reserve(command.source);
+    }else{
+      if("buildingSlot" in command)reserve(command.buildingSlot);
+      if(command.type==="ability" && command.action==="launch")reserve(command.source);
+    }
+    if(command.type==="attack" && command.targetKind===kind)reserve(command.targetId);
+  }
+  for(let id=first;id<table.capacity;id++){
+    if(!table.alive[id] && orders?.[id]!==NavalOrder.Embarked && !held.has(id))return id;
+  }
+  return -1;
+}
+
+export function freeBuildingSlot(world:SimWorld):number {
+  return freeCommandSafeSlot(world,"building");
+}
+
 export interface SpawnEntityParams {
   owner: number;
   typeIndex: number;
@@ -276,7 +309,7 @@ export interface SpawnEntityParams {
 
 /** Allocate an entity slot. Returns the slot index or -1 if the world is full. */
 export function spawnEntity(world: SimWorld, params: SpawnEntityParams): number {
-  const slot = findFreeSlot(world.entities.alive, world.entities.count, world.entities.capacity, world.entities.orderType);
+  const slot = freeCommandSafeSlot(world,"unit");
   if (slot < 0) return -1;
   const e = world.entities;
   if (slot < e.count) {
@@ -327,7 +360,7 @@ export interface SpawnBuildingParams {
 }
 
 export function spawnBuilding(world: SimWorld, params: SpawnBuildingParams): number {
-  const slot = findFreeSlot(world.buildings.alive, world.buildings.count, world.buildings.capacity);
+  const slot = freeBuildingSlot(world);
   if (slot < 0) return -1;
   const b = world.buildings;
   if (slot < b.count) resetEraSlot(world, slot, true);

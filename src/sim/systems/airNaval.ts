@@ -17,6 +17,7 @@ import { SIM_TICK_HZ } from "../world/clock";
 import type { MercenaryDef, UnitDef } from "../data/schema";
 import { airRoutes, moveTowardPoint, waterRoutes } from "../pathing/domainRoutes";
 import type { NavGrid } from "../pathing/navgrid";
+import { regionAt } from "../pathing/regions";
 import { buildingBox, nearestWall, navigableWater } from "../pathing/perimeter";
 import {
   markCombat, ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_HOLD, ORDER_MOVE, ORDER_NONE,
@@ -98,12 +99,23 @@ function isAirUnit(session: EconomySession, slot: number): boolean {
 }
 
 function assignHangar(
-  session: EconomySession, state: ModernSimState, slot: number, cap: number,
+  session: EconomySession, state: ModernSimState, slot: number, cap: number, routes:()=>NavGrid|null,
 ): number {
-  const { entities: e, buildings: b } = session.world;
+  const { entities: e, buildings: b, match:m } = session.world;
   const owner = e.owner[slot]!;
+  // Only an actual returning aircraft needs a reachable service slot.
+  // Normal flights keep their ordinary hangar assignments, and no grid
+  // is built merely to enumerate idle parked aircraft.
+  const grid=state.airReturning[slot] && !state.airRearmTicks[slot] && !m.stunTicks[slot] ? routes() : null;
+  const region=grid && regionAt(grid,owner,e.posX[slot]!>>16,e.posY[slot]!>>16);
+  const reachable=(id:number)=>{
+    if(!grid || !region)return true;
+    const center=buildingCenterFx(session,id);
+    const x=center.x>>16,y=center.y>>16;
+    return grid.inBounds(x,y) && region.labels[grid.index(x,y)]===region.tag;
+  };
   const available = (id: number) => id >= 0 && b.owner[id] === owner && state.hangarUsed[id]! < cap &&
-    buildingDefAtSlot(session, id)?.id === "airfield" && isBuildingComplete(session, id);
+    buildingDefAtSlot(session, id)?.id === "airfield" && isBuildingComplete(session, id) && reachable(id);
   let home = state.airHome[slot]!;
   if (!available(home)) {
     home = -1;
@@ -254,7 +266,7 @@ export function stepAirUnits(session: EconomySession): void {
     if (unit?.armor_class !== "air_unit") continue;
     const owner = e.owner[slot]!;
     const home = "building_id" in unit && unit.building_id === "airfield"
-      ? assignHangar(session, state, slot, capacity[owner] ??= hangarSlotsFor(session, owner)) : -1;
+      ? assignHangar(session, state, slot, capacity[owner] ??= hangarSlotsFor(session, owner),routes) : -1;
     if (e.cooldown[slot]) e.cooldown[slot] = e.cooldown[slot]! - 1;
     if (m.stunTicks[slot]! > 0) {
       m.stunTicks[slot] = m.stunTicks[slot]! - 1;

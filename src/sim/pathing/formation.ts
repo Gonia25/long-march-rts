@@ -4,7 +4,7 @@ import { tileCenter, tileOf } from "./avoidance";
 import { arePlayersAllied } from "../serialization/matchRules";
 import { landingCell, regionAt } from "./regions";
 import { clearRoute } from "./route";
-import { ORDER_NONE, ORDER_HOLD, STANCE_HOLD, STANCE_STAND_GROUND, type CombatPathingSession } from "./session";
+import { ORDER_NONE, ORDER_HOLD, ORDER_MOVE, ORDER_ATTACK_MOVE, ORDER_PERSIST_MOVE, STANCE_HOLD, STANCE_STAND_GROUND, type CombatPathingSession } from "./session";
 
 type Member = { id: number; rank: number; side: number; depth: number };
 
@@ -29,20 +29,32 @@ export function formRanks(
   // incoming formations. Allocate vacant cells around them instead of
   // assigning a landing point that is permanently occupied. The selected
   // group itself is excluded, so regrouping remains possible in place.
-  const selected=new Set(ids), reserved=new Set<number>();
+  const ownGroup=new Set(ids),selected=new Set(ids),reserved=new Set<number>();
+  const pending=new Map<number,{x:Fixed;y:Fixed}>();
   const allies=Array.from({length:world.players.count},(_,player)=>arePlayersAllied(world,owner,player));
   // Commands scheduled for this exact tick are applied sequentially. A
   // second troop group already ordered away is not an immobile obstacle
   // merely because its command has not yet been consumed.
   for(const command of world.commandQueue.commands){
     if(command.tick<=world.tick&&allies[command.playerId]&&(command.type==="move"||command.type==="attackMove")){
-      for(const id of command.entityIds)selected.add(id);
+      for(const id of command.entityIds){
+        if(!e.alive[id] || e.owner[id]!==command.playerId)continue;
+        selected.add(id);
+        pending.set(id,command);
+      }
     }
   }
   const radius=fxFromInt(1)*.76, radiusSq=radius*radius;
   for(let id=0;id<e.count;id++){
-    if(!e.alive[id]||!allies[e.owner[id]!]||selected.has(id))continue;
-    if(e.orderType[id]!==ORDER_NONE&&e.orderType[id]!==ORDER_HOLD&&e.stance[id]!==STANCE_HOLD&&e.stance[id]!==STANCE_STAND_GROUND)continue;
+    if(!e.alive[id]||!allies[e.owner[id]!]||ownGroup.has(id))continue;
+    const order=e.orderType[id]!,cell=match.formationCell[id]!,next=pending.get(id);
+    // Previous commands have already claimed their landing cells. Later
+    // friendly groups must use free cells, even while the first rank is
+    // still in motion. Do not retain cells of units due to be redirected.
+    if(cell>=0 && (order===ORDER_MOVE||order===ORDER_ATTACK_MOVE||order===ORDER_PERSIST_MOVE) &&
+        (!next || (next.x===e.orderX[id] && next.y===e.orderY[id])))reserved.add(cell);
+    if(selected.has(id))continue;
+    if(order!==ORDER_NONE&&order!==ORDER_HOLD&&e.stance[id]!==STANCE_HOLD&&e.stance[id]!==STANCE_STAND_GROUND)continue;
     const armor=session.statsForSlot(id)?.armorClass;
     if(armor==="air_unit"||armor==="naval_hull")continue;
     const px=e.posX[id]!,py=e.posY[id]!;

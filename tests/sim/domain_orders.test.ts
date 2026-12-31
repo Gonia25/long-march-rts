@@ -10,15 +10,18 @@ import { speedPerTick } from "../../src/sim/pathing/fxUtil";
 import { ORDER_HOLD, ORDER_MOVE, ORDER_NONE, STANCE_AGGRESSIVE } from "../../src/sim/pathing/session";
 import { createDawnRuntime, restoreDawnGame, saveHistory, serializeSnapshot, stepDawnRuntime } from "../../src/sim/simWorker";
 import { encodeLmr1Snapshot } from "../../src/sim/serialization/renderSnapshot";
+import { saveEraHistory,restoreEraHistory } from "../../src/sim/serialization/eraHistory";
 import { stepMatch } from "../../src/sim/step";
 import { refreshResearch } from "../../src/sim/systems/advancement";
 import { airfieldHangarUsed, hangarSlotsFor } from "../../src/sim/systems/airNaval";
 import { bindModernSim } from "../../src/sim/systems/powerGrid";
+import { attachShieldAnchors } from "../../src/sim/systems/shieldAnchor";
 import { enqueueTrain, stepProduction } from "../../src/sim/systems/production";
 import { SIM_TICK_HZ } from "../../src/sim/world/clock";
 import { wrapEconomySession } from "../../src/sim/world/session";
 import { Terrain } from "../../src/sim/world/tileMap";
-import { EntityFlag, computeSimStateHash64, createSimWorld, enqueueCommand, serializeSimWorld } from "../../src/sim/worldState";
+import { completeBuilding, placeBuildingFoundation } from "../../src/sim/world/placement";
+import { EntityFlag, computeSimStateHash64, createSimWorld, deserializeSimWorld, enqueueCommand, serializeSimWorld } from "../../src/sim/worldState";
 
 const registry = DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(name => [
   name.slice(0, -5), JSON.parse(readFileSync("data/" + name, "utf8")),
@@ -185,6 +188,73 @@ describe("combined air, shore and ground orders", () => {
     for (let i = 0; i < wait; i++) tick();
     expect(state.airSorties[bomber]).toBe(0);
     expect(state.airReturning[bomber]).toBe(0);
+  });
+
+  it("selects a reachable alternate airfield when its original return route has become sealed",()=>{
+    const {world,economy,unit,tick,attack,e}=arena(18);
+    attachShieldAnchors(world,registry);
+    world.players.stock.fill(100000);
+    const place=(id:string,owner:number,x:number,y:number)=>{
+      const result=placeBuildingFoundation(economy,owner,id,x,y);
+      expect(result.ok).toBe(true);completeBuilding(economy,result.slot!);return result.slot!;
+    };
+    const oldHome=place("airfield",0,2,8);
+    const other=place("airfield",0,25,8);
+    const target=place("home_base",1,19,8);
+    const pilot=unit("dive_bomber",0,7,10);
+    const state=bindModernSim(economy);
+    attack(pilot,target,"building");
+    for(let i=0;i<350&&!state.airReturning[pilot];i++)tick();
+    expect(state.airReturning[pilot]).toBe(1);
+    expect(state.airHome[pilot]).toBe(oldHome);
+    expect(e.posX[pilot]).toBeGreaterThan(fx(7));
+    // A real enemy barrier seals the original airfield on the other side.
+    for(let y=0;y<40;y++)place("energy_wall",1,6,y);
+    tick();
+    expect(state.airHome[pilot]).toBe(other);
+    const restored=arena(18);
+    const history=saveEraHistory(economy);
+    expect(history).toBeDefined();
+    deserializeSimWorld(serializeSimWorld(world),restored.world,registry);
+    attachCombatPathing(restored.world,registry,{width:40,height:40,docs});
+    attachShieldAnchors(restored.world,registry);
+    // Native local saves hold later-era timers in the separate era history.
+    restoreEraHistory(restored.economy,structuredClone(history));
+    for(let i=0;i<200&&!state.airRearmTicks[pilot];i++){tick();restored.tick();}
+    expect(computeSimStateHash64(restored.world)).toBe(computeSimStateHash64(world));
+    expect(saveEraHistory(restored.economy)).toEqual(saveEraHistory(economy));
+    expect(state.airRearmTicks[pilot]).toBeGreaterThan(0);
+    expect(e.posX[pilot]).toBe(fx(27));
+    expect(e.posY[pilot]).toBe(fx(10));
+  });
+
+  it("does not rearm on a projected barrier tile, then uses a newly reachable service slot",()=>{
+    const {world,economy,unit,tick,attack,e}=arena(18);
+    world.players.stock.fill(100000);
+    const place=(id:string,owner:number,x:number,y:number)=>{
+      const result=placeBuildingFoundation(economy,owner,id,x,y);
+      expect(result.ok).toBe(true);completeBuilding(economy,result.slot!);return result.slot!;
+    };
+    const home=place("airfield",0,2,8);
+    const target=place("home_base",1,19,8);
+    const pilot=unit("dive_bomber",0,7,10);
+    const state=bindModernSim(economy);
+    attack(pilot,target,"building");
+    for(let i=0;i<350&&!state.airReturning[pilot];i++)tick();
+    expect(state.airReturning[pilot]).toBe(1);
+    expect(state.airHome[pilot]).toBe(home);
+    for(let y=0;y<40;y++)place("energy_wall",1,6,y);
+    for(let i=0;i<100;i++)tick();
+    expect(state.airHome[pilot]).toBe(-1);
+    expect(state.airReturning[pilot]).toBe(1);
+    expect(state.airRearmTicks[pilot]).toBe(0);
+    expect(state.airSorties[pilot]).toBe(3);
+    const other=place("airfield",0,25,8);
+    for(let i=0;i<200&&!state.airRearmTicks[pilot];i++)tick();
+    expect(state.airHome[pilot]).toBe(other);
+    expect(state.airRearmTicks[pilot]).toBeGreaterThan(0);
+    expect(e.posX[pilot]).toBe(fx(27));
+    expect(e.posY[pilot]).toBe(fx(10));
   });
 
   it("continues a live aircraft move identically after a worker save and restore", () => {
