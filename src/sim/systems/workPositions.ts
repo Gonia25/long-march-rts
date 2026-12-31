@@ -123,6 +123,7 @@ function reachable(world: SimWorld, slot: number, choices: Candidate[]): Candida
 
 export function workPoint(
   world: SimWorld, slot: number, box: Footprint, reuse = true,
+  additionalRim?: (x:number,y:number)=>boolean,
 ): { x: Fixed; y: Fixed } | undefined {
   const e = world.entities;
   const px = e.posX[slot]!, py = e.posY[slot]!;
@@ -140,7 +141,7 @@ export function workPoint(
     const tx = fxFloorToInt(x), ty = fxFloorToInt(y);
     // Keep an assigned spot until it is blocked. Occasionally recheck
     // routes for walking workers if a new foundation has cut them off.
-    if (onRim(tx, ty) && openTile(world, tx, ty) &&
+    if (onRim(tx, ty) && (openTile(world,tx,ty) || additionalRim?.(tx,ty)) &&
         ((px === x && py === y) || ((world.tick + slot) & 63) !== 0)) return { x, y };
   }
   const options: Candidate[] = [];
@@ -154,7 +155,7 @@ export function workPoint(
   }
   for (let ty = box.y - 1; ty <= endY; ty++) {
     for (let tx = box.x - 1; tx <= endX; tx++) {
-      if (!onRim(tx, ty) || !openTile(world, tx, ty)) continue;
+      if (!onRim(tx, ty) || (!openTile(world,tx,ty) && !additionalRim?.(tx,ty))) continue;
       const x = fxFromInt(tx) + FX_HALF, y = fxFromInt(ty) + FX_HALF;
       let cost = (x - px) ** 2 + (y - py) ** 2;
       if ((tx < box.x || tx === endX) && (ty < box.y || ty === endY)) cost += fxFromInt(1) ** 2;

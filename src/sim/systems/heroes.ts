@@ -13,6 +13,7 @@ export { applyHeroShield } from "./commanders";
 import type { CivBonusDef, CivilizationDef, UnitDef } from "../data/schema";
 import { hearthCiv, hearthPct } from "../data/hearthBonuses";
 import { arePlayersHostile, calamitiesEnabled } from "../serialization/matchRules";
+import { friendlySupportMask } from "../world/friendlySupport";
 import {
   fxAbs,
   fxAdd,
@@ -481,13 +482,13 @@ export function castCalamity(world: SimWorld, seerSlot: number, targetX: Fixed, 
  * order, nearest first, with slot order breaking ties. Stacking a dozen
  * shamans behind a narrow crossing must not create an invincible front. */
 function nearestPatient(
-  session: CombatPathingSession, healer: number, reach: Fixed, claimed: Uint8Array, candidates: readonly number[],
+  session: CombatPathingSession, healer: number, reach: Fixed, claimed: Uint8Array, candidates: readonly number[], friendly:number,
 ): number {
   const e = session.world.entities;
   const x = e.posX[healer]!, y = e.posY[healer]!;
   let patient = -1, best = reach * reach + 1;
   for (const ally of candidates) {
-    if (ally === healer || !e.alive[ally] || claimed[ally] || e.owner[ally] !== e.owner[healer]) continue;
+    if (ally === healer || !e.alive[ally] || claimed[ally] || !(friendly&(1<<e.owner[ally]!))) continue;
     if (e.hp[ally]! <= 0 || e.hp[ally]! >= e.hpMax[ally]!) continue;
     const d = (e.posX[ally]! - x) ** 2 + (e.posY[ally]! - y) ** 2;
     if (d >= best) continue;
@@ -505,6 +506,11 @@ function stepPriests(world: SimWorld, session: CombatPathingSession): void {
   let treated: Uint8Array | undefined;
   let wounded: number[] | undefined;
   let patients: number[] | undefined;
+  let supportMasks:number[]|undefined;
+  function supportMask(owner:number):number{
+    const masks=supportMasks??(supportMasks=[]);
+    return masks[owner]??(masks[owner]=friendlySupportMask(world,owner));
+  }
   function tend(ally: number, rate: Fixed, shieldMax = 0): void {
     const total = fxAdd(runtime.healFracFx[ally] ?? 0, rate);
     const whole = Math.max(0, fxRoundToInt(total));
@@ -534,9 +540,10 @@ function stepPriests(world: SimWorld, session: CombatPathingSession): void {
         }
       }
       treated ??= new Uint8Array(e.count);
+      const friendly=supportMask(e.owner[slot]!);
       let best = -1, bestSq = unit.rangeTilesFx ** 2 + 1;
       for (const id of patients) {
-        if (id === slot || treated[id] || e.owner[id] !== e.owner[slot] || !e.alive[id]) continue;
+        if (id === slot || treated[id] || !(friendly&(1<<e.owner[id]!)) || !e.alive[id]) continue;
         const d = (e.posX[id]! - e.posX[slot]!) ** 2 + (e.posY[id]! - e.posY[slot]!) ** 2;
         if (d >= bestSq) continue;
         const stats = session.statsForSlot(id);
@@ -570,6 +577,7 @@ function stepPriests(world: SimWorld, session: CombatPathingSession): void {
     const nano = unit.id === "psi_splicer" || unit.id === "singularity_harmonizer";
     const heal = priestHealPerSecond(nano ? runtime.registry.unitsById.get("temple_oracle")! : unit);
     if (heal > 0) {
+      const friendly=supportMask(owner);
       const rate = fxDiv(fxFromJsonNumber(heal), fxFromInt(SIM_TICK_HZ));
       if (age === 1 && unit.id === "hearth_shaman") {
         treated ??= new Uint8Array(e.count);
@@ -583,14 +591,14 @@ function stepPriests(world: SimWorld, session: CombatPathingSession): void {
           }
         }
         const reach = session.statsForSlot(slot)?.rangeFx ?? unit.rangeTilesFx;
-        const patient = nearestPatient(session, slot, reach, treated,wounded);
+        const patient = nearestPatient(session, slot, reach, treated,wounded,friendly);
         if (patient >= 0) {
           treated[patient] = 1;
           tend(patient, rate);
         }
       } else {
         for (let ally = 0; ally < e.count; ally++) {
-          if (ally === slot || !e.alive[ally] || e.owner[ally] !== owner) continue;
+          if (ally === slot || !e.alive[ally] || !(friendly&(1<<e.owner[ally]!))) continue;
           if (!withinRadius(e.posX[slot]!, e.posY[slot]!, e.posX[ally]!, e.posY[ally]!, unit.rangeTilesFx)) continue;
           const stats = session.statsForSlot(ally);
           if (stats && (isBiologicalArmor(stats.armorClass) ||

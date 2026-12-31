@@ -347,7 +347,17 @@ function spawnTrainedUnit(session: EconomySession, buildingSlot: number, unitId:
   if (!def || (session.world.players.pop[ownerId] ?? 0) + def.pop > (session.world.players.popCap[ownerId] ?? 0)) return false;
   const box = footprint(session, buildingSlot);
   const spawn = def.armor_class === "naval_hull" ? "ship" : true;
-  const exit = perimeterPoint(session.world, box, fxFromInt(box.x), fxFromInt(box.y + box.h), spawn);
+  const sx=fxFromInt(box.x),sy=fxFromInt(box.y+box.h);
+  const perimeter = perimeterPoint(session.world,box,sx,sy,spawn);
+  // Prefer normal unoccupied exits. A friendly auto-opening gate on the
+  // exact rim is also a physical ground exit, unlike a hostile gate or
+  // solid wall. Aircraft do not require a land exit at all.
+  const grid=!perimeter && def.armor_class!=="air_unit" && def.armor_class!=="naval_hull"?
+    tryGetCombatPathing(session.world)?.grid:undefined;
+  const exit=perimeter ?? (def.armor_class==="air_unit" ? {
+    x:fxFromInt(box.x)+fxFromInt(box.w)/2,y:fxFromInt(box.y)+fxFromInt(box.h)/2,
+  } : grid ? perimeterPoint(session.world,box,sx,sy,true,(x,y)=>
+    grid.inBounds(x,y) && grid.gateOwner[grid.index(x,y)]!>=0 && grid.isWalkable(x,y,ownerId)) : undefined);
   if (!exit) return false;
   const merc = session.registry.mercenariesById.get(unitId);
   if (merc !== undefined) {

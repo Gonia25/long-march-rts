@@ -41,6 +41,7 @@ import {
   isStealthed,
   type CombatPathingSession,
 } from "./session";
+import { friendlySupportMask } from "../world/friendlySupport";
 import { heroSpeedFactorFx } from "../systems/heroes";
 import { mercenarySpeedFactorFx } from "../systems/mercenaries";
 
@@ -97,11 +98,12 @@ function rearOctant(angle: Fixed): { dx: number; dy: number } {
  * starts, even before the first wound. A direct move always overrides. */
 function escortGoal(session: CombatPathingSession, id: number, reach: Fixed): { x: Fixed; y: Fixed } | undefined {
   const { entities: e } = session.world;
+  const friendly=friendlySupportMask(session.world,e.owner[id]!);
   const x = e.posX[id] ?? 0, y = e.posY[id] ?? 0;
   const radius = (reach + fxFromInt(3)) ** 2;
   let best = radius, front = radius, escort = -1, target = -1;
   for (let ally = 0; ally < e.count; ally++) {
-    if (ally === id || !e.alive[ally] || e.owner[id] !== e.owner[ally]) continue;
+    if (ally === id || !e.alive[ally] || !(friendly&(1<<e.owner[ally]!))) continue;
     const fighting = session.targetKind[ally] || e.cooldown[ally];
     const injured = e.hp[ally] !== e.hpMax[ally];
     if (!fighting && !injured) continue;
