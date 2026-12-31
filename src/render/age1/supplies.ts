@@ -1,6 +1,7 @@
+import { stockade } from "./stockade";
 import * as THREE from "three";
 import { Age1AtlasTile as T } from "./atlas";
-import { box, cyl, kitFromBuilders, type Age1Part } from "./geometry";
+import { box, cutFace, cyl, kitFromBuilders, type Age1Part } from "./geometry";
 import type { MeshKit } from "../meshes";
 
 function stone(i: number, x: number, y: number, z: number, r: number, color: number, detailed: boolean): Age1Part {
@@ -91,9 +92,9 @@ function basket(near:boolean):Age1Part[] {
 function outcrop(id: string, near: boolean): Age1Part[] {
   const pieces: Age1Part[] = [];
   const quarry = id === "stone", copper = id === "copper";
-  const ore = copper ? 0xff5615 : 0xffc326;
-  const seam = copper ? 0x589581 : 0xcda879;
-  const rock = quarry ? [0xe3e0d9, 0x9ca5b2, 0xbebdb7] :
+  const ore = copper ? 0xfb5319 : 0xffc725;
+  const seam = copper ? 0x729e82 : 0xddc28c;
+  const rock = quarry ? [0xc6bda5, 0x9a9995, 0xaaa69a] :
     copper ? [0x6a6b63, 0x806660, 0x79867d] : [0x655f59, 0x80776a, 0x8c877e];
   const n = near ? 7 : 5;
   for (let b = 0; b < 4; b++) {
@@ -127,19 +128,29 @@ function outcrop(id: string, near: boolean): Age1Part[] {
       face(base,top,rim,cap);
       if (quarry || (j+b)%3 === 1) continue;
 
-      // A broken run of ore and a few exposed nodules, not regular bands.
-      const ridge = top.clone().lerp(rim,.21).add(new THREE.Vector3(0,.026,0));
-      const shoulder = top.clone().lerp(mid,.72);
-      const lower = mid.clone().lerp(next,.27);
-      const crown = cap.clone().lerp(top,.29);
-      const tip = top.clone().lerp(shoulder,.14);
-      face(crust,shoulder,ridge,top);
-      face(crust,ridge,rim.clone().lerp(top,.57),crown);
-      face(vein,shoulder,lower,ridge);
-      face(vein,tip,ridge,crown);
+      // The vein bends at the shoulder. Project both strips into the two
+      // actual triangles of this face so nothing hangs above the stone.
+      const along = .51+.227*Math.sin(j*2.11+1.31*b);
+      const width = .176+.057*Math.cos(j*3.71+b);
+      const trace = (a: THREE.Vector3, c: THREE.Vector3, f: number) => {
+        const p = a.clone().lerp(c, f);
+        // Small radial bias, shared by both edges of an adjacent seam.
+        p.x += (p.x-x)*.015;
+        p.y += p.y*.011;
+        p.z += (p.z-z)*.015;
+        return p;
+      };
+      const run=along*.71, cut=.243+along*.66;
+      const left=trace(mid,rim,along-width), bend=trace(mid,rim,along+width);
+      const lip=trace(top,rim,cut-width), crown=trace(top,rim,cut+width*.63);
+      const root=trace(mid,next,run);
+      face(vein,root,bend,left);
+      face(vein,left,bend,crown);
+      face(vein,left,crown,lip);
+      face(crust,left,lip,trace(top,mid,run*.53));
+      face(vein,lip,crown,trace(top,cap,.47+width));
       if (near && (j+b)%3 === 0) {
-        const p = top.clone().lerp(mid,.39);
-        pieces.push(stone(j,p.x,p.y,p.z,size*.202,ore,false));
+        face(crust,root,trace(mid,next,run+.15),bend);
       }
     }
     function add(positions: number[], color: number) {
@@ -153,7 +164,11 @@ function outcrop(id: string, near: boolean): Age1Part[] {
         const above = Math.abs(normals.getY(i)) > .68;
         const across = !above && Math.abs(normals.getX(i)) > Math.abs(normals.getZ(i));
         const dx = (p.getX(i)-x)/size, dz = (p.getZ(i)-z)/size;
-        uv.setXY(i,.5+.354*(across ? dz : dx), above ? .5+dz*.431 : p.getY(i)/height);
+        const dy = p.getY(i)/height;
+        uv.setXY(i,.5+.221*(across ? dz : dx), above ? .5+dz*.27 : .11+dy*.576);
+        const normal = new THREE.Vector3(normals.getX(i),normals.getY(i),normals.getZ(i));
+        normal.lerp(new THREE.Vector3(dx,dy-.35,dz),.31).normalize();
+        normals.setXYZ(i,normal.x,normal.y,normal.z);
       }
       geometry.setAttribute("uv",uv);
       pieces.push({geometry,tile:T.Stone,color});
@@ -162,11 +177,11 @@ function outcrop(id: string, near: boolean): Age1Part[] {
     add(crust,seam);
     add(vein,ore);
   }
-  for (let i=0; i<(near ? 19 : 10); i++) {
+  for (let i=0; i<(near ? 13 : 8); i++) {
     const a=i*2.4, r=.57+.203*(.5+.5*Math.sin(i*1.7)), s=.073+.13*(.5+.5*Math.cos(i*1.1));
     const x=r*Math.sin(a), z=r*Math.cos(a);
-    pieces.push(stone(i,x,s*.46,z,s,rock[i%3]!,near && i<6));
-    if (i%3===0 && !quarry) pieces.push(stone(i+1,x,s*1.05,z,s*.66,ore,false));
+    pieces.push(stone(i,x,s*.46,z,s,rock[i%3]!,near && i<3));
+    if (i%4===0 && !quarry) pieces.push(stone(i+1,x,s*.79,z,s*.51,ore,false));
   }
   return pieces;
 }
@@ -193,17 +208,18 @@ export function timberKit(kind:"palisades"|"logPiles"|"stonePiles"|"hideRacks"):
     };
     const point = (x: number,y: number,z: number) => new THREE.Vector3(x,y,z);
     if (kind === "logPiles") {
-      const n = near ? 9 : 5;
+      const n = near ? 7 : 5;
       for (let i=0; i<(near ? 6 : 5); i++) {
         const z=[-.278,.012,.287,-.138,.144,0][i]!;
         const h=[.113,.116,.113,.335,.329,.539][i]!;
         const length=1.09+.19*Math.sin(i+1);
         const x=.119*Math.sin(i*4);
-        put(cyl(.134,.146,length,x,h,z,n,0,Math.PI/2),T.Timber,i%2?0xcfa88f:0x9b7a60);
+        const log = new THREE.CylinderGeometry(.134,.146,length,n,1,true);
+        put(log.rotateZ(Math.PI/2).translate(x,h,z),T.Timber,i%2?0xbca28c:0x9e886f);
         for (const sign of [-1,1]) {
-          const end = x+sign*(length*.5+.003);
-          put(new THREE.CircleGeometry(.114,n).rotateY(sign*Math.PI/2).translate(end,h,z),T.Logs,0xf5c88c);
-          if (near) {
+          const end = x+sign*length*.5;
+          put(cutFace(sign>0?.146:.134,n).rotateZ(-sign*Math.PI/2).translate(end,h,z),T.Logs,0xf5c88c);
+          if (near && i%2) {
             const ring = new THREE.RingGeometry(.055,.078,n);
             put(ring.rotateY(sign*Math.PI/2).translate(end+sign*.003,h+.009,z),T.Logs,0x966944);
           }
@@ -217,22 +233,7 @@ export function timberKit(kind:"palisades"|"logPiles"|"stonePiles"|"hideRacks"):
         lash(point(x+.025,ridge,-.104),point(x+.025,ridge,.104),.021);
       }
     } else if (kind === "palisades") {
-      for (let i=0; i<9; i++) {
-        const x=(i-4)*.23,z=.041*Math.sin(i*2.7),h=.925+.158*Math.cos(i*1.6)+.069*Math.sin(i*2.11);
-        const n = near ? 7 : 4;
-        const stake = new THREE.CylinderGeometry(.102,.12,h,n,1,true).translate(x,h*.49,z);
-        put(stake,T.Timber,[0xa68869,0xb89c78,0xe3c4a4,0xc69d79][i%4]!);
-        const cap = .078+.061*Math.cos(i*.76);
-        put(cyl(.053+.035*Math.sin(i*1.71),.102,cap,x,h*.99+cap*.5,z,n),T.Logs,0xf2c790);
-        if (near && i%3===1) {
-          const ring = new THREE.CylinderGeometry(.123,.124,.053,n,1,true);
-          put(ring.translate(x,.632,z),T.Rope);
-          for (const sign of [-1,1]) {
-            lash(point(x+sign*.116,.74,z+.064),point(x-sign*.116,.51,z+.195));
-          }
-        }
-      }
-      for (const h of [.19,.61]) put(cyl(.051,.061,2.24,0,h,.134,5,0,Math.PI/2));
+      return stockade(near,false);
     } else if (kind === "hideRacks") {
       for (const x of [-.843,.843]) {
         put(cyl(.049,.064,1.66,x,.796,0,5));
@@ -246,8 +247,8 @@ export function timberKit(kind:"palisades"|"logPiles"|"stonePiles"|"hideRacks"):
       // Two pelts dry at different lengths. Folded skins are built on both
       // sides so the rack can be viewed through a full camera rotation.
       for (const side of [-1,1]) {
-        const n = near ? 5 : 3;
-        const cloth = new THREE.PlaneGeometry(1,1,n,n).toNonIndexed();
+        const n = near ? 4 : 2;
+        const cloth = new THREE.PlaneGeometry(1,1,n,n);
         const pos = cloth.getAttribute("position");
         const uv = cloth.getAttribute("uv");
         const center = side*.379;
@@ -263,7 +264,7 @@ export function timberKit(kind:"palisades"|"logPiles"|"stonePiles"|"hideRacks"):
         const tone = side < 0 ? 0xefbd84 : 0xb87c52;
         put(cloth,T.StretchedHide,tone);
         const reverse = cloth.clone();
-        const faces = Array.from({length:pos.count},(_,i) => i%3===0 ? i : i%3===1 ? i+1 : i-1);
+        const faces = Array.from(cloth.index!.array).reverse();
         reverse.setIndex(faces);
         reverse.computeVertexNormals();
         put(reverse,T.StretchedHide,tone);
@@ -276,13 +277,13 @@ export function timberKit(kind:"palisades"|"logPiles"|"stonePiles"|"hideRacks"):
     } else {
       // Stored supplies look different from a working quarry. Keep a low
       // slatted bin, freshly split blocks and a pair of earthen vessels.
-      const n=near?10:6;
+      const n=near?8:5;
       for(const s of [-1,1]){
         for(const y of [.108,.265])put(box(1.02,.134,.054,.09,y,s*.304),T.Timber,0xc59d79);
         put(box(.055,.31,.581,.09+s*.476,.158,0),T.Timber,0xb69976);
         if(near)for(const edge of [-1,1]){
           put(cyl(.043,.056,.412,.09+s*.425,.202,edge*.344,5),T.Timber,0x9f846e);
-          put(cyl(.051,.052,.054,.09+s*.425,.286,edge*.344,5),T.Rope);
+          put(new THREE.CylinderGeometry(.051,.052,.054,5,1,true).translate(.09+s*.425,.286,edge*.344),T.Rope);
         }
       }
       put(box(.83,.16,.53,.09,.16,0),T.Char);
@@ -294,11 +295,16 @@ export function timberKit(kind:"palisades"|"logPiles"|"stonePiles"|"hideRacks"):
       for(const j of [0,1]){
         const x=-.629+.135*j,z=-.124+.399*j,r=j?.157:.22;
         const clay=j?0xe9a46c:0xdd8048;
-        put(cyl(r,r*.58,r*1.35,x,.65*r,z,n),T.Daub,clay);
-        put(cyl(r*.47,r,r*.49,x,r*1.54,z,n),T.Daub,clay);
-        put(cyl(r*.52,r*.46,r*.28,x,r*1.91,z,n),T.Daub,clay);
-        put(new THREE.CircleGeometry(r*.39,n).rotateX(-Math.PI/2).translate(x,r*2.06,z),T.Char);
-        if(near)put(cyl(r*.995,r,r*.12,x,r*1.28,z,n),T.Rope,0xb38762);
+        // Open profiles meet at their edges; closed caps would be buried in clay.
+        const vessel=(a:number,b:number,y:number,top:number,tile=T.Daub,c=clay)=>{
+          const wall=new THREE.CylinderGeometry(b*r,a*r,(top-y)*r,n,1,true);
+          put(wall.translate(x,(y+top)*r*.5,z),tile,c);
+        };
+        vessel(.58,1,0,1.31);
+        vessel(1,.47,1.31,1.78);
+        vessel(.47,.52,1.78,2.05);
+        put(cutFace(r*.52,n).translate(x,r*2.05,z),T.Char);
+        if(near)vessel(.96,.989,1.18,1.31,T.Rope,0xbb9d72);
       }
     }
     return parts;

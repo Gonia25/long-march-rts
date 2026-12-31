@@ -1,8 +1,9 @@
+import { stockade } from "./stockade";
 /** Complete Age 1 utility buildings. Dimensions are in local tile units.
  * All surfaces share the regular building atlas and one instanced material. */
 import * as THREE from "three";
 import { Age1AtlasTile as T } from "./atlas";
-import { box, type Age1Detail, type Age1Part } from "./geometry";
+import { box, cutFace, type Age1Detail, type Age1Part } from "./geometry";
 
 type P = [number, number, number];
 const { sin, cos, PI } = Math;
@@ -45,19 +46,21 @@ export function workshop(id: string, detail: Age1Detail): Age1Part[] | undefined
     g.applyQuaternion(q).translate((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2);
     add(g,tile,color);
     if(cap) {
-      const cut = new THREE.CircleGeometry(end,n,PI/2).rotateX(-PI/2).applyQuaternion(q);
-      add(cut.translate(...b),T.Logs,cream);
+      add(cutFace(end,n).applyQuaternion(q).translate(...b),T.Logs,cream);
     }
   }
   function tie(x:number,y:number,z:number,r:number) {
     beam([x,y-.032,z],[x,y+.032,z],r,T.Rope,cream,r,false,5);
   }
   function rock(x:number,y:number,z:number,r:number,i:number) {
-    const g = new THREE.IcosahedronGeometry(r,0).scale(1.13,.77+.15*sin(i),.84);
+    const stone = close && r>.125 ? new THREE.IcosahedronGeometry(r,0) : new THREE.OctahedronGeometry(r*1.15);
+    const g = stone.scale(1.13,.77+.15*sin(i),.84);
     g.rotateZ(.27*cos(i*19)).rotateY(i*2.39).translate(x,y,z);
     add(g,T.Stone,[0xddd5bb,0x948f88,0xb1b1b8,0xf5ebca,0x989685][i%5]!);
   }
-  function earth(w:number,d:number,tile=T.Dirt) {
+  // Utility yards use the worn earth already blended into the terrain.
+  // Only the shrine has its own raised, stone-paved platform.
+  function paving(w:number,d:number) {
     const g=new THREE.CircleGeometry(1,close?16:8,PI/8).rotateX(-PI/2);
     const pos=g.getAttribute('position');
     for(let i=1;i<pos.count;i++){
@@ -66,7 +69,7 @@ export function workshop(id: string, detail: Age1Detail): Age1Part[] | undefined
       pos.setXYZ(i,pos.getX(i)*size,0,pos.getZ(i)*size);
     }
     g.scale(w,.01,d).translate(0,.021,0);
-    add(g,tile,tile===T.Stone?0xb7af9b:0xf1dfc2);
+    add(g,T.Stone,0xb7af9b);
   }
 
   // The embroidered face and plain reverse share a pinned top rail.
@@ -132,18 +135,40 @@ export function workshop(id: string, detail: Age1Detail): Age1Part[] | undefined
         beam([x,eave-.008,edge+s*.045],[x,eave+rise+.119,edge+s*.045],.045,T.Timber,bark,.033,true);
       }
     }
-    const layers=close?3:1, steps=close?10:2;
+    const splitWood = id==="cartwright_pit" || id==="timber_yard";
+    const layers=splitWood ? 1 : close?3:1;
+    const steps=splitWood ? (close?9:6) : close?7:2;
     for(const s of sides) {
       for(let layer=0;layer<layers;layer++){
         const point=(k:number,t:number):P=>{
           const u=k/steps, a=(layer+t)/layers, lift=1-t;
-          const fold=.021*sin(k*7.3+layer*2)*lift;
+          if (splitWood) {
+            const tilt=.027*cos(3.23*k+s);
+            return [x+s*(r+.045+.031*cos(k*8.02))*lift,
+              eave+rise*a-.032*sin(u*PI)+tilt*lift,z+l*(u*2-1)];
+          }
+          const fold=.027*sin(k*7.3+layer*2)*lift;
           return [x+s*(r*(1-a)+.028*lift+fold),
             eave+rise*a-.058*sin(PI*u)-.032*lift+fold,z+l*(u*2-1)];
         };
         for(let i=0;i<steps;i++){
+          if (splitWood) {
+            // Each board exposes a straight split edge and an uneven cut
+            // end, with the grain running downhill instead of crosswise.
+            const shift=.032*cos(i*4.72+s*2);
+            const a=point(i,0), b=point(i+1,0);
+            const c=point(i+1,1), d=point(i,1);
+            a[0]+=s*shift; b[0]+=s*shift;
+            const tint=[0x9d8b76,0xd3bb9a,0xb6a08d,0xd9c6a2][i%4]!;
+            const u=(i%3)*.275;
+            quad(a,b,c,d,T.Timber,tint,false,s>0,u,0,.33);
+            if(close) {
+              quad([a[0],a[1]-.051,a[2]],[b[0],b[1]-.051,b[2]],b,a,T.Logs,0xc49768,false,s>0);
+            }
+            continue;
+          }
           quad(point(i,0),point(i+1,0),point(i+1,1),point(i,1),
-            id==="cartwright_pit"?T.Timber:T.Thatch,
+            T.Thatch,
             closed ? (layer===0?0xaa7954:0xd9b484) : layer===0?0xc6a881:cream,false,s>0,i/steps,0,1/steps);
           if(close) {
             const a=point(i,0),b=point(i+1,0);
@@ -152,14 +177,14 @@ export function workshop(id: string, detail: Age1Detail): Age1Part[] | undefined
         }
       }
       if(close) {
-        for(const i of [-.78,-.056,.78]){
+        for(const i of splitWood ? [-.8,.8] : [-.78,-.056,.78]){
           const b=z+l*i;
-          beam([x+s*r,eave+.049,b],[x,eave+rise+.076,b],.032,T.Timber,0x9a7a5a);
+          beam([x+s*r,eave+.024,b],[x,eave+rise+.031,b],.037,T.Timber,0x9a7a5a);
         }
         beam([x+s*r,eave-.008,z-l],[x+s*r,eave-.008,z+l],.037,T.Timber,umber,.036,true);
       }
     }
-    if(close)beam([x,eave+rise+.019,z-l-.14],[x,eave+rise+.037,z+l+.14],.078,T.Timber,bark,.058,true);
+    if(close)beam([x,eave+rise+.009,z-l-.14],[x,eave+rise+.019,z+l+.14],.078,T.Timber,bark,.058,true);
   }
 
   function stack(x:number,z:number,r:number,n:number) {
@@ -266,65 +291,63 @@ export function workshop(id: string, detail: Age1Detail): Age1Part[] | undefined
   }
 
   function grainField() {
-    add(box(1.86,.064,1.81,0,.033,0),T.Dirt,0x966742);
-    const rows=close?5:4, plants=close?12:7;
+    // Exposed ridges of dark turned earth lead into the crop. Keep the
+    // regular row spacing, but break up their shoulders, tips and ends.
+    const rows=close?5:4, plants=close?17:12;
     for(let i=0;i<rows;i++){
-      const z=1.28*(i/(rows-1)-.5);
-      const ridge=new THREE.CylinderGeometry(.104,.12,1.66,close?7:4,1,true).rotateZ(-PI/2).translate(0,.1,z);
-      add(ridge,T.Dirt,0xe8c799);
+      const z=1.314*(i/(rows-1)-.5);
+      const width=close?.166:.202, half=.834+.046*cos(i*1.97);
+      for(const edge of sides){
+        const a=z+edge*width;
+        quad([-half,.018,a],[half,.022,a],
+          [half-.047,.121,z+.017],[-half+.02,.114,z-.021],T.Dirt,i%2?0xb7a784:0xd4bb95,false,edge<0);
+      }
       for(let k=0;k<plants;k++){
-        const s=i*17+k*5, x=1.47*(k/(plants-1)-.5)+.028*cos(s*.81);
-        const q=z+.05*cos(s), h=.352+.094*sin(s*9.41)+.042*cos(s*.9);
-        for(let l=0;l<(close?6:3);l++){
-          const a=s*5.41+l*2.39;
-          const dx=Math.cos(a), dz=Math.sin(a), w=close?.052:.082;
-          const tip:P=[x+dx*.125,h+.059*cos(l*3.1),q+dz*.095];
-          const left:P=[x-dz*w,.16,q+dx*w],right:P=[x+dz*w,.16,q-dx*w];
-          const tint=[0xa3cf38,0xf9df42,0x567b18,0xf5c62a,0x95ab35][(s+l)%5]!;
-          for(const reverse of [false,true])triangle(left,right,tip,T.StretchedHide,tint,reverse);
-        }
-        if(close){
-          const top=x+.03*sin(s);
-          for(const reverse of [false,true])quad([x-.01,.133,q],[x+.01,.133,q],
-            [top+.007,h+.118,q],[top-.007,h+.118,q],T.Hide,0x94b922,false,reverse);
-          const stalk = new THREE.OctahedronGeometry(1).scale(.029,.092,.032)
-            .rotateZ(-.13*sin(s)).translate(top,h+.112,q);
-          add(stalk,T.StretchedHide,i%2?0xffed5c:0xf4cb30);
+        const seed=i*17+k*5;
+        const x=1.47*(k/(plants-1)-.5)+.028*cos(seed*.817);
+        const q=z+.045*cos(seed);
+        const h=.443+.043*sin(i*2.14+.67*k)+.061*cos(seed*.834);
+        // Slender, bowed wheat rather than a cone on top of every plant.
+        // The heads droop together, with an open furrow between each row.
+        const angle=seed*5.41, dx=cos(angle), dz=sin(angle);
+        const w=close?.028:.082;
+        const lean=.038+.035*cos(seed*.771), top=x+lean, drift=q+.041*sin(seed);
+        const a:P=[x-dz*w,.072,q+dx*w], b:P=[x+dz*w,.072,q-dx*w];
+        const c:P=[top+dz*w*.55,h+.087,drift-dx*w*.55];
+        const d:P=[top-dz*w*.85,h+.071,drift+dx*w*.85];
+        const tint=[0xffd66b,0xe4b444,0xd9bf62,0xf8ca57,0xf1b346][(i+k)%5]!;
+        for(const back of [false,true])quad(a,b,c,d,T.Grain,tint,false,back);
+        // At distance keep complete rows with fewer, wider blades.
+        if (!close) continue;
+        for(const s of sides) {
+          const t=angle+1.4*s, u=cos(t), v=sin(t);
+          const tip:P=[x+lean+u*.134,h-.036+.053*sin(seed*1.27+s),q+v*.097];
+          const left:P=[x-v*w,.073,q+u*w], right:P=[x+v*w,.073,q-u*w];
+          const leaf=s<0 ? 0xb6b343 : 0xcfaa40;
+          for(const back of [false,true])triangle(left,right,tip,T.Grain,leaf,back);
         }
       }
     }
     if(close) {
       for(const k of sides) {
-        beam([-.91,.12,k*.838],[.91,.123,k*.838],.053,T.Timber,umber,.042,true);
-        beam([k*.872,.123,-.87],[k*.872,.124,.87],.051,T.Timber,bark,.041,true);
+        const z=k*.877, x=k*.882;
+        beam([-.952,.191,z],[.954,.221+.063*k,z],.035,T.Timber,bark,.044,true);
+        beam([x,.066,-.895],[x,.098,.886],.043,T.Timber,umber,.051,true);
+        for(const j of sides) {
+          beam([x,0,j*.845],[x+.031*k,.343+.038*j*k,j*.874],.049,T.Timber,0xc0a482,.045,true);
+        }
+        beam([x,0,-.18],[x+.027*k,.318,-.16],.044,T.Timber,bark,.034,true);
       }
     }
-    standard(-.792,.702,.822,.222,.319);
+    standard(-.823,.796,.831,.249,.395);
   }
 
   function fence() {
-    const n=close?8:6;
-    const r=.516/n;
-    for(let i=0;i<n;i++){
-      const x=(i+.5)/n-.5, h=1.04+.103*cos(i*5.02),z=.012*sin(i*7.7);
-      beam([x,0,z],[x,h,z],r,T.Timber,i%2?0xc4a687:bark,r*.98,false,close?7:4);
-      const tip=new THREE.ConeGeometry(r*.98,.136,close?7:4,1,true).translate(x,h+.068,z);
-      add(tip,T.Logs,cream);
-      if(close)for(const y of [.27,.78])tie(x,y,z,r+.016);
-    }
-    for(const z of [-r,r]) {
-      for(const y of [.25,.72])beam([-.505,y,z],[.505,y-.03,z],.046,T.Timber,umber,.043,close);
-      if(close)for(const s of sides){
-        beam([s*.478,.27,z],[0,.712,z],.028);
-        beam([s*.412,0,z*4],[s*.407,.723,z],.049);
-        rock(s*.41,.05,z*3.4,.079,2+s);
-      }
-    }
-    standard(0,.902,r+.094,.25,.389,false);
+    parts.push(...stockade(close,true));
+    standard(0,.995,.16,.297,.484,false);
   }
 
   function warCamp() {
-    earth(1.44,1.39);
     shed(0,-.183,2.52,2.14,1.14,.904,true);
     for(const s of sides){
       const x=s*1.035;
@@ -365,7 +388,7 @@ export function workshop(id: string, detail: Age1Detail): Age1Part[] | undefined
   }
 
   function sanctuary() {
-    earth(1.42,1.36,T.Stone);
+    paving(1.42,1.36);
     round(0,-.277,.908,.05,1.059,1.135,true);
     for(const s of sides) {
       const x=s*.86, z=.834;
@@ -403,7 +426,6 @@ export function workshop(id: string, detail: Age1Detail): Age1Part[] | undefined
   }
 
   function store() {
-    earth(.977,.936);
     shed(-.038,-.243,1.57,1.25,.751,.529);
     const lip=.797;
     for(const k of sides)beam([k*.66,.031,lip],[k*.66,.782,lip],.036,T.Timber,bark,.027,true);
@@ -432,7 +454,6 @@ export function workshop(id: string, detail: Age1Detail): Age1Part[] | undefined
   }
 
   function silo() {
-    earth(.978,.963);
     round(0,-.119,.673,.367,1.261,.693);
     for(const s of sides)for(const t of sides){
       const x=s*.383,z=t*.381-.119;
@@ -457,7 +478,6 @@ export function workshop(id: string, detail: Age1Detail): Age1Part[] | undefined
   }
 
   function yard() {
-    earth(.98,.973);
     shed(0,-.269,1.671,1.201,.804,.534);
     stack(-.276,.526,.102,close?4:3);
     const x=.524, z=.589;
@@ -493,7 +513,6 @@ export function workshop(id: string, detail: Age1Detail): Age1Part[] | undefined
   }
 
   function range() {
-    earth(1.43,1.334);
     // A reed backstop with a rolled edge catches stray sling stones.
     const n=close?12:4;
     for(let i=0;i<n;i++){
@@ -543,12 +562,11 @@ export function workshop(id: string, detail: Age1Detail): Age1Part[] | undefined
   }
 
   function cartwright() {
-    earth(1.409,1.366);
     shed(-.227,-.526,2.007,1.442,.837,.489);
     if(close){
       for(const s of sides)for(const t of [.29,.64]){
         const x=-.227+s*t,y=.837+(1-t)*.489;
-        beam([x,y+.027,-1.23],[x,y+.042,.196],.034,T.Timber,ochre,.03,true);
+        beam([x,y+.008,-1.23],[x,y+.016,.196],.04,T.Timber,bark,.033,true);
       }
     }
     // The stone brazier for bending wheel rims sits beside the cart shed.

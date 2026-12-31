@@ -37,7 +37,6 @@ uniform float uRowsPerFrame;
 #endif
 #ifdef HEARTH
   varying vec2 vHearthUv;
-  varying vec3 vBind;
   varying vec4 vSurface;
   varying vec3 vDye;
   varying float vSeed;
@@ -54,7 +53,6 @@ varying float vOpacity;
 void main() {
   #ifdef HEARTH
     vHearthUv = uv;
-    vBind = position;
     vSurface = surface;
     vSeed = instancePoseMix.z;
     // Subtle ochre, russet, sage and woad washes on natural fibers.
@@ -77,6 +75,17 @@ void main() {
   vTeamColor = instanceTeamColor;
   vOpacity = instanceAnim.z;
   #include <color_vertex>
+  #ifdef FILTER_POSE
+  // In a one-row clip, neighbouring texels down the page are the
+  // same joint sample on consecutive frames. Address the column centre
+  // exactly and let the half-float and UNORM samplers do the interpolation.
+  vec2 texel = vec2(vertexIndex, instanceAnim.x + min(instanceAnim.y,instanceAnim.w)) + .5;
+  vec2 now = texel / uVatSize;
+  vec3 transformed = texture2D(uVat, now).xyz;
+  vec3 n = texture2D(uVatNrm, now).xyz;
+  #else
+  // Very large fallback meshes span multiple rows per frame. Their
+  // adjacent lines belong to other vertices so keep explicit interpolation.
   float frame = instanceAnim.y;
   float row0 = instanceAnim.x + floor(frame);
   float row1 = instanceAnim.x + min(floor(frame) + 1.0, instanceAnim.w);
@@ -92,11 +101,17 @@ void main() {
   vec3 n1 = texture2D(uVatNrm, uv1).xyz;
   vec3 transformed = mix(p0, p1, blend);
   vec3 n = mix(n0, n1, blend);
+  #endif
   #if defined(HEARTH) || defined(FAUNA)
     if (abs(instancePoseMix.y) > .001) {
       // Start from the exact fractional pose that was on screen. Rounding
       // it to a keyframe makes a hoof or a bucket jump on the first frame.
       float previous = instancePoseMix.x;
+      #ifdef FILTER_POSE
+      vec2 oldUv = vec2(texel.x, previous + .5) / uVatSize;
+      vec3 oldPos = texture2D(uVat, oldUv).xyz;
+      vec3 oldN = texture2D(uVatNrm, oldUv).xyz;
+      #else
       vec2 oldUv = (texel + vec2(0., floor(previous) * uRowsPerFrame)) / uVatSize;
       vec3 oldPos = texture2D(uVat, oldUv).xyz;
       vec3 oldN = texture2D(uVatNrm, oldUv).xyz;
@@ -105,6 +120,7 @@ void main() {
         oldPos = mix(oldPos, texture2D(uVat, oldUv).xyz, fract(previous));
         oldN = mix(oldN, texture2D(uVatNrm, oldUv).xyz, fract(previous));
       }
+      #endif
       // Negative weights borrow just the upper-body guard pose. Fade
       // across the waist so the lower body still follows measured travel.
       float w = instancePoseMix.y;
@@ -115,15 +131,15 @@ void main() {
       n = mix(n, oldN, w);
     }
   #endif
-  vec3 objectNormal = normalize(n * 2.0 - 1.0);
-  #include <project_vertex>
   vec4 worldPos = vec4(transformed, 1.0);
-  vec3 worldN = objectNormal;
+  vec3 worldN = n * 2.0 - 1.0;
   #ifdef USE_INSTANCING
     worldPos = instanceMatrix * worldPos;
     worldN = mat3(instanceMatrix) * worldN;
   #endif
   worldPos = modelMatrix * worldPos;
+  vec4 mvPosition = viewMatrix * worldPos;
+  gl_Position = projectionMatrix * mvPosition;
   vWorldPos = worldPos.xyz;
   vWorldNormal = normalize(mat3(modelMatrix) * worldN);
   #ifdef HEARTH_LIGHTS
@@ -164,7 +180,6 @@ uniform vec3 uSunColor;
 uniform vec3 uAmbient;
 #ifdef HEARTH
   varying vec2 vHearthUv;
-  varying vec3 vBind;
   varying vec4 vSurface;
   varying vec3 vDye;
   varying float vSeed;
@@ -185,28 +200,29 @@ varying float vTeamMask;
 varying float vOpacity;
 void main() {
   vec3 N = normalize(vWorldNormal);
-  vec3 V = normalize(cameraPosition - vWorldPos);
+  // The playing camera is orthographic. All view rays are parallel,
+  // including those hitting an axe at the very edge of a wide view.
+  vec3 V = vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z);
   float visibility = 1.;
   #ifdef DAYLIGHT
     visibility = getShadowMask();
   #endif
-  float ndotl = max(dot(N, normalize(uSunDir)), 0.0);
-  float band = ndotl > 0.72 ? 1.0 : (ndotl > 0.38 ? 0.78 : 0.55);
+  float incidence = dot(N, uSunDir);
+  float ndotl = max(incidence, 0.);
   vec3 albedo = vec3(1.0);
   #ifdef USE_COLOR
     albedo = vColor.rgb;
   #endif
   #ifdef HEARTH
     vec3 dyed = texture2D(uHearthAtlas, vHearthUv, -.22).rgb * albedo;
-    float strap = max(smoothstep(.15,.83, vTeamMask), smoothstep(.024,.116, dyed.b - max(dyed.r,dyed.g)));
+    float strap = max(smoothstep(.15,.83, vTeamMask), step(-.5,vTeamMask)*smoothstep(.024,.116, dyed.b - max(dyed.r,dyed.g)));
     float skin = vSurface.g, hair = min(1., vSurface.b*2.), cloth = vSurface.a;
     vec3 base = dyed * mix(vec3(1.), vDye, cloth);
     #ifdef RAM
       // Weather the hide and oak without staining the crew or crest.
-      float frame=step(.99,vSurface.r)*(1.-strap);
-      float timber=sin(22.*vBind.z+4.3*vBind.x)*sin(9.7*vBind.y-2.6*vBind.z);
-      vec3 oak=mix(base,vec3(dot(base,vec3(.28,.54,.18))),.25);
-      base=mix(base,oak*vec3(.665,.63,.56)*(.94+.093*timber),frame);
+      float frame=step(.99,vSurface.r)*step(-1.5,vTeamMask)*(1.-strap);
+      vec3 oak=mix(base,vec3(dot(base,vec3(.28,.54,.18))),.26);
+      base=mix(base,oak*vec3(.589,.579,.528),frame);
     #endif
     float tone = vSeed - .5;
     base *= 1. + skin * tone * vec3(.64,.77,.94);
@@ -218,35 +234,43 @@ void main() {
     base *= mix(vec3(1.), mix(dark,silver,smoothstep(.57,.91,vSurface.b)), hair);
     base *= 1. + cloth * (fract(vSeed * 5.) - .5) * .44;
 
-    // Woven fibers are in bind space. Fade them at subpixel scale so that a
-    // body in motion does not sparkle when viewed from the ordinary camera.
-    float grain = dot(vBind, vec3(61.,-48.,42.));
-    float detail = 1. - smoothstep(.21,.60, fwidth(grain));
-    float rib = cos(6.283185 * grain) * detail;
-    vec3 bandDye = pow(vTeamColor, vec3(2.2)) * clamp(.14 + dyed.b * .26, .21, .46);
+    // Lift the value of indigo and madder where a sash catches sunlight.
+    // Retain creases and wear in the cloth when it is overdyed.
+    float tint = min(.52, .281 + dot(dyed, vec3(.151,.16,.342)));
+    vec3 bandDye = vTeamColor * vTeamColor * tint;
     base = mix(base, bandDye + vec3(.002,.002,.006), strap);
     if (vTeamMask > 1.5) {
       base = mix(bandDye * .51, vec3(.82,.46,.16), smoothstep(.035,.80,dyed.r));
     }
-    base *= 1. + rib * (.04 + .14 * max(cloth,strap));
-
     float up = clamp(N.y * .5 + .5, 0., 1.);
     float sun = ndotl * visibility;
-    float edge = pow(1. - abs(dot(N,V)), 3.);
-    vec3 sky = mix(vec3(.345,.29,.261), vec3(.798,.861,.957), up);
-    vec3 lit = max(base, vec3(0.)) * (sky + vec3(1.57,1.32,.97) * sun);
+    float facing = min(1.,abs(dot(N,V)));
+    float edge = 1. - facing;
+    edge = edge*edge*edge;
+    vec3 sky = mix(vec3(.305,.258,.239), vec3(.92,1.012,1.126), up);
+    vec3 lit = max(base, vec3(0.)) * (sky + vec3(1.982,1.65,1.27) * sun);
     // Grazing light describes the shoulder and weapon on the sunward
     // side. Keep a weaker blue reflection on the silhouette in shade.
-    float edgeSun = visibility * smoothstep(-.08,.59,dot(N,uSunDir));
-    lit += mix(vec3(.035,.047,.065),vec3(.269,.176,.084),edgeSun) * edge * up;
+    float edgeSun = visibility * smoothstep(-.19,.54,incidence);
+    lit *= .49 + .51*smoothstep(.01,.37,facing);
+    lit += mix(vec3(.044,.062,.102),vec3(.72,.537,.26),edgeSun) * edge * up;
     vec3 H = normalize(V+uSunDir);
-    float sheen = pow(max(0.,dot(N,H)),15.) * visibility;
-    lit += vec3(1.,.78,.56) * sheen * (.071 + .068*skin + .03*hair);
+    float gloss = max(0.,dot(N,H));
+    gloss *= gloss;
+    gloss *= gloss;
+    gloss *= gloss;
+    float sheen = gloss*gloss * visibility;
+    float flint = smoothstep(1.3,1.95,-vTeamMask);
+    lit += vec3(1.,.83,.63) * sheen * (.06 + .102*skin + .049*hair + .51*flint);
+    lit += vec3(.72,.77,.82)*flint*edgeSun*(.093+.61*edge);
     // Warm transmission through thin exposed skin along the lit edge.
-    float wrap=max(.0,(.42+dot(N,uSunDir))*.71);
-    lit+=vec3(.091,.042,.025)*skin*visibility*wrap*(.24+edge+up*.42);
-    lit *= mix(vec3(.82,.86,.95),vec3(1.),visibility);
-    lit *= mix(.46,1.,vSurface.r) * mix(.58,1.,smoothstep(.06,.68,vWorldPos.y));
+    float wrap=max(.0,(.48+incidence)*.68);
+    lit+=vec3(.155,.066,.041)*skin*visibility*wrap*(.28+edge+up*.46);
+    // Reflected daylight keeps the clan dye distinct inside tree and
+    // wall shadows. Preserve the shaded folds and coloured warps.
+    lit += bandDye*strap*(.13+.37*(1.-sun))*up;
+    lit *= mix(vec3(.842,.897,.995),vec3(1.),visibility);
+    lit *= mix(.48,1.,vSurface.r) * mix(.54,1.,smoothstep(.06,.68,vWorldPos.y));
     #ifdef HEARTH_LIGHTS
       lit+=vHeat*vec3(1.,.316,.042)*(.156+base*2.74);
     #endif
@@ -269,7 +293,8 @@ void main() {
     fleck *= 1. - smoothstep(.08,.38,dot(vein,vein));
     float up = clamp(N.y * .5 + .5, 0., 1.);
     float sun = ndotl * visibility;
-    float edge = pow(1.0 - abs(dot(N,V)), 3.);
+    float edge = max(0.,1.0 - abs(dot(N,V)));
+    edge *= edge*edge;
     vec3 sky = mix(vec3(.23,.19,.14), vec3(.63,.70,.86), up);
     vec3 lit = max(albedo, vec3(0.)) * (sky + vec3(1.34,1.13,.89) * sun) * (vTone + (.56 * fleck) * detail);
     lit += vec3(1.,.79,.52) * (.012+.128*up*sun) * edge;
@@ -307,8 +332,16 @@ void main() {
 
 export function createAge1VatMaterial(vat: THREE.DataTexture, vatNrm: THREE.DataTexture, width: number, height: number, stealth: boolean, atlas?: THREE.Texture, layers = 1, fauna = false, graded = false): THREE.ShaderMaterial {
   const daylight = graded && (!!atlas || fauna);
+  // RGBA16F and RGBA8 are filterable in core WebGL 2. Leave a multi-row
+  // frame on nearest sampling, including on the fallback wildlife rigs.
+  const filtered = layers === 1 && vat.type === THREE.HalfFloatType && vatNrm.type === THREE.UnsignedByteType;
+  if (filtered) {
+    vat.minFilter = vat.magFilter = THREE.LinearFilter;
+    vatNrm.minFilter = vatNrm.magFilter = THREE.LinearFilter;
+  }
   const material = new THREE.ShaderMaterial({
     defines: {
+      ...(filtered ? { FILTER_POSE: 1 } : {}),
       ...(atlas ? { HEARTH: 1 } : fauna ? { FAUNA: 1 } : {}),
       ...(daylight ? {DAYLIGHT: 1} : {}),
     },
@@ -410,7 +443,10 @@ export function createAge1ImpostorMaterial(stealth: boolean, fauna = false, grad
 export function posedShadow(source: THREE.ShaderMaterial): THREE.ShaderMaterial {
   const { uVat, uVatSize, uRowsPerFrame } = source.uniforms;
   const shadow = new THREE.ShaderMaterial({
-    defines: source.defines.HEARTH ? { HEARTH: 1 } : { FAUNA: 1 },
+    defines: {
+      ...(source.defines.HEARTH ? { HEARTH: 1 } : { FAUNA: 1 }),
+      ...(source.defines.FILTER_POSE ? { FILTER_POSE: 1 } : {}),
+    },
     uniforms: { uVat: uVat!, uVatSize: uVatSize!, uRowsPerFrame: uRowsPerFrame! },
     vertexShader: VERT,
     fragmentShader: `

@@ -2,10 +2,13 @@
 import * as THREE from "three";
 import type { ArchitectureSetId, GraphicsQualityPreset, LodTier, RenderCatalog, RenderSnapshot } from "../types";
 import type { TerrainMapView } from "../terrain/types";
+import { SCALE } from "../../sim/math/fixed";
+import { HOMELAND } from "./traditions";
 import { buildAge1BuildingKit } from "./buildings";
 import { villageHutsForHomes, type VillageHome, type VillageHut } from "./villageLayout";
 import { writeInstanceTeamColors } from "../shaders";
 import { ScatterWindow } from "../terrain/scatterWindow";
+type ObservedHome = VillageHome & { lit: boolean };
 type Placed = VillageHut & {x:number;z:number};
 const MAX_HUTS = 64;
 
@@ -19,11 +22,12 @@ interface Cluster {
 
 export class VillageDressingLayer {
   readonly group = new THREE.Group();
+  readonly vents: THREE.Vector3[] = [];
   private readonly window = new ScatterWindow<Placed>();
   private readonly clusters = new Map<ArchitectureSetId,Cluster>();
   private readonly dummy = new THREE.Object3D();
   private mapView: TerrainMapView | null = null;
-  private homes: VillageHome[] = [];
+  private homes: ObservedHome[] = [];
   private placed: VillageHut[] = [];
   private regions:ArchitectureSetId[]=[];
   private tier:LodTier="close";
@@ -59,18 +63,18 @@ export class VillageDressingLayer {
   }
 
   applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog, regions:readonly ArchitectureSetId[]=[]):void {
-    const next: VillageHome[]=[];
+    const next: ObservedHome[]=[];
     for(const building of snapshot.buildings){
       const id=catalog.buildingIdByTypeIndex[building.typeIndex]??catalog.buildings[building.typeIndex]?.id;
       if(id===undefined)continue;
       const def=catalog.buildings.find(b=>b.id===id);
-      next.push({id,owner:building.owner,tileX:building.tileX,tileY:building.tileY,
+      next.push({id,owner:building.owner,lit:id==="home_base" && building.buildProgress>=SCALE,tileX:building.tileX,tileY:building.tileY,
         footprintW:def?.footprintW??1,footprintH:def?.footprintH??1});
     }
     if(this.regions.length===regions.length && this.regions.every((v,i)=>v===regions[i]) &&
       next.length===this.homes.length && next.every((h,i)=>{
         const old=this.homes[i]!;
-        return h.owner===old.owner && h.id===old.id && h.tileX===old.tileX && h.tileY===old.tileY;
+        return h.owner===old.owner && h.lit===old.lit && h.id===old.id && h.tileX===old.tileX && h.tileY===old.tileY;
       }))return;
     this.regions=regions.slice();
     this.homes=next;
@@ -102,14 +106,41 @@ export class VillageDressingLayer {
     for(const {mesh,close,combat} of this.clusters.values()){
       close.dispose();combat.dispose();mesh.dispose();
     }
+    this.vents.length=0;
     this.clusters.clear();
     this.group.clear();
   }
 
   private rebuild(): void {
     this.placed=villageHutsForHomes(this.homes,this.mapView,this.homes);
+    // Pick cooking fires by roof location, never camera order. Bake
+    // their mouths with the very same lean, pitch and regional ridge.
+    this.vents.length = 0;
+    const lit = new Set(this.homes.filter(h=>h.lit).map(h=>h.owner));
+    for (const hut of this.placed) {
+      if (!lit.has(hut.owner)) continue;
+      if (Math.sin(hut.tileX*3.91 + hut.tileY*6.84) < .32) continue;
+      const roof = HOMELAND[this.regions[hut.owner ?? 0] ?? "Hearth-Timber"].hut;
+      this.placeHut(hut);
+      this.vents.push(new THREE.Vector3(0,roof[3]![1]+.056,0).applyMatrix4(this.dummy.matrix));
+    }
     this.window.set(this.placed.map(h=>({...h,x:h.tileX+1,z:h.tileY+1})));
     this.fill(this.placed);
+  }
+
+  private placeHut(hut: VillageHut): void {
+    const x=hut.tileX+1, z=hut.tileY+1;
+    // Squatter family lodges and taller sleeping huts share one indexed
+    // draw. The instance matrix also deforms the depth pass, so the
+    // leaning crown casts exactly the same shadow as its roof.
+    const shape=Math.sin(x*5.216+z*2.85);
+    const pitch=Math.sin(z*4.13+x*.83);
+    this.dummy.position.set(x,0,z);
+    this.dummy.rotation.set(0,hut.yaw,0);
+    this.dummy.scale.set(hut.scale*(.97-.071*pitch),hut.scale*(1.014+.163*pitch),hut.scale*(.984-.044*shape));
+    this.dummy.updateMatrix();
+    this.dummy.matrix.elements[4]=.056*shape;
+    this.dummy.matrix.elements[6]=.047*pitch;
   }
 
   private fill(visible: readonly VillageHut[]): void {
@@ -122,12 +153,7 @@ export class VillageDressingLayer {
       const {mesh,owners}=this.cluster(this.regions[owner]??"Hearth-Timber");
       if(mesh.count>=MAX_HUTS)continue;
       owners.push(owner);
-      const x=hut.tileX+1, z=hut.tileY+1;
-      const shape=Math.sin(x*5.216+z*2.85);
-      this.dummy.position.set(x,0,z);
-      this.dummy.rotation.set(0,hut.yaw,0);
-      this.dummy.scale.set(hut.scale*(1-.032*shape),hut.scale*(.994+.078*shape),hut.scale);
-      this.dummy.updateMatrix();
+      this.placeHut(hut);
       mesh.setMatrixAt(mesh.count++,this.dummy.matrix);
     }
     for(const {mesh,owners,colors} of this.clusters.values()){

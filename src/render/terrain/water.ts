@@ -1,5 +1,6 @@
 /** A single sheet of moving water over the terrain's water and shore masks. */
 import * as THREE from "three";
+import { sunFilter } from "../lighting/sunFilter";
 import { ripples } from "./ripples";
 import { riverProfile } from "./riverProfile";
 import type { TerrainMapView } from "./types";
@@ -32,7 +33,7 @@ const WATER_FRAG = /* glsl */ `
 #include <common>
 uniform bool receiveShadow;
 #include <packing>
-#include <shadowmap_pars_fragment>
+${sunFilter}
 #include <shadowmask_pars_fragment>
 uniform sampler2D uSplat1;
 uniform sampler2D uField;
@@ -57,68 +58,67 @@ void main() {
   float drift = uTime * mix(.39, 1., river);
   vec2 q = vec2(p.x - dot(section.rg, vec2(255.,1.)), p.y);
   float shelf = river * (1. - smoothstep(.28, 3.8, section.b*127.5 - abs(q.x)));
-  vec4 shoal = texture2D(uField, p * (1.36/128.));
-  vec4 pressure = texture2D(uField, q*vec2(.94,.52)/128.) - .5;
-  vec2 braid = q + pressure.rg*.41 + (shoal.rg-.5)*.12;
-  vec2 current = braid - vec2(0., .37*drift);
-  vec4 pool = texture2D(uField, (q + pressure.xy*.51)*vec2(.18,.136)/128.);
-  float rapids = smoothstep(.24,1.,section.a*.88 + shelf*.53 + 1. - smoothstep(.35,.68,field.a));
-  float chop = max(rapids, smoothstep(.41,.92,pool.b + pressure.a*.33));
-  vec4 swell = texture2D(uField, current*vec2(2.31,1.05)/128.) - .5;
-  vec2 stream = braid + swell.xy*(.29 + .23*rapids) + .14*pressure.ba;
-  vec4 ribbon = texture2D(uRipples,(stream - vec2(.012,.46)*drift)/vec2(4.07,5.26)) - .5;
-  vec4 ripple = texture2D(uRipples,(stream.yx - vec2(.72,.061)*drift)/vec2(2.63,3.86)).yxwz - .5;
-  vec4 wave = mix(ribbon,ripple,.22+.46*chop);
-  vec4 capillary = texture2D(uField, (p*vec2(21.3,17.6) + wave.rg*1.64 - vec2(1.4,12.8)*drift)/128.) - .5;
-
-  float channel = field.b + (shoal.g - .5)*.104 + wave.r*.054;
-  float depth = smoothstep(.31, .97, channel) * (1. - shelf*.55);
-  float shallows = 1. - smoothstep(.17, .86, channel);
-  float exposure = smoothstep(.22, .70, field.a);
-  float energy = .42 + .66*chop + .42*rapids;
-  vec2 slopes = pressure.xy*.077 + swell.xy*.11 + energy*(wave.xy*.42 + capillary.xy*.161);
-  vec3 normal = normalize(vec3(slopes.x, 1., slopes.y));
-  // Orthographic eye direction. The reflected ray samples the world's
-  // actual bank and ground-contact field, including shadows as trees fall.
+  // Long primary ripples and a narrower, faster curl where the flow
+  // passes the ford. Vary the phase across the channel instead of
+  // letting a regular patch of white noise march down the river.
+  vec4 pressure = texture2D(uField,q*vec2(.48,.235)/128.)-.5;
+  vec2 braid = q + pressure.rg*.68;
+  vec2 current = braid - vec2(.023,.58)*drift;
+  float rapids = smoothstep(.16,1.,section.a*.92+shelf*.54+1.-smoothstep(.31,.67,field.a));
+  float chop = max(rapids, smoothstep(-.14,.38,pressure.b+.44*pressure.a));
+  vec4 swell = texture2D(uField,current*vec2(1.083,.82)/128.)-.5;
+  vec2 stream = braid + swell.xy*(.34+.27*rapids);
+  vec4 ribbon = texture2D(uRipples,(stream-vec2(.013,.51)*drift)/vec2(9.87,5.89),-.16)-.5;
+  vec4 ripple = texture2D(uRipples,(stream.yx-vec2(.974,.054)*drift)/vec2(2.11,4.31),-.24).yxwz-.5;
+  vec4 wave = mix(ribbon,ripple,.18+.23*chop);
+  float channel = field.b + swell.g*.082 + wave.r*.061;
+  float depth = smoothstep(.31,.97,channel)*(1.-shelf*.6);
+  float shallows = 1.-smoothstep(.17,.86,channel);
+  float exposure = smoothstep(.23,.714,field.a);
+  float energy = .46+.55*chop+.39*rapids;
+  vec2 slopes = pressure.xy*.134 + swell.xy*.107 + energy*(wave.xy*.382 + ripple.xy*.085);
+  vec3 normal = normalize(vec3(slopes.x,1.,slopes.y));
+  // A grazing face of a wave sees sky or a reflected bank. The other
+  // face sees through to the stones. Use the live bank occlusion map
+  // so reflections follow felling, camera rotation and the shoreline.
   vec3 eye = vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z);
   vec3 ray = reflect(-eye, normal);
-  vec2 mirror = ray.xz/max(.34,ray.y);
-  vec4 bank = texture2D(uSplat1, (p + mirror*1.76)/uMapSize);
-  float fringe = (1. - smoothstep(.08,.49,bank.b))*(1. - smoothstep(.37,.89,bank.a));
-  float mirrorFoot = texture2D(uSplat1, (p + .43*mirror)/uMapSize).a;
-  float foot = 1. - smoothstep(.23,.57,mirrorFoot);
-  float horizon = smoothstep(.32,.78,.96 - ray.y + .15*pressure.g);
-  float sky = smoothstep(.16,.88,.97 - ray.y + .29*swell.z + .49*(pool.r-.31));
-  vec3 bottom = mix(vec3(.095,.123,.083),vec3(.055,.081,.079),depth);
-  bottom *= .87 + .28*pressure.g + .23*swell.z + .19*wave.b + .18*pool.r;
-  vec3 light = mix(vec3(.066,.107,.119),vec3(.313,.398,.503),sky);
-  light = mix(light,vec3(.069,.083,.047),fringe*.87);
+  vec2 mirror = ray.xz/max(.31,ray.y);
+  vec4 bank = texture2D(uSplat1,(p+mirror*1.87)/uMapSize);
+  float fringe = (1.-smoothstep(.12,.64,bank.b))*(1.-smoothstep(.33,.9,bank.a));
+  float sky = smoothstep(.19,.85,1.042-ray.y+.183*swell.z+.45*pressure.r);
+  vec3 bottom = mix(vec3(.109,.113,.077),vec3(.044,.071,.085),depth);
+  bottom *= .95 + .27*pressure.g + .24*swell.z + .18*wave.b;
+  vec3 light = mix(vec3(.076,.109,.138),vec3(.35,.426,.534),sky);
+  light = mix(light,vec3(.069,.083,.047),fringe);
   float fresnel = 1. - max(0.,dot(normal,eye));
-  vec3 rgb = mix(bottom,light,clamp(.19 + fresnel*fresnel*1.34 + horizon*.14,0.,1.));
-  rgb *= mix(.41,1.,exposure);
-  rgb = mix(rgb, vec3(.047,.053,.042), .59*foot);
+  vec3 rgb = mix(bottom,light,clamp(.145+fresnel*fresnel*1.46,0.,1.));
+  rgb *= mix(.49,1.,exposure);
 
-  // Broken facets of silver sky with a warmer highlight facing the sun.
-  float lip = smoothstep(.21,.47,wave.b*.61 + wave.a*.52 + capillary.g*.39 + .21*swell.x + .047);
-  float flash = smoothstep(.725,.965,dot(ray,vec3(-.698,.622,.358)));
-  float glint = lip * (.18 + .89*sky + .19*pressure.a) * energy * exposure;
-  glint *= mix(.35+.41*pool.a, 1., rapids);
-  rgb += vec3(.77,.87,.99)*glint*.69 + vec3(.99,.82,.58)*flash*(.08 + .71*glint);
+  // Broken sky reflections form the short silver lines across the
+  // current. Sun-facing facets also catch a warmer specular glint.
+  // Broad ridges turn to broken silver on the windward slope. Group
+  // crests into gusts, leaving dark stretches of still water between.
+  float lip = smoothstep(.176,.308,wave.b*.63 + wave.a*.65 + ripple.a*.52 + .24*swell.x);
+  float streak = smoothstep(.155,.317,ripple.b*.73 + ripple.x*.49 + wave.b*.31);
+  float flash = smoothstep(.762,.985,dot(ray,vec3(-.698,.622,.358)));
+  float glint = lip*(.166+.94*sky+.19*pressure.a)*energy*exposure*(.64+1.45*streak);
+  rgb += vec3(.72,.843,.964)*glint*(.235+.235*rapids) + vec3(.99,.82,.58)*flash*(.084+.68*glint);
 
-  // White water wraps the incoming faces of stones. Trailing ribbons
-  // drift away from the actual points of contact in the shallow current.
-  vec2 offset = vec2(pressure.g*.27 + wave.x*.105, .48 + .46*swell.z);
-  float upstream = texture2D(uSplat1,(p - offset)/uMapSize).a;
-  float lee = 1. - smoothstep(.24,.53,upstream);
-  float stone = 1. - smoothstep(.015,.145,abs(field.a-.395 + .1*wave.g));
-  float edge = 1. - smoothstep(.008,.117,abs(channel-.443 + .071*swell.g));
-  float riffle = smoothstep(.06,.51,channel) * (1. - smoothstep(.47,.86,channel));
-  float froth = smoothstep(.023,.408,.53*capillary.z + .61*wave.w + .48*swell.w);
-  float bubbles = smoothstep(-.053,.47,.76*wave.b + .48*capillary.a + .56*pressure.a);
-  float curl = smoothstep(-.41,.22,pressure.a + swell.z*.52 + shoal.a*.41 - .27);
-  float foam = (stone*.59 + edge*.47 + .39*lee + .22*riffle + .17*section.a)*froth;
-  foam += (.36*stone + .35*edge + .21*lee)*bubbles*(.85 + .48*capillary.b);
-  foam *= (.39 + .72*curl) * smoothstep(.115,.385,channel);
+  // White water wraps the incoming faces of stones. A stretched
+  // downstream sample puts the breaking crest in the lee of each one.
+  vec2 offset = vec2(swell.g*.26+wave.x*.147, .62+.66*swell.z);
+  float upstream = texture2D(uSplat1,(p-offset)/uMapSize).a;
+  float lee = 1.-smoothstep(.19,.50,upstream);
+  float stone = 1.-smoothstep(.015,.137,abs(field.a-.391+.137*wave.g));
+  float edge = 1.-smoothstep(.008,.108,abs(channel-.457+.089*swell.g));
+  float riffle = smoothstep(.06,.51,channel)*(1.-smoothstep(.47,.86,channel));
+  float froth = smoothstep(.04,.321,.61*ripple.z+.51*wave.w+.29*swell.w);
+  float bubbles = smoothstep(-.093,.37,.85*wave.b+.63*ripple.a+.43*swell.a);
+  float curl = smoothstep(-.37,.31,swell.a+ribbon.z*.63+pressure.g*.41);
+  float foam = (stone*.67+edge*.5+.47*lee+.17*riffle+.126*section.a)*froth;
+  foam += (.45*stone+.33*edge+.3*lee)*bubbles*(.88+.6*ripple.b);
+  foam *= (.286+.623*curl)*smoothstep(.115,.385,channel);
   // Four merged wakes keep group crossings legible without more geometry.
   if (uWading && channel < .84) {
     for (int i = 0; i < 4; i++) {

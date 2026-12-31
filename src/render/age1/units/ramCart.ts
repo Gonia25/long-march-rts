@@ -21,6 +21,7 @@ export function cartAssembly(texture: THREE.Texture) {
   function part(parent: THREE.Group, g: THREE.BufferGeometry, rect: Rect | null, color=0xffffff) {
     const m = new THREE.MeshBasicMaterial({ color, map: rect ? texture : null });
     if(!rect) m.name="team_color";
+    if (parent===ram && rect===rock) m.name="ram_flint";
     if(rect) {
       const uv = g.getAttribute("uv");
       for(let i=0;i<uv.count;i++){
@@ -51,9 +52,17 @@ export function cartAssembly(texture: THREE.Texture) {
       const wheel = new THREE.Group(); wheel.name="Wheel"+wheels.length;
       wheel.position.set(.563*s,.25,z);root.add(wheel); wheels.push(wheel);
       rod(wheel,[-.065,0,0],[.065,0,0],.25,.25,planks,0xcdbb95,12);
-      const rim = new THREE.TorusGeometry(.221,.031,4,12);
-      rim.rotateY(PI/2);rim.translate(s*.064,0,0);
-      part(wheel,rim,oak,0x98714a);
+      // A shaped outside lip needs no inside/back faces hidden in the
+      // wheel. Keep a bright bevel and a dark inner shadow as it rolls.
+      const rim = new THREE.RingGeometry(.184,.249,12);
+      const edge = rim.getAttribute("position");
+      for (let i=0;i<edge.count;i++) {
+        if (Math.hypot(edge.getX(i),edge.getY(i))<.21) edge.setZ(i,.021);
+      }
+      rim.computeVertexNormals();
+      rim.rotateY(s*PI/2);rim.translate(s*.069,0,0);
+      part(wheel,rim,oak,0xffdda3);
+      rod(wheel,[s*.065,0,0],[s*.09,0,0],.184,.184,lash,0x856342,12);
       for(const a of [-.69,.88])plank(wheel,[s*.084,0,0],[.044,.406,.041],oak,0xffefd7).rotation.x=a;
       rod(wheel,[s*.07,0,0],[s*.145,0,0],.073,.056,rock,0xb3a38e);
       rod(body,[.454*s,.347,z],[.379*s,.896,z],.041,.051,oak);
@@ -68,10 +77,10 @@ export function cartAssembly(texture: THREE.Texture) {
     rod(body,[.466*s,.442,-.576],[.41*s,.863,.54],.035,.035);
     rod(body,[.402*s,.785,-.75],[.397*s,.788,.798],.046,.048);
     // Stitched hide splinter shield folds away from the beam on impact.
-    const leather=plank(hood,[.199*s,.967,-.073],[.537,.064,1.466],rawhide,0xd3986c);
+    const leather=plank(hood,[.199*s,.967,-.073],[.537,.064,1.466],rawhide,0xe2b482);
     leather.rotation.z=-s*.63;
     for(const z of [-.681,.255,.61]) {
-      rod(hood,[0,1.164,z],[.458*s,.833,z],.037,.044,oak,0xdabfa0,5);
+      rod(hood,[0,1.164,z],[.458*s,.833,z],.048,.058,oak,0xf4d8b0,6);
       rod(hood,[.342*s,.922,z],[.425*s,.861,z],.054,.056,lash);
     }
     const cloth=plank(hood,[.23*s,.999,-.196],[.434,.023,.541],crest);

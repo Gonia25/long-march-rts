@@ -195,6 +195,7 @@ export class Age1UnitLayer {
   private lod: LodConfig | null = null;
   private zoomTiles = 36;
   private detail: UnitDetail="close";
+  private fieldView = false;
   private formation = 0;
   private yawDeg = 45;
   private readonly contacts = new GroundContacts(MAX_INSTANCES);
@@ -310,6 +311,7 @@ export class Age1UnitLayer {
   resetPlayback(): void {
     this.elapsed = this.tickId = this.serial = 0;
     this.detail = "close";
+    this.fieldView = false;
     this.formation = 0;
     this.live.clear();
     this.drawn.length = this.corpses.length = this.animalTargets.length = 0;
@@ -394,6 +396,10 @@ export class Age1UnitLayer {
     let count = this.drawn.length;
     for (const body of this.corpses) if (this.inView(body.x, body.z)) count++;
     this.detail = unitDetail(this.detail, count, this.quality);
+    // At ordinary camera height a person occupies only about 40 pixels.
+    // Let the prefiltered paint take over before individual UV islands
+    // become points. Keep a two-tile dead band while pinching the camera.
+    this.fieldView = !!this.lod && this.zoomTiles > this.lod.closeMaxTiles - (this.fieldView ? 6 : 4);
     this.formation = formationTier(this.formation, count, this.quality);
     for (const batch of this.batches.values()) this.resetBatch(batch);
     for (const mesh of this.carry.values()) {
@@ -414,7 +420,7 @@ export class Age1UnitLayer {
     this.contacts.flush();
     this.flushOwners();
     for(const batch of this.batches.values()){
-      if(this.signs && batch.vat.hearth) this.shelter.add(this.impostors(batch)?batch.impostorOpaque:batch.opaque);
+      if(this.signs && batch.vat.hearth) this.shelter.add(this.distanceModel(batch)?batch.impostorOpaque:batch.opaque);
     }
     this.flushCarry();
   }
@@ -524,6 +530,13 @@ export class Age1UnitLayer {
             kit.close.getAttribute("position").count === kit.strategic.getAttribute("position").count) {
           opaque.onBeforeShadow = () => { opaque.geometry.setIndex(outline); };
           opaque.onAfterShadow = () => { opaque.geometry.setIndex(full); };
+          if (kit.field) {
+            // A normal camera still gets the projected animated shadow.
+            // The colour and depth lists address the same pose texture.
+            impostorOpaque.customDepthMaterial = opaque.customDepthMaterial;
+            impostorOpaque.onBeforeShadow = () => { impostorOpaque.geometry.setIndex(outline); };
+            impostorOpaque.onAfterShadow = () => { impostorOpaque.geometry.setIndex(kit.field!); };
+          }
         }
       }
       stealth.castShadow = false;
@@ -558,6 +571,10 @@ export class Age1UnitLayer {
     batch.stealth.visible = false;
     batch.impostorOpaque.visible = false;
     batch.impostorStealth.visible = false;
+  }
+
+  private distanceModel(batch: VatBatch): boolean {
+    return (this.fieldView && !!batch.kit.field) || this.impostors(batch);
   }
 
   private impostors(batch?:VatBatch): boolean {
@@ -703,14 +720,14 @@ export class Age1UnitLayer {
     if (recoil) this.dummy.rotateX(-recoil);
     if (bank) this.dummy.rotateZ(bank);
     this.dummy.updateMatrix();
-    const mesh = impostor ? (stealthed ? batch.impostorStealth : batch.impostorOpaque) : stealthed ? batch.stealth : batch.opaque;
+    const mesh = this.distanceModel(batch) ? (stealthed ? batch.impostorStealth : batch.impostorOpaque) : stealthed ? batch.stealth : batch.opaque;
     if (!reserveInstance(mesh)) return;
     const anim = instanceAnim(mesh);
     if (!stealthed && (batch.vat.hearth || (!impostor && unitId === "civilian" && entity.owner === 0))) {
       const stride = clip === Age1Clip.Walk || clip === Age1Clip.Run || clip === Age1Clip.Carry
         ? .22 * Math.cos((normalized ?? 0) * 2 * Math.PI) : 0;
       this.contacts.add(pose.x, pose.z, entity.owner,
-        facing, stride, unitId === "spiked_ram_cart", false, !!mesh.customDepthMaterial);
+        facing, stride, unitId === "spiked_ram_cart", false, !impostor && !!mesh.customDepthMaterial);
     }
     mesh.setMatrixAt(mesh.count, this.dummy.matrix);
     if (batch.vat.hearth) mesh.geometry.getAttribute("instancePoseMix").setXYZW(mesh.count, from, weight, seed,
@@ -756,7 +773,7 @@ export class Age1UnitLayer {
     const seed = batch.vat.hearth ? variation(corpse.visualId, corpse.slot) : .5;
     applyBuild(this.dummy.scale, corpse.visualId === "spiked_ram_cart" ? 1.05 : 1.22, seed);
     this.dummy.updateMatrix();
-    const mesh = impostor ? batch.impostorOpaque : batch.opaque;
+    const mesh = this.distanceModel(batch) ? batch.impostorOpaque : batch.opaque;
     if (!reserveInstance(mesh)) return;
     const anim = instanceAnim(mesh);
     mesh.setMatrixAt(mesh.count, this.dummy.matrix);
@@ -807,10 +824,12 @@ export class Age1UnitLayer {
   private flushOwners(): void {
     for (const batch of this.batches.values()) {
       if (!batch.opaqueOwners.length && !batch.stealthOwners.length) continue;
-      if (this.impostors(batch)) {
+      if (this.distanceModel(batch)) {
         if(batch.vat.hearth){
+          const field = !this.impostors(batch) && batch.kit.field;
+          batch.impostorOpaque.castShadow = !!field && !!batch.impostorOpaque.customDepthMaterial;
           const smaller = batch.kit.formations?.[this.formation - 1];
-          const index = (smaller ?? (this.detail==="combat" && !this.impostors()
+          const index = field || (smaller ?? (this.detail==="combat" && !this.impostors()
             ? batch.kit.combat : batch.kit.strategic)).index;
           batch.impostorOpaque.geometry.setIndex(index);
           batch.impostorStealth.geometry.setIndex(index);

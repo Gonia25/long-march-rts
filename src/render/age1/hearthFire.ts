@@ -5,6 +5,7 @@ import { isAge1BuildingId } from "./buildings";
 import { HOMELAND } from "./traditions";
 import type { ArchitectureSetId, GraphicsQualityPreset, RenderCatalog, RenderSnapshot } from "../types";
 import { box, cyl, merge, paint } from "./props/geom";
+import { surfaceNoise } from "../terrain/surfaceNoise";
 import { hearthEffect } from "./combustion";
 import { SCALE } from "../../sim/math/fixed";
 
@@ -16,15 +17,15 @@ function firePitGeometry(): THREE.BufferGeometry {
   const stones: THREE.BufferGeometry[] = [];
   for (let i=0;i<13;i++) {
     const a=i/13*Math.PI*2;
-    const g=new THREE.IcosahedronGeometry(.119,0);
-    const r=.371+.022*Math.sin(i*2.78);
-    g.scale(1.04+.15*Math.sin(i),.78+.17*Math.cos(i*4.4),1)
-      .rotateX(.45*i).rotateY(a).translate(Math.cos(a)*r,.089,Math.sin(a)*r);
+    const g=new THREE.IcosahedronGeometry(.133,0);
+    const r=.418+.036*Math.sin(i*2.78);
+    g.scale(1.03+.15*Math.sin(i),.91+.24*Math.cos(i*4.4),1)
+      .rotateX(.45*i).rotateY(a).translate(Math.cos(a)*r,.077,Math.sin(a)*r);
     stones.push(paint(g,[0x53463c,0x775743,0x60534b,0x9c7951][i%4]!));
   }
   for(let i=0;i<6;i++) {
-    const g=box(.439,.055,.064,0,.136+i*.011,0);
-    g.rotateY(i*1.17);
+    const g=box(.564,.077,.084,0,.12+i*.016,0);
+    g.rotateZ((i%2?.45:-.34)).rotateY(i*1.17);
     stones.push(paint(g,i%2?0x381e0c:0x9d3810));
   }
   return merge([...stones,paint(cyl(.316,.36,.065,0,.066,0,12),0x6a2006)]);
@@ -33,8 +34,9 @@ function firePitGeometry(): THREE.BufferGeometry {
 export class HearthFireLayer {
   readonly group = new THREE.Group();
   private readonly pits: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
-  private readonly flame = hearthEffect(false,MAX_FLAMES);
-  private readonly smoke = hearthEffect(true,MAX_FLAMES);
+  private readonly eddies = surfaceNoise();
+  private readonly flame = hearthEffect(false,MAX_FLAMES,this.eddies);
+  private readonly smoke = hearthEffect(true,MAX_FLAMES,this.eddies);
   private readonly matrix = new THREE.Matrix4();
   // Share one small list of visible pits across the animated materials.
   // No shadow-casting point lights or unfiltered map data.
@@ -69,7 +71,8 @@ export class HearthFireLayer {
     this.group.add(this.pits,this.flame,this.smoke);
   }
 
-  applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog, regions:readonly ArchitectureSetId[]=[]): void {
+  applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog, regions:readonly ArchitectureSetId[]=[],
+                vents:readonly THREE.Vector3[]=[]): void {
     let pits=0,flames=0,smoke=0;
     for(const building of snapshot.buildings) {
       if(building.buildProgress<SCALE)continue;
@@ -114,6 +117,13 @@ export class HearthFireLayer {
         }
       }
     }
+    // Only houses generated from the current, visibility-filtered
+    // settlement may cook. Reserve the budget for real damage first.
+    if (pits) for (const vent of vents) {
+      if (smoke>=MAX_FLAMES) break;
+      const size=.57+.092*Math.sin(vent.x*7.16+vent.z*5.38);
+      this.smoke.setMatrixAt(smoke++,this.matrix.makeScale(size,.5,1).setPosition(vent));
+    }
     // Clear prior locations immediately on a fog or ownership change.
     for(let i=pits;i<this.radiance.uLitPits.value;i++) this.radiance.uPits.value[i]!.set(0,0,0);
     this.radiance.uLitPits.value=pits;
@@ -138,6 +148,7 @@ export class HearthFireLayer {
   }
   drawCalls():number {return +!!this.pits.count + +!!this.flame.count + +!!this.smoke.count;}
   dispose():void{
+    this.eddies.dispose();
     for(const mesh of [this.pits,this.flame,this.smoke]){
       mesh.geometry.dispose();mesh.material.dispose();mesh.dispose();
     }

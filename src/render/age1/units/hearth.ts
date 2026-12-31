@@ -6,6 +6,8 @@ import { poseSampler, type Sample } from "./skin";
 import { appendFormation } from "./formation";
 import { drawPins, fastenPin } from "./costume";
 import { GripTrack } from "./grip";
+import { distancePaint, drawHide, Panel } from "./distancePaint";
+import { drawCartHide } from "./ramFinish";
 import { dataTexture, normalByte as byte, sampleVatPosition, type BakedVat } from "./bake";
 
 interface MotionRange {
@@ -64,7 +66,7 @@ export function motionRows(animations: readonly THREE.AnimationClip[]) {
 type Surface = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 type Rect = { x: number; y: number; span: number };
 const SIZE = 1024;
-function makeAtlas(parts: Surface[]) {
+function makeAtlas(parts: Surface[], role?: string) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = SIZE;
   const ctx = canvas.getContext("2d");
@@ -83,6 +85,8 @@ function makeAtlas(parts: Surface[]) {
     ctx.drawImage(tex.image as CanvasImageSource, x, y, span, span);
     maps.set(tex, {x, y, span});
   });
+  if (parts.some(p => p.name === "HideMantle")) drawHide(ctx, role === "civilian_f");
+  if (parts.some(p => p.name === "RamMantle")) drawCartHide(ctx,2,2,940);
   drawPins(ctx);
   const atlas = new THREE.CanvasTexture(canvas);
   atlas.flipY = false;
@@ -107,11 +111,16 @@ function assemble(parts: Surface[], maps: Map<THREE.Texture, Rect>, white: Rect,
   const uvs: number[] = [], teams: number[] = [], indices: number[] = [], ids: number[] = [];
   const samples: Sample[] = [];
   const surfaces: number[] = [];
+  const panels: Panel[] = [];
   for (const part of parts) {
     const g = part.geometry, mat = part.material;
     const p = g.getAttribute("position"), n = g.getAttribute("normal");
     const uv = g.getAttribute("uv"), colors = g.getAttribute("color");
     const surface = g.getAttribute("_surface");
+    const mantle = part.name === "HideMantle";
+    const tool = part.name === "Tool", weapon = part.name === "Weapon";
+    const club = part.name === "WarClub_Hardwood", flint = part.name === "WarClub_Flint" || mat.name === "ram_flint";
+    const dyed = part.name.endsWith("_TeamDye") || (!mat.map && /^team[_ -]?colou?r/i.test(mat.name));
     const rect = mat.map ? maps.get(mat.map)! : white;
     const start = ids.length;
     const seen = new Map<string, number>();
@@ -128,13 +137,58 @@ function assemble(parts: Surface[], maps: Map<THREE.Texture, Rect>, white: Rect,
       normals.push(n?.getX(i) ?? 0, n?.getY(i) ?? 1, n?.getZ(i) ?? 0);
       const u = THREE.MathUtils.clamp(uv?.getX(i) ?? 0, 0, 1);
       const v = THREE.MathUtils.clamp(uv?.getY(i) ?? 0, 0, 1);
+      const x = p.getX(i), y = p.getY(i);
+      const r = mat.color.r * (colors?.getX(i) ?? 1);
+      const green = mat.color.g * (colors?.getY(i) ?? 1);
+      const b = mat.color.b * (colors?.getZ(i) ?? 1);
       const clasp = part.name === "Clasp", crest = part.name === "RamMantle" && n && n.getY(i) > .95;
+      const shawl = part.name === "FursAndHead" && role === "civilian_f" && green>r*1.06 && y<1.59;
+      const apron = shawl && y<1.17;
       if (clasp || crest) uvs.push((2 + 60 * u) / SIZE, (958 + 60 * (1 - v)) / SIZE);
-      else uvs.push((rect.x + rect.span * u) / SIZE, (rect.y + rect.span * v) / SIZE);
-      paint.push(mat.color.r * (colors?.getX(i) ?? 1), mat.color.g * (colors?.getY(i) ?? 1),
-        mat.color.b * (colors?.getZ(i) ?? 1));
-      surfaces.push(surface?.getX(i) ?? 1, surface?.getY(i) ?? 0, surface?.getZ(i) ?? 0, surface?.getW(i) ?? 0);
-      teams.push(clasp || crest ? 2 : !mat.map && /^team[_ -]?colou?r/i.test(mat.name) ? 1 : 0);
+      else if (apron) {
+        // Preserve the existing seam. Four rings of vertices follow
+        // the waistband, pleats and uneven lower edge of the wrap.
+        uvs.push((276+496*(u-.5))/SIZE, (784+(y<.65 ? 140 : y<.81 ? 89 : y<1 ? 39 : 8))/SIZE);
+      } else uvs.push((rect.x + rect.span * u) / SIZE, (rect.y + rect.span * v) / SIZE);
+      let tint = clasp || crest ? 2 : dyed ? 1 : 0;
+      let light = 1;
+      let skin = surface?.getY(i) ?? 0;
+      if (mantle) {
+        // Follow the painted sash across the chest and over the shoulder.
+        // Keep its width as the camera recedes and individual islands merge.
+        const strap = Math.abs(x - .71*(y-1.25));
+        if (y>1.03 && y<1.62 && Math.abs(x)<.275) {
+          tint = .87*(1-THREE.MathUtils.smoothstep(strap,.061,.136));
+          if (strap>.095 && strap<.136) light *= .65;
+        }
+        const arm = Math.abs(x)>.227 && y>.862 && y<1.46;
+        if (arm) skin = Math.max(skin, .94);
+        if (arm || (skin>.7 && y>.55)) light *= 1.47;
+        else if (y>1.39) light *= 1.28;
+      } else if (shawl) {
+        // Keep the dress's regional pigment beneath a dyed shoulder shawl
+        // and hem. The legs and the woodcutting tool keep their own paint.
+        tint = apron ? .54 : .67;
+        if (apron) light = 3.9;
+      } else if (part.name === "Cast" && green>r*1.06) {
+        tint = role === "hearth_shaman" ? .38 : .56;
+      } else if (flint || (tool && green>r*.84 && y>.24) || (weapon && y>1.02)) {
+        tint = -2; // Polished tool edge, ineligible for team dye.
+        light = 1.42;
+      } else if (club || weapon || tool || part.name === "Creel") {
+        light = 1.21;
+      }
+      paint.push(r*light, green*light, b*light);
+      if (mat.name === "ram_skin") surfaces.push(.94,1,0,0);
+      else if (mat.name === "ram_hair") surfaces.push(.92,0,.5,0);
+      else if (mat.name === "ram_hide") surfaces.push(.88,0,0,.64);
+      else surfaces.push(surface?.getX(i) ?? 1, skin, surface?.getZ(i) ?? 0, surface?.getW(i) ?? 0);
+      teams.push(tint);
+      // Temporary reduction hints. No extra vertex attribute or sampler.
+      const head = (part.name==="FursAndHead" || part.name==="Cast") && y>1.50;
+      panels.push(mantle || part.name==="Buckskin" ? Panel.Hide :
+        tool || weapon || flint || club || part.name==="Weapon_TeamDye" || part.name==="CastStone" ? Panel.Tool :
+        head && (p.getZ(i)>.047 || y>1.74) ? Panel.Face : Panel.Ordinary);
     }
     if (g.index) for (let i = 0; i < g.index.count; i++) indices.push(start + g.index.getX(i));
     else for (let i = 0; i < p.count; i++) indices.push(start + i);
@@ -150,7 +204,7 @@ function assemble(parts: Surface[], maps: Map<THREE.Texture, Rect>, white: Rect,
   geo.setAttribute("color", new THREE.Float32BufferAttribute(paint, 3));
   geo.setAttribute("teamMask", new THREE.Float32BufferAttribute(teams, 1));
   geo.setAttribute("vertexIndex", new THREE.Float32BufferAttribute(ids, 1));
-  return { geo, samples, formation };
+  return { geo, samples, formation, panels };
 }
 
 // A second, oblique strike for each authored combat rig. Turn the ribcage
@@ -200,8 +254,8 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
       rows += frames;
     }
   }
-  const { atlas, maps, white } = makeAtlas(parts);
-  const { geo, samples, formation } = assemble(parts, maps, white, root, role);
+  const { atlas, maps, white } = makeAtlas(parts, role);
+  const { geo, samples, formation, panels } = assemble(parts, maps, white, root, role);
   const layers = Math.ceil(samples.length / 4096);
   const width = Math.ceil(samples.length / layers), height = rows * layers;
   const pos = new Uint16Array(width * height * 4);
@@ -260,7 +314,7 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
   };
   if (rows > baseRows) vat.hearth!.alternateStrike = baseRows;
   if (grip) vat.hearth!.grip = grip;
-  return { geo, vat, formation };
+  return { geo, vat, formation, panels };
 }
 
 /**
@@ -269,7 +323,7 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
  * Sample the atlas before collapse so merged UV islands cannot stretch across
  * a torso. Only the small triangle index list is different between poses.
  */
-export async function makeDistanceMeshes(geo: THREE.BufferGeometry, vat: BakedVat, formation?: number[][]) {
+export async function makeDistanceMeshes(geo: THREE.BufferGeometry, vat: BakedVat, formation?: number[][], panels?: Panel[]) {
   const { MeshoptSimplifier } = await import("meshoptimizer/simplifier");
   await MeshoptSimplifier.ready;
   const atlas = vat.hearth!.atlas.image as HTMLCanvasElement;
@@ -279,29 +333,18 @@ export async function makeDistanceMeshes(geo: THREE.BufferGeometry, vat: BakedVa
     const paint = name === "color" || name === "uv" || name === "teamMask";
     result.setAttribute(name, paint ? attr.clone() : attr);
   }
-  const color = result.getAttribute("color"), uv = result.getAttribute("uv");
-  const mask = result.getAttribute("teamMask");
-  const points = new Float32Array(color.count * 3);
+  const {elements, locked, portrait, attributes} = distancePaint(result, geo, pixels, SIZE, panels);
   const lookup = result.getAttribute("vertexIndex");
-  const shade = new THREE.Color();
-  for (let i = 0; i < color.count; i++) {
+  const points = new Float32Array(lookup.count * 3);
+  for (let i = 0; i < lookup.count; i++) {
     // The local coordinates of a staff are relative to its handle, and a
     // wheel's coordinates to its axle. Reduce the assembled, posed outline
     // instead of collapsing their points into the center of the rig.
     points.set(sampleVatPosition(vat, Age1Clip.Idle, 0, lookup.getX(i)), i*3);
-    const x = Math.floor(uv.getX(i) * SIZE), y = Math.floor(uv.getY(i) * SIZE);
-    const offset = 4 * (y * SIZE + x);
-    shade.setRGB(pixels[offset]! / 255, pixels[offset + 1]! / 255, pixels[offset + 2]! / 255, THREE.SRGBColorSpace);
-    color.setXYZ(i, shade.r * color.getX(i), shade.g * color.getY(i), shade.b * color.getZ(i));
-    if (shade.b > Math.max(shade.r, shade.g) + .065) mask.setX(i, 1);
-    if (mask.getX(i) > 1.5) color.setXYZ(i, 1, 1, 1);
-    else uv.setXY(i, 1005 / SIZE, 929 / SIZE);
   }
-  const elements = new Uint32Array(geo.index!.array);
-  const paint = new Float32Array(color.array);
   function reduce(triangles: number) {
     const [indices] = MeshoptSimplifier.simplifyWithAttributes(
-      elements, points, 3, paint, 3, [.052,.065,.082], null,
+      elements, points, 3, attributes, 6, [.052,.065,.082,.106,.18,.18], triangles>820 ? portrait : locked,
       triangles*3, triangles >= 420 ? .115 : .34, ["Permissive","RegularizeLight"],
     );
     if (indices.length < 60) throw new Error("Empty strategic geometry");
@@ -309,12 +352,13 @@ export async function makeDistanceMeshes(geo: THREE.BufferGeometry, vat: BakedVa
   }
   function tier(triangles: number, ids?: number[]) {
     // All resolutions share the same animation, paint and vertex lookups.
-    // The 3 extra index buffers together cost at most ~2 KiB per character.
+    // The prefiltered field view adds only a 16-bit triangle list, ~6.6 KiB.
     const g = new THREE.BufferGeometry();
     for (const [name, attr] of Object.entries(result.attributes)) g.setAttribute(name,attr);
     g.setIndex(ids ?? reduce(triangles));
     return g;
   }
   result.setIndex(reduce(420));
-  return {strategic:result, combat:tier(820), formations: [tier(192, formation?.[0]), tier(104, formation?.[1]), tier(58, formation?.[2])]};
+  return {strategic:result, combat:tier(820), ...(formation ? {field: reduce(1120)} : {}),
+    formations: [tier(192, formation?.[0]), tier(104, formation?.[1]), tier(58, formation?.[2])]};
 }

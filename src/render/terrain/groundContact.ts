@@ -40,9 +40,22 @@ export function bakeGroundContact(
     const w = b.footprintW * .5, d = b.footprintH * .5;
     const r = Math.max(w, d);
     const height = b.centralHearth ? 3.5 : Math.min(2.8, 1.1 + r);
-    const cast = directional ? .155 : .49;
-    shade(x + height * .61, z - height * .24, w * 1.19 + .52, d * 1.05 + .45, cast, .76);
-    shade(x + height * .95, z - height * .47, w * .73 + .35, d * .72 + .33, cast * .93, .58);
+    // Project tapering cross sections along the same sun vector as
+    // the directional map. The low preset has no live depth pass, so
+    // keep its eave edge firm and let the high vent soften with distance.
+    const cast = directional ? .15 : .568;
+    shade(x + height*.50, z - height*.26, w*1.17+.24, d*1.17+.24, cast, .84);
+    shade(x + height*.78, z - height*.40, w*.87+.28, d*.87+.28, cast*.98, .75);
+    shade(x + height, z - height*.51, w*.46+.28, d*.46+.28, cast*.91, .57);
+    if (!directional) {
+      shade(x+height*.23,z-height*.12,w+.26,d+.26,.53,.88);
+      // Doorstep shares the facing of the visible house. A field
+      // or stockade has no entrance outside its footprint.
+      if (b.centralHearth || !("id" in b) || b.id === "dwelling") {
+        const yaw=b.yaw ?? 0;
+        shade(x+Math.sin(yaw)*d,z+Math.cos(yaw)*d,.59,.57,.74,.56);
+      }
+    }
     shade(x, z, w + .88, d + .88, .49, .48);
     shade(x, z, w + .43, d + .43, .78, .72);
   }
@@ -98,7 +111,16 @@ export function bakeGroundContact(
       const half = length * .5;
       for (let t = -half; t <= half; t += .22) {
         const a = x + dx * t, b = z + dz * t;
-        shade(a + height * .38, b, height * .71 + width * .8, width + .12, directional ? .18 : .48, .53);
+        if (!directional) {
+          // Joined posts throw a shadow of the fence, including its
+          // orientation. A line of circular blobs loses the rail at yaw.
+          for (let i=1; i<=4; i++) {
+            const h=height*i*.237*s;
+            shade(a+h*1.12, b-h*.576, width+.12, width+.086, .577-.019*i, .71);
+          }
+        } else {
+          shade(a+height*.38, b, height*.71+width*.8, width+.12, .18, .53);
+        }
         shade(a, b, width, width, .72, .48);
       }
     }

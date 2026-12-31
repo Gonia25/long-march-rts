@@ -201,7 +201,7 @@ export class IsometricRenderer {
 
     this.opaqueMaterial = createGraphicRimOutlineMaterial();
     this.stealthMaterial = createStealthTranslucentMaterial();
-    this.age1Material = createAge1BuildingMaterial(this.quality !== "low");
+    this.age1Material = createAge1BuildingMaterial(this.quality !== "low", this.quality !== "high");
     const baseUrl = typeof import.meta !== "undefined" && import.meta.env?.BASE_URL ? import.meta.env.BASE_URL : "/";
     loadAge1BuildingAtlas(this.age1Material, baseUrl, (texture) => {
       this.age1Atlas = texture;
@@ -356,7 +356,8 @@ export class IsometricRenderer {
     );
     if (this.snapshot !== null) this.age1Units.applySnapshot(this.snapshot, this.catalog);
     const target = this.cameraController.getTarget();
-    this.lighting.follow(target.x, target.z, this.cameraController.getZoomTiles(), this.cameraController.groundCorners());
+    const corners = this.cameraController.groundCorners();
+    this.lighting.follow(target.x, target.z, this.cameraController.getZoomTiles(), corners);
     this.environment.update(
       this.elapsedSec,
       this.cameraController.getZoomTiles(),
@@ -365,6 +366,7 @@ export class IsometricRenderer {
       this.cameraController.getYawDeg(),
       this.cameraController.camera,
       this.age1Units.visibleActors(),
+      corners,
     );
     this.age1Props.tick(this.elapsedSec);
     this.age1Props.update(
@@ -378,13 +380,13 @@ export class IsometricRenderer {
     this.age1Material.uniforms.uTime!.value = this.elapsedSec;
     this.hearthFire.update(Math.max(0, frameTimeMs) / 1000);
     if (this.renderer === null) return;
-    this.shroud.project(this.cameraController.groundCorners());
+    this.shroud.project(corners);
     if(lastDpr!==this.dpr){
       this.renderer.setPixelRatio(this.dpr);
       this.colorGrade?.setSize(this.width,this.height,this.dpr);
     }
     if (this.colorGrade !== null) {
-      this.colorGrade.project(this.cameraController.groundCorners(),this.elapsedSec);
+      this.colorGrade.project(corners,this.elapsedSec);
       this.colorGrade.render(this.renderer, this.scene, this.cameraController.camera);
     } else {
       this.renderer.render(this.scene, this.cameraController.camera);
@@ -663,7 +665,7 @@ export class IsometricRenderer {
       this.villageDressing.applySnapshot(snap, this.catalog, this.playerArchitecture);
       this.age1Units.shelter.setRoofs(snap, this.catalog, this.villageDressing.huts());
       this.environment.setDressingStamps(villageHutStamps(this.villageDressing.huts()));
-      this.hearthFire.applySnapshot(snap, this.catalog, this.playerArchitecture);
+      this.hearthFire.applySnapshot(snap, this.catalog, this.playerArchitecture, this.villageDressing.vents);
     }
     const unitOpaqueOwners = new Map<string, number[]>();
     const unitStealthOwners = new Map<string, number[]>();

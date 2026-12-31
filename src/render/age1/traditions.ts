@@ -24,14 +24,14 @@ interface Tradition {
 
 export const HOMELAND: Readonly<Record<ArchitectureSetId, Tradition>> = {
   "Hearth-Timber": {
-    wall: T.Hide, thatch: 0xb9a57a, frames: 0xb9a792, lining: 0xc6b9a2, ribs: 11,
+    wall: T.Hide, thatch: 0xa89472, frames: 0xb9a792, lining: 0xc6b9a2, ribs: 11,
     hall: [[2.142,1.365],[1.76,2.095],[1.14,2.756],[.505,3.187],[.192,3.30]],
-    hut: [[1.155,.87],[1.02,1.212],[.672,1.562],[.19,1.787]], vent: 3.41,
+    hut: [[1.166,.939],[.883,1.231],[.526,1.572],[.162,1.846]], vent: 3.41,
   },
   "Obsidian-Industrial": {
-    wall: T.Stone, thatch: 0x45495b, frames: 0x876f63, lining: 0xb4bdc6, ribs: 8,
-    hall: [[2.23,1.40],[2.014,2.044],[1.56,2.32],[.851,2.842],[.23,2.947]],
-    hut: [[1.17,.862],[1.08,1.142],[.847,1.432],[.24,1.687]], vent: 3.08,
+    wall: T.Stone, thatch: 0x555865, frames: 0x876f63, lining: 0xb4bdc6, ribs: 8,
+    hall: [[2.152,1.40],[2.014,2.044],[1.56,2.32],[.851,2.842],[.23,2.947]],
+    hut: [[1.17,.906],[.935,1.161],[.608,1.442],[.193,1.735]], vent: 3.08,
   },
   "Steppe-Nomad": {
     wall: T.StretchedHide, thatch: 0xfbe2c6, frames: 0xcfaf82, lining: 0xf4ddc4, ribs: 8,
@@ -40,17 +40,17 @@ export const HOMELAND: Readonly<Record<ArchitectureSetId, Tradition>> = {
   },
   "Ashlar-Imperial": {
     wall: T.Daub, thatch: 0xffc465, frames: 0x9c5e40, lining: 0xfff1cc, ribs: 12,
-    hall: [[2.21,1.37],[1.701,2.021],[1.094,2.883],[.547,3.684],[.268,3.811]],
+    hall: [[2.174,1.37],[1.701,2.021],[1.094,2.883],[.547,3.684],[.268,3.811]],
     hut: [[1.135,.91],[.921,1.135],[.539,1.57],[.177,2.038]], vent: 3.91,
   },
   "Maritime-Brass": {
     wall: T.Timber, thatch: 0xbd905e, frames: 0x746556, lining: 0xb08b78, ribs: 10,
-    hall: [[2.27,1.322],[1.702,1.939],[1.04,2.67],[.478,3.377],[.206,3.47]],
+    hall: [[2.179,1.322],[1.702,1.939],[1.04,2.67],[.478,3.377],[.206,3.47]],
     hut: [[1.22,.866],[.913,1.213],[.532,1.52],[.196,1.84]], vent: 3.58,
   },
   "Luminous-Cyber": {
     wall: T.PlasterBand, thatch: 0xc9d2b3, frames: 0x736d68, lining: 0xd7dedd, ribs: 6,
-    hall: [[2.25,1.355],[1.565,1.942],[.915,2.65],[.484,3.199],[.207,3.654]],
+    hall: [[2.169,1.355],[1.565,1.942],[.915,2.65],[.484,3.199],[.207,3.654]],
     hut: [[1.174,.865],[.825,1.162],[.489,1.594],[.174,2.057]], vent: 3.767,
   },
 };
@@ -74,7 +74,7 @@ export function addCrest(
     parts.push({geometry:g.translate((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2),tile,color});
   }
   function disk(x:number,y:number,z:number,r:number,color:number,tile=T.Daub) {
-    parts.push({geometry:cyl(r,r*1.04,.071,x,y,z,close?12:7,PI/2),tile,color});
+    parts.push({geometry:cyl(r,r*1.04,.071,x,y,z,r<.05?5:r<.12?6:close?10:7,PI/2),tile,color});
   }
   function band(y:number,r:number,h:number,tile:T,color:number,team=false) {
     const g=new THREE.CylinderGeometry(r*.982,r,h,hall?24:16,1,true).translate(0,y,0);
@@ -109,35 +109,37 @@ export function addCrest(
       if (!hall) return;
       // Antlers clasp a downward-pointing bone mask over the entrance.
       for(const s of [-1,1]) {
-        spar([.04*s,2.099,2.714],[.317*s,2.303,2.736],.053,.042);
-        spar([.317*s,2.303,2.736],[.571*s,2.746,2.71],.044,.006);
+        spar([.037*s,2.32,2.703],[.386*s,2.476,2.723],.071,.053);
+        spar([.38*s,2.471,2.723],[.604*s,2.737,2.666],.055,.029);
+        spar([.604*s,2.734,2.666],[.614*s,2.988,2.622],.03,.005);
         if(close){
-          spar([.28*s,2.268,2.731],[.245*s,2.544,2.721],.031,.003);
-          spar([.35*s,2.368,2.722],[.596*s,2.453,2.713],.028,.002);
+          spar([.328*s,2.46,2.728],[.286*s,2.81,2.698],.044,.003);
+          spar([.468*s,2.585,2.699],[.71*s,2.637,2.647],.039,.003);
         }
       }
-      spar([0,2.251,2.72],[0,1.816,2.702],.126,.028);
-      if(close)for(const s of [-1,1])disk(.068*s,2.137,2.772,.033,0x362319,T.Char);
+      spar([0,2.483,2.651],[0,1.977,2.761],.156,.047);
+      parts.push({geometry:new THREE.IcosahedronGeometry(.17).scale(1.07,1.11,.68).translate(0,2.315,2.654),tile:T.Daub,color:ivory});
+      if(close)for(const s of [-1,1])disk(.09*s,2.294,2.764,.043,0x362319,T.Char);
       break;
     }
     case "Obsidian-Industrial": {
-      const blocks=hall?15:9;
+      const blocks=hall?12:7;
       for(let i=0;i<blocks;i++){
-        const a=i/blocks*PI*2,r=hall?.753:.344;
-        parts.push({geometry:box(hall?.308:.22,(hall?.38:.235)*(1+.2*sin(i*8)),.187,
+        const a=i/blocks*PI*2,r=hall?.543:.277;
+        parts.push({geometry:box(hall?.251:.163,(hall?.336:.192)*(1+.27*sin(i*8)),.151,
           r*sin(a),peak-(hall?.176:.117),r*cos(a),.12,a,.097*sin(i)),tile:T.Stone,color:0x939698});
       }
       if(hall)for(const s of [-1,1]){
         spar([s*1.954,.413,1.108],[s*1.75,2.238,1.049],.271,.183,0x95969f,T.Stone);
         spar([s*1.752,2.235,1.049],[s*1.61,2.491,1.047],.188,.034,0x93929a,T.Stone);
-        spar([s*.892,.297,2.635],[s*1.037,1.661,2.661],.184,.10,0x726980,T.Stone);
+        spar([s*.892,.297,2.583],[s*1.037,1.661,2.661],.184,.10,0x726980,T.Stone);
         spar([s*1.037,1.661,2.661],[s*.73,2.363,2.67],.105,.004);
       }
       break;
     }
     case "Ashlar-Imperial": {
       band(peak-.081,hall?.39:.234,.179,T.Daub,clay);
-      const cy=hall?2.384:1.074,cz=hall?2.765:1.13;
+      const cy=hall?2.384:1.074,cz=hall?2.68:1.13;
       const r=hall?.197:.117;
       disk(0,cy,cz,r*1.16,clay);
       disk(0,cy,cz+.045,r,ochre);

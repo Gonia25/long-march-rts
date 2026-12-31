@@ -8,8 +8,17 @@ import * as THREE from "three";
 
 const VERT = /* glsl */ `
 varying vec2 vUv;
+varying vec2 vOvercast;
+varying float vSpan;
+uniform vec2 uOrigin,uAcross,uDown;
+uniform float uTime;
 void main() {
   vUv = uv;
+  // Orthographic motion is affine. Compute sunlight coordinates on
+  // the corners so translating the camera keeps clouds on the land.
+  vec2 plane=uOrigin+uAcross*uv.x+uDown*(1.-uv.y);
+  vOvercast=(plane-vec2(.21,-.105)*uTime)/82.;
+  vSpan=mix(.26,1.,smoothstep(13.,65.,length(uAcross)));
   gl_Position = vec4(position.xy, 0.0, 1.0);
 }
 `;
@@ -32,21 +41,21 @@ void main() {
   float green = smoothstep(.007,.086,linear.g-max(linear.r*.91,linear.b));
   float sun = smoothstep(.038,.39,lum);
   float shade = 1.-smoothstep(.006,.082,lum);
-  float strength = .883 - .097*green;
+  float strength = .925 - .122*green;
   c = mix(vec3(lum),linear,strength);
   // A cool reflected sky in open shade, straw and clay in direct light.
   // Keep the reference point achromatic for the player's team colours.
-  c *= mix(vec3(.949,.981,1.048),vec3(1.094,1.003,.905),sun);
-  c *= mix(.897,1.154,smoothstep(.006,.175,lum));
-  c += vec3(.0028,.0031,.0038)*shade;
-  c += green * vec3(.022,-.005,.001);
+  c *= mix(vec3(.99,.977,1.017),vec3(1.11,1.008,.887),sun);
+  c *= mix(.923,1.115,smoothstep(.004,.178,lum));
+  c += vec3(.0023,.0026,.0033)*shade;
+  c += green * vec3(.022,-.003,.0);
   #ifndef PLAIN
     c=cloudLight(max(c,vec3(0.)));
   #endif
   // Ease bright metal, pale hides and sunlit reeds into the display
   // range. The existing fire can still reach full luminance.
-  vec3 hot = max(vec3(0.), c-.46);
-  c -= hot*hot/(hot+.88);
+  vec3 hot = max(vec3(0.), c-.431);
+  c -= hot*hot/(hot+.83);
   float vig = 1.0 - smoothstep(0.37, 0.77, length(vUv - 0.5));
   c *= mix(1.0, vig, uVignette+uLens*.19);
   gl_FragColor = vec4(c, src.a);

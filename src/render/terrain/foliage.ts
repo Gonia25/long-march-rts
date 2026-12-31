@@ -184,17 +184,20 @@ export function buildStumpKit(): FoliageKit {
 function stone(sides: number, seed: number, rx: number, rz: number, height: number, ledge: boolean): THREE.BufferGeometry {
   const points: THREE.Vector3[] = [];
   const root: THREE.Vector3[] = [], shoulder: THREE.Vector3[] = [], ridge: THREE.Vector3[] = [];
-  const cap = new THREE.Vector3(-.18*rx, height, .13*rz);
+  const cap = new THREE.Vector3(-.23*rx, height, .14*rz);
   for (let i = 0; i < sides; ++i) {
     const t = (i + .38*hash2(i,seed,43)) * 2*Math.PI/sides;
     const radius = .76 + .37*hash2(seed,i,75);
     const x = Math.cos(t)*rx*radius, z = Math.sin(t)*rz*radius;
-    const y = height*(.39 + .34*hash2(i,seed,5));
-    root.push(new THREE.Vector3(x*1.12, -.16, z*1.1));
-    shoulder.push(new THREE.Vector3(x, y, z));
+    // Broad weathered shoulders tip towards one end of each slab.
+    // Continue that plane through the bevel at the nearest zoom.
+    const slope = -.115*x/rx + .058*z/rz;
+    const y = height*(.40 + slope + .24*hash2(i,seed,5));
+    root.push(new THREE.Vector3(x*1.31, -.16, z*1.34));
+    shoulder.push(new THREE.Vector3(x*.87, y, z*.87));
     if (ledge) {
-      const inset = .44 + .34*hash2(i,seed,3);
-      ridge.push(new THREE.Vector3(x*inset-.06, height*(.78+.22*hash2(i,seed,55)), z*inset+.024));
+      const inset = .48 + .26*hash2(i,seed,3);
+      ridge.push(new THREE.Vector3(x*inset-.054, height*(.81+slope*.63+.11*hash2(i,seed,55)), z*inset+.024));
     }
   }
   const rings = ledge ? [root, shoulder, ridge] : [root, shoulder];
@@ -224,10 +227,10 @@ function stone(sides: number, seed: number, rx: number, rz: number, height: numb
     const u = !topFace && Math.abs(n.x)>Math.abs(n.z) ? z : x;
     const v = topFace ? z : y;
     uv.setXY(i, u*.35 + v*.13, v*.38 - u*.125);
-    n.lerp(tilt,.53).normalize();
+    n.lerp(tilt,.6).normalize();
     normals.setXYZ(i,n.x,n.y,n.z);
-    const cover = THREE.MathUtils.smoothstep(y, -.09, height*.84);
-    colors.setXYZ(i,.34+.79*cover,.32+.81*cover,.26+.85*cover);
+    const cover = THREE.MathUtils.smoothstep(y, -.04, height*.88);
+    colors.setXYZ(i,.26+.91*cover,.23+.90*cover,.19+.91*cover);
   }
   g.setAttribute("uv",uv);
   g.setAttribute("color",colors);
@@ -236,12 +239,13 @@ function stone(sides: number, seed: number, rx: number, rz: number, height: numb
 
 export function buildRockKit(): FoliageKit {
   const close = merge([
-    stone(8,1,.48,.365,.404,true),
-    stone(4,3,.221,.167,.217,false).translate(.358,0,-.226),
-    stone(4,5,.156,.142,.173,false).translate(-.30,0,.269),
+    stone(7,1,.49,.39,.398,true),
+    stone(4,3,.236,.17,.21,false).rotateY(.46).translate(.392,0,-.214),
+    stone(4,5,.161,.137,.137,false).rotateY(-.32).translate(-.32,0,.293),
   ]);
-  const combat = merge([stone(6,1,.505,.37,.407,false)]);
-  return { close, combat, strategic: combat.clone() };
+  const combat = merge([stone(6,1,.51,.39,.398,false)]);
+  const strategic = merge([stone(5,1,.52,.40,.398,false)]);
+  return { close, combat, strategic };
 }
 
 function crossedPlanes(width: number, height: number, color: number): THREE.BufferGeometry {
@@ -304,6 +308,8 @@ export function createFoliageMaterial(options: {
   // The rock kit is the single opaque, textured scatter batch. Its map
   // also supplies fine veins, rough lichen and the darker damp foot.
   if (options.map && !options.alphaMap && options.wind === 0) {
+    // Open at the buried base. Only the exterior can catch or cast light.
+    material.side = material.shadowSide = THREE.FrontSide;
     material.customProgramCacheKey = () => "hearth-river-stone";
     material.onBeforeCompile = shader => {
       shader.vertexShader = "varying vec3 vRock;\n" +
@@ -315,15 +321,17 @@ export function createFoliageMaterial(options: {
         `);
       shader.fragmentShader = "varying vec3 vRock;\n" +
         environmentFog(shader.fragmentShader).replace("#include <map_fragment>", `
-          vec3 bed = texture2D(map,vMapUv,-.27).rgb;
-          vec3 vein = texture2D(map,mat2(1.82,1.36,-1.36,1.82)*vMapUv,-.29).rgb;
-          float wet = 1.-smoothstep(-.01,.179,vRock.x + vein.g*.24 - .064);
-          float moss = smoothstep(.083,.28, vRock.z*.145 + vein.g*1.29 - bed.g*.78 - vRock.x*.35);
-          vec3 rock = clamp((bed-.272)*1.42 + .235 + .67*(vein-.26),.058,.81);
-          rock *= mix(vec3(1.12,1.06,.95), vec3(.76,.84,.94),vRock.z);
-          rock += vec3(.28,.26,.237)*smoothstep(.303,.419,vein.g)*smoothstep(.17,.81,vRock.y);
-          rock = mix(rock,vec3(.125,.142,.044)*(.55+vein.g*2.),moss*.79);
-          diffuseColor.rgb *= rock * mix(vec3(1.),vec3(.42,.39,.34),wet);
+          vec3 bed = texture2D(map,vMapUv,-.18).rgb;
+          float vein = texture2D(map,mat2(1.57,1.19,-1.19,1.57)*vMapUv,-.24).g;
+          // Darken the foot along a broken waterline. Lichen catches
+          // in the coarse grain but leaves the highest chips exposed.
+          float dry = smoothstep(.002,.19,vRock.x + .47*(vein-.26));
+          float moss = smoothstep(.13,.31, vRock.z*.17 + vein*1.36 - bed.g - vRock.x*.35);
+          vec3 rock = clamp((bed-.266)*1.23 + .21 + .81*(vein-.26),.059,.76);
+          rock *= mix(vec3(1.09,1.02,.94), vec3(.76,.82,.91),vRock.z);
+          rock += vec3(.31,.28,.238)*smoothstep(.307,.427,vein)*smoothstep(.28,.81,vRock.y);
+          rock = mix(rock,vec3(.125,.139,.05)*(.48+vein*1.91),moss*.83);
+          diffuseColor.rgb *= rock * mix(vec3(.35,.33,.32),vec3(1.),dry);
         `);
     };
   }
@@ -398,6 +406,50 @@ export function fillInstances(
   dummy: THREE.Object3D,
 ): void {
   const count = Math.min(items.length, mesh.instanceMatrix.count);
+  // The baked trees and plants rotate towards the camera in the shader.
+  // Their matrices need just a uniform scale and a translation. Every
+  // instance starts at identity and these batches are never reoriented
+  // on the CPU. Tint also comes from the root in the vertex shader.
+  if (!Array.isArray(mesh.material) && mesh.material.userData.rootedCard) {
+    const matrices = mesh.instanceMatrix;
+    const m = matrices.array;
+    const species = mesh.geometry.getAttribute("species");
+    const sphere = mesh.boundingSphere ??= new THREE.Sphere();
+    let left = Infinity, right = -Infinity, near = Infinity, far = -Infinity, tallest = 0;
+    for (let i = 0; i < count; ++i) {
+      const {x, z, scale, kind} = items[i]!;
+      species?.setX(i, kind);
+      const o = i * 16;
+      m[o] = m[o+5] = m[o+10] = scale;
+      m[o+12] = x;
+      m[o+14] = z;
+      left = Math.min(left,x);
+      right = Math.max(right,x);
+      near = Math.min(near,z);
+      far = Math.max(far,z);
+      tallest = Math.max(tallest,scale);
+    }
+    if (count) {
+      // Bound all roots once, then allow for the full card, yaw and gust.
+      // Avoid a second pass transforming a sphere for every single blade.
+      const g = mesh.geometry;
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      const card = g.boundingSphere!;
+      sphere.center.set((left+right)*.5, 0, (near+far)*.5);
+      sphere.radius = .5*Math.hypot(right-left,far-near) + tallest * (card.radius*1.6 + card.center.length());
+      if (species instanceof THREE.InstancedBufferAttribute) {
+        species.clearUpdateRanges();
+        species.addUpdateRange(0, count);
+        species.needsUpdate = true;
+      }
+      matrices.clearUpdateRanges();
+      matrices.addUpdateRange(0, count * 16);
+      matrices.needsUpdate = true;
+    } else sphere.makeEmpty();
+    mesh.count = count;
+    mesh.visible = count > 0;
+    return;
+  }
   const tint = new THREE.Color();
   const stone = mesh.name === "rocks";
   for (let i = 0; i < count; i++) {
@@ -410,7 +462,8 @@ export function fillInstances(
       // Let even adjacent ledges dip at slightly different angles, with
       // shallow slabs breaking the surface between upright outcrops.
       dummy.rotation.set((a-.5)*.18, item.yaw, (b-.5)*.24);
-      dummy.scale.set(1.04 + a*.21, .55 + b*.61, 1.09 - a*.34).multiplyScalar(item.scale);
+      const rise = item.kind === 2 ? .46 + b*.51 : .54 + b*.59;
+      dummy.scale.set(1.04 + a*.21, rise, 1.09 - a*.24).multiplyScalar(item.scale);
     } else dummy.scale.setScalar(item.scale);
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);

@@ -159,7 +159,6 @@ export class Age1PropsLayer {
 
   dispose(): void {
     for (const batch of this.batches) {
-      batch.mesh.geometry.dispose();
       batch.mesh.customDepthMaterial?.dispose();
       batch.material.map?.dispose();
       batch.material.dispose();
@@ -180,13 +179,12 @@ export class Age1PropsLayer {
     if (!batch) { atlas.dispose(); return; }
     const { color, depth } = canopyMaterials(atlas, batch.key, this.quality === "low" ? 0 : .012);
     batch.material.dispose();
-    batch.mesh.geometry.dispose();
     disposePropKit(batch.kit);
     batch.material = color;
     batch.mesh.material = color;
     batch.mesh.customDepthMaterial = depth;
     batch.kit = canopyKit(1.17, .28);
-    batch.mesh.geometry = batch.kit.close.clone();
+    batch.mesh.geometry = batch.kit.close;
     batch.mesh.computeBoundingSphere();
   }
 
@@ -220,7 +218,7 @@ export class Age1PropsLayer {
         };
       }
       const worked = this.craft && ["palisades","logPiles","stonePiles","hideRacks"].includes(key);
-      const mesh = new THREE.InstancedMesh(kit.combat.clone(), worked ? this.craft! : material, MAX_INSTANCES);
+      const mesh = new THREE.InstancedMesh(kit.combat, worked ? this.craft! : material, MAX_INSTANCES);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.count = 0;
       mesh.frustumCulled = true;
@@ -269,10 +267,13 @@ export class Age1PropsLayer {
 
   private applyLod(): void {
     for (const batch of this.batches) {
-      const source = propGeometryForLod(batch.kit, this.currentLod === "strategic" ? "combat" : this.currentLod);
-      if (batch.mesh.geometry.getAttribute("position").count !== source.getAttribute("position").count) {
-        batch.mesh.geometry.dispose();
-        batch.mesh.geometry = source.clone();
+      // The kit owns its immutable buffers. Swap references on zoom rather
+      // than copying each prop and uploading duplicate GPU buffers.
+      const detailed = this.currentLod === "close" && (this.quality !== "low" || batch.key === "berryBushes");
+      const source = propGeometryForLod(batch.kit, detailed ? "close" : "combat");
+      if (batch.mesh.geometry !== source) {
+        batch.mesh.geometry = source;
+        batch.mesh.computeBoundingSphere();
       }
       batch.mesh.castShadow = batch.castShadow && this.currentLod !== "strategic" && this.quality !== "low";
     }

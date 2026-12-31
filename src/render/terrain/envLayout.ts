@@ -28,12 +28,12 @@ export const MAX_STUMPS = 400;
  * settlement margins. Both now respect the same lane/footprint exclusions. */
 export function dressVillage(layout: Pick<Age1EnvironmentLayout, "ferns" | "rocks" | "grassClumps">,
   props: Age1PropLayout, place?: (p: PropInstance) => boolean): void {
-  function scatter(items: readonly PropInstance[], list: ScatterInstance[]) {
-    for (const p of items) if (!place || place(p)) list.push({...p, kind: 0});
+  function scatter(items: readonly PropInstance[], list: ScatterInstance[], kind: number) {
+    for (const p of items) if (!place || place(p)) list.push({...p, kind});
   }
-  scatter(props.ferns, layout.ferns);
-  scatter(props.rocks, layout.rocks);
-  scatter(props.grassTufts, layout.grassClumps);
+  scatter(props.ferns, layout.ferns, 1);
+  scatter(props.rocks, layout.rocks, 0);
+  scatter(props.grassTufts, layout.grassClumps, 2);
 }
 
 function tileAt(map: TerrainMapView, x: number, y: number): number {
@@ -73,6 +73,15 @@ function neighborTerrain(map: TerrainMapView, x: number, y: number, terrain: num
     }
   }
   return false;
+}
+
+/** Long slabs tend to follow the shore. Keep irregular angles at bends
+ * and when the contour cannot be resolved from the neighbouring tiles. */
+function bankAngle(map: TerrainMapView, x: number, y: number, yaw: number): number {
+  const water = TerrainId.Water;
+  const dx = +(tileAt(map,x+1,y) === water) - +(tileAt(map,x-1,y) === water);
+  const dz = +(tileAt(map,x,y+1) === water) - +(tileAt(map,x,y-1) === water);
+  return dx || dz ? Math.atan2(dx,dz) + .21*(yaw-Math.PI) : yaw;
 }
 
 export function stumpAt(x: number, z: number): ScatterInstance {
@@ -142,11 +151,13 @@ export function buildAge1EnvironmentLayout(
           const shelf = valueNoise(px*.32, pz*.31, 624);
           if (h + shelf*.63 > .77) {
             const scale = neighborTerrain(map,x,y,TerrainId.Ford) ? .36+h2*.31 : .50+h2*.48+.54*shelf;
-            scatter(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale, kind: 2 });
-            if (h3 > .34) {
-              const rx = px + Math.cos(yaw)*scale*.51, rz = pz + scale*.56;
+            const angle = bankAngle(map,x,y,yaw);
+            scatter(rocks, MAX_ROCKS, { x: px, z: pz, yaw: angle, scale, kind: 2 });
+            if (h3 > .39) {
+              const reach = scale*(.54+.26*h2);
+              const rx = px + Math.cos(angle)*reach, rz = pz - Math.sin(angle)*reach;
               if (tileAt(map, Math.floor(rx), Math.floor(rz)) === TerrainId.Water) {
-                scatter(rocks, MAX_ROCKS, { x: rx, z: rz, yaw: yaw+1.1, scale: scale*.51, kind: 2 });
+                scatter(rocks, MAX_ROCKS, { x: rx, z: rz, yaw: angle+.89, scale: scale*(.32+.29*h3), kind: 2 });
               }
             }
           }
@@ -166,7 +177,9 @@ export function buildAge1EnvironmentLayout(
       }
       if (terrain === TerrainId.Forest) {
         const pineBias = fbm(x * 0.08, y * 0.08, 4, 3);
-        const scale = .69 + h2 * .425;
+        // Mix saplings and taller stems without shifting a single stump.
+        // The regional term follows the grove, never its mutable neighbours.
+        const scale = Math.max(.58, .61 + .475*h2 + .145*(h3-.5) + .15*(pineBias-.5));
         // Forest regions still have a dominant species, with an occasional
         // evergreen breaking up a long, uniform margin of deciduous crowns.
         if (pineBias > .565 || (pineBias > .23 && hash2(x,y,813) < .27)) {
@@ -174,13 +187,13 @@ export function buildAge1EnvironmentLayout(
         } else {
           leafyTrees.push({ x: px, z: pz, yaw, scale, kind: 0 });
         }
-        if (h3 > 0.5) {
+        if (h3 > .62) {
           scatter(ferns, MAX_FERNS, {
             x: px + (h - 0.5) * 0.4,
             z: pz + (h2 - 0.5) * 0.4,
             yaw: h3 * Math.PI * 2,
-            scale: 0.7 + h * 0.5,
-            kind: 0,
+            scale: .75 + h * .55,
+            kind: 1,
           });
         }
         continue;
@@ -204,18 +217,21 @@ export function buildAge1EnvironmentLayout(
             const rx = px + Math.cos(a)*d, rz = pz + Math.sin(a)*d;
             const shore = tileAt(map, Math.floor(rx), Math.floor(rz));
             if (shore === TerrainId.Riverbank || shore === TerrainId.Grass) {
-              const scale = (.69+h2*.43+damp*.12) * (1-i*.166);
+              const scale = (.62+h2*.41+damp*.32) * (1-i*.185);
               scatter(reeds, MAX_REEDS, { x: rx, z: rz, yaw: a, scale, kind: 0 });
             }
           }
         }
-        if (h3 > .55) {
-          scatter(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: .39 + h*(neighborTerrain(map,x,y,TerrainId.Ford) ? .28 : .79), kind: 0 });
+        // Local outcrops grade into low shingle at a crossing. Bias the
+        // broadest slabs towards the pockets that shelter the tall reeds.
+        if (h3 + .39*(damp-.5) > .55) {
+          const scale = neighborTerrain(map,x,y,TerrainId.Ford) ? .39+h*.28 : .33 + h*.72 + .35*damp;
+          scatter(rocks, MAX_ROCKS, { x: px, z: pz, yaw: bankAngle(map,x,y,yaw), scale, kind: 0 });
         }
         if (h2 > .53) {
-          scatter(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: .72 + h3*.38, kind: 0 });
+          scatter(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: .72 + h3*.38, kind: 1 });
         }
-        if (h3 < .61) scatter(grassClumps, MAX_GRASS, { x: px, z: pz, yaw, scale: .56 + h*.51, kind: 0 });
+        if (h3 < .61) scatter(grassClumps, MAX_GRASS, { x: px, z: pz, yaw, scale: .56 + h*.51, kind: 2 });
         continue;
       }
 
@@ -227,19 +243,19 @@ export function buildAge1EnvironmentLayout(
 
       const edge = neighborTerrain(map, x, y, TerrainId.Forest);
       const pocket = fbm(px*.27, pz*.27, 699, 2);
-      if (h2 + .96*pocket > (edge ? .94 : 1.18)) {
-        const scale = .58 + h*.61;
-        scatter(grassClumps, MAX_GRASS, { x: px, z: pz, yaw, scale, kind: 0 });
+      if (h2 + 1.31*pocket > (edge ? 1.12 : 1.39)) {
+        const scale = .46 + h*.49 + .45*pocket;
+        scatter(grassClumps, MAX_GRASS, { x: px, z: pz, yaw, scale, kind: 2 });
         if (pocket > .48) {
           scatter(grassClumps, MAX_GRASS, {
-            x: px + Math.cos(yaw)*.53, z: pz + Math.sin(yaw)*.53, yaw: yaw + 2.4, scale: scale*.72, kind: 0,
+            x: px + Math.cos(yaw)*.39, z: pz + Math.sin(yaw)*.39, yaw: yaw + 2.4, scale: scale*.68, kind: 2,
           });
         }
       }
-      if (edge && h3 > .23) {
-        scatter(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: .79 + h*.57, kind: 0 });
+      if (edge && h3 + .53*pocket > .50) {
+        scatter(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: .76 + h*.47 + .31*pocket, kind: 1 });
       } else if (h3 + .53*pocket > 1.18) {
-        scatter(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: .68 + h2*.43, kind: 0 });
+        scatter(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: .68 + h2*.43, kind: 1 });
       }
 
     }
@@ -250,7 +266,7 @@ export function buildAge1EnvironmentLayout(
   for (let i = 0; i < leafyTrees.length; i++) {
     const tree = leafyTrees[i];
     if (tree === undefined) continue;
-    if (hash2(Math.floor(tree.x),Math.floor(tree.z),26) < .33) oaks.push({ ...tree, scale: tree.scale * 0.92 });
+    if (hash2(Math.floor(tree.x),Math.floor(tree.z),26) < .33) oaks.push({ ...tree, kind: 2, scale: tree.scale * 0.92 });
     else broadleaf.push(tree);
   }
   return {
