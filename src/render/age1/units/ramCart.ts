@@ -1,3 +1,4 @@
+import { rigCrew } from "./ramCrew";
 import * as THREE from "three";
 import { compileHearth, makeDistanceMeshes } from "./hearth";
 import type { LoadedAge1Kit } from "./gltfKits";
@@ -32,7 +33,9 @@ export function cartAssembly(texture: THREE.Texture) {
   }
   function rod(parent:THREE.Group,p:P,q:P,base:number,end:number,surface:Rect|null=oak,c=0xffefda,sides=6){
     const dir = new THREE.Vector3(q[0]-p[0],q[1]-p[1],q[2]-p[2]);
-    const g = new THREE.CylinderGeometry(end,base,dir.length(),sides);
+    // Buried ends at the braces, axles and bindings need no caps.
+    const buried = surface === lash || (parent === body && base <= .065) || (parent === hood && base < .05);
+    const g = new THREE.CylinderGeometry(end,base,dir.length(),sides,1,buried);
     g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up,dir.normalize()));
     g.translate((p[0]+q[0])/2,(p[1]+q[1])/2,(p[2]+q[2])/2);
     return part(parent,g,surface,c);
@@ -92,17 +95,29 @@ export function cartAssembly(texture: THREE.Texture) {
     const a=PI*i/3;
     rod(ram,[.153*cos(a),.655+.153*sin(a),.923],[.324*cos(a),.655+.324*sin(a),1.236],.057,.001,rock,0xfff9ea,5);
   }
+  const bar = new THREE.Group();
+  body.add(bar);
+  bar.name = "Handle";
+  rod(bar,[-.641,.724,-.968],[.641,.724,-.968],.043,.043,oak,0xa9794e);
   const frames = [0,.25,.5,.75,1];
   function channel(key:string, values:number[]) {return new THREE.NumberKeyframeTrack(key,frames,values);}
   const spin = (wheel: THREE.Group) => {
     const values=Array.from({length:13},(_,i)=>new THREE.Quaternion().setFromAxisAngle(xAxis,2*PI*i/12).toArray());
     return new THREE.QuaternionKeyframeTrack(wheel.name+".quaternion",values.map((_,i)=>i/12),values.flat());
   };
+  const strike = [0,.18,.31,.375,.4375,.5,.5625,.625,.75,.875,1];
+  const drive = [0,-.123,-.295,-.32,-.122,.455,.345,.115,-.015,.029,0];
+  const moving = (name: string, values: number[]) => new THREE.NumberKeyframeTrack(name,strike,values);
   const clips = [
     new THREE.AnimationClip("idle",1,[channel("Piston.position[z]",[0,.01,0,-.01,0])]),
     new THREE.AnimationClip("walk",1,[...wheels.map(spin),channel("Chassis.position[y]",[0,.017,0,.017,0])]),
-    new THREE.AnimationClip("attack",1,[channel("Piston.position[z]",[0,-.23,.38,.07,0]),
-      channel("Chassis.position[z]",[0,0,-.046,.01,0])]),
+    new THREE.AnimationClip("attack",1,[
+      moving("Piston.position[z]",drive),
+      moving("Handle.position[z]",drive.map(value => value*.5)),
+      moving("Chassis.position[z]",[0,.012,.026,.031,.018,-.044,-.109,-.071,.016,-.008,0]),
+      moving("Chassis.position[y]",[0,-.004,-.01,-.012,0,.027,-.019,.012,-.004,.004,0]),
+      moving("Shelter.rotation[x]",[0,.011,.016,.02,.002,-.048,.037,-.019,.008,-.002,0]),
+    ]),
     new THREE.AnimationClip("hit",1,[channel("Chassis.position[z]",[0,-.114,-.065,.019,0])]),
     new THREE.AnimationClip("death",1,[
       channel("Shelter.position[y]",[0,.074,-.162,-.389,-.484]),
@@ -114,6 +129,7 @@ export function cartAssembly(texture: THREE.Texture) {
       ...wheels.map((wheel,i)=>channel(wheel.name+".position[x]",[.563,.588,.68,.77,.84].map(v=>i%2?v:-v))),
     ]),
   ];
+  rigCrew(root, clips);
   return {root,clips};
 }
 

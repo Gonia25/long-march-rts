@@ -18,6 +18,7 @@ interface MotionRange {
 export interface HearthFrames {
   atlas: THREE.CanvasTexture;
   grip?: GripTrack;
+  alternateStrike?: number;
   clips: readonly MotionRange[];
 }
 
@@ -152,13 +153,53 @@ function assemble(parts: Surface[], maps: Map<THREE.Texture, Rect>, white: Rect,
   return { geo, samples, formation };
 }
 
+// A second, oblique strike for each authored combat rig. Turn the ribcage
+// before the weapon, with the head holding the target. The scout's hands
+// stay together on the shaft because the twist is above both arm chains.
+// Rest, contact and the sling release interpolate from unmodified keys.
+export function secondStrike(source: THREE.AnimationClip, role: string): THREE.AnimationClip {
+  const copy = source.clone();
+  const club = role === "clubman", spear = role === "trail_scout", sling = role === "rock_slinger";
+  const contact = sling ? 9 / 16 : .5;
+  const rotation = new THREE.Quaternion(), extra = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  for (const track of copy.tracks) {
+    const bone = track.name.split(".")[0];
+    if (!track.name.endsWith(".quaternion")) continue;
+    for (let i = 0; i < track.times.length; ++i) {
+      const phase = i / (track.times.length - 1);
+      if (!i || i === track.times.length - 1 || Math.abs(phase - contact) < .04) continue;
+      const lift = phase < contact;
+      const u = lift ? phase / contact : (phase - contact) / (1 - contact);
+      const arc = Math.sin(Math.PI * u);
+      const turn = (lift ? -1 : .73) * arc * (spear ? .18 : sling ? .28 : .40);
+      if (bone === "Chest") euler.set((spear ? -.16 : .09) * arc, turn, turn * .49);
+      else if (bone === "Head") euler.set(0, -.74 * turn, -.42 * turn);
+      else if (bone === "UpperArmR" && !spear) euler.set(.12 * arc, turn * .55, (club ? .33 : .18) * arc);
+      else if (bone === "UpperArmL" && !spear) euler.set(-.19 * arc, .085 * arc, -.13 * arc);
+      else continue;
+      rotation.fromArray(track.values, 4 * i).premultiply(extra.setFromEuler(euler)).toArray(track.values, 4 * i);
+    }
+  }
+  return copy;
+}
+
 const half = THREE.DataUtils.toHalfFloat;
 export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationClip[], targetHeight: number, role?: string) {
   if (role) fastenPin(root, role);
   const parts: Surface[] = [];
   root.traverse(obj => { if (obj instanceof THREE.Mesh && obj.visible) parts.push(obj as Surface); });
   if (!parts.length) throw new Error("Empty Hearth character");
-  const { unique, clips, rows } = motionRows(animations);
+  const { unique, clips, rows: baseRows } = motionRows(animations);
+  let rows = baseRows;
+  if (role === "clubman" || role === "hero_a1" || role === "trail_scout" || role === "rock_slinger") {
+    const swing = animations.find(a => a.name === (role === "rock_slinger" ? "throw" : "attack"));
+    if (swing) {
+      const frames = unique.get(swing)!.frames;
+      unique.set(secondStrike(swing, role), { start: rows, frames });
+      rows += frames;
+    }
+  }
   const { atlas, maps, white } = makeAtlas(parts);
   const { geo, samples, formation } = assemble(parts, maps, white, root, role);
   const layers = Math.ceil(samples.length / 4096);
@@ -217,6 +258,7 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
     normalTexture: dataTexture(normals, width, height, THREE.UnsignedByteType),
     width, height, vertexCount: samples.length, hearth: { atlas, clips },
   };
+  if (rows > baseRows) vat.hearth!.alternateStrike = baseRows;
   if (grip) vat.hearth!.grip = grip;
   return { geo, vat, formation };
 }

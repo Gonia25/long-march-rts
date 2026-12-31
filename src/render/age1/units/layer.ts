@@ -3,7 +3,7 @@
  * corpse fade, wildlife, and far-zoom impostors.
  */
 
-import { ClubmanMotion, travelClip, usesStrikeTiming } from "./clubmanMotion";
+import { ClubmanMotion, fallDuration, travelClip, usesStrikeTiming } from "./clubmanMotion";
 import { LOADS, LoadMesh, type Load } from "./loads";
 import { PoseBlend, HearthTriage, WorkSites, isWork, settleWeight, workDirection } from "./poseBlend";
 import { EMBLEM_IDS } from "../emblems";
@@ -23,7 +23,7 @@ import { AGE1_FRAMES_PER_CLIP, Age1Clip, clipInfo, clipRowStart } from "./clips"
 import { createAge1ImpostorMaterial, createAge1VatMaterial } from "./material";
 import { age1GltfVisualIds, loadAge1GltfKit } from "./gltfKits";
 import { buildAge1UnitKit, isAge1RenderedUnit, type Age1MeshKit } from "./meshes";
-import { selectAge1Clip } from "./selectAnim";
+import { ORDER_POPULATE, selectAge1Clip } from "./selectAnim";
 import { ANIM_BIT_HIT, ANIM_BIT_HUNT } from "./animState";
 import { age1IdleSpread, prepareAge1Spread, resetAge1Spread } from "./spread";
 
@@ -371,6 +371,7 @@ export class Age1UnitLayer {
       this.blend.forget(slot);
       this.motion.forget(slot);
       if (snapshot.confirmedDeaths && !snapshot.confirmedDeaths.has(slot)) continue;
+      if (pose.entity.orderType === ORDER_POPULATE) continue;
       const cart = pose.visualId === "spiked_ram_cart";
       const fall = (Math.imul(slot + 1, 0x85ebca6b) >>> 0) / 4294967296;
       this.corpses.push({
@@ -383,7 +384,7 @@ export class Age1UnitLayer {
         age: 0,
         fromRow: lastPose?.row ?? -1,
         turn: cart ? 0 : 1.04 * (fall - .5),
-        duration: cart ? 1.5 : 1.19 + .27 * ((fall * 5) % 1),
+        duration: fallDuration(slot, cart),
       });
     }
     let count = this.drawn.length;
@@ -549,7 +550,7 @@ export class Age1UnitLayer {
   }
 
   private writePose(batch: VatBatch, attr: THREE.InstancedBufferAttribute, index: number,
-    clip: Age1Clip, opacity: number, offset: number, normalized?: number): void {
+    clip: Age1Clip, opacity: number, offset: number, normalized?: number, rowStart?: number): void {
     const range = batch.vat.hearth?.clips[clip];
     if (!range) {
       this.writeAnim(attr, index, clip, opacity, offset);
@@ -557,7 +558,7 @@ export class Age1UnitLayer {
     }
     const info = clipInfo(clip);
     const phase = normalized ?? (info.loop ? ((this.elapsed + offset) / info.durationSec) % 1 : 0);
-    attr.setXYZW(index, range.start, THREE.MathUtils.clamp(phase, 0, 1) * (range.frames - 1), opacity, range.frames - 1);
+    attr.setXYZW(index, rowStart ?? range.start, THREE.MathUtils.clamp(phase, 0, 1) * (range.frames - 1), opacity, range.frames - 1);
   }
 
   private pushEntity(pose: LivePose, catalog: RenderCatalog, snapshot: RenderSnapshot): void {
@@ -588,9 +589,10 @@ export class Age1UnitLayer {
     } else if (batch.vat.hearth) {
       normalized = this.motion.locomotion(entity, this.tickId, this.elapsed, clip, spread, cycleTiles);
     }
+    let rowStart: number | undefined;
     let facing = pose.facing;
     let from = -1, weight = 0;
-    let recoil = 0;
+    let recoil = 0, bank = 0, twist = 0;
     if (batch.vat.hearth) {
       if (clip === Age1Clip.Idle) normalized = undefined;
       const last = this.blend.get(entity.slot);
@@ -606,10 +608,17 @@ export class Age1UnitLayer {
           normalized = undefined;
         }
       }
-      const result = this.blend.sample(entity.slot, this.elapsed, clip, normalized, facing, batch.vat.hearth);
+      if (batch.vat.hearth.alternateStrike !== undefined && normalized !== undefined &&
+          (clip === Age1Clip.AttackMelee || clip === Age1Clip.AttackThrow) &&
+          this.motion.alternateStrike(entity.slot, clip, normalized)) {
+        rowStart = batch.vat.hearth.alternateStrike;
+      }
+      const result = this.blend.sample(entity.slot, this.elapsed, clip, normalized, facing, batch.vat.hearth, rowStart);
       facing = result.facing;
       clip = result.clip;
       normalized = result.phase;
+      // Raw and interpolated frames can share a presentation time.
+      rowStart = result.rowStart;
       from = result.from;
       weight = result.weight;
       const flinch = this.motion.flinch(entity.slot, this.elapsed);
@@ -626,6 +635,33 @@ export class Age1UnitLayer {
           recoil = .071 * flinch * THREE.MathUtils.smoothstep(Math.abs(normalized - contact), 0, .13);
         } else if (clip !== Age1Clip.Idle) recoil = .078 * flinch;
       }
+      if (usesStrikeTiming(unitId) && clip !== Age1Clip.Death) {
+        const cart = unitId === "spiked_ram_cart";
+        // Keep the actual contact pose square to the target. Vary the
+        // shoulder line through anticipation, follow-through and recoil.
+        if (clip === Age1Clip.AttackMelee || clip === Age1Clip.AttackThrow) {
+          const contact = clip === Age1Clip.AttackMelee ? .5 : 9 / 16;
+          const arc = normalized < contact ? normalized / contact : (normalized - contact) / (1 - contact);
+          const turn = Math.sin(arc * Math.PI) * (normalized < contact ? -1 : 1);
+          twist = cart ? 0 : (.08 + .23 * (seed - .5)) * turn;
+          bank = (seed - .5) * .135 * turn;
+        } else if (weight === 0 && !flinch) {
+          // An explicit approach can precede the first timer reset. Carry
+          // the weapon high without dragging the feet out of the gait.
+          const guard = this.motion.readiness(entity.slot) * THREE.MathUtils.smoothstep(this.elapsed - result.start, .115, .25);
+          if (guard > .01) {
+            const stance = unitId === "rock_slinger" ? Age1Clip.AttackThrow : Age1Clip.AttackMelee;
+            const alt = batch.vat.hearth.alternateStrike;
+            const ready = alt !== undefined && this.motion.alternateStrike(entity.slot, stance, 0)
+              ? alt : batch.vat.hearth.clips[stance]!.start;
+            from = ready + (unitId === "rock_slinger" ? 2 : cart ? 6 : 4);
+            weight = -guard * (.85 + .25 * seed);
+          }
+        }
+        const stagger = cart ? 0 : clip === Age1Clip.Idle ? flinch : recoil * 11;
+        bank += (seed < .5 ? 1 : -1) * .105 * stagger;
+        twist += (seed - .5) * .39 * stagger;
+      }
       // Work tools touch on sample 9 of 16. Use the actual baked contact point,
       // including the pail at full reach, not a constant distance ahead.
       if (last && last.clip === clip && isWork(clip) && clip !== Age1Clip.Gather &&
@@ -640,8 +676,9 @@ export class Age1UnitLayer {
     }
     this.dummy.position.set(pose.x, batch.vat.hearth ? .065 : 0, pose.z);
     const impostor = this.impostors(batch);
-    this.dummy.rotation.set(0, batch.vat.hearth ? Math.PI / 2 - facing : impostor ? THREE.MathUtils.degToRad(this.yawDeg) : pose.facing, 0);
+    this.dummy.rotation.set(0, batch.vat.hearth ? Math.PI / 2 - facing + twist : impostor ? THREE.MathUtils.degToRad(this.yawDeg) : pose.facing, 0);
     if (recoil) this.dummy.rotateX(-recoil);
+    if (bank) this.dummy.rotateZ(bank);
     this.dummy.updateMatrix();
     const mesh = impostor ? (stealthed ? batch.impostorStealth : batch.impostorOpaque) : stealthed ? batch.stealth : batch.opaque;
     if (!reserveInstance(mesh)) return;
@@ -655,7 +692,7 @@ export class Age1UnitLayer {
     mesh.setMatrixAt(mesh.count, this.dummy.matrix);
     if (batch.vat.hearth) mesh.geometry.getAttribute("instancePoseMix").setXYZW(mesh.count, from, weight, seed,
       this.costume(entity.owner));
-    this.writePose(batch, anim, mesh.count, clip, 1, entity.slot * 0.17, normalized);
+    this.writePose(batch, anim, mesh.count, clip, 1, entity.slot * 0.17, normalized, rowStart);
     mesh.count += 1;
     (stealthed ? batch.stealthOwners : batch.opaqueOwners).push(entity.owner);
 

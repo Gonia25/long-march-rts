@@ -14,6 +14,7 @@ interface Pose {
   clip: Age1Clip;
   phase: number;
   row: number;
+  rowStart: number;
   from: number;
   weight: number;
 }
@@ -53,7 +54,7 @@ export class PoseBlend {
     this.slots.delete(slot);
   }
 
-  sample(slot: number, now: number, clip: Age1Clip, phase: number | undefined, facing: number, frames: Pick<HearthFrames, "clips">): Pose {
+  sample(slot: number, now: number, clip: Age1Clip, phase: number | undefined, facing: number, frames: Pick<HearthFrames, "clips">, rowStart?: number): Pose {
     const old = this.slots.get(slot);
     if (old && old.at === now) return old;
     const valid = old && old.at < now && now - old.at < .35;
@@ -71,10 +72,11 @@ export class PoseBlend {
       phase = info.loop ? cycle % 1 : Math.min(1, cycle);
     }
     const range = frames.clips[clip]!;
-    const row = range.start + phase * (range.frames - 1);
+    rowStart ??= range.start;
+    const row = rowStart + phase * (range.frames - 1);
     const from = !valid || impact ? -1 : changed ? old.row : old.from;
     const pose: Pose = {
-      at: now, start, clip, phase, row, from,
+      at: now, start, clip, phase, row, rowStart, from,
       facing: !valid || impact ? facing : turnTowards(old.facing, facing, now - old.at),
       weight: from < 0 ? 0 : settleWeight(now - start),
     };
