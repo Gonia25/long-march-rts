@@ -201,7 +201,7 @@ export class IsometricRenderer {
 
     this.opaqueMaterial = createGraphicRimOutlineMaterial();
     this.stealthMaterial = createStealthTranslucentMaterial();
-    this.age1Material = createAge1BuildingMaterial();
+    this.age1Material = createAge1BuildingMaterial(this.quality !== "low");
     const baseUrl = typeof import.meta !== "undefined" && import.meta.env?.BASE_URL ? import.meta.env.BASE_URL : "/";
     loadAge1BuildingAtlas(this.age1Material, baseUrl, (texture) => {
       this.age1Atlas = texture;
@@ -224,7 +224,7 @@ export class IsometricRenderer {
     this.scene.add(this.hearthFire.group);
     this.colorGrade = this.quality === "low" || this.renderer === null ? null : new ColorGrade(this.width, this.height,this.quality==="high"||this.quality==="auto_ipad");
     this.colorGrade?.setSize(this.width,this.height,this.dpr);
-    this.age1Units = new Age1UnitLayer(this.scene, (clip, x, z) => this.vfx.workImpact(clip, x, z), this.quality);
+    this.age1Units = new Age1UnitLayer(this.scene, (clip, x, z) => this.vfx.workImpact(clip, x, z), this.quality, this.hearthFire.radiance);
     this.ensureCatalogBatches(!!options.hearthOnly);
     this.cameraController.jumpToWorld(this.mapWidthTiles * 0.5, this.mapHeightTiles * 0.5);
   }
@@ -356,7 +356,7 @@ export class IsometricRenderer {
     );
     if (this.snapshot !== null) this.age1Units.applySnapshot(this.snapshot, this.catalog);
     const target = this.cameraController.getTarget();
-    this.lighting.follow(target.x, target.z, this.cameraController.getZoomTiles());
+    this.lighting.follow(target.x, target.z, this.cameraController.getZoomTiles(), this.cameraController.groundCorners());
     this.environment.update(
       this.elapsedSec,
       this.cameraController.getZoomTiles(),

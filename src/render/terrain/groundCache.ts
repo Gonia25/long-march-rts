@@ -9,6 +9,24 @@ import { TerrainId, type Age1EnvironmentLayout, type BuildingStamp, type Deplete
 type Grove = Pick<Age1EnvironmentLayout, "leafyTrees" | "oakTrees" | "pineTrees">;
 const noTrees: Grove = { leafyTrees: [], oakTrees: [], pineTrees: [] };
 
+/** Grade the bank and the foot of an outcrop from rock into loose scree.
+ * Only the red channel of the high resolution mask is used. Red in the
+ * lightweight preset is reserved for grass variation and water depth. */
+function scree({width, height, splat1}: SplatMaps, x: number, z: number, radius: number): void {
+  const u = x * SPLAT_SCALE, v = z * SPLAT_SCALE, r = radius * SPLAT_SCALE;
+  const left = Math.max(0, Math.floor(u-r)), right = Math.min(width, Math.ceil(u+r));
+  const top = Math.max(0, Math.floor(v-r)), bottom = Math.min(height, Math.ceil(v+r));
+  for (let j = top; j < bottom; j++) {
+    const y2 = (j+.5-v)**2;
+    for (let i = left; i < right; i++) {
+      const across = i+.5-u + (j+.5-v)*.38;
+      const falloff = 1 - ((i+.5-u)**2*.37 + across**2*.63 + y2*1.37) / (r*r);
+      const k = 4*(j*width+i);
+      if (falloff > 0) splat1[k] = Math.max(splat1[k]!, Math.round(138*falloff*falloff));
+    }
+  }
+}
+
 /**
  * River noise, height, natural scatter and the filtered biome masks only
  * need to be generated once. A new foundation repaints the affected trails
@@ -62,7 +80,7 @@ export class GroundCache {
   private paintGrove(trees: Grove): void {
     bakeGroundContact({width: this.maps.width, height: this.maps.height, splat1: this.woodland}, [], {
       ...trees, stumps: [], rocks: [], ferns: [], grassClumps: [], reeds: [],
-    });
+    }, undefined, [], !this.light);
   }
 
   /** Restore just the ground below the fallen trees. Nearby crowns can overlap. */
@@ -173,7 +191,14 @@ export class GroundCache {
       stumps,
     };
     dressVillage(meadow, props, awayFromLane);
-    bakeGroundContact(this.maps, stamps, {...meadow, ...noTrees}, props, sites);
+    if (!this.light) {
+      for (const p of rocks) scree(this.maps, p.x, p.z, .23 + 1.14*p.scale);
+      for (const p of props.stonePiles) scree(this.maps, p.x, p.z, p.scale*.91);
+      for (const site of sites) if (site.resourceIndex >= 3) {
+        scree(this.maps, site.tileX+.5, site.tileY+.5, 1.62);
+      }
+    }
+    bakeGroundContact(this.maps, stamps, {...meadow, ...noTrees}, props, sites, !this.light);
     return {...meadow, ...this.trees};
   }
 }

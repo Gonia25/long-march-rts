@@ -31,9 +31,10 @@ export class GroundContacts {
           vTeam = instanceTeamColor;
           gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.);
         }`,
-      uniforms:{uShowTeam:{value:1}},
+      uniforms:{uShowTeam:{value:1},uFoot:{value:.036}},
       fragmentShader: `
         uniform float uShowTeam;
+        uniform float uFoot;
         varying vec3 vTeam;
         varying vec4 vPose;
         varying vec2 vPoint;
@@ -47,22 +48,22 @@ export class GroundContacts {
           if(vPose.w< -2.5) {
             vec2 p = vPoint - vec2(.58,-.32);
             float d = capsule(p, -forward, forward, vPose.w < -3.5 ? .42 : .18);
-            gl_FragColor = vec4(vec3(.016,.01,.004), .58 * vPose.z * (1.-smoothstep(-.06,.25,d)));
+            gl_FragColor = vec4(vec3(.005,.004,.003)+uFoot, .58 * vPose.z * (1.-smoothstep(-.06,.25,d)));
             #include <colorspace_fragment>
             return;
           }
           if(vPose.w< -1.5){
             float ground=length(vPoint*vec2(.94,1.1));
             float castDistance=length((vPoint-vec2(.38,-.16))*vec2(.96,1.22));
-            gl_FragColor=vec4(vec3(.016,.01,.004),max(.70*(1.-smoothstep(.38,.93,ground)),.39*(1.-smoothstep(.58,.93,castDistance))));
+            gl_FragColor=vec4(vec3(.005,.004,.003)+uFoot,max(.70*(1.-smoothstep(.38,.93,ground)),.39*(1.-smoothstep(.58,.93,castDistance))));
             #include <colorspace_fragment>
             return;
           }
           if(vPose.w<-.5){
-            float ground=length(vec2(dot(vPoint,forward)*1.06,dot(vPoint,side)*1.92));
+            float ground=length(vec2(dot(vPoint,forward)*1.02,dot(vPoint,side)*1.81));
             vec2 castPoint=vPoint-vec2(.55,-.28)*(1.-.77*vPose.z);
             float projected=length(vec2(dot(castPoint,forward)*1.12,dot(castPoint,side)*1.76));
-            gl_FragColor=vec4(vec3(.018,.012,.007),max(.55*(1.-smoothstep(.03,.85,ground)),.34*(1.-smoothstep(.41,.89,projected))));
+            gl_FragColor=vec4(vec3(.005,.004,.003)+uFoot,max(.71*(1.-smoothstep(.03,.88,ground)),(vPose.w < -.8 ? .43 : 0.)*(1.-smoothstep(.41,.89,projected))));
             #include <colorspace_fragment>
             return;
           }
@@ -72,10 +73,14 @@ export class GroundContacts {
           float ring=1.-smoothstep(.017,.017+aa,abs(r-.416));
           ring*=uShowTeam;
           float d=length((vPoint-vec2(.06,-.017))*vec2(.92,1.14));
-          float shade=.56*(1.-smoothstep(.04,ram?.89:.59,d));
+          float shade=.70*(1.-smoothstep(.03,ram?.94:.56,d));
+          if(ram) {
+            vec2 bed=vec2(dot(vPoint,forward)*.79,dot(vPoint,side)*1.64);
+            shade=max(shade,.68*(1.-smoothstep(.24,.97,length(bed))));
+          }
           // The projected silhouette follows the ground-plane component of the
           // sun. The lower legs respond to the same phase as the walk cycle.
-          vec2 sun=vec2(1.21,-.62);
+          vec2 sun=vec2(1.18,-.606);
           float silhouette;
           if(ram) {
             silhouette=capsule(vPoint,.41*sun-forward*.69,.41*sun+forward*.69,.43);
@@ -87,9 +92,9 @@ export class GroundContacts {
             silhouette=min(silhouette,capsule(vPoint,.79*sun-side*.21,.79*sun+side*.21,.114));
           }
           float softness=.034+.073*min(1.,d)+aa;
-          shade=max(shade,.37*(1.-smoothstep(-softness,softness,silhouette)));
+          if(fract(vPose.w)<.15) shade=max(shade,.48*(1.-smoothstep(-softness,softness,silhouette)));
           vec3 team = pow(vTeam,vec3(2.2))*vec3(.39,.42,.71);
-          gl_FragColor = vec4(mix(vec3(.018,.009,.003), team, ring), max(shade,ring * .94));
+          gl_FragColor = vec4(mix(vec3(.005,.004,.003)+uFoot, team, ring), max(shade,ring * .94));
           #include <colorspace_fragment>
         }`,
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
@@ -108,13 +113,14 @@ export class GroundContacts {
     this.pose = this.mesh.geometry.getAttribute("instanceShadowPose") as THREE.InstancedBufferAttribute;
     return true;
   }
-  add(x: number, z: number, owner: number, facing=0, stride=0, cart=false, animal=false): void {
+  add(x: number, z: number, owner: number, facing=0, stride=0, cart=false, animal=false, projected=false): void {
     const i = this.mesh.count;
     if (!this.reserve()) return;
     this.mesh.setMatrixAt(i, this.matrix.makeTranslation(x, .105, z));
     const { r, g, b } = teamColorRgb(owner);
     this.tint.setXYZ(i, r, g, b);
-    this.pose.setXYZW(i,Math.cos(facing),Math.sin(facing),stride,animal?-1:cart?1:0);
+    // Fractional flag keeps both kinds of shadow in the same batch.
+    this.pose.setXYZW(i,Math.cos(facing),Math.sin(facing),stride,(animal?-1:cart?1:0)+(projected ? .25 : 0));
     this.mesh.count++;
   }
   addFallen(x:number, z:number, facing:number, phase:number, fade:number, cart:boolean):void {

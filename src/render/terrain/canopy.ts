@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { hearthSun } from "../lighting/lightingRig";
 import { environmentFog } from "./environmentFog";
 import type { FoliageKit } from "./foliage";
 
@@ -34,11 +35,20 @@ export function canopyMaterials(atlas: THREE.Texture, kind: string, wind: number
   const depth = new THREE.MeshDepthMaterial({ ...options, depthPacking: THREE.RGBADepthPacking });
   const time = { value: 0 };
   const right = { value: new THREE.Vector3(1, 0, 0) };
+  // Keep the same alpha cut, gust and root in both passes, but face
+  // the depth card toward the light. A camera-facing depth card would
+  // rotate the shadow with the player and disappear edge-on to the sun.
+  const sun = hearthSun();
+  const shadowRight = { value: new THREE.Vector3(sun.z, 0, -sun.x).normalize() };
   color.userData.uTime = time;
   color.userData.right = right;
   // The atlas packs 4 deciduous varieties, then two pines in row-major order.
   const first = kind === "pineTrees" ? 4 : kind === "oakTrees" ? 1 : 0;
   const stride = first === 4 ? 1 : 2;
+  // The different species share an atlas and sunlight. Cooler evergreens
+  // and warmer, drier oak crowns help break up long banks of timber.
+  const tint = kind === "pineTrees" ? "vec3(.63,.83,.94)" :
+    kind === "oakTrees" ? "vec3(1.,.93,.84)" : "vec3(.89,.98,.97)";
   for (const mat of [color, depth]) {
     mat.customProgramCacheKey = () => "hearth-canopy-" + kind + "-" + wind;
     mat.onBeforeCompile = shader => {
@@ -57,13 +67,24 @@ export function canopyMaterials(atlas: THREE.Texture, kind: string, wind: number
         shader.fragmentShader = "varying vec3 vCrownLight;\n" +
           shader.fragmentShader.replace("#include <map_fragment>", `
             diffuseColor *= texture2D(map, vMapUv, -.52);
-            float top = smoothstep(.16,.88, vCrownLight.y + .43*vCrownLight.x);
+            float top = smoothstep(.19,.91, vCrownLight.y + .45*vCrownLight.x);
             float seed = vCrownLight.z;
-            vec3 leaf = diffuseColor.rgb * mix(vec3(.58,.62,.65),vec3(.83,.82,.79),top);
-            leaf *= 1. + (seed - .44) * vec3(.41,.19,-.22);
-            float bark = smoothstep(.008,.04,diffuseColor.r - diffuseColor.g);
+            vec3 source = diffuseColor.rgb;
+            float bark = smoothstep(.005,.047,source.r - source.g);
             ${berries ? "" : "bark *= 1. - smoothstep(.26,.57,vCrownLight.y);"}
-            diffuseColor.rgb = mix(leaf, diffuseColor.rgb * ${berries ? "1.04" : "1.14"}, bark);
+            // The baked shadows live in the leaf luminance. Keep their
+            // shape while drawing the different species into the same light.
+            float luma = dot(source,vec3(.26,.62,.12));
+            float fill = .49 + .21*top + .19*seed;
+            float hue = smoothstep(.59,1.25,source.r / max(.004,source.g) + seed*.31);
+            vec3 leaf = mix(vec3(.63,.91,.43),vec3(1.11,.88,.33),hue) * luma;
+            leaf = mix(leaf,source,.24) * fill;
+            // Pale blades along the sunward rim and cool light in the crown.
+            leaf *= mix(vec3(.72,.79,.95), vec3(1.14,1.02,.82),top);
+            float edge = smoothstep(.56,.98, vCrownLight.y + .54*vCrownLight.x);
+            leaf += vec3(.24,.17,.075) * edge * smoothstep(.25,.77,luma);
+            leaf *= ${tint};
+            diffuseColor.rgb = mix(leaf, source * ${berries ? ".87" : "1.07"}, bark);
           `);
       }
       if (mat === color && !berries) {
@@ -74,7 +95,7 @@ export function canopyMaterials(atlas: THREE.Texture, kind: string, wind: number
             "#include <opaque_fragment>\n gl_FragColor.a *= mix(1.,.12,vCover);");
       }
       shader.uniforms.uTime = time;
-      shader.uniforms.uRight = right;
+      shader.uniforms.uRight = mat === depth ? shadowRight : right;
       shader.vertexShader = `
         uniform float uTime;
         uniform vec3 uRight;
@@ -95,7 +116,8 @@ export function canopyMaterials(atlas: THREE.Texture, kind: string, wind: number
         axis = normalize(vec3(axis.x, 0., axis.z));
         float height = ${berries ? "position.y * .78 + .17" : "position.y"};
         float breadth = ${berries ? ".88 + .21" : ".84 + .31"} * fract(variant * 4.81);
-        transformed = vec3(0., height, 0.) + axis * (position.x * breadth + crown*sway);
+        float lean = ${berries ? "0." : "(fract(variant*7.94)-.5)*.29"};
+        transformed = vec3(0., height, 0.) + axis * (position.x * breadth + crown*(sway+lean));
       `);
     };
   }

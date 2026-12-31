@@ -17,7 +17,9 @@ function firePitGeometry(): THREE.BufferGeometry {
   for (let i=0;i<13;i++) {
     const a=i/13*Math.PI*2;
     const g=new THREE.IcosahedronGeometry(.119,0);
-    g.scale(1.11,.75,.98).rotateY(a).translate(Math.cos(a)*.368,.095,Math.sin(a)*.368);
+    const r=.371+.022*Math.sin(i*2.78);
+    g.scale(1.04+.15*Math.sin(i),.78+.17*Math.cos(i*4.4),1)
+      .rotateX(.45*i).rotateY(a).translate(Math.cos(a)*r,.089,Math.sin(a)*r);
     stones.push(paint(g,[0x53463c,0x775743,0x60534b,0x9c7951][i%4]!));
   }
   for(let i=0;i<6;i++) {
@@ -34,12 +36,32 @@ export class HearthFireLayer {
   private readonly flame = hearthEffect(false,MAX_FLAMES);
   private readonly smoke = hearthEffect(true,MAX_FLAMES);
   private readonly matrix = new THREE.Matrix4();
+  // Share one small list of visible pits across the animated materials.
+  // No shadow-casting point lights or unfiltered map data.
+  readonly radiance = {
+    uPits: {value: Array.from({length:MAX_HEARTHS}, () => new THREE.Vector3())},
+    uLitPits: {value:0},
+    uPulse: {value:1},
+  };
   private elapsed = 0;
   private readonly low:boolean;
 
   constructor(quality: GraphicsQualityPreset) {
     this.low=quality==="low";
     const pitMat = new THREE.MeshLambertMaterial({vertexColors:true,emissive:0x260d00,emissiveIntensity:.75});
+    // Let the hot side of the ring catch the flame. The stones are
+    // modelled in pit space, so this also works on the ungraded preset.
+    pitMat.onBeforeCompile = shader => {
+      shader.uniforms.uPulse=this.radiance.uPulse;
+      shader.vertexShader="varying float vHeat;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
+        #include <begin_vertex>
+        vec3 lamp=vec3(0.,.30,0.)-position;
+        vHeat=max(0.,dot(normal,normalize(lamp)))/(1.+12.*dot(lamp,lamp));`);
+      shader.fragmentShader="varying float vHeat; uniform float uPulse;\n"+shader.fragmentShader
+        .replace("#include <opaque_fragment>",`
+          outgoingLight+=vec3(.94,.34,.043)*vHeat*uPulse;
+          #include <opaque_fragment>`);
+    };
     this.pits = new THREE.InstancedMesh(firePitGeometry(), pitMat, MAX_HEARTHS);
     this.pits.receiveShadow=quality!=="low";
     this.pits.frustumCulled=false;
@@ -61,6 +83,7 @@ export class HearthFireLayer {
       const hall=id==="home_base";
       const region=HOMELAND[regions[building.owner]??"Hearth-Timber"];
       if(hall && pits<MAX_HEARTHS) {
+        this.radiance.uPits.value[pits]!.set(x+PIT_OFFSET,.57,z+PIT_OFFSET);
         this.pits.setMatrixAt(pits++,this.matrix.makeTranslation(x+PIT_OFFSET,.16,z+PIT_OFFSET));
         this.flame.setMatrixAt(flames++,this.matrix.makeTranslation(x+PIT_OFFSET+.053,.454,z+PIT_OFFSET+.053));
         const vent=region.vent-.02;
@@ -91,6 +114,9 @@ export class HearthFireLayer {
         }
       }
     }
+    // Clear prior locations immediately on a fog or ownership change.
+    for(let i=pits;i<this.radiance.uLitPits.value;i++) this.radiance.uPits.value[i]!.set(0,0,0);
+    this.radiance.uLitPits.value=pits;
     this.pits.count=pits;
     this.flame.count=flames;
     this.smoke.count=smoke;
@@ -107,7 +133,8 @@ export class HearthFireLayer {
     this.elapsed+=Math.max(0,dtSec);
     this.smoke.material.uniforms.uTime!.value=this.elapsed;
     this.flame.material.uniforms.uTime!.value=this.elapsed;
-    this.pits.material.emissiveIntensity=1.1+.26*Math.sin(this.elapsed*11);
+    this.radiance.uPulse.value=1+.11*Math.sin(this.elapsed*9.3)+.066*Math.sin(this.elapsed*16.1);
+    this.pits.material.emissiveIntensity=this.radiance.uPulse.value;
   }
   drawCalls():number {return +!!this.pits.count + +!!this.flame.count + +!!this.smoke.count;}
   dispose():void{

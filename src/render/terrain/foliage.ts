@@ -4,6 +4,7 @@
  */
 
 import * as THREE from "three";
+import { hash2 } from "./noise";
 import { environmentFog } from "./environmentFog";
 import type { ScatterInstance } from "./types";
 
@@ -176,38 +177,70 @@ export function buildStumpKit(): FoliageKit {
   return {close:stump(10,true,false), combat:stump(7,false,false), strategic:stump(5,false,true)};
 }
 
-export function buildRockKit(): FoliageKit {
-  // Split and flatten river stones. Deform by position so co-located
-  // vertices agree even across UV seams. A pale rim catches the low sun.
-  const shape = (g: THREE.BufferGeometry) => {
-    const p = g.getAttribute("position");
-    const c = g.getAttribute("color");
-    for (let i=0; i<p.count; i++) {
-      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-      const shift = Math.sin(15*x + 19*z - 8*y);
-      const height = Math.min(.38, y * .86 + .036*shift + .09*x);
-      p.setXYZ(i, x * (1.1 + .13 * shift) + .13 * y, height, z * (.9 - shift * .14));
-      const light = THREE.MathUtils.smoothstep(height, .03, .41);
-      c.setXYZ(i, .34 + light*.94, .36 + light*.91, .27 + light*1.03);
+/** Weathered outcrops cut into asymmetrical rings. Each ring shares one
+ * silhouette across its faces, even where the stone splits into a ledge.
+ * The open base is buried. The ridge and two smaller stones together stay
+ * within the original 64 triangle budget for a close placement. */
+function stone(sides: number, seed: number, rx: number, rz: number, height: number, ledge: boolean): THREE.BufferGeometry {
+  const points: THREE.Vector3[] = [];
+  const root: THREE.Vector3[] = [], shoulder: THREE.Vector3[] = [], ridge: THREE.Vector3[] = [];
+  const cap = new THREE.Vector3(-.18*rx, height, .13*rz);
+  for (let i = 0; i < sides; ++i) {
+    const t = (i + .38*hash2(i,seed,43)) * 2*Math.PI/sides;
+    const radius = .76 + .37*hash2(seed,i,75);
+    const x = Math.cos(t)*rx*radius, z = Math.sin(t)*rz*radius;
+    const y = height*(.39 + .34*hash2(i,seed,5));
+    root.push(new THREE.Vector3(x*1.12, -.16, z*1.1));
+    shoulder.push(new THREE.Vector3(x, y, z));
+    if (ledge) {
+      const inset = .44 + .34*hash2(i,seed,3);
+      ridge.push(new THREE.Vector3(x*inset-.06, height*(.78+.22*hash2(i,seed,55)), z*inset+.024));
     }
-    g.computeVertexNormals();
-    return g;
-  };
-  const closeGeo = new THREE.DodecahedronGeometry(0.38, 0);
-  closeGeo.scale(1.15, 0.72, 0.95);
-  closeGeo.translate(0, 0.22, 0);
-  const combatGeo = new THREE.IcosahedronGeometry(0.36, 0);
-  combatGeo.scale(1.1, 0.7, 0.95);
-  combatGeo.translate(0, 0.2, 0);
-  // Three stones share one placement and use 64 triangles together.
-  const chip = shape(paint(new THREE.IcosahedronGeometry(.15).translate(0, .084, 0), 0x968a7e));
-  const flake = shape(paint(new THREE.OctahedronGeometry(.105).translate(0, .07, 0), 0xa39d91));
+  }
+  const rings = ledge ? [root, shoulder, ridge] : [root, shoulder];
+  const top = rings[rings.length - 1]!;
+  for (let i = 0; i < sides; ++i) {
+    const j = (i+1)%sides;
+    for (let r = 1; r < rings.length; ++r) {
+      const lower = rings[r-1]!, upper = rings[r]!;
+      points.push(lower[i]!,upper[i]!,lower[j]!, upper[i]!,upper[j]!,lower[j]!);
+    }
+    points.push(top[i]!, cap, top[j]!);
+  }
+  const g = new THREE.BufferGeometry().setFromPoints(points);
+  g.computeVertexNormals();
+  const normals = g.getAttribute("normal");
+  const tilt = new THREE.Vector3(), n = new THREE.Vector3();
+  const colors = new THREE.BufferAttribute(new Float32Array(points.length*3),3);
+  const uv = new THREE.BufferAttribute(new Float32Array(points.length*2),2);
+  for (let i = 0; i < points.length; ++i) {
+    const {x,y,z} = points[i]!;
+    // Soften the weather side but retain sharp cleavage across the rim.
+    tilt.set(x/rx, Math.max(.025,y/height-.19), z/rz).normalize();
+    n.fromBufferAttribute(normals,i);
+    // Project each face on its dominant plane before blending the normals.
+    // A single inclined projection stretched side grain into long stripes.
+    const topFace = Math.abs(n.y) > Math.max(Math.abs(n.x),Math.abs(n.z));
+    const u = !topFace && Math.abs(n.x)>Math.abs(n.z) ? z : x;
+    const v = topFace ? z : y;
+    uv.setXY(i, u*.35 + v*.13, v*.38 - u*.125);
+    n.lerp(tilt,.53).normalize();
+    normals.setXYZ(i,n.x,n.y,n.z);
+    const cover = THREE.MathUtils.smoothstep(y, -.09, height*.84);
+    colors.setXYZ(i,.34+.79*cover,.32+.81*cover,.26+.85*cover);
+  }
+  g.setAttribute("uv",uv);
+  g.setAttribute("color",colors);
+  return g;
+}
+
+export function buildRockKit(): FoliageKit {
   const close = merge([
-    shape(paint(closeGeo, 0x8a8680)),
-    chip.scale(1.43, 1, .95).translate(.38, 0, -.16),
-    flake.scale(1, .79, 1.29).translate(-.28, 0, .32),
+    stone(8,1,.48,.365,.404,true),
+    stone(4,3,.221,.167,.217,false).translate(.358,0,-.226),
+    stone(4,5,.156,.142,.173,false).translate(-.30,0,.269),
   ]);
-  const combat = shape(paint(combatGeo, 0x8a8680));
+  const combat = merge([stone(6,1,.505,.37,.407,false)]);
   return { close, combat, strategic: combat.clone() };
 }
 
@@ -268,6 +301,32 @@ export function createFoliageMaterial(options: {
   material.onBeforeCompile = shader => {
     shader.fragmentShader = environmentFog(shader.fragmentShader);
   };
+  // The rock kit is the single opaque, textured scatter batch. Its map
+  // also supplies fine veins, rough lichen and the darker damp foot.
+  if (options.map && !options.alphaMap && options.wind === 0) {
+    material.customProgramCacheKey = () => "hearth-river-stone";
+    material.onBeforeCompile = shader => {
+      shader.vertexShader = "varying vec3 vRock;\n" +
+        shader.vertexShader.replace("#include <uv_vertex>", `
+          #include <uv_vertex>
+          float seed = fract(dot(instanceMatrix[3].xz, vec2(.39,.731)));
+          vMapUv += vec2(seed,fract(seed*7.81));
+          vRock = vec3(position.y,normal.y,seed);
+        `);
+      shader.fragmentShader = "varying vec3 vRock;\n" +
+        environmentFog(shader.fragmentShader).replace("#include <map_fragment>", `
+          vec3 bed = texture2D(map,vMapUv,-.27).rgb;
+          vec3 vein = texture2D(map,mat2(1.82,1.36,-1.36,1.82)*vMapUv,-.29).rgb;
+          float wet = 1.-smoothstep(-.01,.179,vRock.x + vein.g*.24 - .064);
+          float moss = smoothstep(.083,.28, vRock.z*.145 + vein.g*1.29 - bed.g*.78 - vRock.x*.35);
+          vec3 rock = clamp((bed-.272)*1.42 + .235 + .67*(vein-.26),.058,.81);
+          rock *= mix(vec3(1.12,1.06,.95), vec3(.76,.84,.94),vRock.z);
+          rock += vec3(.28,.26,.237)*smoothstep(.303,.419,vein.g)*smoothstep(.17,.81,vRock.y);
+          rock = mix(rock,vec3(.125,.142,.044)*(.55+vein.g*2.),moss*.79);
+          diffuseColor.rgb *= rock * mix(vec3(1.),vec3(.42,.39,.34),wet);
+        `);
+    };
+  }
   if (options.wind > 0) {
     material.customProgramCacheKey = () => `age1-foliage-wind-${options.wind}`;
     material.onBeforeCompile = (shader) => {
@@ -340,17 +399,25 @@ export function fillInstances(
 ): void {
   const count = Math.min(items.length, mesh.instanceMatrix.count);
   const tint = new THREE.Color();
+  const stone = mesh.name === "rocks";
   for (let i = 0; i < count; i++) {
     const item = items[i];
     if (item === undefined) continue;
     dummy.position.set(item.x, 0, item.z);
     dummy.rotation.set(0, item.yaw, 0);
-    dummy.scale.setScalar(item.scale);
+    if (stone) {
+      const a = hash2(item.x*91,item.z*91,12), b = hash2(item.x*39,item.z*39,14);
+      // Let even adjacent ledges dip at slightly different angles, with
+      // shallow slabs breaking the surface between upright outcrops.
+      dummy.rotation.set((a-.5)*.18, item.yaw, (b-.5)*.24);
+      dummy.scale.set(1.04 + a*.21, .55 + b*.61, 1.09 - a*.34).multiplyScalar(item.scale);
+    } else dummy.scale.setScalar(item.scale);
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);
     const hue = 0.27 + ((item.kind * 0.013 + item.yaw * 0.02) % 0.05);
     const light = 0.78 + ((item.scale * 0.11 + item.x * 0.01) % 0.16);
-    tint.setHSL(hue, 0.22, light);
+    if (stone) tint.setRGB(light*.98,light,light*1.035);
+    else tint.setHSL(hue, 0.22, light);
     mesh.setColorAt(i, tint);
   }
   mesh.count = count;

@@ -36,22 +36,23 @@ uniform float uSky;
 uniform float uLens;
 float lightness(vec3 rgb){return dot(rgb,vec3(.24,.62,.14));}
 vec3 antialias(vec3 v){
-  // Read two bilinear diagonal pairs. Confine smoothing to the sharpest
-  // silhouettes. Nearby rope, tool marks and straw retain local contrast.
-  vec2 d=.63*uTexel;
+  // Four diagonal samples. Bias the filter along the edge, grading
+  // dark steps by relative contrast so thin shafts survive in shade.
+  vec2 d=.667*uTexel;
   vec3 a=texture2D(tDiffuse,vUv-d).rgb;
   vec3 b=texture2D(tDiffuse,vUv+d).rgb;
   vec3 c=texture2D(tDiffuse,vUv+vec2(-d.x,d.y)).rgb;
   vec3 e=texture2D(tDiffuse,vUv+vec2(d.x,-d.y)).rgb;
-  vec3 mean=(a+b+c+e)*.25;
+
   float l=lightness(v), l1=lightness(a),l2=lightness(b),l3=lightness(c),l4=lightness(e);
   float nearL=min(min(l1,l2),min(l3,l4)),farL=max(max(l1,l2),max(l3,l4));
   float contrast=max(farL,l)-min(nearL,l);
-  float edge=smoothstep(.04,.26,contrast);
-  float energy=max(.05,l+lightness(mean));
-  float line=smoothstep(.10,.31,abs(l-lightness(mean))/energy);
-  float corner=abs((l1+l2)-(l3+l4))/max(.05,contrast);
-  float weight=.12*edge+.32*line*edge+.068*smoothstep(.48,1.,corner)*edge;
+  float slopeA=abs(l1-l2),slopeB=abs(l3-l4);
+  float along=.5+.38*(slopeB-slopeA)/(.02+max(slopeA,slopeB));
+  vec3 mean=.5*mix(c+e,a+b,along);
+  float edge=smoothstep(.057,.32,contrast/(.20+farL));
+  float line=smoothstep(.056,.31,abs(l-lightness(mean))/(.067+l+lightness(mean)));
+  float weight=(.161+.364*line)*edge;
   return max(v+(mean-v)*weight,vec3(0.));
 }
 vec3 cloudLight(vec3 rgb){
@@ -62,14 +63,17 @@ vec3 cloudLight(vec3 rgb){
   vec2 field=(plane-wind)/82.;
   float cloud=texture2D(uClouds,field).r;
   cloud+=.24*(texture2D(uClouds,field.yx*2.7+.3).r-.5);
-  float veil=smoothstep(.49,.81,cloud);
+  float veil=smoothstep(.398,.793,cloud);
   float light=lightness(rgb);
   float warmth=clamp(smoothstep(.018,.26,light),0.,1.);
   // Keep the fire and golden highlights luminous even in passing shade.
   float flame=smoothstep(.35,.76,rgb.r-rgb.b)*smoothstep(.41,.84,rgb.r);
-  vec3 sky=mix(vec3(1.055,1.023,.986),vec3(.765,.807,.918),veil);
+  vec3 sky=mix(vec3(1.114,1.058,.976),vec3(.665,.735,.823),veil);
   vec3 color=rgb*mix(vec3(1.),sky,1.-flame);
-  color+=vec3(.006,.009,.014)*(1.-warmth)*.29;
+  // Atmospheric depth depends on visible ground span. Keep it subtle
+  // when the view is tight and keep hidden terrain fully occluded.
+  float air=smoothstep(.28,1.06,vUv.y)*mix(.25,1.,smoothstep(14.,65.,length(uAcross)));
+  color=mix(color,vec3(.234,.26,.293),air*.108*smoothstep(.004,.045,light));
   // These two moods are only used by the player's still camera.
   vec3 amber=color*mix(vec3(.86,.74,.77),vec3(1.18,.92,.72),warmth);
   vec3 dusk=rgb*mix(vec3(.27,.40,.65),vec3(.45,.63,.94),warmth)+vec3(.002,.003,.009);

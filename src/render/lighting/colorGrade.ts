@@ -1,7 +1,7 @@
 import { skyFragment,skyTile,type LightPreset } from "./skylight";
 /**
- * Cheap fullscreen warm grade for Age 1: late-afternoon tint, mild contrast,
- * and a soft vignette. One extra pass; skipped on low quality.
+ * Shape the linear scene before display conversion. The same fullscreen
+ * pass handles edge filtering, clouds, aerial perspective and colour.
  */
 
 import * as THREE from "three";
@@ -16,8 +16,6 @@ void main() {
 
 const FRAG = /* glsl */ `
 uniform sampler2D tDiffuse;
-uniform float uWarm;
-uniform float uContrast;
 uniform float uVignette;
 varying vec2 vUv;
 ${skyFragment}
@@ -27,13 +25,28 @@ void main() {
   #if !defined(PLAIN) && defined(FILTER_EDGES)
     c=antialias(c);
   #endif
-  c = (c - 0.5) * uContrast + 0.5;
-  c.r *= 1.0 + uWarm * 0.06;
-  c.g *= 1.0 + uWarm * 0.02;
-  c.b *= 1.0 - uWarm * 0.04;
+  // Preserve dark fibres and weapon silhouettes through the cloud pass.
+  // The original grade cut off every channel below a fixed black level.
+  vec3 linear = max(vec3(0.),c-.036);
+  float lum = lightness(linear);
+  float green = smoothstep(.007,.086,linear.g-max(linear.r*.91,linear.b));
+  float sun = smoothstep(.038,.39,lum);
+  float shade = 1.-smoothstep(.006,.082,lum);
+  float strength = .883 - .097*green;
+  c = mix(vec3(lum),linear,strength);
+  // A cool reflected sky in open shade, straw and clay in direct light.
+  // Keep the reference point achromatic for the player's team colours.
+  c *= mix(vec3(.949,.981,1.048),vec3(1.094,1.003,.905),sun);
+  c *= mix(.897,1.154,smoothstep(.006,.175,lum));
+  c += vec3(.0028,.0031,.0038)*shade;
+  c += green * vec3(.022,-.005,.001);
   #ifndef PLAIN
     c=cloudLight(max(c,vec3(0.)));
   #endif
+  // Ease bright metal, pale hides and sunlit reeds into the display
+  // range. The existing fire can still reach full luminance.
+  vec3 hot = max(vec3(0.), c-.46);
+  c -= hot*hot/(hot+.88);
   float vig = 1.0 - smoothstep(0.37, 0.77, length(vUv - 0.5));
   c *= mix(1.0, vig, uVignette+uLens*.19);
   gl_FragColor = vec4(c, src.a);
@@ -72,9 +85,7 @@ export class ColorGrade {
         uTexel:{value:this.texel},
         uOrigin:{value:this.origin},uAcross:{value:this.across},uDown:{value:this.down},
         tDiffuse: { value: this.target.texture },
-        uWarm: { value: 0.1 },
-        uContrast: { value: 1.08 },
-        uVignette: { value: 0.105 },
+        uVignette: { value: 0.149 },
       },
       vertexShader: VERT,
       fragmentShader: FRAG,

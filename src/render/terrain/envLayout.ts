@@ -5,7 +5,7 @@
 
 import type { Age1PropLayout, PropInstance } from "../age1/props/layout";
 import { sampleSplatChannel } from "./splatMap";
-import { fbm, hash2 } from "./noise";
+import { fbm, hash2, valueNoise } from "./noise";
 import {
   TerrainId,
   type Age1EnvironmentLayout,
@@ -37,8 +37,9 @@ export function dressVillage(layout: Pick<Age1EnvironmentLayout, "ferns" | "rock
 }
 
 function tileAt(map: TerrainMapView, x: number, y: number): number {
-  if (x < 0 || y < 0 || x >= map.width || y >= map.height) return TerrainId.Water;
-  return map.tiles[y * map.width + x] ?? TerrainId.Water;
+  // Treat the map edge as empty space, not an extra riverbank.
+  if (x < 0 || y < 0 || x >= map.width || y >= map.height) return -1;
+  return map.tiles[y * map.width + x] ?? -1;
 }
 
 function elevAt(map: TerrainMapView, x: number, y: number): number {
@@ -104,6 +105,13 @@ export function buildAge1EnvironmentLayout(
   const seen = new Map<ScatterInstance[], number>();
   const scatter = (list: ScatterInstance[], cap: number, item: ScatterInstance) => {
     if (item.x < 0 || item.z < 0 || item.x >= map.width || item.z >= map.height) return;
+    const x = Math.floor(item.x), y = Math.floor(item.z);
+    const t = tileAt(map, x, y);
+    // Check the displaced root, including secondary stones and grass at
+    // the edge of a patch. Terrain never gains a new obstacle.
+    if (occupiedAt(map, x, y) && t !== TerrainId.Forest) return;
+    if (buildings.length && nearBuilding(buildings, x, y, 0)) return;
+    if (list !== rocks && (t === TerrainId.Water || t === TerrainId.Ford)) return;
     if (list !== rocks && masks && sampleSplatChannel(masks, item.x, item.z, 3, 0) > .12) return;
     const count = (seen.get(list) ?? 0) + 1;
     seen.set(list, count);
@@ -128,8 +136,22 @@ export function buildAge1EnvironmentLayout(
       const elev = elevAt(map, x, y);
 
       if (terrain === TerrainId.Water) {
-        if (h > .65 && neighborTerrain(map, x, y, TerrainId.Riverbank)) {
-          scatter(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.28 + h2 * 0.38, kind: 1 });
+        if (neighborTerrain(map, x, y, TerrainId.Riverbank)) {
+          // An exposed slab in the shallows with smaller stones just
+          // downstream. Leave long open stretches between outcrops.
+          const shelf = valueNoise(px*.32, pz*.31, 624);
+          if (h + shelf*.63 > .77) {
+            const scale = neighborTerrain(map,x,y,TerrainId.Ford) ? .36+h2*.31 : .50+h2*.48+.54*shelf;
+            scatter(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale, kind: 2 });
+            if (h3 > .34) {
+              const rx = px + Math.cos(yaw)*scale*.51, rz = pz + scale*.56;
+              if (tileAt(map, Math.floor(rx), Math.floor(rz)) === TerrainId.Water) {
+                scatter(rocks, MAX_ROCKS, { x: rx, z: rz, yaw: yaw+1.1, scale: scale*.51, kind: 2 });
+              }
+            }
+          }
+        } else if (h3 > .84 && neighborTerrain(map,x,y,TerrainId.Ford)) {
+          scatter(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: .43 + h2*.41, kind: 2 });
         }
         continue;
       }
@@ -164,7 +186,7 @@ export function buildAge1EnvironmentLayout(
         continue;
       }
 
-      if (occupiedAt(map,x,y) || nearBuilding(buildings,x,y,0)) continue;
+      if (occupiedAt(map,x,y) || (buildings.length && nearBuilding(buildings,x,y,0))) continue;
       if (terrain === TerrainId.Ford) {
         // A broken shoal of pale stones indicates where units can wade.
         if (h > .32) scatter(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: .25 + h2 * .36, kind: 1 });
@@ -172,24 +194,30 @@ export function buildAge1EnvironmentLayout(
       }
 
       if (terrain === TerrainId.Riverbank || neighborTerrain(map, x, y, TerrainId.Water)) {
-        if (h > .54 || (h > .22 && h3 < .31)) {
-          // Give each stone and reed clump a separate rooting position.
-          const clear = h3 > .48 ? .48 + h * .38 : 0;
-          const rx = px + Math.cos(yaw) * clear, rz = pz + Math.sin(yaw) * clear;
-          const shore = tileAt(map, Math.floor(rx), Math.floor(rz));
-          if (shore === TerrainId.Riverbank || shore === TerrainId.Grass) {
-            scatter(reeds, MAX_REEDS, { x: rx, z: rz, yaw, scale: .58 + h2 * .67, kind: 0 });
+        const damp = valueNoise(px*.36,pz*.37,196);
+        // Dense, low tussocks occur together in a sheltered pocket. The
+        // ground cache clears rock bases, ford approaches and work sites.
+        if (h + damp*.88 > .81) {
+          const count = damp > .61 ? 4 : 2;
+          for (let i=0; i<count; ++i) {
+            const a = yaw + i*2.4, d = .26 + .19*i;
+            const rx = px + Math.cos(a)*d, rz = pz + Math.sin(a)*d;
+            const shore = tileAt(map, Math.floor(rx), Math.floor(rz));
+            if (shore === TerrainId.Riverbank || shore === TerrainId.Grass) {
+              const scale = (.69+h2*.43+damp*.12) * (1-i*.166);
+              scatter(reeds, MAX_REEDS, { x: rx, z: rz, yaw: a, scale, kind: 0 });
+            }
           }
         }
-        if (h3 > .48) {
-          scatter(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: .34 + h * .81, kind: 0 });
+        if (h3 > .55) {
+          scatter(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: .39 + h*(neighborTerrain(map,x,y,TerrainId.Ford) ? .28 : .79), kind: 0 });
         }
-        if (h2 > 0.62) {
-          scatter(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.65 + h3 * 0.4, kind: 0 });
+        if (h2 > .53) {
+          scatter(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: .72 + h3*.38, kind: 0 });
         }
+        if (h3 < .61) scatter(grassClumps, MAX_GRASS, { x: px, z: pz, yaw, scale: .56 + h*.51, kind: 0 });
         continue;
       }
-
 
       if (elev >= 3 && h > 0.42) {
         scatter(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.7 + h2 * 0.8, kind: 0 });
@@ -197,19 +225,21 @@ export function buildAge1EnvironmentLayout(
         scatter(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.4 + h2 * 0.45, kind: 1 });
       }
 
-      if (h2 + .47 * fbm(px * .27, pz * .27, 699, 2) > .91) {
-        const scale = .42 + h * .63;
+      const edge = neighborTerrain(map, x, y, TerrainId.Forest);
+      const pocket = fbm(px*.27, pz*.27, 699, 2);
+      if (h2 + .96*pocket > (edge ? .94 : 1.18)) {
+        const scale = .58 + h*.61;
         scatter(grassClumps, MAX_GRASS, { x: px, z: pz, yaw, scale, kind: 0 });
-        if (h > .57) {
+        if (pocket > .48) {
           scatter(grassClumps, MAX_GRASS, {
-            x: px + Math.cos(yaw) * .41, z: pz + Math.sin(yaw) * .41, yaw: yaw + 2.4, scale: scale * .73, kind: 0,
+            x: px + Math.cos(yaw)*.53, z: pz + Math.sin(yaw)*.53, yaw: yaw + 2.4, scale: scale*.72, kind: 0,
           });
         }
       }
-      if (neighborTerrain(map, x, y, TerrainId.Forest) && h3 > 0.32) {
-        scatter(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.7 + h * 0.45, kind: 0 });
-      } else if (h3 > 0.9) {
-        scatter(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.6 + h2 * 0.4, kind: 0 });
+      if (edge && h3 > .23) {
+        scatter(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: .79 + h*.57, kind: 0 });
+      } else if (h3 + .53*pocket > 1.18) {
+        scatter(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: .68 + h2*.43, kind: 0 });
       }
 
     }

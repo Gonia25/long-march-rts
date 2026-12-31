@@ -1,6 +1,7 @@
-/** Loads compressed Age 1 CC0 PBR maps from `/assets/age1/env/`. */
+/** Loads the Age 1 CC0 PBR maps and generates local data textures. */
 
 import * as THREE from "three";
+import { groundDetail } from "./groundDetail";
 import { surfaceNoise } from "./surfaceNoise";
 
 export interface TerrainTextureSet {
@@ -8,7 +9,7 @@ export interface TerrainTextureSet {
   grassDiff: THREE.Texture;
   grassNor: THREE.Texture;
   lushDiff: THREE.Texture;
-  dirtDiff: THREE.Texture;
+  groundDetail: THREE.DataTexture;
   pathDiff: THREE.Texture;
   rockDiff: THREE.Texture;
   rockNor: THREE.Texture;
@@ -57,7 +58,7 @@ export async function loadTerrainTextures(light = false): Promise<TerrainTexture
     grassDiff,
     grassNor,
     lushDiff,
-    dirtDiff,
+    detail,
     pathDiff,
     rockDiff,
     rockNor,
@@ -68,8 +69,10 @@ export async function loadTerrainTextures(light = false): Promise<TerrainTexture
     loadOne(loader, "grass_diff.jpg", true, 0x4f7a38),
     detailed("grass_nor.jpg", false, 0x8080ff),
     detailed("lush_diff.jpg", true, 0x3f6b32),
-    detailed("dirt_diff.jpg", true, 0x7a6244),
-    loadOne(loader, "path_diff.jpg", true, 0xb08958),
+    // Start all image requests (including the canopy atlases in the caller)
+    // before painting the local tile, while the downloads are in flight.
+    Promise.resolve().then(groundDetail),
+    detailed("path_diff.jpg", true, 0xb08958),
     loadOne(loader, "rock_diff.jpg", true, 0x8a8680),
     detailed("rock_nor.jpg", false, 0x8080ff),
     detailed("mud_diff.jpg", true, 0x5a4634),
@@ -81,7 +84,7 @@ export async function loadTerrainTextures(light = false): Promise<TerrainTexture
     grassDiff,
     grassNor,
     lushDiff,
-    dirtDiff,
+    groundDetail: detail,
     pathDiff,
     rockDiff,
     rockNor,

@@ -1,9 +1,10 @@
 /**
- * Age 1 building material: atlas albedo, team-color mask, and the same
- * graphic rim lighting used by Wave 1 InstancedMesh batches.
+ * Age 1 painted materials. Atlas colour also supplies fibre relief and
+ * roughness, so all regional kits share one small set of textures.
  */
 
 import * as THREE from "three";
+import { hearthSun } from "../lighting/lightingRig";
 import { stitchedStandards } from "./emblems";
 import { AGE1_ATLAS_URL } from "./atlas";
 
@@ -70,6 +71,8 @@ uniform bool receiveShadow;
 #include <shadowmask_pars_fragment>
 uniform float uTime;
 uniform float uOpacity;
+uniform float uShadowLift;
+uniform vec3 uSunDir;
 uniform float uHasAtlas;
 uniform float uHasNatural;
 uniform sampler2D uAtlas;
@@ -93,6 +96,10 @@ vec3 craft(vec2 uv, vec4 bounds) {
 }
 void main() {
   vec3 N = normalize(vWorldNormal);
+  vec3 V = normalize(cameraPosition-vWorldPos);
+  vec3 L = uSunDir;
+  float relief = 0.;
+  float fibre = 0.;
   vec2 p = vec2(vAtlasUv.x, 1.-vAtlasUv.y)*4.;
   int id = int(floor(p.x)+4.*floor(p.y));
   vec2 t = clamp((fract(p)-.048)/.904,0.,1.);
@@ -110,17 +117,59 @@ void main() {
     a.x += t.x*(1.-t.x)*(.075*sin(4.*t.y+vGrain*31.)+.18*(vGrain-.94));
     vec3 straw=craft(a,vec4(0.,0.,1024.,512.));
     vec3 worn=craft(vec2(.26+a.x*.59+.10*t.y,.15+.81*t.y),vec4(0.,0.,1024.,512.));
-    albedo=mix(straw,worn,.19)*vec3(.98,.995,1.04);
-    albedo*=mix(.49,1.,smoothstep(.03,.24,t.y));
-    albedo*=mix(1.,.37,smoothstep(.68,1.,t.y));
+    float wave = a.x*31.416 + .28*sin(t.y*5.+vGrain*80.);
+    float bundles = cos(wave) * .68 + cos(wave*2.+.78)*.32;
+    fibre = smoothstep(.20,.55,straw.r);
+    // The binder draws the upper reed ends together. Let the lower
+    // ends stand proud, with broader grooves between tied bundles.
+    relief = .022*straw.g + bundles*mix(.023,.008,t.y);
+    albedo=mix(straw,worn,.205)*vec3(1.118,1.037,.947);
+    albedo *= (.995+.118*bundles)*mix(.89,1.15,fibre);
+    // Burnished stems catch light at the loose ends. A variable
+    // rain-line breaks up the repeated rings in each course.
+    float edge=t.y-.13*(fibre-.38)-.068*bundles;
+    albedo*=mix(.48,1.,smoothstep(.0,.197,edge));
+    albedo*=mix(1.,.37,smoothstep(.645,1.,edge));
+    albedo*=mix(vec3(.923,.842,.761),vec3(1.16,1.18,1.14),smoothstep(.875,1.026,vGrain));
   } else if(id==1 || id==13) {
     albedo=craft(t,vec4(512.,768.,256.,256.));
+    // Uneven tension in the stretched hide between supporting poles.
+    float tension=sin(6.283*t.x)*sin(3.142*t.y);
+    relief=.028*albedo.r+.046*tension;
   } else if(id==2) {
     albedo=craft(t,vec4(0.,512.,256.,512.));
+    relief=albedo.r*.031;
+    fibre=smoothstep(.10,.46,albedo.g);
+    // The end grain bleaches in the sun. Splashed soil collects on
+    // uprights and lashings near the sill.
+    float cap=smoothstep(.78,.995,N.y);
+    albedo*=mix(vec3(.891,.935,.984),vec3(1.19,1.16,1.12),cap+.15*fibre);
+    albedo*=mix(.68,1.,smoothstep(.02,.54,vLocal.y+.12*fibre));
+    albedo=mix(albedo,vec3(dot(albedo,vec3(.34,.52,.14))),.13);
   } else if(id==3) {
     albedo=craft(t,vec4(256.,512.,256.,256.));
+    relief=albedo.g*.043;
+    // A subdued damp line with irregular rising stains at stone bases.
+    float wet=1.-smoothstep(.035,.34,vLocal.y+.21*albedo.r);
+    albedo*=mix(vec3(1.),vec3(.56,.62,.54),wet);
+  } else if(id==4) {
+    // Clay floors take a little of the surrounding soil. Break up the
+    // edge of a work yard so the training rack sits on the earth.
+    vec2 yard = vLocal.xz;
+    vec3 grit=craft(fract(yard*.37),vec4(256.,512.,256.,256.));
+    albedo = vec3(.175,.110,.061)*(.65+1.6*grit.g);
+    if(abs(vLocal.y-.021)<.0005 && length(2.*t-1.)>.75+grit.g*.41+.06*sin(12.*yard.x+4.*yard.y)) discard;
   } else if(id==5) {
-    albedo=craft(t,vec4(768.,512.,256.,256.)) * mix(vec3(.33,.21,.13),dye,vTeamMask);
+    vec3 linen=craft(t,vec4(768.,512.,256.,256.));
+    float selvage=1.-smoothstep(.023,.072,abs(t.y-.83));
+    float fringe=1.-smoothstep(.12,.38,t.y);
+    vec3 wool=mix(vec3(.33,.21,.13),dye*.78+vec3(.018,.013,.009),vTeamMask);
+    wool=mix(wool,vec3(.36,.217,.097),selvage*.73+fringe*.41);
+    float crease=cos(37.7*t.x+.66*sin(t.y*4.6+vGrain*36.));
+    wool*=.945+.15*crease;
+    albedo=linen*wool;
+    relief=linen.g*.027+.009*crease;
+    fibre=.29*linen.g;
   } else if(id==7) {
     albedo=craft(t,vec4(768.,768.,128.,128.));
   } else if(id==8) {
@@ -146,21 +195,31 @@ void main() {
     }
   } else if(id==15) {
     albedo=craft(t,vec4(256.,768.,256.,256.));
+    relief=.019*albedo.g;
   } else {
     if(uHasAtlas>.5) albedo=texture2D(uAtlas,vAtlasUv).rgb;
   }
   if(id!=5 && id!=14) albedo=mix(albedo,dye*(.64+.50*albedo.g),vTeamMask);
-  // Upper left light, cool skylight, ambient occlusion under every overhang.
+  // Screen derivatives give a world-space surface gradient. Limit
+  // steep strokes, and retire sub-pixel relief in the distant view.
+  vec3 dpdx = dFdx(vWorldPos), dpdy = dFdy(vWorldPos);
+  vec3 tx = cross(dpdy,N), ty = cross(N,dpdx);
+  float det = dot(dpdx,tx);
+  vec3 slope = (tx*dFdx(relief)+ty*dFdy(relief))*sign(det) / max(abs(det),.000001);
+  float detail = 1.-smoothstep(.032,.080,min(length(dpdx),length(dpdy)));
+  N = normalize(N-detail*slope*inversesqrt(1.+3.8*dot(slope,slope)));
   float shadow=getShadowMask();
-  float sun=max(dot(N,normalize(vec3(-.74,.66,.38))),0.)*shadow;
+  float sun=max(dot(N,L),0.)*shadow;
   float hemi=clamp(N.y*.5+.5,0.,1.);
-  float ao=mix(.47,1.,smoothstep(-.04,.52,vWorldPos.y));
-  vec3 light=mix(vec3(.22,.18,.135),vec3(.53,.58,.67),hemi)
-    *mix(.76,1.,shadow)+vec3(1.42,1.29,1.01)*sun;
+  float ao=mix(.36,1.,smoothstep(-.04,.48,vWorldPos.y));
+  vec3 sky=mix(vec3(.21,.16,.13),vec3(.455,.53,.64),hemi);
+  vec3 light=sky*mix(.76,1.,shadow)+vec3(1.68,1.425,1.043)*sun;
   if(id==0){
     // Weathering varies with local exposure, without shimmer on camera pans.
     float reed=sin(vLocal.z*7.7+vLocal.x*9.+vGrain*81.)*sin(vLocal.y*5.2+vLocal.z*.91);
-    albedo*=1.+.118*reed;
+    albedo*=1.+.166*reed;
+    // Drier reed ends take a warm sheen where they turn toward the sun.
+    albedo*=mix(vec3(.904,.86,.825),vec3(1.11,1.06,.984),smoothstep(.25,.87,sun));
   }
   if(id==1 || id==9 || id==5) {
     // Occlusion from the projecting eave and the raised sill.
@@ -182,15 +241,31 @@ void main() {
     } else if(id==9 && vColor.r>.99 && vColor.b<.36) {
       rgb = vec3(.81,.344,.082)*(.52+.53*sun+.13*N.y);
     } else if(id==3 && vColor.r<.025 && vColor.b>.98) {
-      rgb = mix(vec3(.011,.074,.112),vec3(.093,.191,.21),smoothstep(.15,.43,length(t-.5)));
-      float ripple=abs(sin(t.y*13.+t.x*3.+sin(t.x*7.+uTime*1.4)+uTime*1.6));
-      rgb+=vec3(.37,.49,.5)*pow(ripple,36.)*(.51+.46*sin(t.x*12.));
+      // Small spring or pail. Broken sky reflections, a gravel shelf
+      // and a dark wet meniscus inside the ring of stones.
+      vec2 pool=t-.5;
+      float radius=length(pool);
+      vec2 waves=vec2(pool.x*24.+pool.y*17.,pool.y*49.-pool.x*7.);
+      float drift=sin(waves.x+uTime*.79)+.48*sin(pool.y*37.-uTime*.62);
+      float glint=sin(waves.y+1.5*drift+uTime*1.2);
+      float sky=smoothstep(-.15,.58,pool.y-pool.x*.3+.12*drift);
+      rgb=mix(vec3(.012,.067,.077),vec3(.099,.181,.214),sky);
+      rgb=mix(rgb,vec3(.13,.17,.115),smoothstep(.23,.52,radius+.05*drift)*.67);
+      rgb+=vec3(.22,.24,.225)*smoothstep(.78,1.,glint)*smoothstep(.1,1.2,drift);
+      rgb*=mix(.73,1.,shadow)*(1.-.69*smoothstep(.30,.465,radius));
     } else if(id==3 && vColor.r>.86 && vColor.b<.2) {
       rgb *= vec3(1.95,1.53,.92);
       float facet = dot(N,normalize(vec3(-.26,.9,.42)));
       rgb+=vec3(.54,.42,.23)*pow(max(0.,facet),9.);
     }
   #endif
+  if(id==0 || id==2 || id==5 || id==7 || id==13) {
+    vec3 H=normalize(V+L);
+    float glint=pow(max(dot(H,N),0.),id==0 ? 12. : 18.);
+    float rough=(id==0 ? .044+.158*fibre : .035+.068*fibre);
+    float grazing=pow(1.-abs(dot(V,N)),3.);
+    rgb+=vec3(1.,.801,.517) * (rough*glint+.071*grazing)*sun*ao;
+  }
   // Local firelight covers only the doorway and front beams of the great hall.
   vec3 rel = vLocal-vec3(0.,.49,2.14);
   float heat = max(0.,1.-length(rel*vec3(.83,.89,1.30)));
@@ -215,17 +290,18 @@ void main() {
   }
   // The linear post-pass lifts the darkest values only slightly. Preserve
   // detail in rope, stone and charcoal below a deep eave.
-  gl_FragColor = vec4(rgb+vec3(.036,.0345,.0315),uOpacity);
+  gl_FragColor = vec4(rgb+uShadowLift,uOpacity);
   #include <colorspace_fragment>
 }
 `;
 
-export function createAge1BuildingMaterial(): THREE.ShaderMaterial {
+export function createAge1BuildingMaterial(graded = true): THREE.ShaderMaterial {
   const material = new THREE.ShaderMaterial({
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
       uTime: {value: 0},
-      uSunDir: { value: new THREE.Vector3(0.45, 0.82, 0.35).normalize() },
+      uSunDir: { value: hearthSun() },
+      uShadowLift: { value: graded ? .036 : 0 },
       uSunColor: { value: new THREE.Color(1.0, 0.96, 0.88) },
       uAmbient: { value: new THREE.Color(0.4, 0.36, 0.3) },
       uOpacity: { value: 1 },

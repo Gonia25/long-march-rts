@@ -10,7 +10,7 @@ import type { Age1EnvironmentLayout, BuildingStamp, ScatterInstance, SplatMaps }
 
 export function bakeGroundContact(
   maps: Pick<SplatMaps,"splat1"|"width"|"height">, buildings: readonly BuildingStamp[], layout: Age1EnvironmentLayout,
-  props?: Age1PropLayout, sites: readonly PropResource[] = [],
+  props?: Age1PropLayout, sites: readonly PropResource[] = [], directional = false,
 ): void {
   // Overlapping canopy shadows should not multiply to pitch black. Take the
   // deepest occlusion, with a tighter silhouette at the contact than at the tip.
@@ -34,15 +34,22 @@ export function bakeGroundContact(
 
   for (const b of buildings) {
     const x = b.tileX + b.footprintW * .5, z = b.tileY + b.footprintH * .5;
-    const r = Math.max(b.footprintW, b.footprintH) * .5 + .19;
-    shade(x + r * .77, z - r * .12, r * 1.54 + .23, r * 1.13 + .16, .51, .80);
-    shade(x, z, r + .71, r + .71, .58, .54);
-    shade(x, z, r + .32, r + .32, .78, .81);
+    // Keep a tight earth contact below the actual walls and a softer
+    // ambient penumbra. Let the real roof and post silhouettes describe
+    // most of the cast when a directional map is available.
+    const w = b.footprintW * .5, d = b.footprintH * .5;
+    const r = Math.max(w, d);
+    const height = b.centralHearth ? 3.5 : Math.min(2.8, 1.1 + r);
+    const cast = directional ? .155 : .49;
+    shade(x + height * .61, z - height * .24, w * 1.19 + .52, d * 1.05 + .45, cast, .76);
+    shade(x + height * .95, z - height * .47, w * .73 + .35, d * .72 + .33, cast * .93, .58);
+    shade(x, z, w + .88, d + .88, .49, .48);
+    shade(x, z, w + .43, d + .43, .78, .72);
   }
   function grove(trees: readonly ScatterInstance[]): void {
     for (const {x, z, scale: s} of trees) {
-      shade(x + s * 1.49, z - .43 * s, s * 1.59, s * 1.09, .43, .49);
-      shade(x + .57 * s, z - .18 * s, s * 1.04, s * .72, .51, .33);
+      shade(x + s * 1.49, z - .43 * s, s * 1.59, s * 1.09, directional ? .20 : .43, .49);
+      shade(x + .57 * s, z - .18 * s, s * 1.04, s * .72, directional ? .32 : .51, .33);
       shade(x, z, s * .66, s * .61, .78, .35);
     }
   }
@@ -91,7 +98,7 @@ export function bakeGroundContact(
       const half = length * .5;
       for (let t = -half; t <= half; t += .22) {
         const a = x + dx * t, b = z + dz * t;
-        shade(a + height * .38, b, height * .71 + width * .8, width + .12, .48, .53);
+        shade(a + height * .38, b, height * .71 + width * .8, width + .12, directional ? .18 : .48, .53);
         shade(a, b, width, width, .72, .48);
       }
     }

@@ -31,7 +31,7 @@ export function stampWear(
 ): void {
   const w = map.width * scale, h = map.height * scale;
 
-  function dab(x: number, z: number, radius: number, strength: number): void {
+  function dab(x: number, z: number, radius: number, strength: number, scuff = 0): void {
     const cx = x * scale, cy = z * scale, r = radius * scale;
     const minX = Math.max(0, Math.floor(cx - r)), maxX = Math.min(w - 1, Math.ceil(cx + r));
     const minY = Math.max(0, Math.floor(cy - r)), maxY = Math.min(h - 1, Math.ceil(cy + r));
@@ -41,9 +41,11 @@ export function stampWear(
         if (d2 >= 1) continue;
         const ix = j * w + i;
         if (touched && !dirt[ix]) touched.push(ix);
-        const wear = strength * fade(clamp01((1 - d2) * 1.17));
-        path[ix] = Math.max(path[ix] ?? 0, wear);
-        dirt[ix] = Math.max(dirt[ix] ?? 0, (1 - d2) * .34);
+        if (strength > 0) {
+          const wear = strength * fade(clamp01((1 - d2) * 1.17));
+          path[ix] = Math.max(path[ix] ?? 0, wear);
+        }
+        dirt[ix] = Math.max(dirt[ix] ?? 0, (1 - d2) * (.34 + scuff));
       }
     }
   }
@@ -53,13 +55,27 @@ export function stampWear(
     for (let n = 0; n <= steps; n++) {
       const t = n / steps;
       const ab = between(a, b, t), bc = between(b, c, t), cd = between(c, d, t);
-      const p = between(between(ab, bc, t), between(bc, cd, t), t);
+      const left = between(ab, bc, t), right = between(bc, cd, t);
+      const p = between(left, right, t);
       if (p.x < 0 || p.z < 0 || p.x >= map.width || p.z >= map.height) continue;
       const tile = map.tiles[Math.floor(p.z) * map.width + Math.floor(p.x)];
       if (tile === TerrainId.Water) break;
       const warp = fbm(p.x * .8, p.z * .8, 41, 2) - .5;
       const wear = exit ? 1 - fade(clamp01((t - .49) * 1.97)) : 1;
-      dab(p.x + warp * .59, p.z - warp * .53, radius * (1 + warp * .75), wear * .92);
+      const x = p.x + warp * .59, z = p.z - warp * .53;
+      const width = radius * (1 + warp * .75);
+      dab(x, z, width, wear * .92);
+      // Ribbons of compressed soil follow the tangent of the lane. Break
+      // them up on bends and stagger the two sides of a busy approach.
+      const dx = right.x - left.x, dz = right.z - left.z;
+      const length = Math.hypot(dx, dz);
+      if (length < .001 || wear < .15) continue;
+      const cut = fbm(x*1.21, z*1.21, 623, 2);
+      const reach = width*(.11 + .38*cut)/length;
+      dab(x + dz*reach, z - dx*reach, .21 + width*.155, 0, wear*(.27 + .54*cut));
+      if (radius > .9) {
+        dab(x - dz*reach, z + dx*reach, .27 + width*.083, 0, wear*(.68 - .57*cut));
+      }
     }
   }
 
@@ -70,6 +86,11 @@ export function stampWear(
     const threshold = localOffset(stamp, 0, stamp.footprintH * .5);
     dab(center.x, center.z, size * 1.24 + .43, .69);
     dab(threshold.x, threshold.z, stamp.centralHearth ? 1.65 : .97, .85);
+    // Scuff the yard without painting an actual road. Offset towards
+    // the doorway and let nearby thresholds run together. This only
+    // affects earth colour, never the lane mask used to place foliage.
+    const yard = between(center, threshold, .62);
+    dab(yard.x, yard.z, stamp.centralHearth ? size + 7.1 : size + 2.35, 0, .063);
     if (stamp.centralHearth) {
       // The central fork leads between the berry patch and the front hut.
       const offset = (side: number, front: number) => localOffset(stamp, side, size + front);

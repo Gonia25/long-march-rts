@@ -60,6 +60,26 @@ describe("Hearth traditions, repair and fires",()=>{
     }
   });
 
+  it("lights only completed visible halls and clears shader data on fog loss",()=>{
+    const layer=new HearthFireLayer("high");
+    const {uLitPits,uPits,uPulse}=layer.radiance;
+    const rival={...home,slot:4,owner:1};
+    layer.applySnapshot(frame({...rival,buildProgress:SCALE-1}),catalog);
+    expect(uLitPits.value).toBe(0);
+    layer.applySnapshot(frame(rival),catalog);
+    expect(uLitPits.value).toBe(1);
+    const transform=new THREE.Matrix4();
+    (layer.group.children[0] as THREE.InstancedMesh).getMatrixAt(0,transform);
+    expect(uPits.value[0]!.x).toBeCloseTo(transform.elements[12],5);
+    expect(uPits.value[0]!.z).toBeCloseTo(transform.elements[14],5);
+    layer.update(.08);
+    expect(uPulse.value).toBeGreaterThan(1);
+    layer.applySnapshot(applyFogToSnapshot(frame(rival),new Uint8Array(64*64),64,0),catalog);
+    expect(uLitPits.value).toBe(0);
+    expect(uPits.value.every(p=>p.lengthSq()===0)).toBe(true);
+    layer.dispose();
+  });
+
   it("smoulders before ignition, stops after repair and conceals enemy fires in fog",()=>{
     const layer=new HearthFireLayer("high");
     const rival={...home,owner:1,slot:2,hp:19,typeIndex:catalog.buildingIdByTypeIndex.indexOf("dwelling")};

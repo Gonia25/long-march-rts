@@ -5,11 +5,21 @@
 
 import * as THREE from "three";
 import { STEALTH_ALPHA } from "../../teamColors";
+import { hearthSun } from "../../lighting/lightingRig";
 import { clothDyes } from "./costume";
 
 const VERT = /* glsl */ `
 #include <common>
 #include <color_pars_vertex>
+#ifdef DAYLIGHT
+  #include <shadowmap_pars_vertex>
+#endif
+#ifdef HEARTH_LIGHTS
+  uniform vec3 uPits[HEARTH_LIGHTS];
+  uniform int uLitPits;
+  uniform float uPulse;
+  varying float vHeat;
+#endif
 attribute float teamMask;
 attribute float vertexIndex;
 attribute vec3 instanceTeamColor;
@@ -116,12 +126,39 @@ void main() {
   worldPos = modelMatrix * worldPos;
   vWorldPos = worldPos.xyz;
   vWorldNormal = normalize(mat3(modelMatrix) * worldN);
+  #ifdef HEARTH_LIGHTS
+    vHeat=0.;
+    for(int i=0;i<HEARTH_LIGHTS;++i) {
+      if(i>=uLitPits) break;
+      vec3 lamp=uPits[i]-worldPos.xyz;
+      float d=dot(lamp,lamp);
+      if(d<5.76) {
+        float edge=1.-d/5.76;
+        float incidence=max(dot(vWorldNormal,lamp)*inversesqrt(.01+d),0.);
+        vHeat+=uPulse*edge*edge*(.09+.91*incidence)/(.73+.47*d);
+      }
+    }
+  #endif
+  #ifdef DAYLIGHT
+    vec3 transformedNormal = mat3(viewMatrix) * vWorldNormal;
+    vec4 worldPosition = worldPos;
+    #include <shadowmap_vertex>
+  #endif
 }
 `;
 
 const FRAG = /* glsl */ `
 #include <common>
 #include <color_pars_fragment>
+#ifdef DAYLIGHT
+  uniform bool receiveShadow;
+  #include <packing>
+  #include <shadowmap_pars_fragment>
+  #include <shadowmask_pars_fragment>
+#endif
+#ifdef HEARTH_LIGHTS
+  varying float vHeat;
+#endif
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform vec3 uAmbient;
@@ -149,6 +186,10 @@ varying float vOpacity;
 void main() {
   vec3 N = normalize(vWorldNormal);
   vec3 V = normalize(cameraPosition - vWorldPos);
+  float visibility = 1.;
+  #ifdef DAYLIGHT
+    visibility = getShadowMask();
+  #endif
   float ndotl = max(dot(N, normalize(uSunDir)), 0.0);
   float band = ndotl > 0.72 ? 1.0 : (ndotl > 0.38 ? 0.78 : 0.55);
   vec3 albedo = vec3(1.0);
@@ -160,6 +201,13 @@ void main() {
     float strap = max(smoothstep(.15,.83, vTeamMask), smoothstep(.024,.116, dyed.b - max(dyed.r,dyed.g)));
     float skin = vSurface.g, hair = min(1., vSurface.b*2.), cloth = vSurface.a;
     vec3 base = dyed * mix(vec3(1.), vDye, cloth);
+    #ifdef RAM
+      // Weather the hide and oak without staining the crew or crest.
+      float frame=step(.99,vSurface.r)*(1.-strap);
+      float timber=sin(22.*vBind.z+4.3*vBind.x)*sin(9.7*vBind.y-2.6*vBind.z);
+      vec3 oak=mix(base,vec3(dot(base,vec3(.28,.54,.18))),.25);
+      base=mix(base,oak*vec3(.665,.63,.56)*(.94+.093*timber),frame);
+    #endif
     float tone = vSeed - .5;
     base *= 1. + skin * tone * vec3(.64,.77,.94);
     // Independent of skin and allegiance. Retain the painted highlights
@@ -183,12 +231,25 @@ void main() {
     base *= 1. + rib * (.04 + .14 * max(cloth,strap));
 
     float up = clamp(N.y * .5 + .5, 0., 1.);
-    float sun = max(dot(N, normalize(vec3(-.44,.81,.40))), 0.);
+    float sun = ndotl * visibility;
     float edge = pow(1. - abs(dot(N,V)), 3.);
-    vec3 sky = mix(vec3(.30,.24,.21), vec3(.75,.80,.92), up);
-    vec3 lit = max(base, vec3(0.)) * (sky + vec3(1.24,1.09,.86) * sun);
-    lit += vec3(1.,.76,.49) * (.009+.069*up) * edge;
-    lit *= mix(.39,1.,vSurface.r) * mix(.58,1.,smoothstep(.06,.68,vWorldPos.y));
+    vec3 sky = mix(vec3(.345,.29,.261), vec3(.798,.861,.957), up);
+    vec3 lit = max(base, vec3(0.)) * (sky + vec3(1.57,1.32,.97) * sun);
+    // Grazing light describes the shoulder and weapon on the sunward
+    // side. Keep a weaker blue reflection on the silhouette in shade.
+    float edgeSun = visibility * smoothstep(-.08,.59,dot(N,uSunDir));
+    lit += mix(vec3(.035,.047,.065),vec3(.269,.176,.084),edgeSun) * edge * up;
+    vec3 H = normalize(V+uSunDir);
+    float sheen = pow(max(0.,dot(N,H)),15.) * visibility;
+    lit += vec3(1.,.78,.56) * sheen * (.071 + .068*skin + .03*hair);
+    // Warm transmission through thin exposed skin along the lit edge.
+    float wrap=max(.0,(.42+dot(N,uSunDir))*.71);
+    lit+=vec3(.091,.042,.025)*skin*visibility*wrap*(.24+edge+up*.42);
+    lit *= mix(vec3(.82,.86,.95),vec3(1.),visibility);
+    lit *= mix(.46,1.,vSurface.r) * mix(.58,1.,smoothstep(.06,.68,vWorldPos.y));
+    #ifdef HEARTH_LIGHTS
+      lit+=vHeat*vec3(1.,.316,.042)*(.156+base*2.74);
+    #endif
     lit /= 1. + .57 * max(lit.r - .59, 0.);
     float alpha = uOpacity * vOpacity;
     if (alpha < .04) discard;
@@ -207,11 +268,12 @@ void main() {
     vec3 vein = fract(fiber) - .5;
     fleck *= 1. - smoothstep(.08,.38,dot(vein,vein));
     float up = clamp(N.y * .5 + .5, 0., 1.);
-    float sun = max(dot(N, normalize(vec3(-.44,.81,.40))), 0.);
+    float sun = ndotl * visibility;
     float edge = pow(1.0 - abs(dot(N,V)), 3.);
-    vec3 sky = mix(vec3(.29,.25,.19), vec3(.76,.80,.88), up);
-    vec3 lit = max(albedo, vec3(0.)) * (sky + vec3(1.,.89,.71) * sun) * (vTone + (.56 * fleck) * detail);
-    lit += vec3(1.,.79,.52) * (.02+.13*up) * edge;
+    vec3 sky = mix(vec3(.23,.19,.14), vec3(.63,.70,.86), up);
+    vec3 lit = max(albedo, vec3(0.)) * (sky + vec3(1.34,1.13,.89) * sun) * (vTone + (.56 * fleck) * detail);
+    lit += vec3(1.,.79,.52) * (.012+.128*up*sun) * edge;
+    lit *= mix(vec3(.72,.79,.93),vec3(1.),visibility);
     lit *= mix(.52,1.,smoothstep(.06,.58,vWorldPos.y));
     #ifdef FLEECE
       // Two scales of wool. Both are anchored to the animal before it moves.
@@ -244,16 +306,20 @@ void main() {
 `;
 
 export function createAge1VatMaterial(vat: THREE.DataTexture, vatNrm: THREE.DataTexture, width: number, height: number, stealth: boolean, atlas?: THREE.Texture, layers = 1, fauna = false, graded = false): THREE.ShaderMaterial {
+  const daylight = graded && (!!atlas || fauna);
   const material = new THREE.ShaderMaterial({
-    defines: atlas ? { HEARTH: 1 } : fauna ? { FAUNA: 1 } : {},
+    defines: {
+      ...(atlas ? { HEARTH: 1 } : fauna ? { FAUNA: 1 } : {}),
+      ...(daylight ? {DAYLIGHT: 1} : {}),
+    },
     uniforms: {
+      ...(daylight ? THREE.UniformsUtils.clone(THREE.UniformsLib.lights) : {}),
       uHearthAtlas: { value: atlas ?? null },
       uClothDyes: { value: clothDyes },
-      uSunDir: { value: new THREE.Vector3(0.45, 0.82, 0.35).normalize() },
+      uSunDir: { value: hearthSun() },
       uSunColor: { value: new THREE.Color(1.05, 1.0, 0.9) },
       uAmbient: { value: new THREE.Color(0.66, 0.62, 0.52) },
-      // ColorGrade applies 1.08 contrast about linear .5. Compensate its
-      // black point so fur and skin retain detail at ordinary camera zoom.
+      // Match the linear ground and architecture in the graded target.
       uShadowLift: { value: graded ? .037 : 0 },
       uOpacity: { value: stealth ? STEALTH_ALPHA : 1 },
       uRimPower: { value: 2.4 },
@@ -265,7 +331,7 @@ export function createAge1VatMaterial(vat: THREE.DataTexture, vatNrm: THREE.Data
     },
     vertexShader: VERT,
     fragmentShader: FRAG,
-    lights: false,
+    lights: daylight,
     fog: false,
     vertexColors: true,
     transparent: true,
@@ -279,11 +345,10 @@ export function createAge1ImpostorMaterial(stealth: boolean, fauna = false, grad
   const material = new THREE.ShaderMaterial({
     defines: fauna ? { FAUNA: 1 } : {},
     uniforms: {
-      uSunDir: { value: new THREE.Vector3(0.45, 0.82, 0.35).normalize() },
+      uSunDir: { value: hearthSun() },
       uSunColor: { value: new THREE.Color(1.05, 1.0, 0.9) },
       uAmbient: { value: new THREE.Color(0.66, 0.62, 0.52) },
-      // ColorGrade applies 1.08 contrast about linear .5. Compensate its
-      // black point so fur and skin retain detail at ordinary camera zoom.
+      // Match the linear ground and architecture in the graded target.
       uShadowLift: { value: graded ? .037 : 0 },
       uOpacity: { value: stealth ? STEALTH_ALPHA : 1 },
       uRimPower: { value: 2.4 },
@@ -337,4 +402,26 @@ export function createAge1ImpostorMaterial(stealth: boolean, fauna = false, grad
   });
   material.toneMapped = false;
   return material;
+}
+
+/** Reuse the same vertex texture, fractional animation frame and pose
+ * blend as the visible instance. Unused colours and normals drop out
+ * when linking the depth-only program. No new animation data or atlas. */
+export function posedShadow(source: THREE.ShaderMaterial): THREE.ShaderMaterial {
+  const { uVat, uVatSize, uRowsPerFrame } = source.uniforms;
+  const shadow = new THREE.ShaderMaterial({
+    defines: source.defines.HEARTH ? { HEARTH: 1 } : { FAUNA: 1 },
+    uniforms: { uVat: uVat!, uVatSize: uVatSize!, uRowsPerFrame: uRowsPerFrame! },
+    vertexShader: VERT,
+    fragmentShader: `
+      varying float vOpacity;
+      void main(){
+        if(vOpacity < .42) discard;
+        gl_FragColor = vec4(0.);
+      }`,
+    colorWrite: false,
+    toneMapped: false,
+  });
+  shadow.name = "Hearth pose shadow";
+  return shadow;
 }

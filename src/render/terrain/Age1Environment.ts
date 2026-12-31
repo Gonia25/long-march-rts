@@ -297,6 +297,14 @@ export class Age1Environment {
       for (const kit of [leafy, oak, pine]) disposeKit(kit);
       return;
     }
+    // The tablet camera sees the ground at 45 degrees. Filter its
+    // many overlapping, rotated layers once per level and keep the
+    // original trilinear mip chain. Preserve filtering on upright rocks.
+    if (this.quality === "auto_ipad" || this.quality === "medium") {
+      for (const texture of Object.values(textures)) {
+        if (texture !== textures.rockMeshDiff) texture.anisotropy = 1;
+      }
+    }
     this.canopy = canopy;
     this.plants = plants;
     this.textures = textures;
@@ -448,7 +456,7 @@ export class Age1Environment {
           bindSplatTextures(this.terrainHandles, this.splat0, this.splat1, this.heightTex, this.mapView.width, this.mapView.height);
           this.terrainHandles.uniforms.uTracks.value = this.paths;
         }
-        this.water?.setMaps(this.splat1, this.mapView.width, this.mapView.height);
+        this.water?.setMaps(this.splat1, this.mapView.width, this.mapView.height, this.mapView);
         if (this.water) this.water.mesh.visible = true;
       }
       if (this.terrainMesh) this.terrainMesh.visible = true;
