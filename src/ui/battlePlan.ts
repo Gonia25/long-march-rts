@@ -34,7 +34,7 @@ export class PlanOrders {
   }
 }
 
-export function battlePlan(host:HTMLElement,reconcile:(slots:ReadonlySet<number>)=>void){
+export function battlePlan(host:HTMLElement,reconcile:(slots:ReadonlySet<number>)=>void, onChange:(active:boolean)=>void){
   const doc=host.ownerDocument;
   const actions=new PlanOrders();
   const bar=doc.createElement("div");
@@ -63,6 +63,7 @@ export function battlePlan(host:HTMLElement,reconcile:(slots:ReadonlySet<number>
   };
   const toggle=()=>{
     bar.hidden=!bar.hidden;
+    onChange(!bar.hidden);
     host.classList.toggle("lm-planning",!bar.hidden);
     paint();
   };

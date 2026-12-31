@@ -8,7 +8,8 @@ import { parseFootprint } from "../sim/world/dataAccess";
 import { pathIsCurving } from "../input/geometry";
 import type { InputHudState, InputWorldView, PickAdapter, PlayerCommand, ScreenPoint } from "../input/types";
 
-type Pulse={x:number;y:number;age:number;color:string;text:string};
+type Pulse={x:number;y:number;age:number;color:string;text:string;
+  attack?:{slot:number;owner:number;typeId:string;building:boolean}};
 
 /** Project the same map coordinates used for actual placement and gathering.
  * The canvas has no event handlers and remains hidden until a cue is needed. */
@@ -39,8 +40,14 @@ export class FieldCues {
 
   private command(world:InputWorldView,c:PlayerCommand){
     if(c.type==="attack"){
-      const target=c.targetKind==="building"?this.center(world,c.targetId):world.entities.find(u=>u.slot===c.targetId);
-      if(target) this.pulses.push({x:target.x,y:target.y,age:0,color:"#ff8d58",text:""});
+      const building=c.targetKind==="building";
+      const target=(building?world.buildings:world.entities).find(u=>u.slot===c.targetId);
+      if(!target)return;
+      // A repeated order on one target refreshes its brackets. No stack of
+      // rings, and no marker left behind on the empty tile of a runner.
+      this.pulses=this.pulses.filter(p=>!p.attack);
+      this.pulses.push({x:0,y:0,age:0,color:"#ffa66c",text:"",
+        attack:{slot:target.slot,owner:target.owner,typeId:target.typeId,building}});
     }else if(c.type==="repair" || c.type==="populate" || c.type==="deliver"){
       const b=this.center(world,c.buildingSlot);
       if(b) this.pulses.push({...b,age:0,color:"#ffe5a7",text:c.type==="repair"?"Repair":c.type==="deliver"?"Deliver":"Settle"});
@@ -75,7 +82,8 @@ export class FieldCues {
     const ranged=single && (single.typeId==="rock_slinger" || single.typeId==="hearth_shaman") ? single:undefined;
     const objective=controlObjective(world);
     const zones=objective && nearObjective(world,objective);
-    const transient=!!(planned.length || drag || rally || site || ranged || placing?.tiles.length || this.pulses.length);
+    const pressed=state.pressedUnit==null ? undefined : world.entities.find(u=>u.slot===state.pressedUnit);
+    const transient=!!(pressed || planned.length || drag || rally || site || ranged || placing?.tiles.length || this.pulses.length);
     const active=!!(zones || transient);
     if(!zones || transient)this.zoneView=undefined;
     if(this.canvas.hidden===active) this.canvas.hidden=!active;
@@ -167,6 +175,19 @@ export class FieldCues {
       ctx.strokeStyle="#282315b0";ctx.lineWidth=4;ctx.stroke();
       ctx.strokeStyle=color;ctx.lineWidth=1.8;ctx.stroke();
     };
+    const brackets=(p:ScreenPoint,r:number,color:string)=>{
+      ctx.beginPath();
+      for(let i=0;i<4;i++){
+        const a=(i+.5)*Math.PI*.5;
+        ctx.moveTo(p.x+Math.cos(a-.41)*r,p.y+Math.sin(a-.41)*r*.63);
+        ctx.ellipse(p.x,p.y,r,r*.63,0,a-.41,a+.41);
+        ctx.moveTo(p.x+Math.cos(a)*(r+1),p.y+Math.sin(a)*(r+1)*.63);
+        ctx.lineTo(p.x+Math.cos(a)*(r+5),p.y+Math.sin(a)*(r+5)*.63);
+      }
+      ctx.strokeStyle="#301a0dd9";ctx.lineWidth=4;ctx.stroke();
+      ctx.strokeStyle=color;ctx.lineWidth=1.85;ctx.stroke();
+    };
+    if(pressed)brackets(this.pick.project(pressed.x,pressed.y),23,pressed.owner===world.playerId?"#fff1bb":"#ffac75");
     if(site){
       const a=herd.find(a=>a.slot===site.slot);
       const p=this.pick.project(a?.x??site.tileX+.5,a?.z??site.tileY+.5);
@@ -176,6 +197,19 @@ export class FieldCues {
     }
     for(const pulse of this.pulses) {
       pulse.age+=Math.min(.1,dt);
+      if(pulse.attack) {
+        const a=pulse.attack;
+        const target=(a.building?world.buildings:world.entities).find(t=>t.slot===a.slot && t.owner===a.owner && t.typeId===a.typeId);
+        const pos=target && ("x" in target?target:this.center(world,a.slot));
+        if(!pos){pulse.age=1;continue;}
+        ctx.globalAlpha=Math.min(1,(1-pulse.age)*2.7);
+        const p=this.pick.project(pos.x,pos.y);
+        const q=this.pick.project(pos.x+1,pos.y);
+        const tile=Math.hypot(q.x-p.x,(q.y-p.y)*Math.SQRT2);
+        const size=a.building ? Math.min(70,tile*1.2) : Math.min(34,tile*.62);
+        brackets(p,Math.max(13,size)+12*Math.max(0,1-pulse.age*4)**2,pulse.color);
+        continue;
+      }
       const p=this.pick.project(pulse.x,pulse.y);
       ctx.globalAlpha=Math.max(0,Math.min(1,(1-pulse.age)*2));
       if (!pulse.text) ring(p,14+pulse.age*30,pulse.color);

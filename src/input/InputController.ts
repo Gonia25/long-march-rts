@@ -46,12 +46,14 @@ interface ActivePointer {
   start: ScreenPoint;
   last: ScreenPoint;
   pressed?: PickHit;
+  dragging?: boolean;
   subject?: { owner: number; typeId: string };
 }
 
 interface GroupPress {
   slot: number;
   downMs: number;
+  receivedMs: number;
   saved: boolean;
 }
 
@@ -65,6 +67,7 @@ export class InputController {
   private readonly pick: PickAdapter;
   private readonly camera: CameraAdapter;
   private readonly placement: PlacementValidator;
+  private readonly onOrders:InputControllerOptions["onOrders"];
   private readonly requestSettlement:(()=>void)|undefined;
   private readonly requestCommandSlot:InputControllerOptions["requestCommandSlot"];
 
@@ -98,6 +101,7 @@ export class InputController {
   private pointers = new Map<number, ActivePointer>();
   private dragPath: ScreenPoint[] = [];
   private dragKind: "none" | "select" | "wall" | "place" | "minimap" | "camera" = "none";
+  private cameraPending=false;
   private pinchStartDist = 0;
   private pinchStartZoom = 0;
   private twoFingerMid: ScreenPoint | null = null;
@@ -122,7 +126,13 @@ export class InputController {
     this.lastPointer=null;
     if((event as PointerEvent).pointerType==="mouse")this.lastMouse=null;
   };
+  private readonly onOtherSurface = (ev:PointerEvent):void=>{
+    // Crossing the world/HUD boundary with another finger must never turn
+    // the first press into a move, attack, or foundation on release.
+    if(this.pointers.size && ev.target!==this.boundTarget && ev.pointerType==="touch")this.cancelGesture();
+  };
   private readonly onDomPointerDown = (ev: PointerEvent): void => {
+    if(ev.isTrusted && ev.pointerType==="touch" && !ev.isPrimary && !this.pointers.size)return;
     if (this.pausedMenu) return;
     if (ev.currentTarget instanceof HTMLElement && ev.currentTarget.hasPointerCapture !== undefined) {
       try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch { /* Synthetic event */ }
@@ -130,7 +140,11 @@ export class InputController {
     this.pointerDown(fromPointerEvent(ev));
   };
   private readonly onDomPointerMove = (ev: PointerEvent): void => {
-    this.pointerMove(fromPointerEvent(ev));
+    // Recover lasso bends even when a slow frame coalesced the whole turn.
+    if((this.dragKind==="select" || this.dragKind==="place") && this.pointers.has(ev.pointerId)) {
+      for(const point of ev.getCoalescedEvents?.()??[])this.pointerMove(fromPointerEvent(point));
+    }
+    this.pointerMove(fromPointerEvent(ev),true);
   };
   private readonly onDomPointerUp = (ev: PointerEvent): void => {
     this.pointerUp(fromPointerEvent(ev));
@@ -143,6 +157,7 @@ export class InputController {
   };
 
   cancelGesture(): void {
+    this.cameraPending=false;
     this.pointers.clear();
     this.keysDown.clear();
     this.dragKind = "none";
@@ -199,6 +214,7 @@ export class InputController {
     this.getWorld = options.getWorld;
     this.pick = options.pick;
     this.camera = options.camera;
+    this.onOrders=options.onOrders;
     this.requestSettlement=options.requestSettlement;
     this.requestCommandSlot=options.requestCommandSlot;
     this.placement = options.placement ?? new PlacementStub(options.registry);
@@ -211,6 +227,7 @@ export class InputController {
   bindDom(target: HTMLElement | Window): void {
     this.unbindDom();
     this.boundTarget = target;
+    if(target instanceof HTMLElement)window.addEventListener("pointerdown",this.onOtherSurface,true);
     target.addEventListener("pointerdown", this.onDomPointerDown as EventListener);
     target.addEventListener("pointerleave",this.onDomPointerLeave);
     target.addEventListener("pointermove", this.onDomPointerMove as EventListener);
@@ -226,6 +243,7 @@ export class InputController {
   unbindDom(): void {
     const target = this.boundTarget;
     if (target === null) return;
+    if(target instanceof HTMLElement)window.removeEventListener("pointerdown",this.onOtherSurface,true);
     target.removeEventListener("pointerdown", this.onDomPointerDown as EventListener);
     target.removeEventListener("pointerleave",this.onDomPointerLeave);
     target.removeEventListener("pointermove", this.onDomPointerMove as EventListener);
@@ -309,7 +327,8 @@ export class InputController {
       observed:this.observed,
       selectedSite:this.selectedSite,
       placementError:this.placementError,
-      dragPath:this.dragKind==="select" && this.dragPath.length>1 ? this.dragPath : [],
+      dragPath:this.dragKind==="select" && this.primary()?.dragging ? this.dragPath : [],
+      pressedUnit:this.pressedUnit(),
       filter: this.filter,
       lassoMode: this.lassoMode,
       multiSelectIdle: this.multiSelectIdle,
@@ -329,6 +348,8 @@ export class InputController {
     };
   }
 
+  get menuOpen():boolean {return this.pausedMenu;}
+
   getLastEventTimeMs(): number {
     return this.lastNowMs;
   }
@@ -344,6 +365,7 @@ export class InputController {
   advanceTime(timeMs:number, elapsedMs=16.67):void {
     this.lastNowMs=timeMs;
     if(this.pausedMenu) return;
+    this.flushCamera();
     this.maybeFireLongPress(timeMs);
     if(this.pointers.size===0) {
       this.applyEdgeScroll(elapsedMs);
@@ -356,8 +378,36 @@ export class InputController {
     }
   }
 
+  private primary():ActivePointer|undefined {
+    return this.pointers.values().next().value;
+  }
+
+  private pressedUnit():number|null {
+    if(this.dragKind!=="select" || this.attackMoveArmed)return null;
+    const active=this.primary();
+    if(!active || active.dragging || active.pressed?.kind!=="unit")return null;
+    const slot=active.pressed.slot, subject=active.subject;
+    return subject && this.getWorld().entities.some(u=>u.alive && u.slot===slot &&
+      u.owner===subject.owner && u.typeId===subject.typeId) ? slot : null;
+  }
+
+  private trackSlop(active:ActivePointer,sample:PointerSample):void {
+    const threshold=sample.pointerType==="touch" ? (active.pressed?.kind==="unit"?14:9) :
+      sample.pointerType==="pen"?5:this.dragKind==="none"?6:3;
+    if(distSq(active.start,sample)>threshold*threshold)active.dragging=true;
+  }
+
   pointerDown(sample: PointerSample): void {
-    if(this.pausedMenu) return;
+    if(this.pausedMenu || this.pointers.has(sample.pointerId))return;
+    if(sample.pointerType==="mouse" && ![0,1,2].includes(sample.button))return;
+    if(sample.pointerType==="pen" && sample.button!==0)return;
+    this.flushCamera();
+    const first=this.primary();
+    if(first && (sample.pointerType!=="touch" || first.sample.pointerType!=="touch")){
+      this.cancelGesture();
+      return;
+    }
+    this.groupPress=null;
     this.lastGroupTap=this.lastKeyGroupTap=null;
     if(sample.pointerType==="mouse" && sample.button===2 && (this.placingBuildingId!==null || this.multiBuild || this.attackMoveArmed)){
       this.cancelGesture();
@@ -402,30 +452,28 @@ export class InputController {
       return;
     }
 
-    if (sample.pointerType !== "mouse" || sample.button === 0) {
-      // Remember the object under a fingertip before it can move away.
-      // It must still be visible on release before an order is issued.
-      if (sample.pointerType !== "mouse") {
-        const hit=this.pick.pick(sample.x,sample.y);
-        pointer.pressed=hit;
-        if(hit.kind==="unit" || hit.kind==="building") {
-          const world=this.getWorld();
-          const list=hit.kind==="unit"?world.entities:world.buildings;
-          const target=list.find(entry=>entry.slot===hit.slot && entry.alive);
-          if(target)pointer.subject={owner:target.owner,typeId:target.typeId};
-        }
-      }
-      this.dragKind = "select";
-      this.dragPath = [{ x: sample.x, y: sample.y }];
-    } else {
-      this.dragKind = "none";
+    // Use the silhouette the player actually pressed, including right-click
+    // attacks. A moving target may have travelled by the time of release.
+    const hit=this.pick.pick(sample.x,sample.y,sample.pointerType);
+    pointer.pressed=hit;
+    if(hit.kind==="unit" || hit.kind==="building") {
+      const world=this.getWorld();
+      const list=hit.kind==="unit"?world.entities:world.buildings;
+      const target=list.find(entry=>entry.slot===hit.slot && entry.alive);
+      if(hit.owner!==undefined && hit.typeId) {
+        pointer.subject={owner:hit.owner,typeId:hit.typeId};
+      } else if(target)pointer.subject={owner:target.owner,typeId:target.typeId};
     }
+    if (sample.pointerType !== "mouse" || sample.button === 0) {
+      this.dragKind = "select";
+      this.dragPath = [pointer.start];
+    } else this.dragKind = "none";
   }
 
-  pointerMove(sample: PointerSample): void {
+  pointerMove(sample: PointerSample, batchCamera=false): void {
     if(this.pausedMenu) return;
     const active = this.pointers.get(sample.pointerId);
-    if(!active && sample.pointerType==="touch")return;
+    if(!active && (sample.pointerType==="touch" || this.pointers.size))return;
     this.lastMouse=this.dragKind==="camera"?null:{x:sample.x,y:sample.y};
     this.lastNowMs = sample.timeMs;
     this.lastPointer=sample.pointerType==="mouse"?{x:sample.x,y:sample.y}:null;
@@ -435,7 +483,10 @@ export class InputController {
     active.sample = sample;
 
     if (this.touchPointerCount() >= 2) {
-      this.updateTwoFingerCamera();
+      // The browser reports each fingertip separately. Applying a pinch
+      // after just the first point can cause a false twist or zoom at a limit.
+      this.cameraPending=true;
+      if(!batchCamera)this.flushCamera();
       return;
     }
 
@@ -457,6 +508,11 @@ export class InputController {
       return;
     }
 
+    this.trackSlop(active,sample);
+    if(this.dragKind==="place"){
+      this.lastMouse=active.dragging?null:active.start;
+      return;
+    }
     if (this.dragKind === "select") {
       if(distSq(this.dragPath[this.dragPath.length-1]!,sample)>=4) this.dragPath.push(active.last);
     }
@@ -466,7 +522,15 @@ export class InputController {
     this.lastNowMs = sample.timeMs;
     const active = this.pointers.get(sample.pointerId);
     if (!active) return;
+    if(this.dragKind==="camera" && this.touchPointerCount()>=2) {
+      if(distSq(active.last,sample)>0) {
+        active.last={x:sample.x,y:sample.y};
+        this.cameraPending=true;
+      }
+      this.flushCamera();
+    }
     this.pointers.delete(sample.pointerId);
+    this.trackSlop(active,sample);
 
     if (this.dragKind === "camera") {
       // A third finger or a lifted finger must never turn a pinch into a
@@ -488,7 +552,10 @@ export class InputController {
     }
 
     if (this.dragKind === "place") {
-      this.finishStandardOrMultiPlace(sample);
+      // A standard building is tap-only. Do not let a swipe place one
+      // at its far end, or move a valid preview over a tile boundary.
+      if(active.dragging)this.lastMouse=null;
+      else this.finishStandardOrMultiPlace(active.start);
       this.dragKind = "none";
       return;
     }
@@ -497,10 +564,9 @@ export class InputController {
       // Coalesced input can supply only down and up. A closed lasso ends
       // where it started, so the farthest excursion decides tap vs drag.
       if(distSq(this.dragPath[this.dragPath.length-1]!,sample)>0)this.dragPath.push({x:sample.x,y:sample.y});
-      const threshold=(sample.pointerType==="touch"?9:3)**2;
-      if(this.dragPath.some(p=>distSq(active.start,p)>threshold)) {
+      if(active.dragging) {
         this.lastUnitTap=null;
-        this.finishDragSelect(sample.shiftKey);
+        this.applySelection(this.dragMembers(),sample.shiftKey);
         this.dragKind="none";
         this.dragPath=[];
         return;
@@ -509,7 +575,7 @@ export class InputController {
 
     this.dragKind = "none";
     this.dragPath = [];
-    this.handleTap(sample,active);
+    if(!active.dragging)this.handleTap(sample,active);
   }
 
   wheel(deltaY: number, anchor?:ScreenPoint): void {
@@ -540,6 +606,7 @@ export class InputController {
     this.lastUnitTap=null;
     const groupSlot=digitSlot(sample);
     if(groupSlot!==null && !sample.altKey) {
+      if(this.pointers.size)this.cancelGesture();
       if(sample.ctrlKey || sample.metaKey) this.saveGroup(groupSlot);
       else this.handleKeyGroup(groupSlot,sample.timeMs);
       return;
@@ -644,6 +711,7 @@ export class InputController {
   hudAction(action: HudAction): void {
     // Options can change the lasso preference while play is suspended.
     if (this.pausedMenu && action.type!=="pauseMenu" && action.type!=="toggleLasso")return;
+    if(this.pointers.size && action.type!=="filter" && action.type!=="toggleLasso")this.cancelGesture();
     this.lastUnitTap=null;
     if (action.type!=="groupDown" && action.type!=="groupUp") this.lastGroupTap=this.lastKeyGroupTap=null;
     switch (action.type) {
@@ -804,7 +872,10 @@ export class InputController {
         this.jumpAlert();
         break;
       case "groupDown":
-        this.groupPress = { slot: action.slot, downMs: action.timeMs, saved: false };
+        this.groupPress = {
+          slot: action.slot, downMs: action.timeMs,
+          receivedMs: action.receivedMs ?? action.timeMs, saved: false,
+        };
         this.lastNowMs = action.timeMs;
         break;
       case "groupUp":
@@ -922,7 +993,9 @@ export class InputController {
       const world=this.getWorld(), subject=pointer.subject;
       const list=hit.kind==="unit"?world.entities:world.buildings;
       if(!subject || !list.some(t=>t.alive && t.slot===hit.slot &&
-        t.owner===subject.owner && t.typeId===subject.typeId)){
+        t.owner===subject.owner && t.typeId===subject.typeId &&
+        (hit.kind!=="building" || hit.tileX===undefined ||
+          ("tileX" in t && t.tileX===hit.tileX && t.tileY===hit.tileY)))){
         this.lastUnitTap=null;
         return;
       }
@@ -1119,35 +1192,52 @@ export class InputController {
 
   private selectDoubleTap(typeId: string, additive:boolean): void {
     const world = this.getWorld();
+    const frame=this.pick.selectionFrame?.();
     const militaryAll =
       this.filter === "Military" && isMilitaryType(this.registry, typeId) && this.config.militaryFilterSelectsAllMilitary;
     const selected: number[] = [];
     for (const entity of world.entities) {
       if (!entity.alive || entity.owner !== this.playerId) continue;
       if (!militaryAll && entity.typeId!==typeId) continue;
-      if (entityPassesFilter(this.registry,entity,this.filter) && this.pick.isOnScreen(entity.x,entity.y)) {
+      if (entityPassesFilter(this.registry,entity,this.filter) && (frame?frame.visible(entity):this.pick.isOnScreen(entity.x,entity.y))) {
         selected.push(entity.slot);
       }
     }
     this.applySelection(selected,additive);
   }
 
-  private finishDragSelect(additive:boolean): void {
+  /** Existing selection rings show the pending set without changing the
+   * HUD, triggering speech, or making the preview eligible for orders. */
+  previewSelection():number[]|undefined {
+    const pointer=this.primary();
+    if(this.dragKind!=="select" || !pointer?.dragging)return;
+    const next=this.dragMembers();
+    return pointer.sample.shiftKey ? [...new Set([...this.selectedUnits,...next])] : next;
+  }
+
+  private dragMembers():number[] {
     const world = this.getWorld();
     const useLasso = this.lassoMode || pathIsCurving(this.dragPath);
     const start = this.dragPath[0];
     const end = this.dragPath[this.dragPath.length - 1];
-    if (start === undefined || end === undefined) return;
+    if (start === undefined || end === undefined) return [];
+    const frame=this.pick.selectionFrame?.();
     const rect = rectFromPoints(start, end);
+    if(useLasso) for(const p of this.dragPath){
+      rect.minX=Math.min(rect.minX,p.x);
+      rect.maxX=Math.max(rect.maxX,p.x);
+      rect.minY=Math.min(rect.minY,p.y);
+      rect.maxY=Math.max(rect.maxY,p.y);
+    }
     const selected: number[] = [];
     for (const entity of world.entities) {
       if (!entity.alive || entity.owner !== this.playerId) continue;
       if (!entityPassesFilter(this.registry, entity, this.filter)) continue;
-      const screen = this.pick.project(entity.x, entity.y);
-      const inside = useLasso ? pointInPolygon(screen, this.dragPath) : pointInRect(screen, rect);
-      if (inside) selected.push(entity.slot);
+      const screen=frame ? frame.point(entity) : this.pick.project(entity.x,entity.y);
+      if(!screen || !pointInRect(screen,rect))continue;
+      if(!useLasso || pointInPolygon(screen,this.dragPath))selected.push(entity.slot);
     }
-    this.applySelection(selected,additive);
+    return selected;
   }
 
   private applySelection(selected:number[],additive:boolean):void {
@@ -1168,8 +1258,8 @@ export class InputController {
       return;
     }
     const last = this.lastGroupTap;
-    const isDouble = last !== null && last.slot === slot && timeMs - last.timeMs <= this.config.doubleTapIntervalMs;
-    this.lastGroupTap = { slot, timeMs };
+    const isDouble = last !== null && last.slot === slot && timeMs >= last.timeMs && timeMs - last.timeMs <= this.config.doubleTapIntervalMs;
+    this.lastGroupTap = isDouble?null:{ slot, timeMs };
     if (isDouble) {
       this.jumpToGroup(slot);
       return;
@@ -1180,7 +1270,10 @@ export class InputController {
   private maybeFireLongPress(timeMs: number): void {
     const press = this.groupPress;
     if (press === null || press.saved) return;
-    if (timeMs - press.downMs >= this.config.controlGroupLongPressMs) {
+    // During a busy frame a whole tap can be waiting in the input queue.
+    // Start the live hold indicator when we actually receive the down.
+    // On release, always use the physical gesture duration (above).
+    if (timeMs - press.receivedMs >= this.config.controlGroupLongPressMs) {
       this.saveGroup(press.slot);
       press.saved = true;
     }
@@ -1188,8 +1281,8 @@ export class InputController {
 
   private handleKeyGroup(slot: number, timeMs: number): void {
     const last = this.lastKeyGroupTap;
-    const isDouble = last !== null && last.slot === slot && timeMs - last.timeMs <= this.config.doubleTapIntervalMs;
-    this.lastKeyGroupTap = { slot, timeMs };
+    const isDouble = last !== null && last.slot === slot && timeMs >= last.timeMs && timeMs - last.timeMs <= this.config.doubleTapIntervalMs;
+    this.lastKeyGroupTap = isDouble?null:{ slot, timeMs };
     if (isDouble) {
       this.jumpToGroup(slot);
       return;
@@ -1317,7 +1410,7 @@ export class InputController {
     return this.placement.validateBuildingPlacement(f.buildingId,f.tileX,f.tileY,world) ? "" : "Blocked · choose a clear site";
   }
 
-  private finishStandardOrMultiPlace(sample: PointerSample): void {
+  private finishStandardOrMultiPlace(sample: ScreenPoint): void {
     const buildingId = this.placingBuildingId;
     if (buildingId === null) return;
     const hit = this.placementHit(sample);
@@ -1611,7 +1704,16 @@ export class InputController {
   }
 
   private emit(command: PlayerCommand): void {
-    this.commands.push(command);
+    const batch=this.commands;
+    batch.push(command);
+    const send=this.onOrders;
+    if (send && batch.length===1) {
+      // Finish the current gesture (a wall may span many tiles), then send
+      // before the next paint. A manually drained batch cannot be sent twice.
+      queueMicrotask(()=>{
+        if(this.commands===batch)send(this.drainCommands());
+      });
+    }
   }
 
   private touchPointerCount(): number {
@@ -1652,7 +1754,9 @@ export class InputController {
     this.cameraIntents.push({type:"pan",dx,dy});
   }
 
-  private updateTwoFingerCamera(): void {
+  private flushCamera(): void {
+    if(!this.cameraPending)return;
+    this.cameraPending=false;
     const pts = this.touchPoints();
     if (pts.length < 2) return;
     const a = pts[0];

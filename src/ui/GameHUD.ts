@@ -44,6 +44,18 @@ export class GameHUD {
   private layout: HudLayoutKind = "ipad_landscape";
   private expandRates = false;
   private minimapPointer: number | null = null;
+  private groupHold:{button:HTMLButtonElement;id:number;x:number;y:number}|undefined;
+  private readonly clearPointers=():void=>{
+    this.minimapPointer=null;
+    this.clearGroup();
+    this.clearPeek();
+  };
+  private clearGroup():void {
+    if(!this.groupHold)return;
+    delete this.groupHold.button.dataset.holding;
+    this.groupHold=undefined;
+    this.controller.hudAction({type:"cancelGroupPress"});
+  }
   private raf = 0;
   private mapSurface?:HTMLCanvasElement;
   private mapRect:InputWorldView["viewport"];
@@ -53,6 +65,7 @@ export class GameHUD {
   private objective:ObjectiveRibbon|undefined;
   private village: ((world:InputWorldView)=>boolean)|undefined;
   private commandSignature = "";
+  private queueSignature = "";
   private topSignature = "";
   private portraitSignature = "";
   private lastAttack = -1;
@@ -130,6 +143,7 @@ export class GameHUD {
     host.append(root);
     this.root = root;
     this.doc.defaultView?.addEventListener("keydown",this.villageKeys,true);
+    this.doc.defaultView?.addEventListener("blur",this.clearPointers);
     const stop = (ev: Event): void => {
       ev.stopPropagation();
     };
@@ -144,6 +158,8 @@ export class GameHUD {
 
   unmount(): void {
     this.doc.defaultView?.removeEventListener("keydown",this.villageKeys,true);
+    this.doc.defaultView?.removeEventListener("blur",this.clearPointers);
+    this.clearPointers();
     this.fieldMap?.close();
     this.fieldMap=undefined;
     this.watch=undefined;
@@ -161,6 +177,7 @@ export class GameHUD {
 
   setLayout(layout: HudLayoutKind): void {
     if (layout===this.layout) return;
+    this.clearPointers();
     this.layout = layout;
     this.commandSignature=this.topSignature=this.portraitSignature=this.statusSignature=this.selectedInfo="";
     this.render();
@@ -178,6 +195,7 @@ export class GameHUD {
 
   private tick = (): void => {
     const state=this.controller.getState();
+    if(state.pausedMenu && (this.minimapPointer!==null || this.groupHold))this.clearPointers();
     if (!state.pausedMenu) this.sync(state);
     else if(this.fieldMap){this.fieldMap.close();this.fieldMap=undefined;}
     else if(this.village){
@@ -283,14 +301,35 @@ export class GameHUD {
       btn.dataset.testid = "group-"+slot;
       btn.title="Hold to save selection · tap to select · double tap to center";
       btn.textContent = String(slot);
-      btn.addEventListener("pointercancel",()=>this.controller.hudAction({type:"cancelGroupPress"}));
+      btn.style.setProperty("--hold-ms",cfg.controlGroupLongPressMs+"ms");
+      const cancel=(ev:PointerEvent)=>{
+        if(this.groupHold?.id===ev.pointerId && this.groupHold.button===btn)this.clearGroup();
+      };
+      btn.addEventListener("pointercancel",cancel);
+      btn.addEventListener("lostpointercapture",cancel);
       btn.addEventListener("contextmenu",event=>event.preventDefault());
       btn.addEventListener("pointerdown", (ev) => {
+        if(ev.button!==0 || (ev.isTrusted&&!ev.isPrimary) || this.groupHold)return;
         ev.preventDefault();
-        if(ev.isTrusted) btn.setPointerCapture(ev.pointerId);
-        this.controller.hudAction({ type: "groupDown", slot, timeMs: ev.timeStamp });
+        if(ev.isTrusted) {
+          try {btn.setPointerCapture(ev.pointerId);} catch {return;}
+        }
+        this.groupHold={button:btn,id:ev.pointerId,x:ev.clientX,y:ev.clientY};
+        btn.dataset.holding="true";
+        this.controller.hudAction({ type: "groupDown", slot, timeMs: ev.timeStamp, receivedMs: performance.now() });
       });
+      const moved=(ev:PointerEvent)=>{
+        const h=this.groupHold;
+        if(!h || h.id!==ev.pointerId || h.button!==btn)return true;
+        if(Math.hypot(h.x-ev.clientX,h.y-ev.clientY)<=16)return false;
+        this.clearGroup();
+        return true;
+      };
+      btn.addEventListener("pointermove",moved);
       btn.addEventListener("pointerup", (ev) => {
+        if(moved(ev))return;
+        this.groupHold=undefined;
+        delete btn.dataset.holding;
         this.controller.hudAction({ type: "groupUp", slot, timeMs: ev.timeStamp });
       });
       groups.append(btn);
@@ -438,7 +477,11 @@ export class GameHUD {
   }
 
   private bindMinimap(canvas: HTMLCanvasElement): void {
+    let lastX=0,lastY=0;
     const jump = (ev: PointerEvent, drag: boolean): void => {
+      if(drag && ev.clientX===lastX && ev.clientY===lastY)return;
+      lastX=ev.clientX;
+      lastY=ev.clientY;
       const n = minimapNormFromEvent(canvas, ev);
       this.controller.hudAction(drag ? { type: "minimapDrag", nx: n.x, ny: n.y } : { type: "minimapTap", nx: n.x, ny: n.y });
     };
@@ -453,10 +496,12 @@ export class GameHUD {
           state.attackMoveArmed?"attackMove":"move",nx:p.x,ny:p.y});
         return;
       }
-      if (this.minimapPointer !== null || ev.button !== 0) return;
+      if (this.minimapPointer !== null || ev.button !== 0 || (ev.isTrusted&&!ev.isPrimary)) return;
       ev.preventDefault();
       this.minimapPointer = ev.pointerId;
-      if (canvas.hasPointerCapture(ev.pointerId) || ev.isTrusted) canvas.setPointerCapture(ev.pointerId);
+      if(ev.isTrusted) {
+        try {canvas.setPointerCapture(ev.pointerId);} catch {this.minimapPointer=null;return;}
+      }
       jump(ev, false);
     });
     canvas.addEventListener("pointermove", (ev) => {
@@ -466,7 +511,10 @@ export class GameHUD {
     const end = (ev: PointerEvent): void => {
       if (ev.pointerId === this.minimapPointer) this.minimapPointer = null;
     };
-    canvas.addEventListener("pointerup", end);
+    canvas.addEventListener("pointerup", ev=>{
+      if(ev.pointerId===this.minimapPointer)jump(ev,true);
+      end(ev);
+    });
     canvas.addEventListener("pointercancel", end);
     canvas.addEventListener("lostpointercapture", end);
   }
@@ -502,9 +550,18 @@ export class GameHUD {
       confirm.hidden=!state.multiBuild;
       confirm.disabled=!state.queuedFoundations.length;
     }
-    const attack = root.querySelector<HTMLElement>("[data-testid='btn_attack_move']");
-    if (attack !== null) attack.dataset.armed = state.attackMoveArmed ? "true" : "false";
     this.syncCommandPanel(root,world,state);
+    // Both existing attack-move controls represent a single pending order.
+    for(const attack of root.querySelectorAll<HTMLElement>('[data-testid="btn_attack_move"],[data-testid="cmd-attack-move"]')){
+      if(attack.dataset.armed===String(state.attackMoveArmed))continue;
+      attack.dataset.armed=String(state.attackMoveArmed);
+      attack.setAttribute("aria-pressed",String(state.attackMoveArmed));
+    }
+    const multiBuild=root.querySelector<HTMLElement>('[data-testid="multi-build-toggle"]');
+    if(multiBuild && multiBuild.getAttribute("aria-pressed")!==String(state.multiBuild)){
+      multiBuild.dataset.active=String(state.multiBuild);
+      multiBuild.setAttribute("aria-pressed",String(state.multiBuild));
+    }
     this.syncPortrait(root,world,state);
     this.syncActivity(root,world,state);
     this.syncToasts(root, world);
@@ -523,6 +580,11 @@ export class GameHUD {
     for (const slot of this.controller.config.controlGroupSlots) {
       const btn = root.querySelector<HTMLElement>(`[data-testid='group-${slot}']`);
       const group = state.controlGroups[slot - 1] ?? [];
+      if(btn){
+        const recalled=!!group.length && group.length===state.selectedUnits.length &&
+          group.every((id,i)=>state.selectedUnits[i]===id);
+        if(btn.dataset.recalled!==String(recalled))btn.dataset.recalled=String(recalled);
+      }
       if(btn && btn.dataset.count!==String(group.length)){
         btn.dataset.active=String(group.length>0);
         btn.dataset.count=String(group.length);
@@ -727,12 +789,20 @@ export class GameHUD {
       testId.startsWith("build-")?"Buildings":testId.startsWith("research-")?"Research":undefined;
     let inspected=false;
     if(section){
-      const cancel=()=>{this.clearPeek();clear();};
+      let origin:{x:number;y:number;id:number}|undefined;
+      const cancel=()=>{origin=undefined;this.clearPeek();clear();};
+      btn.addEventListener("pointermove",event=>{
+        if(origin && event.pointerId===origin.id && Math.hypot(event.clientX-origin.x,event.clientY-origin.y)>10) {
+          inspected=true;
+          cancel();
+        }
+      });
       btn.addEventListener("contextmenu",event=>event.preventDefault());
       btn.addEventListener("pointerdown",event=>{
         if(event.button!==0) return;
         this.clearPeek();
         inspected=false;
+        origin={x:event.clientX,y:event.clientY,id:event.pointerId};
         this.peekTimer=window.setTimeout(()=>{
           if(!btn.isConnected || !this.root || this.getWorld().age!==1) return;
           const entry=manualEntries(this.registry,section,this.getWorld()).find(r=>r.icon===iconId);
@@ -783,13 +853,24 @@ export class GameHUD {
     const ids=new Set(state.selectedUnits);
     const defending=ids.size>0 && !world.entities.some(u=>ids.has(u.slot) && u.stance!==1);
     const civIndex=hearthOwner(world);
+    // A casualty, queue tick or Multi toggle must not replace the control
+    // under a finger or reset a command grid the player just scrolled.
+    const civilians=selectedCivilians(this.registry,world,state.selectedUnits);
+    const mixed=civilians.length>0 && civilians.length<state.selectedUnits.length;
+    const selection=!civilians.length && ids.size ? "army" : state.selectedUnits.join(",");
     const signature=[
-      civIndex,defending,home?.slot,visible,world.age,state.selectedUnits.join(","),state.selectedBuildings.join(","),
-      state.multiBuild,this.layout,workshop?.ready,world.report?.learned.join(","),
-      workshop?.queue.map(q=>q.kind+":"+q.id).join(","),
+      civIndex,defending,home?.slot,visible,world.age,selection,state.selectedBuildings.join(","),
+      this.layout,workshop?.ready,building?.typeId,
     ].join("|");
     dock?.classList.toggle("lm-hidden",!visible);
-    if(signature===this.commandSignature) return;
+    if(signature===this.commandSignature) {
+      if(slot!==undefined && workshop?.ready){
+        const grid=panel.querySelector<HTMLElement>(".lm-cmd");
+        if(grid)this.syncQueue(grid,world,slot,civIndex);
+      }
+      return;
+    }
+    this.queueSignature="";
     this.commandSignature=signature;
     this.statusSignature=this.help="";
     this.confirmedSite="";
@@ -798,8 +879,6 @@ export class GameHUD {
     if(!visible) return;
     const grid=this.doc.createElement("div");
     grid.className="lm-cmd";
-    const civilians=selectedCivilians(this.registry,world,state.selectedUnits);
-    const mixed=civilians.length>0 && civilians.length<state.selectedUnits.length;
     this.pressedUntil=0;
     if(civilians.length>0 && !mixed){
       grid.dataset.mode="build";
@@ -841,15 +920,12 @@ export class GameHUD {
           },costLine(quote.cost)+" · "+shownStat(quote.ticks/SIM_TICK_HZ)+"s",shortName(u.id,u.name)));
         }
         for(const t of this.registry.technologies.filter(t=>t.building_id===building.typeId && t.age<=world.age)){
-          const known=world.report?.learned.includes(t.id);
-          const pending=workshop?.queue.some(q=>q.id===t.id);
           const btn=this.iconButton("research-"+t.id,t.id,"Research "+t.name,()=>{
             const warning=blocked(this.getWorld(),slot,t.cost,0,t.id);
             if(warning) return this.notice(warning);
             this.controller.hudAction({type:"research",techId:t.id});
           },t.effect+" · "+costLine(t.cost)+" · "+t.research_time_s+"s",shortName(t.id,t.name));
-          btn.dataset.study=known?"learned":pending?"pending":"available";
-          btn.setAttribute("aria-disabled", String(!!(known||pending)));
+          btn.dataset.technology=t.id;
           grid.append(btn);
         }
         if(workshop?.capacity){
@@ -873,16 +949,7 @@ export class GameHUD {
             this.controller.hudAction({type:"staff",buildingSlot:slot,entitySlot:nearest.slot});
           },purpose,"Settle +1"));
         }
-        const tail=workshop?.queue.at(-1);
-        if(workshop && tail && (tail.kind==="unit" || tail.kind==="tech")){
-          const unit=tail.kind==="unit"?this.registry.unitsById.get(tail.id):undefined;
-          const order=unit??this.registry.technologiesById.get(tail.id);
-          const refund=unit?hearthTraining(this.registry,civIndex,unit).cost:order?.cost;
-          const expectedLength=workshop.queue.length;
-          if(order && refund) grid.append(this.iconButton("queue-cancel","cancelLast","Cancel "+order.name,()=>{
-            this.controller.hudAction({type:"cancelLast",expectedLength});
-          },"Cancel "+order.name+" · Refund "+costLine(refund),"Refund"));
-        }
+        this.syncQueue(grid,world,slot,civIndex);
       }
       if (!grid.childElementCount) {
         const summary=this.doc.createElement("p");
@@ -912,16 +979,49 @@ export class GameHUD {
         grid.append(guard);
       }
     }
-    grid.querySelectorAll<HTMLButtonElement>(":scope > button").forEach((button,index)=>{
-      const key=this.controller.config.commandGrid[index];
-      if(!key)return;
-      button.setAttribute("aria-keyshortcuts","Shift+"+key);
-      button.title+=" · Shift+"+key;
-    });
+    grid.querySelectorAll<HTMLButtonElement>(":scope > button").forEach((button,index)=>this.bindShortcut(button,index));
     const status=this.doc.createElement("div");
     status.className="lm-activity";
     status.dataset.testid="work-status";
     panel.append(grid,status);
+  }
+
+  private bindShortcut(button:HTMLButtonElement,index:number):void {
+    const key=this.controller.config.commandGrid[index];
+    if(!key || button.hasAttribute("aria-keyshortcuts"))return;
+    button.setAttribute("aria-keyshortcuts","Shift+"+key);
+    button.title+=" · Shift+"+key;
+  }
+
+  private syncQueue(grid:HTMLElement,world:InputWorldView,slot:number,civIndex:number):void {
+    const workshop=world.report?.workshops[slot];
+    const signature=[world.report?.learned.join(","), workshop?.queue.map(q=>q.kind+":"+q.id).join(",")].join("|");
+    if(signature===this.queueSignature)return;
+    this.queueSignature=signature;
+    for(const btn of grid.querySelectorAll<HTMLButtonElement>("[data-technology]")){
+      const id=btn.dataset.technology!;
+      const known=world.report?.learned.includes(id);
+      const pending=workshop?.queue.some(q=>q.id===id);
+      btn.dataset.study=known?"learned":pending?"pending":"available";
+      btn.setAttribute("aria-disabled",String(!!(known||pending)));
+    }
+    // Refund depends on the precise queue tail. Retire that button only,
+    // preserving pointer capture and native scrolling on all stable cells.
+    grid.querySelector('[data-testid="queue-cancel"]')?.remove();
+    const tail=workshop?.queue.at(-1);
+    if(workshop && tail && (tail.kind==="unit" || tail.kind==="tech")){
+      const unit=tail.kind==="unit"?this.registry.unitsById.get(tail.id):undefined;
+      const order=unit??this.registry.technologiesById.get(tail.id);
+      const refund=unit?hearthTraining(this.registry,civIndex,unit).cost:order?.cost;
+      const expectedLength=workshop.queue.length;
+      if(order && refund) {
+        const refundButton=this.iconButton("queue-cancel","cancelLast","Cancel "+order.name,()=>{
+          this.controller.hudAction({type:"cancelLast",expectedLength});
+        },"Cancel "+order.name+" · Refund "+costLine(refund),"Refund");
+        this.bindShortcut(refundButton,grid.childElementCount);
+        grid.append(refundButton);
+      }
+    }
   }
 
   private syncActivity(root:HTMLElement,world:InputWorldView,state:InputHudState):void {

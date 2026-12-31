@@ -8,7 +8,7 @@ import { villageReport } from "../../src/ui/village";
 import { InputController } from "../../src/input/InputController";
 import { CameraStub, OrthoPickStub, PlacementStub } from "../../src/input/stubs";
 import { IsometricCameraController } from "../../src/render/IsometricCameraController";
-import type { InputBuildingView, InputEntityView, InputWorldView, KeySample, PointerSample } from "../../src/input/types";
+import type { PlayerCommand, InputBuildingView, InputEntityView, InputWorldView, KeySample, PointerSample } from "../../src/input/types";
 
 const DATA_DIR = path.resolve(process.cwd(), "data");
 
@@ -47,7 +47,7 @@ interface Harness {
   drag: (points: Array<{ x: number; y: number }>, t0: number) => void;
 }
 
-function makeHarness(world: InputWorldView): Harness {
+function makeHarness(world: InputWorldView, onOrders?:(orders:PlayerCommand[])=>void): Harness {
   const registry = DataRegistry.fromBundle(loadBundleFromDisk());
   const config = loadControlsConfig(registry);
   const tiny = registry.maps.sizes.find((s) => s.id === "tiny") ?? registry.maps.sizes[0];
@@ -70,6 +70,7 @@ function makeHarness(world: InputWorldView): Harness {
     pick,
     camera,
     placement: new PlacementStub(registry),
+    ...(onOrders?{onOrders}:{}),
   });
 
   const tap = (x: number, y: number, timeMs: number): void => {
@@ -906,5 +907,169 @@ describe("Village work detail",()=>{
     expect(crewPreview(list())).toBe("1 wood · 1 water");
     h.world.buildings[0]!.progress=.5;
     expect(list()).toEqual([]);
+  });
+});
+
+describe("Rapid battle input",()=>{
+  it("releases each gesture in its own microtask and keeps a whole wall together",async()=>{
+    const orders:PlayerCommand[][]=[];
+    const h=makeHarness(baseWorld([unit(5,"civilian",18,18)]),batch=>orders.push(batch));
+    h.tap(18,18,5);
+    h.controller.hudAction({type:"beginPlace",buildingId:"palisade_wall"});
+    h.drag([{x:20,y:21},{x:23,y:21}],20);
+    expect(orders).toEqual([]);
+    await Promise.resolve();
+    expect(orders).toHaveLength(1);
+    expect(orders[0]?.map(c=>c.type)).toEqual(["build","build","build","build"]);
+    h.tap(18,23,60);
+    await Promise.resolve();
+    h.tap(19,24,85);
+    await Promise.resolve();
+    expect(orders.map(g=>g.length)).toEqual([4,1,1]);
+    expect(h.controller.drainCommands()).toEqual([]);
+  });
+
+  it("won't build regular foundations by dragging away, even if the finger returns",()=>{
+    const h=makeHarness(baseWorld([unit(0,"civilian",18,18)]));
+    h.tap(18,18,0);
+    const c=h.controller;
+    c.hudAction({type:"beginPlace",buildingId:"dwelling"});
+    const start={x:23.9,y:21.9};
+    h.drag([start,{x:28,y:26},start],20);
+    expect(c.drainCommands()).toEqual([]);
+    expect(c.getState().placement?.buildingId).toBe("dwelling");
+    c.hudAction({type:"toggleMultiBuild"});
+    h.drag([start,{x:28,y:26}],60);
+    expect(c.getState().queuedFoundations).toEqual([]);
+    h.drag([start,{x:24.1,y:22.1}],90);
+    expect(c.getState().queuedFoundations).toEqual([{buildingId:"dwelling",tileX:23,tileY:21}]);
+    c.hudAction({type:"confirmMultiBuild"});
+    c.hudAction({type:"confirmMultiBuild"});
+    expect(c.drainCommands()).toMatchObject([{type:"build",x:23*SCALE,y:21*SCALE}]);
+  });
+
+  it("keeps the pressed target through touch drift, drops duplicate releases and clears the preview on cancel",()=>{
+    const foe=unit(4,"clubman",25,19,1);
+    const h=makeHarness(baseWorld([unit(0,"clubman",18,18),foe]));
+    h.tap(18,18,0);
+    const c=h.controller;
+    const press=pointer({...h.pick.project(25,19),timeMs:40});
+    c.pointerDown(press);
+    foe.x+=1;
+    c.pointerDown({...press,x:press.x+40});
+    c.pointerMove({...press,x:press.x+11,timeMs:60});
+    expect(c.getState()).toMatchObject({pressedUnit:4,dragPath:[]});
+    const release={...press,x:press.x+11,timeMs:80,buttons:0};
+    c.pointerUp(release);
+    c.pointerUp(release);
+    expect(c.drainCommands()).toMatchObject([{type:"attack",targetKind:"unit",targetId:4,entityIds:[0]}]);
+    c.pointerDown({...press,x:press.x+16,timeMs:90});
+    c.cancelGesture();
+    expect(c.getState().pressedUnit).toBeNull();
+    c.pointerUp(release);
+    expect(c.drainCommands()).toEqual([]);
+  });
+
+  it("keeps a moving right-click target instead of sending a move to its vacant tile",()=>{
+    const foe=unit(2,"rock_slinger",22,20,1);
+    const h=makeHarness(baseWorld([unit(0,"clubman",18,18),foe]));
+    h.tap(18,18,0);
+    const press=mouse(h,22,20,60,2);
+    h.controller.pointerDown(press);
+    foe.x+=2;
+    h.controller.pointerUp({...press,buttons:0,timeMs:85});
+    expect(h.controller.drainCommands()).toMatchObject([{type:"attack",targetId:2}]);
+  });
+
+  it("samples both fingers together to avoid false rotation on parallel pans and flushes before lift",()=>{
+    const h=makeHarness(baseWorld([unit(3,"clubman",18,18)]));
+    h.tap(18,18,0);
+    const c=h.controller;
+    const touch=(pointerId:number,x:number,y:number,timeMs:number)=>pointer({x,y,timeMs,pointerId});
+    c.pointerDown(touch(1,180,200,100));
+    c.pointerDown(touch(2,290,200,110));
+    const zoom=h.camera.getZoomTiles();
+    c.pointerMove(touch(1,180,250,120),true);
+    c.pointerMove(touch(2,290,250,121),true);
+    c.advanceTime(135);
+    expect(h.camera.northRadians).toBe(0);
+    expect(h.camera.getZoomTiles()).toBe(zoom);
+    c.pointerUp(touch(2,330,250,145));
+    expect(h.camera.getZoomTiles()).toBeLessThan(zoom);
+    c.pointerUp(touch(1,180,250,150));
+    expect(c.drainCommands()).toEqual([]);
+    expect(c.getState().selectedUnits).toEqual([3]);
+  });
+
+  it("cancels mixed pen and touch contacts without creating a drag, order or double tap",()=>{
+    const h=makeHarness(baseWorld([unit(3,"clubman",18,18)]));
+    h.tap(18,18,0);
+    const c=h.controller;
+    const a=pointer({pointerId:4,x:550,y:385,timeMs:40,pointerType:"pen"});
+    const b=pointer({pointerId:5,x:400,y:428,timeMs:49});
+    c.pointerDown(a);c.pointerDown(b);c.pointerUp(a);c.pointerUp(b);
+    expect(c.getState().selectedUnits).toEqual([3]);
+    expect(c.drainCommands()).toEqual([]);
+  });
+
+  it("does not overwrite a saved group when a busy frame delays a quick tap or cancellation",()=>{
+    const h=makeHarness(baseWorld([unit(3,"clubman",18,18),unit(4,"rock_slinger",22,20)]));
+    const c=h.controller;
+    h.tap(18,18,0);
+    c.keyDown(key("1",40,{ctrlKey:true}));
+    h.tap(22,20,90);
+    c.hudAction({type:"groupDown",slot:1,timeMs:100,receivedMs:850});
+    c.advanceTime(860);
+    c.hudAction({type:"cancelGroupPress"});
+    c.advanceTime(1500);
+    expect(c.getState()).toMatchObject({selectedUnits:[4]});
+    expect(c.getState().controlGroups[0]).toEqual([3]);
+    c.hudAction({type:"groupDown",slot:1,timeMs:1550,receivedMs:2200});
+    c.advanceTime(2220);
+    c.hudAction({type:"groupUp",slot:1,timeMs:1630});
+    expect(c.getState().selectedUnits).toEqual([3]);
+    h.tap(22,20,2250);
+    c.hudAction({type:"groupDown",slot:1,timeMs:2300,receivedMs:3000});
+    c.hudAction({type:"groupUp",slot:1,timeMs:2300+c.config.controlGroupLongPressMs});
+    expect(c.getState().controlGroups[0]).toEqual([4]);
+  });
+
+  it("previews only matching allies and leaves the real selection alone until release",()=>{
+    const h=makeHarness(baseWorld([unit(3,"clubman",18,18),unit(4,"civilian",22,20),
+      unit(7,"clubman",21,21,1),unit(8,"rock_slinger",24,20)]));
+    const c=h.controller;
+    h.tap(22,20,0);
+    c.setFilter("Military");
+    c.pointerDown(pointer({...h.pick.project(17,17),timeMs:50}));
+    const end=pointer({...h.pick.project(25,22),timeMs:70});
+    c.pointerMove(end);
+    expect(c.previewSelection()).toEqual([3,8]);
+    expect(c.getState().selectedUnits).toEqual([4]);
+    c.pointerUp({...end,timeMs:85,buttons:0});
+    expect(c.previewSelection()).toBeUndefined();
+    expect(c.getState().selectedUnits).toEqual([3,8]);
+    expect(c.drainCommands()).toEqual([]);
+  });
+
+  it("rejects a recycled building slot, a target lost to fog and a dragged context click",()=>{
+    const foe=unit(4,"clubman",25,19,1);
+    const wall=building(8,"palisade_wall",20,18,1);
+    const h=makeHarness(baseWorld([unit(0,"clubman",18,18),foe],[wall]));
+    h.tap(18,18,0);
+    const c=h.controller;
+    const r=mouse(h,25,19,100,2);
+    c.pointerDown(r);
+    c.pointerMove({...r,x:r.x+26,timeMs:110});
+    c.pointerUp({...r,timeMs:130,buttons:0});
+    const press=pointer({...h.pick.project(25,19),timeMs:200});
+    c.pointerDown(press);
+    h.world.entities=h.world.entities.filter(e=>e.slot!==4);
+    c.pointerUp({...press,timeMs:210,buttons:0});
+    h.pick.pick=()=>({kind:"building",slot:8,tileX:20,tileY:18,x:20.5,y:18.5,owner:1,typeId:wall.typeId});
+    c.pointerDown({...press,timeMs:300});
+    wall.tileX=30;
+    c.pointerUp({...press,timeMs:310,buttons:0});
+    expect(c.drainCommands()).toEqual([]);
+    expect(c.getState().selectedUnits).toEqual([0]);
   });
 });
