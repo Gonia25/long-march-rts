@@ -1,7 +1,10 @@
+import { drawRelief } from "./hud/relief";
 import type { DataRegistry } from "../sim/data/registry";
 import type { InputWorldView } from "../input/types";
 import type { Exploration, MapPoint } from "../input/exploration";
 import { isHerdSite } from "../sim/world/siteDisplay";
+import { controlObjective } from "./objective";
+import { drawMapObjectives } from "./objectiveMarkers";
 
 export function minimapNormFromEvent(canvas: HTMLCanvasElement, ev: PointerEvent): MapPoint {
   const rect = canvas.getBoundingClientRect();
@@ -80,6 +83,7 @@ export function drawMinimap(
   ctx.save();
   ctx.setTransform(width / size, 0, 0, height / size, 0, 0);
   const survey = world.exploration;
+  const chart=size>=228;
   const background = survey ? getTerrain(ctx, survey) : null;
   if (background) {
     ctx.imageSmoothingEnabled = true;
@@ -91,6 +95,7 @@ export function drawMinimap(
   shade.addColorStop(0,"#00000000");shade.addColorStop(1,"#04040250");
   ctx.fillStyle=shade;ctx.fillRect(0,0,size,size);
   if (survey) {
+    if(chart)drawRelief(ctx,survey,size);
     for (const site of survey.deposits.values()) {
       // Wood is legible as a forest rather than a cloud of obscuring dots.
       if (site.resourceIndex===2) continue;
@@ -99,6 +104,15 @@ export function drawMinimap(
       if (v===0) continue;
       ctx.globalAlpha=v===1 ? .57 : 1;
       const s = isHerdSite(site.siteKind) ? 1.15 : site.resourceIndex===1 ? 1.05 : 1.85;
+      if(chart) {
+        const r=s*Math.min(2.5,size/210+.3);
+        ctx.beginPath();
+        if(isHerdSite(site.siteKind))ctx.arc(x,y,r,0,2*Math.PI);
+        else {ctx.moveTo(x,y-r);ctx.lineTo(x+r,y);ctx.lineTo(x,y+r);ctx.lineTo(x-r,y);ctx.closePath();}
+        ctx.lineWidth=1.5;ctx.strokeStyle="#35170e";ctx.stroke();
+        ctx.fillStyle=stones[site.resourceIndex]??"#e5d8ab";ctx.fill();
+        continue;
+      }
       ctx.fillStyle="#1c1b15";ctx.fillRect(x-s-.4,y-s-.4,s*2+.8,s*2+.8);
       ctx.fillStyle=stones[site.resourceIndex] ?? "#e5d8ab";
       ctx.fillRect(x-s,y-s,2*s,2*s);
@@ -113,19 +127,28 @@ export function drawMinimap(
   ctx.globalAlpha=1;
   for (const b of world.buildings) {
     if (!b.alive) continue;
-    const n = b.typeId==="home_base" ? 7 : 3.5;
+    const n = (b.typeId==="home_base" ? 7 : 3.5)*(chart?1.9:1);
     const x=(b.tileX + (b.typeId==="home_base"?2:1))*sx, y=(b.tileY+(b.typeId==="home_base"?2:1))*sy;
     ctx.fillStyle = b.owner===world.playerId ? "#498fff" : "#fc5244";
     ctx.strokeStyle = b.owner===world.playerId ? "#f5e2a8" : "#522117";
     ctx.lineWidth=1.2;
     ctx.fillRect(x-n/2,y-n/2,n,n); ctx.strokeRect(x-n/2,y-n/2,n,n);
+    if(chart && b.typeId==="home_base"){
+      ctx.fillStyle="#ffeebb";
+      ctx.beginPath();ctx.moveTo(x-5,y);ctx.lineTo(x,y-5);ctx.lineTo(x+5,y);ctx.lineTo(x+3,y);ctx.lineTo(x+3,y+4);ctx.lineTo(x-3,y+4);ctx.lineTo(x-3,y);ctx.fill();
+    }
   }
   for(const u of world.entities) {
     if (!u.alive) continue;
     const us=u.owner===world.playerId;
     ctx.fillStyle=us?"#92ddff":"#ff5036";
-    ctx.fillRect(u.x*sx-1.25,u.y*sy-1.25,2.5,2.5);
+    if(chart){
+      ctx.beginPath();ctx.arc(u.x*sx,u.y*sy,3,0,2*Math.PI);
+      ctx.strokeStyle=us?"#13285a":"#491205";ctx.lineWidth=1.3;ctx.fill();ctx.stroke();
+    }else ctx.fillRect(u.x*sx-1.25,u.y*sy-1.25,2.5,2.5);
   }
+  const objective=controlObjective(world);
+  if(objective)drawMapObjectives(ctx,objective,world.playerId,sx,sy,chart || ctx.canvas.dataset?.intent!==undefined);
   const recent = survey?.alert;
   if (recent && world.tick - recent.tick < 180) {
     const f = (world.tick - recent.tick)%30/30;

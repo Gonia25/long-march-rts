@@ -6,9 +6,9 @@ import { Age1Clip } from "./clips";
 import { CrowdSpacing, MAX_CROWD_SHIFT } from "./crowd";
 import type { HearthFrames } from "./hearth";
 import { Age1UnitLayer } from "./layer";
-import { ANIM_BIT_MOVING } from "./animState";
+import { ANIM_BIT_HUNT, ANIM_BIT_MOVING } from "./animState";
 import { ORDER_DROPOFF, ORDER_GATHER } from "./selectAnim";
-import { healingDirection, PoseBlend, SLING_RELEASE, turnTowards, workDirection } from "./poseBlend";
+import { healingDirection, HearthTriage, PoseBlend, shamanRange, SLING_RELEASE, turnTowards, workDirection, WorkSites } from "./poseBlend";
 import { age1IdleSpread, prepareAge1Spread, resetAge1Spread, tickAge1Spread } from "./spread";
 
 const catalog = { unitIdByTypeIndex: ["clubman", "civilian", "hearth_shaman"], buildings: [{ footprintW: 2, footprintH: 2 }] } as unknown as RenderCatalog;
@@ -92,6 +92,22 @@ describe("Hearth pose transitions", () => {
       layer.tick(.05);
       layer.applySnapshot({ ...snap, tick: 2, entities: entities.map(e => ({ ...e, orderType: ORDER_GATHER, animBits: 0 })) }, catalog);
       for (const mesh of loads) expect(mesh.count).toBe(0);
+      const meat = scene.getObjectByName("Age1/Load/meat") as THREE.InstancedMesh;
+      const hunter = entities[0]!;
+      const draw = (tick:number, animBits:number, carryAmount:number) => {
+        layer.tick(.05);
+        layer.applySnapshot({ ...snap, tick, entities: [{...hunter,animBits,carryAmount}] }, catalog);
+      };
+      draw(3,ANIM_BIT_HUNT | ANIM_BIT_MOVING,5);
+      expect(meat.count).toBe(1);
+      expect(meat.geometry.getAttribute("position").count / 3).toBeLessThan(160);
+      draw(4,ANIM_BIT_MOVING,5);
+      expect(meat.count).toBe(1);
+      expect(loads[0]!.count).toBe(0);
+      draw(5,0,0);
+      draw(6,ANIM_BIT_MOVING,5);
+      expect(meat.count).toBe(0);
+      expect(loads[0]!.count).toBe(1);
     } finally {
       layer.dispose();
       resetAge1Spread();
@@ -100,9 +116,10 @@ describe("Hearth pose transitions", () => {
 
   it("blends a stop from the planted foot pose, takes the short turn, snaps on release", () => {
     const poses = new PoseBlend();
-    const walk = poses.sample(3, 0, Age1Clip.Walk, .5, Math.PI - .04, frame);
+    const walk = poses.sample(3, 0, Age1Clip.Walk, .519, Math.PI - .04, frame);
     const stop = poses.sample(3, .02, Age1Clip.Idle, 0, -Math.PI + .04, frame);
     expect(stop.from).toBe(walk.row);
+    expect(stop.from).toBeCloseTo(Age1Clip.Walk * 17 + .519 * 16);
     expect(stop.weight).toBe(1);
     expect(stop.facing).toBeGreaterThan(walk.facing);
     expect(turnTowards(0, Math.PI, 1 / 60)).toBeLessThan(.36);
@@ -137,5 +154,53 @@ describe("Hearth pose transitions", () => {
     expect(workDirection({ ...snap, resources: [] }, catalog, e, Age1Clip.Chop)).toBeUndefined();
     expect(healingDirection(snap, catalog, e)).toBe(0);
     expect(healingDirection({ ...snap, entities: [e] }, catalog, e)).toBeUndefined();
+  });
+
+  it("chooses the same visible work sites after indexing, including boundary ties and depletion", () => {
+    const index = new WorkSites();
+    const worker = { ...entity(3,5,4.5), carryResource: 2 };
+    const resources = Array.from({length: 400}, (_,i) =>
+      ({slot:i, tileX:i%20, tileY:Math.floor(i/20), resourceIndex:i%4, remaining:20}));
+    resources[0] = {slot:0, tileX:5, tileY:4, resourceIndex:2, remaining:20};
+    resources[1] = {slot:1, tileX:4, tileY:4, resourceIndex:2, remaining:20};
+    const snap: RenderSnapshot = {tick:1, playerCivIndex:[0], entities:[worker], buildings:[], resources};
+    for (let frame=0; frame<2; ++frame) {
+      index.begin();
+      for (let i=0; i<10; i++) {
+        expect(workDirection(snap,catalog,worker,Age1Clip.Chop,index)).toBe(frame ? Math.PI : 0);
+      }
+      for (let i=1; i<160; ++i) {
+        const actor = { ...entity(i,(i*17)%21,(i*7)%23), carryResource:i%4 };
+        expect(workDirection(snap,catalog,actor,Age1Clip.Chop,index))
+          .toBe(workDirection(snap,catalog,actor,Age1Clip.Chop));
+      }
+      resources[0]!.remaining = 0;
+    }
+  });
+
+  it("reserves each patient once, in healer slot order, even during travel", () => {
+    const triage = new HearthTriage();
+    const first = { ...entity(3, 10, 10), typeIndex: 2, animBits: ANIM_BIT_MOVING };
+    const second = { ...entity(8, 10, 10), typeIndex: 2 };
+    const patient = { ...entity(1, 16, 10), hp: 51 };
+    const distant = { ...entity(7, 10, 17.5), hp: 51 };
+    const snap: RenderSnapshot = { tick: 20, playerCivIndex: [0], buildings: [], resources: [],
+      entities: [second, distant, patient, first, { ...entity(12, 9.5, 10, 1), hp: 83 }] };
+    triage.prepare(snap, catalog, []);
+    expect(triage.direction(first.slot)).toBe(0);
+    expect(triage.direction(second.slot)).toBeUndefined();
+    for (const id of ["civ_kemet", "civ_solari"]) {
+      expect(shamanRange(id)).toBe(7.5);
+      triage.prepare(snap, catalog, [id]);
+      expect(triage.direction(first.slot)).toBe(0);
+      expect(triage.direction(second.slot)).toBeCloseTo(Math.PI / 2);
+    }
+    distant.posY = 16 * SCALE;
+    triage.prepare(snap, catalog, ["civ_valen"]);
+    expect(triage.direction(first.slot)).toBe(0);
+    expect(triage.direction(second.slot)).toBeCloseTo(Math.PI / 2);
+    triage.prepare({ ...snap, entities: [] }, catalog, []);
+    expect(triage.direction(first.slot)).toBeUndefined();
+    expect(triage.direction(second.slot)).toBeUndefined();
   });
 });

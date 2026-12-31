@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { teamColorRgb } from "../../teamColors";
+import { INITIAL_INSTANCES, instanceData, reserveInstance } from "./instanceBuffers";
 
 // One pair of triangles per actor supplies a contact shadow and a team ring.
 // Sharing this pass avoids drawing every animated vertex into a second,
@@ -7,14 +8,15 @@ import { teamColorRgb } from "../../teamColors";
 export class GroundContacts {
   readonly mesh: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private readonly matrix = new THREE.Matrix4();
-  private readonly tint: THREE.InstancedBufferAttribute;
-  private readonly pose: THREE.InstancedBufferAttribute;
-  constructor(capacity: number) {
+  private tint: THREE.InstancedBufferAttribute;
+  private pose: THREE.InstancedBufferAttribute;
+  constructor(private readonly capacity: number) {
+    const initial = Math.min(capacity, INITIAL_INSTANCES);
     const geo = new THREE.PlaneGeometry(2.84, 2.48);
     geo.rotateX(-Math.PI / 2).translate(.58,0,-.32);
-    this.pose = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4),4);
+    this.pose = instanceData(4, initial);
     geo.setAttribute("instanceShadowPose", this.pose);
-    this.tint = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+    this.tint = instanceData(3, initial);
     geo.setAttribute("instanceTeamColor", this.tint);
     const mat = new THREE.ShaderMaterial({
       vertexShader: `
@@ -29,7 +31,9 @@ export class GroundContacts {
           vTeam = instanceTeamColor;
           gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.);
         }`,
+      uniforms:{uShowTeam:{value:1}},
       fragmentShader: `
+        uniform float uShowTeam;
         varying vec3 vTeam;
         varying vec4 vPose;
         varying vec2 vPoint;
@@ -40,6 +44,13 @@ export class GroundContacts {
         }
         void main(){
           vec2 forward=vPose.xy, side=vec2(-forward.y,forward.x);
+          if(vPose.w< -2.5) {
+            vec2 p = vPoint - vec2(.58,-.32);
+            float d = capsule(p, -forward, forward, vPose.w < -3.5 ? .42 : .18);
+            gl_FragColor = vec4(vec3(.016,.01,.004), .58 * vPose.z * (1.-smoothstep(-.06,.25,d)));
+            #include <colorspace_fragment>
+            return;
+          }
           if(vPose.w< -1.5){
             float ground=length(vPoint*vec2(.94,1.1));
             float castDistance=length((vPoint-vec2(.38,-.16))*vec2(.96,1.22));
@@ -49,7 +60,8 @@ export class GroundContacts {
           }
           if(vPose.w<-.5){
             float ground=length(vec2(dot(vPoint,forward)*1.06,dot(vPoint,side)*1.92));
-            float projected=length(vec2(dot(vPoint-vec2(.55,-.28),forward)*1.12,dot(vPoint-vec2(.55,-.28),side)*1.76));
+            vec2 castPoint=vPoint-vec2(.55,-.28)*(1.-.77*vPose.z);
+            float projected=length(vec2(dot(castPoint,forward)*1.12,dot(castPoint,side)*1.76));
             gl_FragColor=vec4(vec3(.018,.012,.007),max(.55*(1.-smoothstep(.03,.85,ground)),.34*(1.-smoothstep(.41,.89,projected))));
             #include <colorspace_fragment>
             return;
@@ -58,6 +70,7 @@ export class GroundContacts {
           float r=length(vPoint)/(ram?1.84:1.);
           float aa=max(.005,fwidth(r)*.56);
           float ring=1.-smoothstep(.017,.017+aa,abs(r-.416));
+          ring*=uShowTeam;
           float d=length((vPoint-vec2(.06,-.017))*vec2(.92,1.14));
           float shade=.56*(1.-smoothstep(.04,ram?.89:.59,d));
           // The projected silhouette follows the ground-plane component of the
@@ -81,24 +94,43 @@ export class GroundContacts {
         }`,
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
     });
-    this.mesh = new THREE.InstancedMesh(geo, mat, capacity);
+    this.mesh = new THREE.InstancedMesh(geo, mat, initial);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = -1;
   }
+  private reserve(): boolean {
+    if (this.mesh.count >= this.capacity) return false;
+    if (this.mesh.count < this.tint.count) return true;
+    if (!reserveInstance(this.mesh)) return false;
+    this.tint = this.mesh.geometry.getAttribute("instanceTeamColor") as THREE.InstancedBufferAttribute;
+    this.pose = this.mesh.geometry.getAttribute("instanceShadowPose") as THREE.InstancedBufferAttribute;
+    return true;
+  }
   add(x: number, z: number, owner: number, facing=0, stride=0, cart=false, animal=false): void {
     const i = this.mesh.count;
-    if (i >= this.tint.count) return;
+    if (!this.reserve()) return;
     this.mesh.setMatrixAt(i, this.matrix.makeTranslation(x, .105, z));
     const { r, g, b } = teamColorRgb(owner);
     this.tint.setXYZ(i, r, g, b);
     this.pose.setXYZW(i,Math.cos(facing),Math.sin(facing),stride,animal?-1:cart?1:0);
     this.mesh.count++;
   }
+  addFallen(x:number, z:number, facing:number, phase:number, fade:number, cart:boolean):void {
+    if (!this.reserve()) return;
+    const i = this.mesh.count++;
+    const progress = THREE.MathUtils.smoothstep(phase, .06, .69);
+    const length = cart ? .48 : .12 + .439 * progress;
+    const center = cart ? 0 : .57 * progress;
+    const c = Math.cos(facing), s = Math.sin(facing);
+    this.mesh.setMatrixAt(i,this.matrix.makeTranslation(x - center*c - .58,.095,z - center*s + .32));
+    this.tint.setXYZ(i,0,0,0);
+    this.pose.setXYZW(i,c*length,s*length,fade,cart ? -4 : -3);
+  }
   addOutcrop(x:number,z:number):void {
     const i=this.mesh.count;
-    if(i>=this.tint.count) return;
+    if (!this.reserve()) return;
     this.mesh.setMatrixAt(i,this.matrix.makeTranslation(x,.095,z));
     this.tint.setXYZ(i,0,0,0);
     this.pose.setXYZW(i,0,0,0,-2);

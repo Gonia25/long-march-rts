@@ -47,8 +47,12 @@ async function loadOne(loader: THREE.TextureLoader, fileName: string, srgb: bool
   }
 }
 
-export async function loadTerrainTextures(): Promise<TerrainTextureSet> {
+export async function loadTerrainTextures(light = false): Promise<TerrainTextureSet> {
   const loader = new THREE.TextureLoader();
+  // Skip downloads and decoding for textures unused by the single-pass
+  // fallback. The tiny defaults also keep the texture set safe to dispose.
+  const detailed = (file: string, srgb: boolean, color: number) =>
+    light ? fallback(color, srgb) : loadOne(loader, file, srgb, color);
   const [
     grassDiff,
     grassNor,
@@ -62,14 +66,14 @@ export async function loadTerrainTextures(): Promise<TerrainTextureSet> {
     rockMeshDiff,
   ] = await Promise.all([
     loadOne(loader, "grass_diff.jpg", true, 0x4f7a38),
-    loadOne(loader, "grass_nor.jpg", false, 0x8080ff),
-    loadOne(loader, "lush_diff.jpg", true, 0x3f6b32),
-    loadOne(loader, "dirt_diff.jpg", true, 0x7a6244),
+    detailed("grass_nor.jpg", false, 0x8080ff),
+    detailed("lush_diff.jpg", true, 0x3f6b32),
+    detailed("dirt_diff.jpg", true, 0x7a6244),
     loadOne(loader, "path_diff.jpg", true, 0xb08958),
     loadOne(loader, "rock_diff.jpg", true, 0x8a8680),
-    loadOne(loader, "rock_nor.jpg", false, 0x8080ff),
-    loadOne(loader, "mud_diff.jpg", true, 0x5a4634),
-    loadOne(loader, "forest_diff.jpg", true, 0x5a4a32),
+    detailed("rock_nor.jpg", false, 0x8080ff),
+    detailed("mud_diff.jpg", true, 0x5a4634),
+    detailed("forest_diff.jpg", true, 0x5a4a32),
     loadOne(loader, "rock_mesh_diff.jpg", true, 0x8d8a84),
   ]);
   return {

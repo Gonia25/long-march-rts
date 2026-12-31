@@ -1,5 +1,6 @@
 /* Offline cache for the Long March PWA. Runtime-caches hashed Vite assets. */
-const CACHE_NAME = "long-march-shell-v4-living";
+const CACHE_NAME = "long-march-shell-v5-first-light";
+const ART = /* build assets */[];
 const DATA_FILES = [
   "ages.json",
   "resources.json",
@@ -48,16 +49,20 @@ async function cacheEntryModules(cache) {
   if (chunks.size) await cache.addAll([...chunks]);
 }
 
-// A returning player can open a different workshop or train a new unit.
-// Those small icons may never have been requested during the online match.
-async function cachePortraits(cache) {
-  const portraits = [
-    "civilian", "civilian_f", "clubman", "scout", "slinger", "shaman", "scorpion", "spiked_ram_cart",
-    "dwelling", "supply_outpost", "home_base", "granary_silo", "farm_plot", "palisade_wall",
-    "sling_grounds", "war_camp", "cartwright_pit", "timber_yard", "sanctuary", "deer", "sheep",
-    "food", "water", "wood", "stone", "gold", "copper",
-  ];
-  await Promise.allSettled(portraits.map((id) => cache.add(scoped(`./assets/age1/portraits/${id}.webp`))));
+// Warm a few requests at a time. Optional art must never block the core
+// game on a missing file or limited cache. Avoid downloading voice banks
+// for civilizations the player has not selected.
+async function cacheArtwork(cache) {
+  const queue=ART.slice();
+  async function next() {
+    for(let file=queue.pop();file;file=queue.pop()){
+      const url=scoped("./"+file);
+      try {
+        if(!(await cache.match(url)))await cache.add(new Request(url,{cache:"no-cache"}));
+      } catch { /* Runtime caching retries this file if it is needed. */ }
+    }
+  }
+  await Promise.all([next(),next(),next()]);
 }
 
 self.addEventListener("install", (event) => {
@@ -65,7 +70,6 @@ self.addEventListener("install", (event) => {
     (async () => {
       const cache = await caches.open(CACHE_NAME);
       const urls = [
-        scoped("./"),
         // A previous deployment may still have fresh HTTP-cache headers.
         // Always pair this install with the current HTML and its module graph.
         new Request(scoped("./index.html"), { cache: "no-cache" }),
@@ -73,10 +77,10 @@ self.addEventListener("install", (event) => {
         scoped("./icons/icon-192.png"),
         scoped("./icons/icon-512.png"),
         scoped("./icons/apple-touch-icon.png"),
-        ...DATA_FILES.map((file) => scoped(`./data/${file}`)),
+        ...DATA_FILES.map((file) => new Request(scoped(`./data/${file}`),{cache:"no-cache"})),
       ];
       await cache.addAll(urls);
-      await Promise.all([cacheEntryModules(cache), cachePortraits(cache)]);
+      await cacheEntryModules(cache);
       await self.skipWaiting();
     })(),
   );
@@ -89,13 +93,14 @@ self.addEventListener("activate", (event) => {
       await Promise.all(keys.filter((key) => key.startsWith("long-march-shell-") && key !== CACHE_NAME)
         .map((key) => caches.delete(key)));
       await self.clients.claim();
+      await cacheArtwork(await caches.open(CACHE_NAME));
     })(),
   );
 });
 
 self.addEventListener("fetch", (event) => {
   const request = event.request;
-  if (request.method !== "GET") return;
+  if (request.method !== "GET" || !request.url.startsWith(self.registration.scope) || request.headers.has("range")) return;
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
@@ -123,7 +128,7 @@ self.addEventListener("fetch", (event) => {
       if (cached !== undefined) return cached;
       try {
         const response = await fetch(request);
-        if (response.ok && new URL(request.url).origin === self.location.origin) {
+        if (response.ok && response.status===200) {
           event.waitUntil(cache.put(request, response.clone()).catch(() => {}));
         }
         return response;

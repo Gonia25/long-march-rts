@@ -20,6 +20,7 @@ export interface AudioCue {
   /** Indicates an unambiguous exchange involving the local player. */
   combat?: boolean;
   alert?: boolean;
+  village?: "fire" | "help";
   group?: CueGroup;
 }
 
@@ -27,6 +28,8 @@ export interface ObserverCatalog {
   unitIdByTypeIndex: readonly string[];
   resourceIdByIndex: readonly string[];
   buildingIdByTypeIndex?: readonly string[];
+  hearthCivilizations?: readonly string[];
+  healingRanges?: readonly number[];
 }
 
 function position(unit: SnapshotEntity): Point {
@@ -148,6 +151,7 @@ export function cuesFromSnapshots(
   const local = (unit: SnapshotEntity) => unit.owner === localPlayer;
   const typeName = (unit: SnapshotEntity) => catalog.unitIdByTypeIndex[unit.typeIndex] ?? "";
   let alarm = false;
+  let village: "fire"|"help"|undefined;
   let healed: SnapshotEntity | undefined;
   let legacyGather = false;
   const releases = curr.slingReleases?.length
@@ -164,7 +168,10 @@ export function cuesFromSnapshots(
     }
     const type = typeName(unit);
     if (unit.hp < old.hp && unit.hpMax === old.hpMax) {
-      if (local(unit)) alarm = true;
+      if (local(unit)) {
+        alarm = true;
+        if(type==="civilian")village="help";
+      }
       cues.push({ at: position(unit), group: "hit", sfx: pick(["spear_impact", "death_3"]), combat: local(unit) });
     } else if (unit.hp > old.hp && old.hpMax === unit.hpMax && local(unit)) {
       healed = unit;
@@ -194,7 +201,7 @@ export function cuesFromSnapshots(
   if (healed) {
     const target = healed;
     const priest = curr.entities.find(u => local(u) && u !== target && typeName(u) === "hearth_shaman" &&
-      Math.hypot(u.posX - target.posX, u.posY - target.posY) <= 6 * SCALE);
+      Math.hypot(u.posX - target.posX, u.posY - target.posY) <= (catalog.healingRanges?.[curr.playerCivIndex[localPlayer]??-1]??6) * SCALE);
     if (priest) cues.push({ group: "heal", at: position(priest), slot: priest.slot, voiceClass: "shaman", voiceKind: "command", action: "heal" });
   }
   for (const old of before.values()) {
@@ -213,6 +220,7 @@ export function cuesFromSnapshots(
     const at = { x: b.tileX + 1, y: b.tileY + 1 };
     if (b.hp < old.hp) {
       alarm = true;
+      if (b.buildProgress>=SCALE && b.hpMax>0 && b.hp*2<b.hpMax && old.hp*2>=old.hpMax) village="fire";
       cues.push({ at, group: "hit", sfx: "hammer_2", combat: true });
     }
     if (old.buildProgress < SCALE && b.buildProgress >= SCALE) {
@@ -226,7 +234,7 @@ export function cuesFromSnapshots(
     alarm = true;
     cues.push({ at: { x: b.tileX + 1, y: b.tileY + 1 }, group: "fall", sfx: "timber_break", combat: true });
   }
-  if (alarm) cues.push({ alert: true, sfx: "under_attack_horn" });
+  if (alarm) cues.push({ alert: true, sfx: "under_attack_horn", ...(village?{village}:{}) });
 
   // Only react to sites present in BOTH views. Losing visibility must not
   // sound like felling a tree or spooking a deer in the fog.

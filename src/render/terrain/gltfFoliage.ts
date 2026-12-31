@@ -1,5 +1,5 @@
 /**
- * Loads restyled Quaternius CC0 tree/stump GLBs into instanced foliage kits.
+ * Loads restyled Quaternius CC0 tree GLBs into instanced foliage kits.
  * Falls back to procedural kits when fetch/parse fails (tests, missing files).
  */
 
@@ -243,29 +243,6 @@ export async function loadPineTreeKit(): Promise<FoliageKit> {
       return { close, combat: close.clone(), strategic: billboard(1.55, 3.05, 0x244e2c) };
     } catch {
       return buildPineTreeKit();
-    }
-  }
-}
-
-export function buildStumpKit(): FoliageKit {
-  const close = merge([
-    paintGeometry(new THREE.CylinderGeometry(0.16, 0.2, 0.28, 7).translate(0, 0.14, 0), WOOD),
-    paintGeometry(new THREE.CylinderGeometry(0.15, 0.15, 0.03, 7).translate(0, 0.29, 0), LIGHT_WOOD),
-  ]);
-  return { close, combat: close.clone(), strategic: billboard(0.4, 0.32, 0x7a5230) };
-}
-
-export async function loadStumpKit(): Promise<FoliageKit> {
-  try {
-    const loader = new GLTFLoader();
-    const close = await loadGeometry(loader, "TreeStump.glb", false, 0.38);
-    return { close, combat: close.clone(), strategic: billboard(0.42, 0.34, 0x7a5230) };
-  } catch {
-    try {
-      const close = await loadPipelineGeometry("stump_round", "close", 0.38, 0x7a5230);
-      return { close, combat: close.clone(), strategic: billboard(0.42, 0.34, 0x7a5230) };
-    } catch {
-      return buildStumpKit();
     }
   }
 }

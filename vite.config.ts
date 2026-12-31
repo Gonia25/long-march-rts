@@ -1,4 +1,5 @@
-import { cpSync, createReadStream, existsSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, createReadStream, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,7 +53,26 @@ function serveDataFiles(): Plugin {
       server.middlewares.use(serveDataMiddleware);
     },
     closeBundle() {
-      cpSync(dataDir, path.join(repoRoot, "dist", "data"), { recursive: true });
+      const out=path.join(repoRoot,"dist");
+      cpSync(dataDir, path.join(out, "data"), { recursive: true });
+      // Vite fingerprints the app, but public/ and data/ keep stable names.
+      // A new shell must include the same worker, roster and art as the app.
+      const hash=createHash("sha256");
+      const files=readdirSync(out,{recursive:true,encoding:"utf8"}).sort();
+      const precache:string[]=[];
+      for(const file of files) {
+        const key=file.split(path.sep).join("/");
+        if(!statSync(path.join(out,file)).isFile() || key.endsWith(".map"))continue;
+        if(!/^(assets\/|data\/|fonts\/|index\.html$|sw\.js$)/.test(key))continue;
+        hash.update(key).update(readFileSync(path.join(out,file)));
+        if(/^(fonts\/.*\.woff2|assets\/age1\/(regions\/.*\.webp|portraits\/.*\.webp|rail\.webp|valley\.webp|buildings\/(craft\.webp|atlas\.png)|env\/.*\.(jpg|webp)|audio\/hearth\/.*\.mp3|units\/(hearth_.*|deer|boar|wolf)\.glb))$/.test(key)){
+          precache.push(key+(/\/(units|env)\/hearth_/.test(key) || key.endsWith("/valley.webp")?"?v=5":""));
+        }
+      }
+      const sw=path.join(out,"sw.js");
+      writeFileSync(sw,readFileSync(sw,"utf8")
+        .replace("v5-first-light","v5-"+hash.digest("hex").slice(0,14))
+        .replace("/* build assets */[]",JSON.stringify(precache)));
     },
   };
 }

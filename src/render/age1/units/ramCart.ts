@@ -72,6 +72,15 @@ export function cartAssembly(texture: THREE.Texture) {
       rod(hood,[.342*s,.922,z],[.425*s,.861,z],.054,.056,lash);
     }
     const cloth=plank(hood,[.23*s,.999,-.196],[.434,.023,.541],crest);
+    cloth.name="RamMantle";
+    // Keep the side bindings. The top has its own civilization emblem.
+    const uv = cloth.geometry.getAttribute("uv");
+    const points = cloth.geometry.getAttribute("position");
+    for (let i=0; i<uv.count; i++) {
+      if (cloth.geometry.getAttribute("normal").getY(i) > .95) {
+        uv.setXY(i, .5 - s * points.getZ(i) / .541, .5 - s * points.getX(i) / .434);
+      }
+    }
     cloth.rotation.z=-s*.63;
   }
   rod(hood,[0,1.137,-.952],[0,1.137,.769],.046,.048);
@@ -113,8 +122,8 @@ export async function makeRamCart(): Promise<LoadedAge1Kit> {
   const {root,clips}=cartAssembly(texture);
   try {
     const {geo,vat}=compileHearth(root,clips,1.18);
-    const {combat,strategic}=await makeDistanceMeshes(geo,vat).catch(()=>({combat:geo,strategic:geo.clone()}));
-    return {kit:{id:"spiked_ram_cart",rig:"cart",close:geo,combat,strategic,impostorW:1.75,impostorH:1.18},vat};
+    const distance=await makeDistanceMeshes(geo,vat).catch(()=>({combat:geo,strategic:geo.clone()}));
+    return {kit:{id:"spiked_ram_cart",rig:"cart",close:geo,...distance,impostorW:1.75,impostorH:1.18},vat};
   } finally {
     texture.dispose();
     root.traverse(obj=>{if(obj instanceof THREE.Mesh){obj.geometry.dispose();obj.material.dispose();}});

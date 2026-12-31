@@ -46,6 +46,9 @@ export class PauseMenuScreen implements ScreenMount {
     if (this.events.onRestart) {
       items.splice(4,0,{label:"Restart Match",testId:"pause-restart",run:this.events.onRestart});
     }
+    if(this.events.onPhoto){
+      items.splice(1,0,{label:"Photo mode",testId:"pause-photo",run:this.events.onPhoto});
+    }
     if(this.events.onManual){
       items.splice(1,0,{label:"Hearth field guide",testId:"pause-guide",run:this.events.onManual});
     }

@@ -19,6 +19,7 @@ import type { ThemeEraId } from "./theme/types";
 import { TEAM_COLORS_HEX } from "../render/teamColors";
 import { loadUiData, maxLobbySlots } from "./screens/loadUiData";
 import type { ScreenMount, UiData } from "./screens/types";
+import { availableMode, FIRST_WONDER_AGE, victoryDescription, wonderRestriction } from "./objective";
 
 /** Choose outside the simulation. The exact number travels with settings,
  * saves and replays, so players can revisit a specific valley. */
@@ -151,6 +152,8 @@ export class LobbyScreen implements ScreenMount {
     // Keep unavailable seats in the editor when switching maps, but never
     // start a match with hidden players from a larger map.
     const config = structuredClone(this.settings);
+    config.gameModeId=availableMode(config.gameModeId,config.endAge,config.wonders);
+    if(config.endAge<FIRST_WONDER_AGE)config.wonders=false;
     const limit = this.maxPlayers();
     for (const slot of config.slots) {
       if (slot.slot >= limit) {
@@ -371,9 +374,25 @@ export class LobbyScreen implements ScreenMount {
     panel.append(heading);
     const fields = this.doc.createElement("div");
     fields.className = "lm-fields";
+    let otherAges={startAge:this.settings.startAge,endAge:this.settings.endAge};
+    const hearthOnly=this.toggle("Hearth Age only","lobby-hearth-only",this.settings.endAge===1,on=>{
+      if(on){
+        otherAges={startAge:this.settings.startAge,endAge:this.settings.endAge};
+        this.settings.startAge=this.settings.endAge=1;
+      }else{
+        this.settings.startAge=otherAges.startAge;
+        this.settings.endAge=otherAges.endAge===1 ? this.data.lobby.end_age.default : otherAges.endAge;
+      }
+      syncAges();
+    });
+    hearthOnly.style.gridColumn="1 / -1";
     const syncAges = () => {
+      if(this.settings.endAge>1)otherAges={startAge:this.settings.startAge,endAge:this.settings.endAge};
       fields.querySelector<HTMLSelectElement>("#wave4-lobby-start-age")!.value = String(this.settings.startAge);
       fields.querySelector<HTMLSelectElement>("#wave4-lobby-end-age")!.value = String(this.settings.endAge);
+      hearthOnly.dataset.on=String(this.settings.endAge===1);
+      hearthOnly.setAttribute("aria-pressed",hearthOnly.dataset.on);
+      chooseMode(this.settings.gameModeId);
     };
 
     fields.append(
@@ -454,6 +473,7 @@ export class LobbyScreen implements ScreenMount {
       ),
     );
     fields.append(
+      hearthOnly,
       this.selectField(
         "Start age",
         "wave4-lobby-start-age",
@@ -490,7 +510,7 @@ export class LobbyScreen implements ScreenMount {
         this.ageOptions(),
         String(this.settings.endAge),
         (id) => {
-          const next = clampAgeBracket(this.settings.startAge, Number(id), {
+          const next = clampAgeBracket(Math.min(this.settings.startAge,Number(id)), Number(id), {
             startAge: this.data.lobby.start_age,
             endAge: this.data.lobby.end_age,
             gameSpeed: this.data.lobby.game_speed,
@@ -574,6 +594,23 @@ export class LobbyScreen implements ScreenMount {
     stockTitle.append(baseline);
     const modeBlurb = this.doc.createElement("p");
     modeBlurb.dataset.testid = "wave4-lobby-win-conditions";
+    modeBlurb.id="lm-victory-description";
+    modeBlurb.setAttribute("aria-live","polite");
+    const choice=fields.querySelector<HTMLSelectElement>("#wave4-lobby-mode")!;
+    // On narrow screens the button group is in another panel, far below
+    // the native selector. Keep the goal visible beside either control.
+    const inlineDescription=this.doc.createElement("small");
+    inlineDescription.className="lm-inline-victory";
+    inlineDescription.setAttribute("aria-hidden","true");
+    inlineDescription.style.gridColumn="1 / -1";
+    const restriction=this.doc.createElement("small");
+    restriction.id="lm-wonder-lock";
+    restriction.style.gridColumn="1 / -1";
+    choice.parentElement!.append(inlineDescription,restriction);
+    const wonder=this.toggle("Wonders","wave4-lobby-wonders",this.settings.wonders,on=>{
+      this.settings.wonders=on;
+      chooseMode(this.settings.gameModeId);
+    });
 
     const tribute = this.doc.createElement("p");
     tribute.dataset.testid = "wave4-lobby-tribute";
@@ -600,9 +637,7 @@ export class LobbyScreen implements ScreenMount {
       this.toggle("Lock teams", "wave4-lobby-lock-teams", this.settings.lockTeams, (on) => {
         this.settings.lockTeams = on;
       }),
-      this.toggle("Wonders", "wave4-lobby-wonders", this.settings.wonders, (on) => {
-        this.settings.wonders = on;
-      }),
+      wonder,
       this.toggle("Custom civs", "wave4-lobby-custom-civs", this.settings.customCivs, (on) => {
         this.settings.customCivs = on;
       }),
@@ -613,11 +648,24 @@ export class LobbyScreen implements ScreenMount {
 
     const modes = this.doc.createElement("div");
     modes.className = "lm-toggles";
-    const chooseMode = (id: string) => {
+    const chooseMode = (requested: string) => {
+      const {endAge,wonders}=this.settings;
+      const reason=wonderRestriction(endAge,wonders);
+      const id=availableMode(requested,endAge,wonders);
       this.settings.gameModeId = id;
-      fields.querySelector<HTMLSelectElement>("#wave4-lobby-mode")!.value = id;
+      choice.value=id;
+      const option=choice.querySelector<HTMLOptionElement>('[value="wonder_race"]');
+      if(option)option.disabled=!!reason;
+      wonder.disabled=endAge<FIRST_WONDER_AGE;
+      wonder.dataset.on=String(!wonder.disabled && wonders);
+      wonder.setAttribute("aria-pressed",wonder.dataset.on);
+      wonder.title=wonder.disabled?reason:"Allow construction of Wonders";
+      restriction.hidden=!reason;
+      restriction.textContent=(requested!==id?"Switched to Standard Conquest. ":"")+reason;
+      choice.setAttribute("aria-describedby",modeBlurb.id+(reason?" "+restriction.id:""));
       const mode = this.data.gameModes.find((m) => m.id === id);
-      modeBlurb.textContent = mode?.description ?? "";
+      modeBlurb.textContent = victoryDescription(id,endAge,mode?.description??"");
+      inlineDescription.textContent=modeBlurb.textContent;
       resources.replaceChildren(...this.data.resources.map((resource) => {
         const chip = this.doc.createElement("span");
         const icon = this.doc.createElement("img");
@@ -629,6 +677,11 @@ export class LobbyScreen implements ScreenMount {
         return chip;
       }));
       for (const button of modes.querySelectorAll("button")) {
+        const key=button.dataset.mode!;
+        button.disabled=key==="wonder_race" && !!reason;
+        button.style.opacity=button.disabled?".54":"";
+        const detail=this.data.gameModes.find(item=>item.id===key)?.description??"";
+        button.title=button.disabled?reason:victoryDescription(key,endAge,detail);
         const active = String(button.dataset.mode === id);
         button.dataset.on = active;
         button.setAttribute("aria-pressed", active);

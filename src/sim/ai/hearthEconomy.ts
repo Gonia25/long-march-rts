@@ -1,5 +1,6 @@
 /** Hearth Age opening and sustained production. All spending goes through player commands. */
 import { fxFromInt } from "../math/fixed";
+import { hearthCiv, hearthTraining } from "../data/hearthBonuses";
 import { openTile } from "../pathing/perimeter";
 import { endAgeReached } from "../serialization/matchRules";
 import { SIM_TICK_HZ } from "../world/clock";
@@ -9,11 +10,12 @@ import { Terrain } from "../world/tileMap";
 import { getPlayerStock } from "../worldState";
 import { canAfford } from "./content";
 import { chooseCounterUnit } from "./counterCompDirector";
-import { hearthPace, prioritizesMilitary } from "./hearthPace";
+import { openingPlan, preferredHearthUnit, prioritizesMilitary } from "./hearthPace";
 import type { DirectorContext } from "./types";
 
 export function homeSlot(ctx: DirectorContext): number | undefined {
   return ctx.perception.ownBuildings.find(slot => buildingName(ctx, slot) === "home_base")
+    ?? ctx.perception.ownBuildings.find(slot => buildingName(ctx, slot) === "supply_outpost")
     ?? ctx.perception.ownBuildings[0];
 }
 
@@ -23,6 +25,21 @@ function buildingName(ctx: DirectorContext, slot: number): string | undefined {
 
 function stock(ctx: DirectorContext, index: number): number {
   return getPlayerStock(ctx.world, ctx.playerId, index);
+}
+
+/** A timber yard can pay the last of the wood, but no mill can bank
+ * stone or copper. Don't send the last villagers on impossible trips. */
+export function canRebuild(ctx: DirectorContext): boolean {
+  const has = (id: string) => ctx.perception.ownBuildings.some(i => buildingName(ctx, i) === id);
+  if (has("home_base") || has("supply_outpost")) return true;
+  const cost = ctx.runtime.registry.buildingsById.get("supply_outpost")!.cost;
+  return stock(ctx, 3) >= cost.stone && stock(ctx, 5) >= cost.copper &&
+    (stock(ctx, 2) >= cost.wood || has("timber_yard"));
+}
+
+function unsafe(ctx: DirectorContext, x: number, y: number, radius: number): boolean {
+  return ctx.perception.scoutedEnemies.some(enemy => enemy.typeId !== "civilian" && enemy.typeId !== "hearth_shaman" &&
+    ((enemy.x >> 16) - x) ** 2 + ((enemy.y >> 16) - y) ** 2 < radius ** 2);
 }
 
 function siteLimit(ctx: DirectorContext, site: number): number {
@@ -39,12 +56,16 @@ export function staffHearth(ctx: DirectorContext): void {
   const { entities: e, resourceSites: sites, match: m, buildings: b, tick } = world;
   const home = homeSlot(ctx);
   const fog = runtime.fogByPlayer[playerId];
-  if (home === undefined || !fog) return;
-  const hx = (b.tileX[home] ?? 0) + 2, hy = (b.tileY[home] ?? 0) + 2;
+  if (home === undefined || !fog || !canRebuild(ctx)) return;
+  const hubs = perception.ownBuildings.filter(i => m.buildingComplete[i] &&
+    ["home_base", "supply_outpost", "granary_silo", "timber_yard"].includes(buildingName(ctx, i)!));
+  if (!hubs.length) return;
+  const rebuilding = perception.age === 1 && buildingName(ctx, home) !== "home_base";
   const jobs = [0, 0, 0, 0, 0, 0];
   const idle: number[] = [];
   for (const id of perception.civilians) {
-    if (e.orderType[id] === OrderKind.Build || e.orderType[id] === OrderKind.Move) continue;
+    if (e.orderType[id] === OrderKind.Build || e.orderType[id] === OrderKind.Move ||
+        e.orderType[id] === OrderKind.Populate) continue;
     const site = m.assignedSite[id] ?? -1;
     const r = sites.resourceIndex[site];
     if (r !== undefined && sites.alive[site] && (sites.remaining[site] ?? 0) > 0) jobs[r] = (jobs[r] ?? 0) + 1;
@@ -56,12 +77,20 @@ export function staffHearth(ctx: DirectorContext): void {
   const n = perception.civilians.length;
   const weights = [
     stock(ctx, 0) < 140 ? 57 : stock(ctx, 0) > 400 ? 30 : 47,
-    stock(ctx, 1) < 100 ? 26 : n < 8 ? 12 : 18,
-    stock(ctx, 2) < 120 ? 35 : 21,
-    stock(ctx, 3) < 120 ? 19 : n < 8 ? 7 : 12,
+    stock(ctx, 1) < 100 ? 26 : stock(ctx, 1) > 350 ? 6 : n < 8 ? 12 : 18,
+    stock(ctx, 2) < 120 ? 35 : stock(ctx, 2) > 400 ? 7 : 21,
+    stock(ctx, 3) < 120 ? 19 : n < 8 || stock(ctx, 3) > 350 ? 7 : 12,
     perception.age > 1 && stock(ctx, 4) < 300 ? 10 : n >= 14 && stock(ctx, 4) < 120 ? 8 : 0,
     perception.age > 1 && stock(ctx, 5) < 350 ? 13 : n >= 12 && stock(ctx, 5) < 100 ? 8 : 0,
   ];
+  if (rebuilding) {
+    // A surviving supply outpost can restart the village, but only if
+    // someone still mines copper even with a handful of civilians left.
+    const target = hubs.some(i => buildingName(ctx, i) === "supply_outpost") ? "home_base" : "supply_outpost";
+    const cost = runtime.registry.buildingsById.get(target)!.cost;
+    weights.splice(0, 6, 0, 0, stock(ctx, 2) < cost.wood ? 40 : 4, stock(ctx, 3) < cost.stone ? 45 : 4,
+      0, stock(ctx, 5) < cost.copper ? 24 : 0);
+  }
   if (!idle.length) {
     // At most one empty-handed worker switches every ten seconds. Harvesters
     // delivering cargo keep their jobs until after drop-off.
@@ -69,7 +98,7 @@ export function staffHearth(ctx: DirectorContext): void {
     for (const id of perception.civilians) {
       if (m.carryAmount[id] || e.orderType[id] !== OrderKind.Gather) continue;
       const r = sites.resourceIndex[m.assignedSite[id] ?? -1] ?? -1;
-      if ((jobs[r] ?? 0) <= 1) continue;
+      if ((jobs[r] ?? 0) <= 1 && !rebuilding) continue;
       const ratio = Math.floor((weights[r] ?? 0) * 100 / (jobs[r] ?? 1));
       if (ratio < lowest) { lowest = ratio; donor = id; }
     }
@@ -98,15 +127,24 @@ export function staffHearth(ctx: DirectorContext): void {
       }
       const occupied = (sites.gatherers[site] ?? 0) + (reserved.get(site) ?? 0);
       if (occupied >= siteLimit(ctx, site)) continue;
-      const haul = (sx - hx) ** 2 + (sy - hy) ** 2;
-      if (haul > 24 ** 2) continue;
+      if (unsafe(ctx, sx, sy, 5)) continue;
+      let haul = Infinity;
+      for (const hub of hubs) {
+        const type = buildingName(ctx, hub);
+        if ((type === "granary_silo" && r !== 0) || (type === "timber_yard" && r !== 2)) continue;
+        const half = type === "home_base" ? 2 : 1;
+        haul = Math.min(haul, (sx - (b.tileX[hub] ?? 0) - half) ** 2 + (sy - (b.tileY[hub] ?? 0) - half) ** 2);
+      }
+      // Scouting can open new ground when the starting herd or trees run
+      // out. Keep short hauls preferable to marching through another town.
+      if (haul > 40 ** 2) continue;
       const distance = 2 * haul + (sx - x) ** 2 + (sy - y) ** 2 + occupied * 12;
       if (score === priority && distance >= bestDistance) continue;
       choice = site;
       bestDistance = distance;
       priority = score;
     }
-    if (choice < 0 || m.assignedSite[id] === choice) return;
+    if (choice < 0 || m.assignedSite[id] === choice) continue;
     reserved.set(choice, (reserved.get(choice) ?? 0) + 1);
     const r = sites.resourceIndex[choice] ?? 0;
     jobs[r] = (jobs[r] ?? 0) + 1;
@@ -125,7 +163,7 @@ function fieldPenalty(ctx: DirectorContext, x: number, y: number): number {
     let clear = true;
     for (let j = y + dy; j < y + dy + 2; j++) {
       for (let i = x + dx; i < x + dx + 2; i++) {
-        if (!fog?.cells[j * runtime.mapWidth + i] || !openTile(world, i, j)) clear = false;
+        if (fog?.cells[j * runtime.mapWidth + i] !== 2 || !openTile(world, i, j)) clear = false;
       }
     }
     if (!clear) blocked++;
@@ -147,7 +185,7 @@ function findPad(
   const ay = typeof anchor === "number" ? b.tileY[anchor] ?? 0 : anchor.y;
   const farm = buildingId === "farm_plot";
   const radius = runtime.registry.resources.dropoff_bonus_radius_tiles;
-  const extent = farm ? radius : 13;
+  const extent = farm ? radius : buildingId === "supply_outpost" ? 6 : 13;
   const silos = farm ? [] : ctx.perception.ownBuildings.filter(i => buildingName(ctx, i) === "granary_silo");
   let best = Infinity, pad: {x: number; y: number} | undefined;
   for (let dy = -extent; dy <= extent; dy++) {
@@ -160,7 +198,7 @@ function findPad(
       for (let j = y - 1; j <= y + h && good; j++) {
         for (let i = x - 1; i <= x + w; i++) {
           const index = j * m.mapWidth + i;
-          if (!fog.cells[index] || !openTile(world, i, j) || m.tiles[index] === Terrain.Ford) {
+          if (fog.cells[index] !== 2 || !openTile(world, i, j) || m.tiles[index] === Terrain.Ford) {
             // Prefer a complete path around a building. Forest villages can
             // also use a site with a partial perimeter if the footprint fits.
             if (i >= x && i < x + w && j >= y && j < y + h || ++obstacles > 3) {
@@ -170,7 +208,7 @@ function findPad(
           }
         }
       }
-      if (!good || cost + 160 * obstacles >= best) continue;
+      if (!good || cost + 160 * obstacles >= best || unsafe(ctx, x + (w >> 1), y + (h >> 1), 5)) continue;
       const fields = buildingId === "granary_silo" ? fieldPenalty(ctx, x, y) : 0;
       const nearSilo = silos.some(i => (x - (b.tileX[i] ?? 0)) ** 2 + (y - (b.tileY[i] ?? 0)) ** 2 <= radius ** 2);
       const score = cost + 160 * obstacles + fields + (nearSilo ? 120 : 0);
@@ -180,6 +218,43 @@ function findPad(
     }
   }
   return pad;
+}
+
+/**
+ * Expand where workers are already making the longest return trips.
+ * Only consider sites in the player's sight and a safe construction pad.
+ * Assigning a worker to the same deposit after a save leads to the same
+ * investment without storing a second map of AI-specific expansion sites.
+ */
+function expansionSite(ctx: DirectorContext, home: number): { x: number; y: number } | undefined {
+  const { world, perception, runtime, playerId } = ctx;
+  const { resourceSites: sites, match: m, buildings: b } = world;
+  const hx = (b.tileX[home] ?? 0) + 2, hy = (b.tileY[home] ?? 0) + 2;
+  const fog = runtime.fogByPlayer[playerId];
+  const camps = perception.ownBuildings.filter(i => buildingName(ctx, i) === "supply_outpost");
+  let best = 0, location: { x: number; y: number } | undefined;
+  for (const id of perception.civilians) {
+    const site = m.assignedSite[id] ?? -1;
+    if (!sites.alive[site] || m.siteKind[site] === SiteKind.Farm) continue;
+    const x = sites.tileX[site]!, y = sites.tileY[site]!;
+    if (fog?.cells[y * m.mapWidth + x] !== 2 || unsafe(ctx, x, y, 10)) continue;
+    if (camps.some(i => (x - b.tileX[i]! - 1) ** 2 + (y - b.tileY[i]! - 1) ** 2 < 9 ** 2)) continue;
+    const d = (x - hx) ** 2 + (y - hy) ** 2;
+    if (d < 8 ** 2) continue;
+    const score = Math.min(d, 24 ** 2) * Math.max(1, sites.gatherers[site]!);
+    if (score <= best) continue;
+    best = score;
+    location = { x: x - 1, y: y - 1 };
+  }
+  return location;
+}
+
+/** Limit lost trips and respond quickly to a gap in the defences. */
+function crewFor(ctx: DirectorContext, available: number[], x: number, y: number, size: number): number[] {
+  const e = ctx.world.entities;
+  const score = (id: number) => ((e.posX[id]! >> 16) - x) ** 2 + ((e.posY[id]! >> 16) - y) ** 2 +
+    (ctx.world.match.carryAmount[id] ? 80 : 0) + (e.orderType[id] === OrderKind.None ? 0 : 25);
+  return available.slice().sort((a, b) => score(a) - score(b) || a - b).slice(0, size);
 }
 
 export function buildHearth(ctx: DirectorContext): void {
@@ -206,38 +281,69 @@ export function buildHearth(ctx: DirectorContext): void {
     }
     return;
   }
-  const availableWorkers = perception.civilians.filter(id => e.orderType[id] !== OrderKind.Move);
-  const builder = availableWorkers.find(id => e.orderType[id] === OrderKind.None)
-    ?? availableWorkers.find(id => !m.carryAmount[id]) ?? availableWorkers[0];
-  if (builder === undefined) return;
+  const availableWorkers = perception.civilians.filter(id =>
+    e.orderType[id] !== OrderKind.Move && e.orderType[id] !== OrderKind.Populate);
+  if (!availableWorkers.length) return;
   const slots = perception.ownBuildings;
-  const stalled = slots.find(i => !m.buildingComplete[i]);
+  const count = (id: string) => slots.filter(i => buildingName(ctx, i) === id).length;
+  const repair = (slot: number, size = 1) => {
+    const entityIds = crewFor(ctx, availableWorkers, b.tileX[slot]!, b.tileY[slot]!, size);
+    ctx.commands.push({ type: "repair", tick, playerId, buildingSlot: slot, entityIds });
+  };
+  const safe = (i: number) => !unsafe(ctx, b.tileX[i]! + 1, b.tileY[i]! + 1, 7);
+  const stalled = slots.find(i => !m.buildingComplete[i] && safe(i));
   if (stalled !== undefined) {
-    ctx.commands.push({ type: "repair", tick, playerId, buildingSlot: stalled, entityIds: [builder] });
+    repair(stalled, buildingName(ctx, stalled) === "home_base" ? 3 : 1);
     return;
   }
 
-  const count = (id: string) => slots.filter(i => buildingName(ctx, i) === id).length;
+  const hearth = count("home_base");
+  const outposts = count("supply_outpost");
+  const pressure = !safe(home);
+  const crucial = slots.find(i => m.buildingComplete[i] && (b.hp[i] ?? 0) * 2 < (b.hpMax[i] ?? 0) &&
+    ["home_base", "war_camp", "sling_grounds"].includes(buildingName(ctx, i)!) && safe(i));
+  if (crucial !== undefined && hearth) {
+    repair(crucial, 2);
+    return;
+  }
   const silos = slots.filter(i => buildingName(ctx, i) === "granary_silo");
   const cap = players.popCap[playerId] ?? 0;
   const lowHousing = cap - (players.pop[playerId] ?? 0) <= 5 && cap < m.lobbyPopCap;
   const plans: string[] = [];
-  if (!count("home_base")) plans.push("home_base");
-  if (lowHousing) plans.push("dwelling");
-  if (!count("war_camp")) plans.push("war_camp");
-  if (perception.age > 1 || endAgeReached(world, playerId)) {
-    const opening = perception.age === 1 && prioritizesMilitary(ctx.difficulty)
-      ? ["sling_grounds", "granary_silo"] : ["granary_silo", "sling_grounds"];
-    for (const id of opening) if (!count(id)) plans.push(id);
+  const singleAge = perception.age === 1 && endAgeReached(world, playerId);
+  const { opening, earlySiege } = openingPlan(ctx);
+  if (!hearth) {
+    // After losing the Hearth a surviving house or army camp is not
+    // enough to bank a load. Use a cheaper hub until the stock recovers.
+    plans.push("home_base");
+    if (!outposts) plans.push("supply_outpost");
+  }
+  if (hearth && lowHousing) plans.push("dwelling");
+  if (hearth && singleAge && opening === "raiders" && !count("sling_grounds") && !count("war_camp")) plans.push("sling_grounds");
+  if (hearth && !count("war_camp")) plans.push("war_camp");
+  if (hearth && (perception.age > 1 || endAgeReached(world, playerId))) {
+    const militaryFirst = perception.age === 1 && (prioritizesMilitary(ctx.difficulty) || opening === "vanguard");
+    const production = earlySiege ? ["sling_grounds", "cartwright_pit", "granary_silo"] :
+      militaryFirst ? ["sling_grounds", "granary_silo"] : ["granary_silo", "sling_grounds"];
+    for (const id of production) if (!count(id)) plans.push(id);
     const farms = count("farm_plot");
     if (silos.length && !farms) plans.push("farm_plot");
     if (perception.age === 2 && count("watchtower") < 2) plans.push("watchtower");
     if (perception.age === 3 && !count("corral_stables")) plans.push("corral_stables");
     if (perception.age === 3 && !count("timber_fort")) plans.push("timber_fort");
-    if (!count("cartwright_pit")) plans.push("cartwright_pit");
+    const expansionLimit = opening === "settlers" ? 2 : 1;
+    const canExpand = singleAge && hearth && !pressure && outposts < expansionLimit && farms > 0 &&
+      perception.civilians.length >= (opening === "settlers" ? 14 : 19);
+    if (canExpand && opening === "settlers" && !outposts) plans.push("supply_outpost");
+    if (!earlySiege && !count("cartwright_pit")) plans.push("cartwright_pit");
+    if (canExpand && (opening !== "settlers" || outposts)) plans.push("supply_outpost");
     if (!count("timber_yard")) plans.push("timber_yard");
     if (!count("sanctuary")) plans.push("sanctuary");
-    const desiredFarms = Math.min(6, Math.floor(perception.civilians.length / 3));
+    // Each field supports just one farmer. A camp with four farms can
+    // starve after the last herd even when timber and stone are abundant.
+    const desiredFarms = singleAge && tick >= 300 * SIM_TICK_HZ
+      ? Math.min(ctx.difficulty === "easy" ? 7 : 11, Math.floor(perception.civilians.length / 2))
+      : Math.min(6, Math.floor(perception.civilians.length / 3));
     if (silos.length && farms > 0 && farms < desiredFarms) plans.push("farm_plot");
   }
   for (const buildingId of plans) {
@@ -256,17 +362,22 @@ export function buildHearth(ctx: DirectorContext): void {
       }
       // A cramped first granary may run out of legal sites. Opening a
       // second cluster costs the same resources as it does for a player.
-      if (!pad && silos.length === 1 && count("farm_plot") < 4) plans.push("granary_silo");
+      if (!pad && silos.length < (singleAge ? 3 : 2)) plans.push("granary_silo");
+    } else if (buildingId === "supply_outpost" && hearth) {
+      const area = expansionSite(ctx, home);
+      if (area) pad = findPad(ctx, area, buildingId);
     } else pad = findPad(ctx, home, buildingId);
     if (!pad) continue;
-    ctx.commands.push({ type: "build", tick, playerId, entityIds: [builder], buildingId, ...pad });
+    // Speed the first ram up by pulling a second worker off a paying job.
+    const urgent = earlySiege && ["war_camp", "sling_grounds", "cartwright_pit"].includes(buildingId);
+    const size = !hearth ? 3 : pressure || urgent || buildingId === "dwelling" ? 2 : 1;
+    const entityIds = crewFor(ctx, availableWorkers, pad.x >> 16, pad.y >> 16, size);
+    ctx.commands.push({ type: "build", tick, playerId, entityIds, buildingId, ...pad });
     return;
   }
   // Patch badly damaged buildings between waves, never use a builder as a combat tank.
-  if (!perception.scoutedEnemies.length) {
-    const damaged = slots.find(i => (b.hp[i] ?? 0) * 4 < (b.hpMax[i] ?? 0) * 3);
-    if (damaged !== undefined) ctx.commands.push({ type: "repair", tick, playerId, buildingSlot: damaged, entityIds: [builder] });
-  }
+  const damaged = slots.find(i => m.buildingComplete[i] && (b.hp[i] ?? 0) * 4 < (b.hpMax[i] ?? 0) * 3 && safe(i));
+  if (damaged !== undefined) repair(damaged);
 }
 
 export function trainHearth(ctx: DirectorContext): void {
@@ -291,7 +402,9 @@ export function trainHearth(ctx: DirectorContext): void {
   const slotsLeft = (players.popCap[playerId] ?? 0) - (players.pop[playerId] ?? 0);
   const train = (unitId: string) => {
     const unit = registry.unitsById.get(unitId);
-    if (!unit || unit.pop > slotsLeft || !canAfford(world, registry, playerId, unit.cost)) return false;
+    if (!unit || unit.pop > slotsLeft) return false;
+    const { cost } = hearthTraining(registry, hearthCiv(world, playerId), unit);
+    if (!canAfford(world, registry, playerId, cost)) return false;
     const buildingSlot = available(unit.building_id);
     if (buildingSlot === undefined) return false;
     ctx.commands.push({ type: "train", tick, playerId, buildingSlot, unitId });
@@ -302,11 +415,13 @@ export function trainHearth(ctx: DirectorContext): void {
     ((enemy.x >> 16) - (b.tileX[hub] ?? 0) - 2) ** 2 + ((enemy.y >> 16) - (b.tileY[hub] ?? 0) - 2) ** 2 < 15 ** 2);
   // Harder opponents field a balanced escort before investing in siege.
   // They replenish those guards ahead of upgrades when an attack is visible.
+  const { opening, pace, earlySiege } = openingPlan(ctx);
   const earlyArmy = perception.age === 1 && prioritizesMilitary(ctx.difficulty);
+  const preferred = preferredHearthUnit(ctx, opening, count("clubman"), count("rock_slinger"));
+  if (earlySiege && army.length >= 3 && !count("spiked_ram_cart") && train("spiked_ram_cart")) return;
   const staffingEscort = earlyArmy && !canAdvance && army.length < 8 && civs >= 8;
   if (staffingEscort || (earlyArmy && localRaid)) {
-    const melee = count("clubman") <= count("rock_slinger");
-    if (train(melee ? "clubman" : "rock_slinger") || train(melee ? "rock_slinger" : "clubman")) return;
+    if (train(preferred) || train(preferred === "clubman" ? "rock_slinger" : "clubman")) return;
   }
   if (canAdvance && perception.age === 1) {
     // Ensure an escort before banking the age cost. The next age needs an income, too.
@@ -327,7 +442,12 @@ export function trainHearth(ctx: DirectorContext): void {
   const seconds = Math.floor(tick / SIM_TICK_HZ);
   const has = (id: string) => perception.ownBuildings.some(i => buildingName(ctx, i) === id);
   const wood = stock(ctx, 2);
-  const workers = ctx.difficulty === "easy" ? 17 : ctx.difficulty === "normal" ? 22 : 26;
+  // Reserve rebuilding materials once we have a surviving drop-off point.
+  if (!has("home_base") && has("supply_outpost") && civs && !localRaid) return;
+  const workers = (ctx.difficulty === "easy" ? 17 : ctx.difficulty === "normal" ? 22 : 26) +
+    (opening === "settlers" ? 3 : 0);
+  if (!canAdvance && perception.age === 1 && !army.length && civs >= 7 && opening === "raiders" &&
+      train("trail_scout")) return;
   const budgetEscort = staffingEscort && seconds < 125 && stock(ctx, 0) < 120;
   if (!budgetEscort && civs < workers && (civs < 13 || !army.length || slotsLeft >= 3) && train("civilian")) return;
   if (army.length >= 3 && !has("cartwright_pit") && wood < 120 && seconds < 180) return;
@@ -345,7 +465,6 @@ export function trainHearth(ctx: DirectorContext): void {
     }
   }
 
-  const pace = hearthPace(ctx.difficulty, playerId, seconds);
   if (pace && army.length >= pace.armyLimit && !localRaid) return;
   const club = perception.age === 3 ? "copper_axeman" : perception.age === 2 ? "flint_spearman" : "clubman";
   const ranged = perception.age === 1 ? "rock_slinger" : "shortbowman";
@@ -360,6 +479,10 @@ export function trainHearth(ctx: DirectorContext): void {
   if (!count("trail_scout") && seconds < 180 && train("trail_scout")) return;
   if (army.length >= 3 && count(siege) * 5 < army.length && train(siege)) return;
   if (army.length >= 6 && count("hearth_shaman") * 9 < army.length && train("hearth_shaman")) return;
+  if (perception.age === 1) {
+    if (!train(preferred)) train(preferred === "clubman" ? "rock_slinger" : "clubman");
+    return;
+  }
   if (count(ranged) <= count(club) && train(ranged)) return;
   if (!train(club)) train(ranged);
 }

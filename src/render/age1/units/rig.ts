@@ -113,9 +113,10 @@ function wave(frame: number, frames: number, phase = 0): number {
 
 export function evaluateClipPose(kind: RigKind, clip: Age1Clip, frame: number): LocalPose[] {
   const poses = restPose();
-  const t = frame / AGE1_FRAMES_PER_CLIP;
-  const s = wave(frame, AGE1_FRAMES_PER_CLIP);
-  const c = wave(frame, AGE1_FRAMES_PER_CLIP, Math.PI * 0.5);
+  const period = kind === "quadruped" ? AGE1_FRAMES_PER_CLIP - 1 : AGE1_FRAMES_PER_CLIP;
+  const t = frame / period;
+  const s = wave(frame, period);
+  const c = wave(frame, period, Math.PI * 0.5);
 
   if (kind === "cart") {
     const spin = clip === Age1Clip.Walk || clip === Age1Clip.Run || clip === Age1Clip.Carry ? t * Math.PI * 2 : 0;
@@ -138,19 +139,39 @@ export function evaluateClipPose(kind: RigKind, clip: Age1Clip, frame: number): 
     if (clip === Age1Clip.Idle) {
       setRot(poses, Age1Bone.Head, .035 * s, .16 * s, .07 * c);
       setRot(poses, Age1Bone.Carry, 0, .24 * s, 0);
+      // The small auxiliary head joint swivels the ears at the poll.
+      const flick = Math.max(0, s) ** 4;
+      setRot(poses, Age1Bone.Weapon, .19 * flick, -.263 * flick, 0);
       setPos(poses, Age1Bone.Pelvis, 0, .008 * c, 0);
     } else if (clip === Age1Clip.Walk || clip === Age1Clip.Run || clip === Age1Clip.Carry) {
-      const amp = clip === Age1Clip.Run ? .65 : .41;
-      setRot(poses, Age1Bone.ArmL, 0, 0, s * amp);
-      setRot(poses, Age1Bone.ArmR, 0, 0, -s * amp);
-      setRot(poses, Age1Bone.LegL, 0, 0, -s * amp);
-      setRot(poses, Age1Bone.LegR, 0, 0, s * amp);
-      setPos(poses, Age1Bone.Pelvis, 0, Math.abs(s) * .022, 0);
+      const running = clip === Age1Clip.Run;
+      const stride = running ? .93 : .56;
+      const contact = running ? .4 : .5;
+      // Solve each hoof angle for a fixed point on the ground during
+      // support. A smooth return arc brings the leg forward for touchdown.
+      const bob = Math.abs(s) * .014;
+      for (const [bone, sign, x] of [
+        [Age1Bone.ArmL,1,.057], [Age1Bone.ArmR,-1,.057],
+        [Age1Bone.LegL,-1,-.049], [Age1Bone.LegR,1,-.049],
+      ] as const) {
+        const q = (t + (sign > 0 ? .75 : .25)) % 1;
+        const swing = Math.max(0, (q-contact)/(1-contact));
+        const forward = stride * (contact*.5 - q + swing*swing*(3-2*swing));
+        const angle = Math.asin((x+forward)/Math.hypot(.334,x)) - Math.atan2(x,.334);
+        const arc = .334 * (1 - Math.cos(angle)) + x * Math.sin(angle);
+        const lift = Math.sin(Math.PI*swing) ** 2 * (running ? .105 : .066);
+        setRot(poses, bone, 0, 0, angle);
+        setPos(poses, bone, 0, lift - arc - bob, 0);
+      }
+      setPos(poses, Age1Bone.Pelvis, 0, bob, 0);
       setRot(poses, Age1Bone.Head, 0, 0, .05 * c);
+      setRot(poses, Age1Bone.Weapon, .118 * c, .164 * s, 0);
+      setRot(poses, Age1Bone.Carry, 0, .21*s, -.24*Math.abs(s));
     } else if (clip === Age1Clip.Gather || clip === Age1Clip.Chop) {
       const down = .94 - .73 * Math.max(0, c) ** 3;
       setRot(poses, Age1Bone.Spine, 0, .09 * s, -.66 * down);
       setRot(poses, Age1Bone.Head, .05 * s, .15 * s, -.62 * down + .055 * c);
+      setRot(poses, Age1Bone.Weapon, -.131*s, .178*Math.sin(t*Math.PI*4), 0);
       setRot(poses, Age1Bone.Carry, 0, .28 * Math.sin(t * Math.PI * 4), 0);
     } else if (clip === Age1Clip.AttackMelee) {
       setRot(poses, Age1Bone.Head, 0, 0, -.3 + s * .5);

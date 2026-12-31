@@ -72,3 +72,21 @@ describe("LOD tier switching", () => {
     expect(usesBillboardImpostors(78, lod)).toBe(true);
   });
 });
+
+it("limits portrait views and restores the gameplay projection on exit",()=>{
+  const camera=makeCamera();
+  camera.jumpToWorld(22.5,35.5);
+  const old=camera.worldToScreen(24,0,31);
+  camera.portraitPitch(2);
+  camera.setZoomTiles(1);
+  expect(camera.getPitchDeg()).toEqual(28);
+  expect(camera.getZoomTiles()).toEqual(7);
+  expect(camera.pickWorldTile({x:0,y:0})).toMatchObject({tileX:22,tileY:35});
+  camera.portraitPitch(90);
+  expect(camera.getPitchDeg()).toEqual(64);
+  camera.portraitPitch();
+  expect(camera.getPitchDeg()).toEqual(45);
+  expect(camera.getZoomTiles()).toEqual(18);
+  camera.setZoomTiles(36);
+  expect(camera.worldToScreen(24,0,31)).toEqual(old);
+});

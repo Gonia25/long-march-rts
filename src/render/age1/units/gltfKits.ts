@@ -235,14 +235,14 @@ export async function loadAge1GltfKit(visualId: string): Promise<LoadedAge1Kit |
   if (authored) {
     // Character GLBs are self-contained, GPU-ready derivatives of the masters.
     // Avoid loading a Draco decoder or attaching a second weapon at runtime.
-    const { scene, animations } = await loader.loadAsync(BASE + authored);
+    const { scene, animations } = await loader.loadAsync(`${BASE}${authored}?v=5`);
     const height = spec.height * (spec.scaleBoost ?? 1);
-    const { geo, vat } = compileHearth(scene, animations, height);
-    const {combat,strategic} = await makeDistanceMeshes(geo, vat).catch(() => ({combat:geo,strategic:geo.clone()}));
+    const { geo, vat, formation } = compileHearth(scene, animations, height, visualId);
+    const distance = await makeDistanceMeshes(geo, vat, formation).catch(() => ({combat:geo,strategic:geo.clone()}));
     return {
       kit: {
-        id: visualId, rig: "humanoid", close: geo, combat,
-        strategic, impostorW: .70, impostorH: height,
+        id: visualId, rig: "humanoid", close: geo, ...distance,
+        impostorW: .70, impostorH: height,
       }, vat,
     };
   }
@@ -261,16 +261,14 @@ export async function loadAge1GltfKit(visualId: string): Promise<LoadedAge1Kit |
   normalizeRoot(root, spec.height * (spec.scaleBoost ?? 1));
   addTeamCloth(root, spec);
   const close = buildVatGeometry(root);
-  // The boar GLB has no grazing take and lists Death first. Give it its
-  // own standing take for unmatched actions in the standard clip resolver.
-  const idle = spec.visualId === "boar" ? animations.find(a => a.name === "Idle") : undefined;
-  const clips = idle ? [idle, ...animations.filter(a => a !== idle)] : animations;
+  const clips = fauna && spec.visualId === "boar" ? fauna.boarClips(animations) : animations;
   const vat = bakeSkinnedVat(root, clips, spec.animal === true ? ANIMAL_CLIP_MAP : HUMAN_CLIP_MAP);
   const kit: Age1MeshKit = {
     id: visualId,
     rig: spec.animal === true ? "quadruped" : "humanoid",
     close,
     combat: close,
+    animatedDistance: !!fauna,
     strategic: fauna ? fauna.faunaSilhouette(close) : impostor(.62, spec.height, spec.fur),
     impostorW: spec.animal === true ? 1.05 : 0.78,
     impostorH: spec.height,

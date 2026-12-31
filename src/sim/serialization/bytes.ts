@@ -55,6 +55,7 @@ export class ByteWriter {
 
   utf8(text: string): void {
     const encoded = new TextEncoder().encode(text);
+    if (encoded.byteLength > 0xffff) throw new Error("String too large for a 16-bit byte length");
     this.u16(encoded.byteLength);
     this.bytes(encoded);
   }

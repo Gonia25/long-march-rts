@@ -4,6 +4,7 @@
  */
 
 import type { DataRegistry } from "../data/registry";
+import { hearthBuildingStats, hearthCiv, hearthUnitStats, setHearthMode } from "../data/hearthBonuses";
 import {
   costAmount,
   firstInt,
@@ -17,6 +18,8 @@ import { refreshHutBlockers } from "../world/hutBlockers";
 import { openingArmy } from "../world/maps/approaches";
 import { markOccupiedRect } from "../world/tileMap";
 import { SIM_TICK_HZ } from "../world/clock";
+import { riverTargets, updateHearthObjective, type HearthObjective, type HearthTarget } from "../world/hearthObjectives";
+import { HEARTH_PROLOGUE } from "../world/hearthPrologue";
 import { FX_HALF, fxFloorToInt, fxFromInt } from "../math/fixed";
 import {
   RESOURCE_CHANNEL_COUNT,
@@ -39,6 +42,7 @@ import type { ScenarioTrigger } from "./scenario";
 export interface LobbyMatchState {
   config: SkirmishLobbyConfig;
   holdTicks: Int32Array;
+  objective?: HearthObjective;
   tributeTaxPct: number;
   triggers: ScenarioTrigger[];
   firedTriggers: Set<string>;
@@ -51,6 +55,7 @@ export function getLobbyMatch(world: SimWorld): LobbyMatchState | undefined {
 }
 
 export function bindLobbyMatch(world: SimWorld, config: SkirmishLobbyConfig): LobbyMatchState {
+  setHearthMode(world, config.endAge === 1);
   const state: LobbyMatchState = {
     config,
     holdTicks: new Int32Array(Math.max(1, world.players.count)),
@@ -117,6 +122,26 @@ function minutesToTicks(minutes: number): number {
   return minutes * 60 * SIM_TICK_HZ;
 }
 
+/** Call once after the map and its walkable crossings are in place. */
+export function prepareHearthObjective(session: EconomySession, hill?: { x: number; y: number }): void {
+  const state = getLobbyMatch(session.world);
+  if (!state || state.config.endAge !== 1) return;
+  const mode = state.config.gameModeId;
+  if (mode !== "king_of_the_hill" && mode !== "territory_river") return;
+  const targets: HearthTarget[] = mode === "territory_river"
+    ? riverTargets(session, getCombatPathing(session.world).grid)
+    : [{ kind: "hill", x: hill?.x ?? (session.map.width >> 1), y: hill?.y ?? (session.map.height >> 1) }];
+  if (!targets.length) return;
+  const required = mode === "king_of_the_hill" ? 1 :
+    Math.floor(targets.length * modePercent(session.registry, mode) / 100) + 1;
+  state.objective = {
+    mode, targets, required, progressTicks: 0,
+    radius: session.registry.resources.dropoff_bonus_radius_tiles,
+    neededTicks: minutesToTicks(modeMinutes(session.registry, mode)),
+  };
+  updateHearthObjective(session, state.objective, state.holdTicks, false);
+}
+
 function parseSpeedMultiplier(label: string): { numer: number; denom: number } {
   const match = /(\d+)(?:\.(\d+))?x/i.exec(label);
   if (match === null || match[1] === undefined) return { numer: 1, denom: 1 };
@@ -149,7 +174,11 @@ export function applyLobbyMatchSetup(session: EconomySession, config: SkirmishLo
   const registry = session.registry;
   const world = session.world;
   bindLobbyMatch(world, config);
-  const mode = registry.modes.game_modes.find((entry) => entry.id === config.gameModeId) ?? registry.modes.game_modes[0];
+  if (config.gameModeId === HEARTH_PROLOGUE && config.endAge === 1) {
+    session.prologue = { bands: [], walls: 0, ram: false };
+  }
+  const stockMode = session.prologue ? "standard" : config.gameModeId;
+  const mode = registry.modes.game_modes.find((entry) => entry.id === stockMode) ?? registry.modes.game_modes[0];
   if (mode === undefined) throw new Error("No game modes in modes.json");
   const start = startingUnitsSpec(registry, config.startingUnits);
   // A handicapped Nomad still needs to afford a first drop-off point.
@@ -172,6 +201,17 @@ export function applyLobbyMatchSetup(session: EconomySession, config: SkirmishLo
     }
   }
 
+  // The standard opening placed the homes before the lobby civilizations
+  // were selected. Apply their maximum HP once, before the first snapshot.
+  if (start.homeBase && config.endAge === 1) {
+    const b = world.buildings;
+    for (let i = 0; i < b.count; i++) {
+      const def = registry.buildings[b.typeIndex[i] ?? -1];
+      if (!b.alive[i] || def?.id !== "home_base") continue;
+      const { hp } = hearthBuildingStats(registry, hearthCiv(world, b.owner[i]!), def);
+      b.hpMax[i] = b.hp[i] = hp;
+    }
+  }
   if (!start.homeBase) {
     const homeIndex = registry.buildings.findIndex((b) => b.id === "home_base");
     for (let i = 0; i < world.buildings.count; i++) {
@@ -217,7 +257,7 @@ export function applyLobbyMatchSetup(session: EconomySession, config: SkirmishLo
         x: fxFromInt(point.x) + FX_HALF,
         y: fxFromInt(point.y) + FX_HALF,
         facing: 0,
-        hp: unit.hp,
+        hp: hearthUnitStats(registry, hearthCiv(world, p), unit).hp,
       });
       if (slot >= 0) world.players.pop[p] = (world.players.pop[p] ?? 0) + unit.pop;
     }
@@ -431,7 +471,10 @@ export function stepLobbyMatchRules(session: EconomySession): void {
     }
   }
 
-  if (modeId === "king_of_the_hill") {
+  if (state.objective) {
+    const winner = updateHearthObjective(session, state.objective, state.holdTicks, true);
+    if (winner !== undefined) declareWinner(session, winner);
+  } else if (modeId === "king_of_the_hill") {
     const need = minutesToTicks(modeMinutes(registry, modeId));
     const holder = hillController(session);
     for (let p = 0; p < session.world.players.count; p++) {
@@ -457,7 +500,7 @@ export function stepLobbyMatchRules(session: EconomySession): void {
     }
   }
 
-  if (modeId === "territory_river") {
+  if (!state.objective && modeId === "territory_river") {
     const need = minutesToTicks(modeMinutes(registry, modeId));
     const pct = modePercent(registry, modeId);
     const water = countHubs(session, "water");

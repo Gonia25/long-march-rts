@@ -3,9 +3,9 @@
  * lighting, team-color bands, and per-instance opacity for corpse fade.
  */
 
-import { AGE1_VAT_ROWS } from "./clips";
 import * as THREE from "three";
 import { STEALTH_ALPHA } from "../../teamColors";
+import { clothDyes } from "./costume";
 
 const VERT = /* glsl */ `
 #include <common>
@@ -18,14 +18,23 @@ uniform sampler2D uVat;
 uniform sampler2D uVatNrm;
 uniform vec2 uVatSize;
 uniform float uRowsPerFrame;
-#if defined(HEARTH) || defined(FAUNA)
+#ifdef HEARTH
+  attribute vec4 instancePoseMix;
+  attribute vec4 surface;
+  uniform vec3 uClothDyes[16];
+#elif defined(FAUNA)
   attribute vec2 instancePoseMix;
 #endif
 #ifdef HEARTH
   varying vec2 vHearthUv;
+  varying vec3 vBind;
+  varying vec4 vSurface;
+  varying vec3 vDye;
+  varying float vSeed;
 #endif
 #ifdef FAUNA
   varying vec3 vCoat;
+  varying float vTone;
 #endif
 varying vec3 vWorldNormal;
 varying vec3 vWorldPos;
@@ -35,9 +44,24 @@ varying float vOpacity;
 void main() {
   #ifdef HEARTH
     vHearthUv = uv;
+    vBind = position;
+    vSurface = surface;
+    vSeed = instancePoseMix.z;
+    // Subtle ochre, russet, sage and woad washes on natural fibers.
+    float region = floor(instancePoseMix.w);
+    float badge = fract(instancePoseMix.w) * 32.;
+    if (teamMask > 1.5) vHearthUv.x += badge * .0625;
+    vDye = region < .5 ? vec3(1.,.98,.91)
+         : region < 1.5 ? vec3(1.24,.81,.76)
+         : region < 2.5 ? vec3(1.24,1.08,.72)
+         : region < 3.5 ? vec3(.71,1.06,1.20)
+         : region < 4.5 ? vec3(.72,.74,.92)
+         : vec3(.80,1.18,.92);
+    vDye *= uClothDyes[int(badge)];
   #endif
   #ifdef FAUNA
     vCoat = position;
+    vTone = 1. + .135 * sin(39. * length(instanceMatrix[0].xyz));
   #endif
   vTeamMask = teamMask;
   vTeamColor = instanceTeamColor;
@@ -60,16 +84,22 @@ void main() {
   vec3 n = mix(n0, n1, blend);
   #if defined(HEARTH) || defined(FAUNA)
     if (instancePoseMix.y > .001) {
-      vec2 oldUv = (texel + vec2(0., instancePoseMix.x * uRowsPerFrame)) / uVatSize;
-      transformed = mix(transformed, texture2D(uVat, oldUv).xyz, instancePoseMix.y);
-      n = mix(n, texture2D(uVatNrm, oldUv).xyz, instancePoseMix.y);
+      // Start from the exact fractional pose that was on screen. Rounding
+      // it to a keyframe makes a hoof or a bucket jump on the first frame.
+      float previous = instancePoseMix.x;
+      vec2 oldUv = (texel + vec2(0., floor(previous) * uRowsPerFrame)) / uVatSize;
+      vec3 oldPos = texture2D(uVat, oldUv).xyz;
+      vec3 oldN = texture2D(uVatNrm, oldUv).xyz;
+      if (fract(previous) > .001) {
+        oldUv.y += uRowsPerFrame / uVatSize.y;
+        oldPos = mix(oldPos, texture2D(uVat, oldUv).xyz, fract(previous));
+        oldN = mix(oldN, texture2D(uVatNrm, oldUv).xyz, fract(previous));
+      }
+      transformed = mix(transformed, oldPos, instancePoseMix.y);
+      n = mix(n, oldN, instancePoseMix.y);
     }
   #endif
-  #ifdef HEARTH
-    vec3 objectNormal = normalize(n * 2.0 - 1.0);
-  #else
-    vec3 objectNormal = normalize(n);
-  #endif
+  vec3 objectNormal = normalize(n * 2.0 - 1.0);
   #include <project_vertex>
   vec4 worldPos = vec4(transformed, 1.0);
   vec3 worldN = objectNormal;
@@ -91,13 +121,19 @@ uniform vec3 uSunColor;
 uniform vec3 uAmbient;
 #ifdef HEARTH
   varying vec2 vHearthUv;
+  varying vec3 vBind;
+  varying vec4 vSurface;
+  varying vec3 vDye;
+  varying float vSeed;
   uniform sampler2D uHearthAtlas;
 #endif
 uniform float uOpacity;
+uniform float uShadowLift;
 uniform float uRimPower;
 uniform float uOutlineWidth;
 #ifdef FAUNA
   varying vec3 vCoat;
+  varying float vTone;
 #endif
 varying vec3 vWorldNormal;
 varying vec3 vWorldPos;
@@ -114,42 +150,78 @@ void main() {
     albedo = vColor.rgb;
   #endif
   #ifdef HEARTH
-    // Color-key only the painted indigo straps. Neutral blue-grey flint
-    // and the tan cloth panel sharing the material remain independent.
-    vec3 dyed = texture2D(uHearthAtlas, vHearthUv).rgb * albedo;
-    float strap = max(vTeamMask, smoothstep(.028,.14, dyed.b - max(dyed.r,dyed.g)));
-    vec3 teamDye = pow(vTeamColor, vec3(2.2)) * clamp(.57 + dyed.b * 1.15, .55, 1.28);
-    vec3 base = mix(dyed, teamDye, strap);
+    vec3 dyed = texture2D(uHearthAtlas, vHearthUv, -.22).rgb * albedo;
+    float strap = max(smoothstep(.15,.83, vTeamMask), smoothstep(.024,.116, dyed.b - max(dyed.r,dyed.g)));
+    float skin = vSurface.g, hair = min(1., vSurface.b*2.), cloth = vSurface.a;
+    vec3 base = dyed * mix(vec3(1.), vDye, cloth);
+    float tone = vSeed - .5;
+    base *= 1. + skin * tone * vec3(.64,.77,.94);
+    // Independent of skin and allegiance. Retain the painted highlights
+    // on silver hair as the shade moves from chestnut to silver.
+    float ash = fract(vSeed * 3.);
+    vec3 dark = mix(vec3(.39,.45,.58),vec3(3.31,2.68,1.98),ash*ash);
+    vec3 silver = mix(vec3(.079,.042,.026),vec3(.98,.95,.93),smoothstep(.45,.91,ash));
+    base *= mix(vec3(1.), mix(dark,silver,smoothstep(.57,.91,vSurface.b)), hair);
+    base *= 1. + cloth * (fract(vSeed * 5.) - .5) * .44;
+
+    // Woven fibers are in bind space. Fade them at subpixel scale so that a
+    // body in motion does not sparkle when viewed from the ordinary camera.
+    float grain = dot(vBind, vec3(61.,-48.,42.));
+    float detail = 1. - smoothstep(.21,.60, fwidth(grain));
+    float rib = cos(6.283185 * grain) * detail;
+    vec3 bandDye = pow(vTeamColor, vec3(2.2)) * clamp(.14 + dyed.b * .26, .21, .46);
+    base = mix(base, bandDye + vec3(.002,.002,.006), strap);
+    if (vTeamMask > 1.5) {
+      base = mix(bandDye * .51, vec3(.82,.46,.16), smoothstep(.035,.80,dyed.r));
+    }
+    base *= 1. + rib * (.04 + .14 * max(cloth,strap));
+
     float up = clamp(N.y * .5 + .5, 0., 1.);
-    vec3 sky = mix(vec3(.37,.32,.28), vec3(.90,.95,1.), up);
     float sun = max(dot(N, normalize(vec3(-.44,.81,.40))), 0.);
-    float edge = pow(1.0 - abs(dot(N,V)), 3.);
-    vec3 warm = vec3(1.,.79,.52) * (.02+.15*up) * edge;
-    vec3 lit = pow(max(base, vec3(0.)), vec3(.90)) * (sky + vec3(1.22,1.10,.88) * sun) + warm;
-    lit *= mix(.70,1.0,smoothstep(.03,.46,vWorldPos.y));
+    float edge = pow(1. - abs(dot(N,V)), 3.);
+    vec3 sky = mix(vec3(.30,.24,.21), vec3(.75,.80,.92), up);
+    vec3 lit = max(base, vec3(0.)) * (sky + vec3(1.24,1.09,.86) * sun);
+    lit += vec3(1.,.76,.49) * (.009+.069*up) * edge;
+    lit *= mix(.39,1.,vSurface.r) * mix(.58,1.,smoothstep(.06,.68,vWorldPos.y));
+    lit /= 1. + .57 * max(lit.r - .59, 0.);
     float alpha = uOpacity * vOpacity;
     if (alpha < .04) discard;
-    gl_FragColor = vec4(lit, alpha);
+    gl_FragColor = vec4(lit + uShadowLift, alpha);
     #include <colorspace_fragment>
   #elif defined(FAUNA)
     // Keep fine coat markings attached to the skin during animation.
     // Fade their contrast as they shrink below one pixel.
-    vec3 fiber = vCoat * vec3(21., 32., 25.);
+    vec3 fiber = vCoat * vec3(28., 53., 32.);
     float detail = 1. - smoothstep(.58, 1.48, length(fwidth(fiber)));
     vec3 p = fract(floor(fiber) * vec3(.1031,.11369,.13787));
     p += dot(p,p.yzx+19.19);
+    // Vary the length and fade the ends of small guard hairs, rather than
+    // drawing the hard rectangular boundary of a noise cell.
     float fleck = fract((p.x+p.y)*p.z) - .5;
+    vec3 vein = fract(fiber) - .5;
+    fleck *= 1. - smoothstep(.08,.38,dot(vein,vein));
     float up = clamp(N.y * .5 + .5, 0., 1.);
     float sun = max(dot(N, normalize(vec3(-.44,.81,.40))), 0.);
     float edge = pow(1.0 - abs(dot(N,V)), 3.);
     vec3 sky = mix(vec3(.29,.25,.19), vec3(.76,.80,.88), up);
-    vec3 lit = max(albedo, vec3(0.)) * (sky + vec3(1.,.89,.71) * sun) * (1. + (.4 * fleck) * detail);
+    vec3 lit = max(albedo, vec3(0.)) * (sky + vec3(1.,.89,.71) * sun) * (vTone + (.56 * fleck) * detail);
     lit += vec3(1.,.79,.52) * (.02+.13*up) * edge;
-    lit *= mix(.58,1.,smoothstep(.06,.54,vWorldPos.y));
+    lit *= mix(.52,1.,smoothstep(.06,.58,vWorldPos.y));
+    #ifdef FLEECE
+      // Two scales of wool. Both are anchored to the animal before it moves.
+      // Let the darker face, eyes and hooves keep their smooth material.
+      float wool=smoothstep(.15,.43,albedo.r)*(1.-smoothstep(.46,.61,vCoat.x));
+      vec3 warp=vCoat*vec3(47.,53.,61.);
+      float tuft=sin(warp.x+sin(warp.z))*cos(warp.y+sin(warp.x))*sin(warp.z+cos(warp.y));
+      float woolAA=1.-smoothstep(1.1,4.0,length(fwidth(warp)));
+      float rolloff=mix(.77,1.02,smoothstep(.29,.75,vCoat.y));
+      lit*=mix(1.,rolloff*(.92+tuft*.43*woolAA),wool);
+      lit+=vec3(.98,.78,.51)*edge*wool*.052;
+    #endif
     // Keep black stockings legible in shade and avoid white clipping on fleece.
     lit = mix(lit, vec3(dot(lit, vec3(.21,.72,.07))), .10) + vec3(.006,.004,.003);
     lit /= 1. + max(lit.r - .48, 0.) * .62;
-    gl_FragColor = vec4(lit, uOpacity * vOpacity);
+    gl_FragColor = vec4(lit + uShadowLift, uOpacity * vOpacity);
     #include <colorspace_fragment>
   #else
   vec3 lit = pow(albedo,vec3(1.28)) * (.49*uAmbient + uSunColor * (ndotl*.79+.12));
@@ -165,21 +237,25 @@ void main() {
 }
 `;
 
-export function createAge1VatMaterial(vat: THREE.DataTexture, vatNrm: THREE.DataTexture, width: number, height: number, stealth: boolean, atlas?: THREE.Texture, layers = 1, fauna = false): THREE.ShaderMaterial {
+export function createAge1VatMaterial(vat: THREE.DataTexture, vatNrm: THREE.DataTexture, width: number, height: number, stealth: boolean, atlas?: THREE.Texture, layers = 1, fauna = false, graded = false): THREE.ShaderMaterial {
   const material = new THREE.ShaderMaterial({
     defines: atlas ? { HEARTH: 1 } : fauna ? { FAUNA: 1 } : {},
     uniforms: {
       uHearthAtlas: { value: atlas ?? null },
+      uClothDyes: { value: clothDyes },
       uSunDir: { value: new THREE.Vector3(0.45, 0.82, 0.35).normalize() },
       uSunColor: { value: new THREE.Color(1.05, 1.0, 0.9) },
       uAmbient: { value: new THREE.Color(0.66, 0.62, 0.52) },
+      // ColorGrade applies 1.08 contrast about linear .5. Compensate its
+      // black point so fur and skin retain detail at ordinary camera zoom.
+      uShadowLift: { value: graded ? .037 : 0 },
       uOpacity: { value: stealth ? STEALTH_ALPHA : 1 },
       uRimPower: { value: 2.4 },
       uOutlineWidth: { value: 0.22 },
       uVat: { value: vat },
       uVatNrm: { value: vatNrm },
       uVatSize: { value: new THREE.Vector2(width, height) },
-      uRowsPerFrame: { value: atlas ? layers : height / AGE1_VAT_ROWS },
+      uRowsPerFrame: { value: layers },
     },
     vertexShader: VERT,
     fragmentShader: FRAG,
@@ -193,13 +269,16 @@ export function createAge1VatMaterial(vat: THREE.DataTexture, vatNrm: THREE.Data
   return material;
 }
 
-export function createAge1ImpostorMaterial(stealth: boolean, fauna = false): THREE.ShaderMaterial {
+export function createAge1ImpostorMaterial(stealth: boolean, fauna = false, graded = false): THREE.ShaderMaterial {
   const material = new THREE.ShaderMaterial({
     defines: fauna ? { FAUNA: 1 } : {},
     uniforms: {
       uSunDir: { value: new THREE.Vector3(0.45, 0.82, 0.35).normalize() },
       uSunColor: { value: new THREE.Color(1.05, 1.0, 0.9) },
       uAmbient: { value: new THREE.Color(0.66, 0.62, 0.52) },
+      // ColorGrade applies 1.08 contrast about linear .5. Compensate its
+      // black point so fur and skin retain detail at ordinary camera zoom.
+      uShadowLift: { value: graded ? .037 : 0 },
       uOpacity: { value: stealth ? STEALTH_ALPHA : 1 },
       uRimPower: { value: 2.4 },
       uOutlineWidth: { value: 0.22 },
@@ -212,6 +291,7 @@ export function createAge1ImpostorMaterial(stealth: boolean, fauna = false): THR
       attribute vec4 instanceAnim;
       #ifdef FAUNA
         varying vec3 vCoat;
+        varying float vTone;
       #endif
       varying vec3 vWorldNormal;
       varying vec3 vWorldPos;
@@ -221,6 +301,7 @@ export function createAge1ImpostorMaterial(stealth: boolean, fauna = false): THR
       void main() {
         #ifdef FAUNA
           vCoat = position;
+          vTone = 1. + .135 * sin(39. * length(instanceMatrix[0].xyz));
         #endif
         vTeamMask = teamMask;
         vTeamColor = instanceTeamColor;

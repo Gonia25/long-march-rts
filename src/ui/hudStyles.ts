@@ -507,6 +507,13 @@ export const HUD_CSS = `
  min-height:42px; margin:0; border-radius:4px; border:1px solid #ab8650; padding:3px 7px;
  background:linear-gradient(#624024,#382413); color:#ffebbe; font:inherit; cursor:pointer; touch-action:manipulation;
 }
+.lm-village-shade [data-testid=village-dispatch]:not([hidden]) {
+ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-evenly; gap:3px 8px; width:100%;
+ min-height:46px; color:#2d1907; background:linear-gradient(#ffe8b4,#d7a353);
+ border:1px solid #efcc7e; box-shadow:inset 0 0 0 2px #754d21;
+}
+.lm-village-shade [data-testid=village-dispatch] b {font-weight:750;}
+.lm-village-shade [data-testid=village-dispatch]:active {filter:brightness(.85);}
 .lm-village-shade button:active { background:#795027; }
 .lm-village-shade button:disabled {background:#261a0f; border-color:#574328; color:#b6a384; cursor:default;}
 .lm-village-shade nav button {flex:1; white-space:nowrap; padding-inline:1px;}

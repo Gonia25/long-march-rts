@@ -41,30 +41,28 @@ export function pointInPolygon(p: ScreenPoint, polygon: readonly ScreenPoint[]):
 }
 
 /**
- * A drag is treated as a freeform lasso when Lasso mode is on, or when the
- * polyline changes direction (curving path) rather than stretching a box.
+ * Automatic lasso requires a deliberate bend. A one-pixel reversal from
+ * hand tremor or a trackpad correction should leave the rectangle intact.
+ * Both the HUD and release handler use this test.
  */
 export function pathIsCurving(path: readonly ScreenPoint[]): boolean {
   if (path.length < 3) return false;
-  let signX = 0;
-  let signY = 0;
-  let turns = 0;
-  for (let i = 1; i < path.length; i++) {
-    const prev = path[i - 1];
-    const cur = path[i];
-    if (prev === undefined || cur === undefined) continue;
-    const dx = Math.sign(cur.x - prev.x);
-    const dy = Math.sign(cur.y - prev.y);
-    if (dx !== 0) {
-      if (signX !== 0 && dx !== signX) turns += 1;
-      signX = dx;
-    }
-    if (dy !== 0) {
-      if (signY !== 0 && dy !== signY) turns += 1;
-      signY = dy;
-    }
+  const start = path[0]!, end = path[path.length - 1]!;
+  const dx = end.x - start.x, dy = end.y - start.y;
+  let minX = start.x, maxX = start.x, minY = start.y, maxY = start.y, bend = 0;
+  for (const p of path) {
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y);
+    maxY = Math.max(maxY, p.y);
+    bend = Math.max(bend, Math.abs((p.x - start.x) * dy - (p.y - start.y) * dx));
   }
-  return turns > 0;
+  const width = maxX - minX, height = maxY - minY;
+  if (Math.min(width, height) < 10) return false;
+  const chord = Math.hypot(dx, dy), span = Math.hypot(width, height);
+  if (chord < span * .35) return true;
+  const reversal = Math.max(width - Math.abs(dx), height - Math.abs(dy));
+  return reversal > Math.max(8, span * .055) && bend > chord * Math.max(8, span * .08);
 }
 
 export function distSq(a: ScreenPoint, b: ScreenPoint): number {

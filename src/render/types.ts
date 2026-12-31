@@ -186,5 +186,6 @@ export interface IsometricRendererOptions {
   mapWidthTiles?: number;
   mapHeightTiles?: number;
   playerArchitecture?: readonly ArchitectureSetId[];
+  hearthOnly?: boolean;
   registry?: import("../sim/data/registry").DataRegistry;
 }

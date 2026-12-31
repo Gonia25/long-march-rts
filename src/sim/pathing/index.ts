@@ -19,9 +19,9 @@ import {
 import type { SimWorld } from "../worldState";
 import { applyLocalAvoidance, clampToSpeed, indexUnits, tileOf } from "./avoidance";
 import { ContactPoints } from "./contact";
-import { routeStep } from "./route";
+import { clearRoute, routeStep } from "./route";
 import { buildingBox, nearestWall, perimeterPoint } from "./perimeter";
-import { EntityFlag } from "../worldState";
+import { EntityFlag, worldTileMap } from "../worldState";
 import { clampWorld, fxLen, speedPerTick } from "./fxUtil";
 import { flankGoal, marchGoal } from "./formation";
 import { stepGates } from "./gates";
@@ -92,25 +92,56 @@ function rearOctant(angle: Fixed): { dx: number; dy: number } {
   return { dx: -1, dy: -1 };
 }
 
-/** On attack-move, a Hearth healer stops to tend injured escorts instead
- * of walking past the front line. A direct move always overrides this. */
+/** Keep a marching healer a healing radius behind the line once combat
+ * starts, even before the first wound. A direct move always overrides. */
 function escortGoal(session: CombatPathingSession, id: number, reach: Fixed): { x: Fixed; y: Fixed } | undefined {
   const { entities: e } = session.world;
   const x = e.posX[id] ?? 0, y = e.posY[id] ?? 0;
-  let best = (reach + fxFromInt(3)) ** 2;
-  let target = -1;
+  const radius = (reach + fxFromInt(3)) ** 2;
+  let best = radius, front = radius, escort = -1, target = -1;
   for (let ally = 0; ally < e.count; ally++) {
-    if (ally === id || !e.alive[ally] || e.owner[id] !== e.owner[ally] || e.hp[ally] === e.hpMax[ally]) continue;
+    if (ally === id || !e.alive[ally] || e.owner[id] !== e.owner[ally]) continue;
+    const fighting = session.targetKind[ally] || e.cooldown[ally];
+    const injured = e.hp[ally] !== e.hpMax[ally];
+    if (!fighting && !injured) continue;
     const d = ((e.posX[ally] ?? 0) - x) ** 2 + ((e.posY[ally] ?? 0) - y) ** 2;
-    if (d >= best) continue;
+    if (fighting && d < front) { front = d; escort = ally; }
+    if (!injured || d >= best) continue;
     const armor = session.statsForSlot(ally)?.armorClass;
     if (armor !== "light_bio" && armor !== "heavy_bio" && armor !== "cavalry" && armor !== "stealth_bio") continue;
     best = d;
     target = ally;
   }
+  if (target < 0) { target = escort; best = front; }
   if (target < 0) return marchGoal(session, id);
   if (best <= reach * reach) return;
   return { x: e.posX[target] ?? 0, y: e.posY[target] ?? 0 };
+}
+
+/** A short step back between casts gives a nearby clubman room to
+ * intercept. Never cancel a focus command, walk through a wall, or kite
+ * without a screen. Limit it to the middle third of a sling cooldown. */
+function screenStep(
+  session: CombatPathingSession, id: number, target: number,
+  x: Fixed, y: Fixed, tx: Fixed, ty: Fixed, cooldown: Fixed,
+): { x: Fixed; y: Fixed } | undefined {
+  const e = session.world.entities;
+  const phase = (e.cooldown[id] ?? 0) * fxFromInt(3);
+  const duration = cooldown * session.rules.ticksPerSecond;
+  if (phase <= duration || phase > 2 * duration) return;
+  const enemy = session.statsForSlot(target);
+  if (!enemy?.attack || enemy.id === "civilian" || enemy.rangeFx >= fxFromInt(2)) return;
+  for (let ally = 0; ally < e.count; ally++) {
+    if (!e.alive[ally] || e.owner[id] !== e.owner[ally]) continue;
+    const dx = (e.posX[ally] ?? 0) - tx, dy = (e.posY[ally] ?? 0) - ty;
+    if (dx * dx + dy * dy > fxFromInt(3) ** 2) continue;
+    const role = session.statsForSlot(ally)?.id;
+    if (role !== "clubman" && role !== "hero_a1") continue;
+    const step = clampToSpeed(x - tx, y - ty, fxFromInt(1));
+    const gx = x + step.x, gy = y + step.y;
+    if (clearRoute(session.grid, e.owner[id] ?? 0, x, y, gx, gy)) return { x: gx, y: gy };
+    return;
+  }
 }
 
 function desiredGoal(session: CombatPathingSession, slot: number, contacts: ContactPoints): { x: Fixed; y: Fixed } | undefined {
@@ -132,6 +163,10 @@ function desiredGoal(session: CombatPathingSession, slot: number, contacts: Cont
         session.grid.elevationAt(tileOf(x), tileOf(y)) > session.grid.elevationAt(tileOf(tx), tileOf(ty))
         ? session.rules.highGround.downhillRangeBonusFx : 0;
       const d = (tx - x) ** 2 + (ty - y) ** 2;
+      if (order === ORDER_ATTACK_MOVE && stats?.id === "rock_slinger" && d < fxFromInt(3) ** 2) {
+        const retreat = screenStep(session, slot, target, x, y, tx, ty, stats.cooldownFx);
+        if (retreat) return retreat;
+      }
       if (order === ORDER_ATTACK_MOVE && range < fxFromInt(2) && d > fxFromInt(3) ** 2) {
         const flank = flankGoal(session, slot, x, y, tx, ty);
         if (flank) return flank;
@@ -207,15 +242,9 @@ function tryStep(
 }
 
 /** Advance every live unit one deterministic pathing tick. */
-export function stepPathing(world: SimWorld): void {
+export function stepPathing(world: SimWorld, terrainReady = false): void {
   const session = getCombatPathing(world);
-  session.grid.syncFromTileMap({
-    width: world.match.mapWidth,
-    height: world.match.mapHeight,
-    tiles: world.match.tiles,
-    elevation: world.match.elevation,
-    occupied: world.match.occupied,
-  });
+  if (!terrainReady) session.grid.syncFromTileMap(worldTileMap(world));
   stepGates(session);
   const e = world.entities;
   const nearby = indexUnits(world);
@@ -252,7 +281,7 @@ export function stepPathing(world: SimWorld): void {
     const px = e.posX[slot] ?? 0;
     const py = e.posY[slot] ?? 0;
     if ((e.orderType[slot] ?? 0) >= 10 && px === goal.x && py === goal.y) continue;
-    const waypoint = routeStep(session, owner, px, py, goal.x, goal.y);
+    const waypoint = "direct" in goal && goal.direct ? goal : routeStep(session, owner, px, py, goal.x, goal.y);
     const dirX = fxSub(waypoint.x, px);
     const dirY = fxSub(waypoint.y, py);
 

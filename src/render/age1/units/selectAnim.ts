@@ -4,7 +4,7 @@
  * sim orders and motion; they never pick a random action.
  */
 
-import { ANIM_BIT_ATTACKING, ANIM_BIT_HIT, ANIM_BIT_MOVING } from "./animState";
+import { ANIM_BIT_ATTACKING, ANIM_BIT_HIT, ANIM_BIT_HUNT, ANIM_BIT_MOVING } from "./animState";
 import { Age1Clip } from "./clips";
 
 export const ORDER_NONE = 0;
@@ -43,14 +43,11 @@ export function isAge1Wildlife(unitId: string): boolean {
   return unitId === "sheep" || unitId === "deer" || unitId === "boar" || unitId === "wolf";
 }
 
-function isWorker(unitId: string): boolean {
-  return unitId === "civilian" || unitId === "hearth_shaman";
-}
-
-function workClipForResource(resource: number): Age1Clip {
+function workClipForResource(resource: number, animBits: number): Age1Clip {
   if (resource === WOOD) return Age1Clip.Chop;
   if (resource === STONE || resource === GOLD || resource === COPPER) return Age1Clip.Mine;
-  if (resource === FOOD || resource === WATER) return Age1Clip.Gather;
+  if (resource === WATER) return Age1Clip.Water;
+  if (resource === FOOD && (animBits & ANIM_BIT_HUNT) !== 0) return Age1Clip.Hunt;
   return Age1Clip.Gather;
 }
 
@@ -59,6 +56,9 @@ export function selectAge1Clip(input: AnimSelectInput): Age1Clip {
   if ((input.animBits & ANIM_BIT_HIT) !== 0) return Age1Clip.Hit;
 
   const moving = input.movingHint || (input.animBits & ANIM_BIT_MOVING) !== 0;
+  // An ordered shaman follows the squad but has no offensive strike.
+  // A stationary one can play the care gesture in the unit layer.
+  if (input.unitId === "hearth_shaman") return moving ? Age1Clip.Walk : Age1Clip.Idle;
   const attacking =
     (input.animBits & ANIM_BIT_ATTACKING) !== 0 ||
     input.orderType === ORDER_ATTACK ||
@@ -68,13 +68,16 @@ export function selectAge1Clip(input: AnimSelectInput): Age1Clip {
     return isAge1Thrower(input.unitId) ? Age1Clip.AttackThrow : Age1Clip.AttackMelee;
   }
 
-  if (isWorker(input.unitId)) {
+  if (input.unitId === "civilian") {
     if (input.orderType === ORDER_BUILD) return moving ? Age1Clip.Walk : Age1Clip.Build;
     if (input.orderType === ORDER_GATHER || input.orderType === ORDER_SEEK_LAST) {
       if (moving) return input.carryAmount > 0 ? Age1Clip.Carry : Age1Clip.Walk;
-      return workClipForResource(input.carryResource);
+      return workClipForResource(input.carryResource, input.animBits);
     }
-    if (input.orderType === ORDER_DROPOFF) return moving ? Age1Clip.Carry : Age1Clip.Idle;
+    if (input.orderType === ORDER_DROPOFF) {
+      if (input.carryAmount > 0) return moving ? Age1Clip.Carry : Age1Clip.CarryIdle;
+      return moving ? Age1Clip.Walk : Age1Clip.Idle;
+    }
     if (input.orderType === ORDER_POPULATE) return moving ? Age1Clip.Walk : Age1Clip.Idle;
   }
 
@@ -84,7 +87,7 @@ export function selectAge1Clip(input: AnimSelectInput): Age1Clip {
     return Age1Clip.Walk;
   }
 
-  if (input.carryAmount > 0) return Age1Clip.Carry;
+  if (input.carryAmount > 0) return Age1Clip.CarryIdle;
   if (attacking) {
     return isAge1Thrower(input.unitId) ? Age1Clip.AttackThrow : Age1Clip.AttackMelee;
   }

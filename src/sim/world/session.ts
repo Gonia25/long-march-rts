@@ -5,6 +5,7 @@
  */
 
 import type { DataRegistry } from "../data/registry";
+import type { PrologueState } from "./hearthPrologue";
 import type { ResourceCost } from "../data/schema";
 import {
   RESOURCE_CHANNEL_COUNT,
@@ -75,6 +76,7 @@ export interface MultiBuildState {
 }
 
 export interface EconomySession {
+  prologue?: PrologueState;
   /** Optional presentation hook. Only actual deliveries count as income. */
   onDeposit?: (playerId: number, resourceIndex: number, amount: number, building?: number) => void;
   world: SimWorld;
@@ -178,10 +180,13 @@ export function createEconomySession(options: CreateEconomySessionOptions): Econ
 
 export function syncSessionQueuesToMatch(session: EconomySession): void {
   const match = session.world.match;
-  match.queueKind.fill(0);
-  match.queueIndex.fill(0);
-  match.queueRemainingFx.fill(0);
-  for (let slot = 0; slot < session.queues.length; slot++) {
+  // count includes vacated slots. Unallocated slots are zero-initialized
+  // and never queued. Avoid walking all 4096 slots twenty times a second.
+  const slots = session.world.buildings.count;
+  match.queueKind.fill(0, 0, slots * QUEUE_SLOT_CAP);
+  match.queueIndex.fill(0, 0, slots * QUEUE_SLOT_CAP);
+  match.queueRemainingFx.fill(0, 0, slots * QUEUE_SLOT_CAP);
+  for (let slot = 0; slot < slots; slot++) {
     const queue = session.queues[slot];
     if (queue === undefined) continue;
     const count = Math.min(queue.length, QUEUE_SLOT_CAP);

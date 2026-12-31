@@ -102,38 +102,70 @@ export function buildAge1PropLayout(
   const ferns: PropInstance[] = [];
   const grassTufts: PropInstance[] = [];
 
+  // Only the nine neighbouring tiles can intersect a section of fence.
+  const deposits = new Uint8Array(map.width * map.height);
+  for (const site of resources) {
+    deposits[site.tileY * map.width + site.tileX] = site.resourceIndex === 0 ? 2 : 1;
+  }
+
   for (const building of buildings) {
     const c = centerOf(building);
     const seed = building.tileX * 17 + building.tileY * 31 + building.owner * 13;
     if (building.id === "home_base") {
-      const radius = 8.4;
-      for (let i = 0; i < 16; i++) {
-        const a = (i / 16) * Math.PI * 2 + 0.18;
-        if(i===0 ||i===1 ||i===2 ||i===3 || i===4 ||i===13 || i===8 ||i===5 || i===6) continue;
-        push(palisades, MAX_PALISADE, {
-          x: c.x + Math.cos(a) * radius,
-          z: c.z + Math.sin(a) * radius,
-          yaw: 1.57-a,
-          scale: 1.04 + hash2(i, seed, 3) * 0.15,
-        });
-      }
-      const huts = villageHutsForHomes(
-        [{ id: "home_base", tileX: building.tileX, tileY: building.tileY, footprintW: building.footprintW, footprintH: building.footprintH }],
-        null,
-      );
+      const huts = villageHutsForHomes([building], map, buildings);
+      const start = logPiles.length;
       for (const [index, hut] of huts.entries()) {
         if (index===0 || index===2) push(logPiles, MAX_LOGS, { x: hut.tileX - 0.4, z: hut.tileY + 2.2, yaw: hut.yaw + 0.6, scale: .98 });
       }
+
+      // Step the fence around deposits and tree stands. If the ends are
+      // blocked, turn the flank by one panel while keeping the lanes open.
+      const panel = (i: number): boolean => {
+        const a = i * Math.PI / 8 + .18;
+        const dx = Math.cos(a), dz = Math.sin(a);
+        const scale = 1.04 + hash2(i, seed, 3) * .15;
+        for (const r of [8.4, 9.02, 9.59, 7.85, 10.13, 7.56]) {
+          const item = { x: c.x + dx*r, z: c.z + dz*r, yaw: Math.PI/2-a, scale };
+          if (!clear(item,1.17,true)) continue;
+          // Project each nearby pile onto the beam. A dry piece of
+          // bank may already be supporting a stack of timber.
+          const overlaps = (x: number, z: number, radius: number) => {
+            const half = scale*1.17;
+            const t = Math.max(-half,Math.min(half,(x-item.x)*dz-(z-item.z)*dx));
+            return (x-item.x-t*dz)**2 + (z-item.z+t*dx)**2 < radius*radius;
+          };
+          if (huts.some(h=>overlaps(h.tileX+1,h.tileY+1,1.48)) ||
+              logPiles.some((p,j)=>j>=start && overlaps(p.x,p.z,.97))) continue;
+          push(palisades, MAX_PALISADE, item);
+          return true;
+        }
+        return false;
+      };
+      if (!panel(7)) panel(6);
+      for (const i of [9,10,11,12,14]) panel(i);
+      if (!panel(15)) panel(0);
       push(logPiles, MAX_LOGS, { x: c.x - 1.23, z: c.z + 3.02, yaw: 1.1, scale: 0.88 });
       push(stonePiles, MAX_STONES, { x: c.x + 4.84, z: c.z + 1.10, yaw: 0.2, scale: .88 });
       push(hideRacks, MAX_RACKS, { x: c.x - 3.92, z: c.z - 2.65, yaw: 0.16, scale: 1 });
       push(logPiles, MAX_LOGS, { x: c.x + .64, z: c.z - 3.43, yaw: 1.19, scale: .98 });
       push(stonePiles, MAX_STONES, { x: c.x + 1.16, z: c.z + 4.48, yaw: 0.94, scale: 1.04 });
-      for(let i=0;i<64;i++){
-        const a=i*2.39,r=3.0+hash2(i,13,16)*6.7;
-        const x=c.x+Math.cos(a)*r,z=c.z+Math.sin(a)*r;
-        if(tileAt(map,Math.floor(x),Math.floor(z))!==TerrainId.Water){
-          push(ferns,MAX_FERNS,{x,z,yaw:a,scale:.34+hash2(i,3,7)*.7});
+      // Terrain already scatters the entire map. Only accent the village
+      // margins here so a new house doesn't revisit every tile on the map.
+      // Give each home the same budget, including the southernmost start.
+      for (let i = 0; i < 88; i++) {
+        const a = i * 2.39996 + hash2(seed, i, 26) * .44;
+        const r = 3.2 + hash2(seed, i, 16) * 7.7;
+        const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
+        const tx = Math.floor(x), ty = Math.floor(z);
+        if (tileAt(map, tx, ty) !== TerrainId.Grass || occupiedAt(map, tx, ty)) continue;
+        if (nearBuilding(buildings, x, z, .45)) continue;
+        const scale = hash2(seed, i, 7);
+        if (i % 12 === 0 && r > 6) {
+          push(rocks, MAX_ROCKS, { x, z, yaw: a, scale: .34 + scale * .38 });
+        } else if (i % 3 === 0) {
+          push(ferns, MAX_FERNS, { x, z, yaw: a, scale: .47 + scale * .57 });
+        } else {
+          push(grassTufts, MAX_GRASS, { x, z, yaw: a, scale: .42 + scale * .66 });
         }
       }
     } else if (building.id === "dwelling" || building.id === "timber_yard" || building.id === "granary_silo") {
@@ -146,8 +178,8 @@ export function buildAge1PropLayout(
     }
   }
 
-  // Red fruit means a real, clickable food source. Keep a gap on the
-  // near side of the patch for the picker and its gathering basket.
+  // Red fruit always means a clickable food source. Leave room on the
+  // near side for the picker and its gathering basket.
   for (const site of resources) {
     if (site.resourceIndex !== 0) continue;
     const seed=hash2(site.tileX,site.tileY,21);
@@ -161,52 +193,26 @@ export function buildAge1PropLayout(
     }
   }
 
-  for (let y = 0; y < map.height; y++) {
-    for (let x = 0; x < map.width; x++) {
-      const terrain = tileAt(map, x, y);
-      if (terrain === TerrainId.Water) continue;
-      if (occupiedAt(map, x, y) || nearBuilding(buildings, x + 0.5, y + 0.5, 0.4)) continue;
-      const h = hash2(x, y, 41);
-      const h2 = hash2(x, y, 57);
-      const px = x + 0.5 + (h - 0.5) * 0.65;
-      const pz = y + 0.5 + (h2 - 0.5) * 0.65;
-      const yaw = h * Math.PI * 2;
-      const nearHome = buildings.some((b) => {
-        if (b.id !== "home_base") return false;
-        const c = centerOf(b);
-        return Math.hypot(px - c.x, pz - c.z) < 9;
-      });
-
-      if (h > 0.94) {
-        push(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.55 + h2 * 0.55 });
-      }
-      if (terrain === TerrainId.Forest || nearHome) {
-        if (h2 > 0.42) push(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.75 + h * 0.4 });
-      } else if (h2 > 0.86) {
-        push(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.65 + h * 0.3 });
-      }
-      if (terrain !== TerrainId.Forest && h > 0.22) {
-        push(grassTufts, MAX_GRASS, { x: px, z: pz, yaw, scale: 0.8 + h2 * 0.5 });
-      }
-    }
-  }
-
   // Keep the decorative village perimeter clear of working deposits,
   // stream crossings and later construction. Test along the whole beam.
-  function clear(item:PropInstance,halfLength:number):boolean{
+  function clear(item:PropInstance,halfLength:number,fence=false):boolean{
     const dx=Math.cos(item.yaw)*halfLength*item.scale,dz=-Math.sin(item.yaw)*halfLength*item.scale;
     for(const t of [-1,-.5,0,.5,1]){
       const x=item.x+dx*t,z=item.z+dz*t;
       const tile=tileAt(map,Math.floor(x),Math.floor(z));
-      if(tile===TerrainId.Water || tile===TerrainId.Ford || nearBuilding(buildings,x,z,.13))return false;
-      for(const src of resources){
-        if((x-src.tileX-.5)**2+(z-src.tileY-.5)**2<(src.resourceIndex===0?1.32:1.04))return false;
+      if (tile===TerrainId.Water || tile===TerrainId.Ford || tile===TerrainId.Forest || nearBuilding(buildings,x,z,.13)) return false;
+      const tx = Math.floor(x), ty = Math.floor(z);
+      for (let j=Math.max(0,ty-1); j<=Math.min(map.height-1,ty+1); j++) {
+        for (let i=Math.max(0,tx-1); i<=Math.min(map.width-1,tx+1); i++) {
+          const site = deposits[j*map.width+i];
+          if (site && (x-i-.5)**2+(z-j-.5)**2 < (fence ? 2.25 : site===2 ? 1.56 : 1.21)) return false;
+        }
       }
     }
     return true;
   }
   return {
-    palisades:palisades.filter(p=>clear(p,1.17)),
+    palisades,
     logPiles:logPiles.filter(p=>clear(p,.55)),
     stonePiles:stonePiles.filter(p=>clear(p,.42)),
     hideRacks:hideRacks.flatMap(item=>{

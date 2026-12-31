@@ -80,3 +80,25 @@ describe("Age 1 Hearth building kits", () => {
     expect(bytes.byteLength).toBeLessThan(2_500_000);
   });
 });
+
+describe("Construction",()=>{
+  it("raises all eleven sites in distinct passes with finite geometry on two zoom tiers",()=>{
+    const registry=loadRegistry();
+    for(const def of catalogFromRegistry(registry).buildings.filter(b=>b.age===1)) {
+      const counts=[];
+      for(const stage of ["foundation","scaffold","frame","roof","complete"] as const){
+        const kit=buildAge1BuildingKit(def.id,def.footprintW,def.footprintH,stage);
+        for(const g of [kit.combat,kit.close]){
+          const bounds=g.boundingBox!;
+          expect(Number.isFinite(bounds.max.y)).toBe(true);
+          expect(bounds.max.y).toBeGreaterThan(.1);
+          expect(bounds.max.x-bounds.min.x).toBeLessThan(def.footprintW+1.15);
+          expect(bounds.max.z-bounds.min.z).toBeLessThan(def.footprintH+1.15);
+        }
+        counts.push(triangleCount(kit.combat));
+        kit.close.dispose();kit.combat.dispose();kit.strategic.dispose();
+      }
+      expect(new Set(counts).size,def.id).toBeGreaterThanOrEqual(4);
+    }
+  });
+});

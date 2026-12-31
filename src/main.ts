@@ -1,7 +1,17 @@
+import { HEARTH_PROLOGUE, prologueLobby } from "./sim/world/hearthPrologue";
+import { briefWatch } from "./ui/firstWatch";
+import { openPhoto } from "./ui/photo";
+import { briefCommander, riverRecording } from "./ui/riverBattle";
+import { watchDuel } from "./ui/duelViewer";
+import { lastDuel, keepDuel } from "./ui/duelArchive";
+import type { DuelTape } from "./sim/serialization/duelTape";
 /**
  * Milestone 1 bootstrap: main menu, worker bridge, renderer, input, HUD, audio.
  */
 
+import { hearthUnitStats } from "./sim/data/hearthBonuses";
+import { hearthDuel, type HearthChoice } from "./ui/screens/hearthDuel";
+import { identity } from "./audio/catalog";
 import { AudioEngine } from "./audio/index";
 import { Exploration } from "./input/exploration";
 import { InputController } from "./input/InputController";
@@ -27,6 +37,8 @@ import { canRecover, clearRecovery, consumeLaunch, lastMatch, matchClock, reload
 import { openManual } from "./ui/hearthManual";
 import { HearthGuide, newTraining, type Lesson, type TrainingState } from "./ui/hearthGuide";
 import { playerSettings, storePlayerSettings } from "./ui/playerSettings";
+import { PerformanceMeter, performanceLabel } from "./ui/performanceMeter";
+import { battlePlan } from "./ui/battlePlan";
 import { FieldCues } from "./ui/fieldCues";
 import { GameHUD } from "./ui/GameHUD";
 import {
@@ -94,6 +106,7 @@ interface SkirmishOptions {
   lobby: SkirmishLobbyConfig;
   scenarioJson?: string;
   restore?: LocalMatch;
+  atFord?:boolean;
   training?: TrainingState;
 }
 
@@ -360,10 +373,10 @@ function buildWorldView(
 
 function registerPwa(): void {
   if (!("serviceWorker" in navigator)) return;
-  // An immediate revisit after a deploy may still have the v3 controller.
+  // An immediate revisit after a deploy may still have the previous controller.
   // Change the script URL with the shell version so the browser installs the
   // new portrait and module cache before the next offline session.
-  const swUrl = `${import.meta.env.BASE_URL}sw.js?v=4`;
+  const swUrl = `${import.meta.env.BASE_URL}sw.js?v=5`;
   void navigator.serviceWorker.register(swUrl, { scope: import.meta.env.BASE_URL, updateViaCache:"none" }).catch(() => {
     // Offline cache is best-effort during first boot / private browsing.
   });
@@ -378,7 +391,22 @@ function installStyles(): void {
     #game-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
     #hud-host { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
     #app > .lm-screen { z-index: 20; }
-    #perf-overlay { pointer-events:none; position: absolute; top: 2.2rem; right: 0.5rem; z-index: 6; font: 12px monospace; color: #9dcc8a; background: rgba(0,0,0,0.45); padding: 0.25rem 0.4rem; }
+    #perf-overlay {
+      pointer-events:none; user-select:none; position:absolute; z-index:6;
+      top:max(60px,calc(env(safe-area-inset-top) + 52px)); right:max(8px,env(safe-area-inset-right));
+      font:600 12px/1.45 ui-monospace,monospace; white-space:pre; text-align:right;
+      color:#ffdfaa; background:#1b130de8; border:1px solid #b69155;
+      border-radius:4px; padding:4px 8px; box-shadow:0 2px 6px #0006;
+    }
+    #perf-overlay::first-line { color:#e0efb5; }
+    @media (max-width:855px) {
+      #perf-overlay { font-size:10px; padding:3px 5px; }
+      #hud-host:has(.lm-site:not(.lm-hidden)) ~ #perf-overlay { top:114px; }
+    }
+    @media (max-width:680px) {
+      #perf-overlay { top:98px; }
+      #hud-host:has(.lm-site:not(.lm-hidden)) ~ #perf-overlay { top:158px; }
+    }
     [data-testid="boot-ready"], [data-testid="game-title"], [data-testid="selection-count"] {
       position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
     }
@@ -416,10 +444,12 @@ function optionsFromLobby(settings: SkirmishLobbyConfig): SkirmishOptions {
   };
 }
 
+function currentQuality(){return qualityFromQuery() ?? playerSettings().quality ?? (navigator.webdriver ? "low" : detectDefaultQuality());}
+
 async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: DataRegistry): Promise<SkirmishOptions> {
   const queued = consumeLaunch();
-  const [saved,checkpoint] = await Promise.all([
-    lastMatch().catch(()=>null),lastMatch("recovery").catch(()=>null)
+  const [saved,checkpoint,archive] = await Promise.all([
+    lastMatch().catch(()=>null),lastMatch("recovery").catch(()=>null),lastDuel().catch(()=>null)
   ]);
   const resume = (state: LocalMatch): SkirmishOptions => ({
     ...optionsFromLobby(state.lobby),
@@ -452,23 +482,22 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: Dat
       editor = undefined;
     };
 
-    const startHearth = (lesson?:Lesson):void => {
-      const settings = defaultSkirmishLobbyConfig(registry);
-      settings.mapTypeId = "river_valley";
-      settings.mapSizeId = "tiny";
-      settings.startAge = settings.endAge = 1;
-      settings.gameModeId = "standard";
-      // Quick play is a duel. Full diplomacy and tribute remain available in Skirmish.
-      settings.tribute = settings.diplomacy = false;
+    const startHearth = (lesson?:Lesson,choice?:HearthChoice):void => {
+      const settings = hearthDuel(registry,choice);
       clearScreens();
       resolve({...optionsFromLobby(settings),...(lesson?{training:newTraining(lesson)}:{})});
     };
 
-    const lessonName=(state:LocalMatch):string=>state.training?.lesson==="tut_1"
+    const lessonName=(state:LocalMatch):string=>state.lobby.gameModeId===HEARTH_PROLOGUE?"First Watch":state.training?.lesson==="tut_1"
       ?"Hearth & Harvest":state.training?.lesson==="tut_2"?"Siege training":"";
     const showMenuScreen = (): void => {
       clearScreens();
       menu = new MainMenuScreen({
+        onExample:()=>void watchDuel(root,registry,riverRecording(),audio,currentQuality(),state=>{
+          clearScreens();
+          resolve({...resume(state),atFord:true});
+        }),
+        ...(archive ? {onReplay:()=>void watchDuel(root,registry,archive,audio,currentQuality())}:{}),
         ...(canRecover(saved,checkpoint) ? {
           recoveryLabel:(lessonName(checkpoint)?"Resume "+lessonName(checkpoint):"Resume autosave")+" · "+matchClock(checkpoint.tick),
           onRecover(){clearScreens();resolve(resume(checkpoint));}
@@ -476,6 +505,11 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: Dat
         ...(saved ? { resumeLabel: "Continue · " + (lessonName(saved) || registry.agesById.get(saved.age)?.name || "Skirmish") + " · " + matchClock(saved.tick),
           onContinue() { clearScreens(); resolve(resume(saved)); } } : {}),
         onHearth() { startHearth(); },
+        council: {
+          registry,
+          preview(index) { audio.playSfx(identity(index).signal,.38); },
+          play(choice) { startHearth(undefined,choice); },
+        },
         onAction(action) {
           if (action === "tutorial") { startHearth("tut_1"); return; }
           if (action === "skirmish") {
@@ -518,6 +552,10 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: Dat
     const showCampaign = (): void => {
       clearScreens();
       campaign = new CampaignSelectScreen(data, {
+        onFirstWatch(){
+          clearScreens();
+          resolve(optionsFromLobby(prologueLobby(registry)));
+        },
         onBack() {
           showMenuScreen();
         },
@@ -580,13 +618,15 @@ function showNotice(root: HTMLElement, text: string): void {
 }
 
 function showVictory(root: HTMLElement, winner: number, era: ThemeEraId, onRematch:()=>void,
-  stats?: StatsScreenData, onNewMap?:()=>void, leave:()=>void=()=>window.location.reload()): void {
+  stats?: StatsScreenData, onNewMap?:()=>void, leave:()=>void=()=>window.location.reload(),
+  onReplay?:()=>void): void {
   if (root.querySelector("#victory-screen") !== null || root.querySelector("[data-testid='screen-stats']") !== null) return;
   if (stats !== undefined) {
     const screen = new StatsScreen(
       stats,
       {
         onRematch,
+        ...(onReplay?{onReplay}:{}),
         ...(onNewMap?{onNewMap}:{}),
         onContinue:leave,
       },
@@ -600,7 +640,7 @@ function showVictory(root: HTMLElement, winner: number, era: ThemeEraId, onRemat
     era,
     winner === 0 ? "victory" : "defeat",
     winner === 0 ? "Victory" : "Defeat",
-    winner === 0 ? "The enemy has no remaining forces." : "Your forces have been eliminated.",
+    winner === 0 ? "Your village prevailed." : "Your opponents prevailed.",
   );
   overlay.id = "victory-screen";
   overlay.dataset.testid = "victory-screen";
@@ -633,11 +673,12 @@ async function boot(): Promise<void> {
   canvas.dataset.testid = "game-canvas";
   const hudHost = document.createElement("div");
   hudHost.id = "hud-host";
+  const meter = new PerformanceMeter();
+  const forcePerformance = new URLSearchParams(location.search).has("perf");
   const overlay = document.createElement("div");
   overlay.id = "perf-overlay";
-  overlay.hidden = !new URLSearchParams(location.search).has("perf");
+  overlay.hidden = true;
   overlay.dataset.testid = "perf-overlay";
-  overlay.textContent = "FPS --  DC --";
   const ready = document.createElement("p");
   ready.dataset.testid = "boot-ready";
   ready.textContent = "DataRegistry loaded with 0 errors.";
@@ -701,7 +742,8 @@ async function boot(): Promise<void> {
     catalog,
     width: Math.max(1, Math.floor(width * renderScale)),
     height: Math.max(1, Math.floor(height * renderScale)),
-    quality: qualityFromQuery() ?? playerSettings().quality ?? (navigator.webdriver ? "low" : detectDefaultQuality()),
+    quality: currentQuality(),
+    hearthOnly: options.lobby.endAge===1 && options.scenarioJson===undefined,
     mapWidthTiles: sizeDef.width_tiles,
     mapHeightTiles: sizeDef.height_tiles,
     registry,
@@ -713,7 +755,13 @@ async function boot(): Promise<void> {
     renderer.prepareOpening(),new Promise<void>(resolve=>setTimeout(resolve,3800)),
   ]);
 
+  const healer=registry.unitsById.get("hearth_shaman");
   audio.setCatalog({
+    buildingIdByTypeIndex:catalog.buildingIdByTypeIndex,
+    ...(options.lobby.endAge===1 ? {
+      hearthCivilizations:registry.civilizations.map(c=>c.id),
+      healingRanges:registry.civilizations.map((_,i)=>healer?hearthUnitStats(registry,i,healer).range:6),
+    }:{}),
     unitIdByTypeIndex: catalog.unitIdByTypeIndex,
     resourceIdByIndex: catalog.resources.map((resource) => resource.id),
   });
@@ -739,6 +787,7 @@ async function boot(): Promise<void> {
       if (hud?.report) cachedWorld.report = hud.report;
       cachedWorld.endAge = options.lobby.endAge;
       cachedWorld.sovereign=options.lobby.gameModeId==="sovereign_hero";
+      cachedWorld.gameModeId=options.lobby.gameModeId;
       if (exploration) {
         cachedWorld.exploration = exploration;
         cachedWorld.lastAlert = exploration.alert;
@@ -758,6 +807,7 @@ async function boot(): Promise<void> {
     camera,
     placement: new MapPlacementValidator(registry, () => mapView),
     requestSettlement:()=>hudHost.querySelector<HTMLButtonElement>("[data-testid='cmd-populate']")?.click(),
+    requestCommandSlot:index=>gameHud.activateCommandSlot(index),
   });
   const positionHud=():void=>{
     const settings=playerSettings();
@@ -769,8 +819,19 @@ async function boot(): Promise<void> {
   window.addEventListener("blur",()=>input.cancelGesture());
   canvas.addEventListener("contextmenu",e=>e.preventDefault());
 
+  const firstWatch=options.lobby.gameModeId===HEARTH_PROLOGUE;
   const fieldCues = new FieldCues(hudHost,registry,pick);
+  const planning=options.lobby.endAge===1&&!options.training&&!options.scenarioJson
+    ?battlePlan(hudHost,slots=>input.reservePlannedWorkers(slots)):undefined;
+  const togglePlanning=()=>{
+    if(!planning||!api.bootReady||ended||input.getState().pausedMenu||document.querySelector("dialog[open]"))return;
+    input.cancelGesture();
+    planning.toggle();
+    // Release and orders travel to the worker in the same message.
+    if(planning.active)syncClock(true);
+  };
   const gameHud = new GameHUD({
+    ...(planning?{onPlan:togglePlanning}:{}),
     registry,
     controller: input,
     getWorld: worldView,
@@ -791,18 +852,27 @@ async function boot(): Promise<void> {
   let checkpointPending = false;
   let checkpointTick = options.restore?.tick??0;
   let savingCheckpoint:Promise<void>|undefined;
+  // Checkpoints include a copy of unexecuted orders. Reloading executes
+  // them on the first playable tick. Undo in the running match remains local.
+  const requestSave=(recovery=false)=>{
+    worker.postMessage({type:"save",recovery,...(planning?.queue.length?{commands:planning.queue}:{})});
+  };
   const checkpointMatch=(background=false):void=>{
     const tick=hud?.tick??0;
     if(ended || writing || checkpointPending || tick-checkpointTick<(background?100:1800)) return;
     checkpointPending=true;
     checkpointTick=tick;
-    worker.postMessage({type:"save",recovery:true});
+    requestSave(true);
   };
   let clockPaused = false;
-  const syncClock = (paused:boolean):void => {
+  const syncClock = (paused:boolean,orders?:PlayerCommand[]):void => {
     if (paused===clockPaused) return;
     clockPaused=paused;
-    worker.postMessage({type: paused ? "pause" : "resume"});
+    meter.reset();
+    overlay.hidden=paused || (!forcePerformance && !playerSettings().showPerformance);
+    overlay.textContent="FPS …    p95 … ms\n… calls   … tris";
+    api.fps=0;
+    worker.postMessage({type: paused ? "pause" : "resume",...(orders?.length?{commands:orders}:{})});
     audio.setPaused(paused);
   };
   document.addEventListener("visibilitychange",()=>{
@@ -814,8 +884,9 @@ async function boot(): Promise<void> {
   // WebKit can reclaim a background GPU context. Freeze play and keep the last
   // position recoverable even if the browser discards the tab entirely.
   canvas.addEventListener("webglcontextlost",event=>{
+    if(ended)return;
     event.preventDefault();
-    if(ended || !api.bootReady) return;
+    if(!api.bootReady) return;
     if(!input.getState().pausedMenu) input.hudAction({type:"pauseMenu"});
     syncClock(true);
     checkpointMatch(true);
@@ -826,10 +897,14 @@ async function boot(): Promise<void> {
       renderer.render(0);
     }
   });
-  const endMatch = (winner:number,stats?:StatsScreenData):void=>{
+  const endMatch = (winner:number,stats?:StatsScreenData,duel?:DuelTape):void=>{
     if (ended) return;
     ended=true;
-    const cleanup=Promise.resolve(savingCheckpoint).then(()=>clearRecovery(run)).catch(()=>{});
+    overlay.hidden=true;
+    const cleanup=Promise.all([
+      Promise.resolve(savingCheckpoint).then(()=>clearRecovery(run)).catch(()=>{}),
+      duel?keepDuel(duel).catch(()=>{}):undefined,
+    ]);
     let departing=false;
     const afterCleanup=(go:()=>void)=>()=>{
       if(departing)return;
@@ -845,19 +920,22 @@ async function boot(): Promise<void> {
     input.cancelGesture();
     input.unbindDom();
     gameHud.unmount();
+    planning?.remove();
     guide?.unmount();
     pauseScreen?.unmount();
     optionsScreen?.unmount();
     pauseScreen=undefined;
     optionsScreen=undefined;
     worker.terminate();
+    renderer.dispose();
     audio.setPaused(false);
     audio.endMatch(stats?.outcome==="draw"?"draw":winner===0);
     showVictory(root,winner,themeEraFromAge(hud?.age ?? 1,registry.ages),
       afterCleanup(()=>reloadGame(options.lobby,options.scenarioJson,false,options.training?.lesson)),stats,
-      options.training || options.scenarioJson ? undefined :
+      options.training || options.scenarioJson || firstWatch ? undefined :
         afterCleanup(()=>reloadGame({...options.lobby,seed:newMapSeed(options.seed)},undefined,false)),
-      afterCleanup(()=>window.location.reload()));
+      afterCleanup(()=>window.location.reload()),
+      duel ? ()=>void watchDuel(root,registry,duel,audio,currentQuality()):undefined);
   };
   let prev: RenderSnapshot | undefined;
   let curr: RenderSnapshot | undefined;
@@ -941,7 +1019,7 @@ async function boot(): Promise<void> {
       return;
     }
     if(message["type"]==="resigned"){
-      endMatch(1,message["stats"] as StatsScreenData);
+      endMatch(1,message["stats"] as StatsScreenData,message["duel"] as DuelTape|undefined);
       return;
     }
     if (ended || message["type"] !== "snapshot") return;
@@ -973,7 +1051,7 @@ async function boot(): Promise<void> {
     });
     snapshotAt = performance.now();
     audio.playEventCodes(events);
-    audio.observeSnapshot(curr, 0);
+    audio.observeSnapshot(curr, 0, hud);
     audio.startMatchAudio();
     api.buildingCount = curr.buildings.length;
     api.snapshotTick = curr.tick;
@@ -983,7 +1061,7 @@ async function boot(): Promise<void> {
     api.winner = hud.winner;
     setThemeEra(document.documentElement, themeEraFromAge(hud.age, registry.ages));
     if (hud.winner >= 0 || results) {
-      endMatch(hud.winner,results);
+      endMatch(hud.winner,results,message["duel"] as DuelTape|undefined);
     }
     window.clearTimeout(snapshotTimeout);
     resolveFirstSnapshot?.();
@@ -1077,7 +1155,7 @@ async function boot(): Promise<void> {
       }).finally(()=>{writing=false;});
       return;
     }
-    void saveMatch(save).then(()=>saveStatus("Saved on this device · " + matchClock(tick)),
+    void saveMatch(save).then(()=>saveStatus("Saved on this device · " + matchClock(tick)+(planning?.queue.length?" · Orders run on load":"")),
       ()=>saveStatus("Save failed. Check available browser storage.")).finally(()=>{writing=false;});
   });
 
@@ -1092,6 +1170,11 @@ async function boot(): Promise<void> {
 
   await firstSnapshot;
   if(options.restore?.groups) input.restoreGroups(options.restore.groups);
+  if(options.atFord) {
+    const timeMs=performance.now();
+    input.hudAction({type:"groupDown",slot:1,timeMs});
+    input.hudAction({type:"groupUp",slot:1,timeMs});
+  }
   progress.value=3;
   step.textContent="Preparing the village…";
   await assets;
@@ -1102,36 +1185,41 @@ async function boot(): Promise<void> {
   progress.value=4;
   await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
   loading.remove();
+  if(!options.restore && !ended && !firstWatch)audio.villageReady();
   // The worker is waiting at tick one until the map can accept orders.
   clockPaused=true;
   if(document.hidden && !input.getState().pausedMenu) input.hudAction({type:"pauseMenu"});
-  if(!ended) syncClock(input.getState().pausedMenu);
+  let briefing=!!options.atFord || (firstWatch&&!options.restore);
+  let raids=options.restore ? -1 : 0;
+  if(briefing && !ended)(firstWatch?briefWatch:briefCommander)(root,plan=>{
+    briefing=false;
+    if(firstWatch)audio.villageReady();
+    if(plan)planning?.toggle();
+  });
+  if(!ended) syncClock(briefing||input.getState().pausedMenu);
   snapshotAt=performance.now();
 
-  let frames = 0;
-  let fpsWindow = performance.now();
+  let briefingPainted=false;
   let lastFrame = performance.now();
   let lastWidth = Math.max(1, Math.floor(width * renderScale));
   let lastHeight = Math.max(1, Math.floor(height * renderScale));
   const loop = (now: number): void => {
-    frames += 1;
-    if (now - fpsWindow >= 1000) {
-      api.fps = frames;
-      frames = 0;
-      fpsWindow = now;
-    }
     if (ended) return;
     const liveState = input.getState();
-    syncClock(liveState.pausedMenu);
+    const planningNow=!!planning?.active;
+    planning?.hide(liveState.pausedMenu);
+    const stopClock=briefing||liveState.pausedMenu||planningNow;
+    const planned=!stopClock&&planning?.queue.length?planning.take():undefined;
+    syncClock(stopClock,planned);
     const frameMs = clockPaused ? 0 : Math.min(125,now-lastFrame);
-    input.advanceTime(now,frameMs);
+    input.advanceTime(now,planningNow&&!liveState.pausedMenu?Math.min(125,now-lastFrame):frameMs);
     tickAge1Spread(frameMs / 1000);
     lastFrame = now;
     const nextWidth = Math.max(1, Math.floor(canvas.clientWidth * renderScale));
     const nextHeight = Math.max(1, Math.floor(canvas.clientHeight * renderScale));
     // Keep an already painted paused scene still. The menu remains interactive,
     // and rotating the tablet still recomputes the viewport behind it.
-    if (clockPaused && pauseScreen && nextWidth===lastWidth && nextHeight===lastHeight) {
+    if (clockPaused && ((liveState.pausedMenu && pauseScreen) || (briefing && briefingPainted)) && nextWidth===lastWidth && nextHeight===lastHeight) {
       input.drainCommands();
       input.drainCameraIntents();
       requestAnimationFrame(loop);
@@ -1157,9 +1245,12 @@ async function boot(): Promise<void> {
       renderer.applySnapshot(snapshot,true);
     }
     renderer.render(frameMs);
+    briefingPainted=briefing;
 
-    const commands = input.drainCommands();
-    fieldCues.draw(frameMs/1000,worldView(),liveState,commands,renderer.animalPositions());
+    const issued=input.drainCommands();
+    if(planningNow&&issued.length)planning?.add(issued);
+    const commands=clockPaused?[]:planned?[...planned,...issued]:issued;
+    fieldCues.draw(frameMs/1000,worldView(),liveState,commands,renderer.animalPositions(),planning?.queue);
     if (!clockPaused && commands.length > 0) {
       const last = commands[commands.length - 1];
       api.lastCommandType = last?.type ?? api.lastCommandType;
@@ -1175,7 +1266,7 @@ async function boot(): Promise<void> {
         unitTypeBySlot.set(entity.slot, catalog.unitIdByTypeIndex[entity.typeIndex] ?? "civilian");
       }
       audio.observeCommands(commands, unitTypeBySlot);
-      worker.postMessage({ type: "commands", commands } satisfies { type: string; commands: PlayerCommand[] });
+      if(issued.length)worker.postMessage({ type: "commands", commands:issued });
     }
     // InputController has applied each gesture immediately, including pinch pans.
     // These records are for observers only.
@@ -1184,13 +1275,15 @@ async function boot(): Promise<void> {
     const state = liveState;
     if (state.pausedMenu && pauseScreen === undefined) {
       pauseScreen = new PauseMenuScreen({
-        details:options.training?"Training  ·  "+matchClock(worldView().tick):
+        details:firstWatch?"First Watch  ·  "+matchClock(worldView().tick):options.training?"Training  ·  "+matchClock(worldView().tick):
           options.scenarioJson?"Scenario  ·  "+matchClock(worldView().tick):
           (registry.maps.types.find(t=>t.id===options.mapType)?.name??options.mapType)+
             "  ·  Seed "+options.seed+"  ·  "+matchClock(worldView().tick),
         ...(worldView().age===1 ? {onManual(){
           const screen=root.querySelector<HTMLElement>("[data-testid='screen-pause']");
           if(screen) openManual(screen,registry,worldView());
+        },onPhoto(){
+          openPhoto(root,renderer,renderScale,worldView().tick);
         }}:{}),
         onResume() {
           input.hudAction({ type: "pauseMenu" });
@@ -1226,7 +1319,7 @@ async function boot(): Promise<void> {
           if (writing) return;
           writing = true;
           saveStatus("Saving…");
-          worker.postMessage({ type: "save" });
+          requestSave();
         },
         onLoad() {
           if (writing) { saveStatus("Saving…"); return; }
@@ -1248,7 +1341,7 @@ async function boot(): Promise<void> {
           if(failedExitTick===hud?.tick){window.location.reload();return;}
           writing=exitSave=true;
           saveStatus("Saving your position…");
-          worker.postMessage({type:"save"});
+          requestSave();
         },
       });
       pauseScreen.mount(root);
@@ -1266,7 +1359,17 @@ async function boot(): Promise<void> {
       return catalog.unitIdByTypeIndex[index??-1]??"civilian";
     });
     audio.observeSelection(selectedTypes,state.selectedUnits);
+    const selectedHome=state.selectedBuildings[0];
+    audio.observeHearth(selectedHome!==undefined && !!snapshot?.buildings.some(b=>b.slot===selectedHome &&
+      b.owner===0 && catalog.buildingIdByTypeIndex[b.typeIndex]==="home_base"));
     const look = camera.getLookAt();
+    if(firstWatch){
+      const sent=worldView().report?.prologue?.launched;
+      if(sent!==undefined){
+        if(raids>=0 && sent>raids)audio.play("alertPing");
+        raids=sent;
+      }
+    }
     guide?.sync(worldView(),state,{...look,zoom:camera.getZoomTiles()},commands);
     audio.updateAmbience(look.x, look.y, camera.getZoomTiles(), snapshot,renderer.cameraController.getYawDeg());
     audio.startMatchAudio();
@@ -1277,10 +1380,13 @@ async function boot(): Promise<void> {
     api.lastAudioCue = audio.lastCue;
     const selectionLabelText="Selected "+state.selectedUnits.length;
     if(selectionLabel.textContent!==selectionLabelText)selectionLabel.textContent=selectionLabelText;
-    const stats = renderer.getPerfStats();
-    api.drawCalls = stats.drawCalls;
-    const overlayText="FPS "+api.fps+"  DC "+api.drawCalls;
-    if(overlay.textContent!==overlayText)overlay.textContent=overlayText;
+    const sample = !clockPaused && meter.frame(now);
+    if (sample) {
+      const stats = renderer.getPerfStats();
+      api.drawCalls = stats.drawCalls;
+      api.fps = sample.fps;
+      overlay.textContent = performanceLabel(sample,stats);
+    }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);

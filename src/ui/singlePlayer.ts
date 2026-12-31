@@ -24,7 +24,7 @@ const TABLE="matches";
 type LocalSlot = "manual" | "recovery";
 const NEXT="long-march-next-game";
 
-async function openDatabase(): Promise<IDBDatabase> {
+export async function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve,reject)=>{
     const req=indexedDB.open("long-march-games",1);
     req.onupgradeneeded=()=>req.result.createObjectStore(TABLE);

@@ -1,6 +1,7 @@
 import { fxFromInt, type Fixed } from "../math/fixed";
 import { tileCenter, tileOf } from "./avoidance";
 import { sampleFlow } from "./flowField";
+import { landingCell, regionAt } from "./regions";
 import type { NavGrid } from "./navgrid";
 import type { CombatPathingSession } from "./session";
 
@@ -40,14 +41,17 @@ export function routeStep(
   const grid = session.grid;
   let gx = tileOf(x), gy = tileOf(y);
   const tx = tileOf(px), ty = tileOf(py);
-  if (!grid.isWalkable(gx, gy, owner)) {
-    const near = grid.nearestWalkable(gx, gy, owner);
-    gx = near.x;
-    gy = near.y;
+  if (clearRoute(grid, owner, px, py, x, y)) return { x, y };
+  const region = regionAt(grid, owner, tx, ty);
+  if (!region) return { x: px, y: py };
+  const landing = landingCell(grid, region, gx, gy);
+  if (!grid.inBounds(gx, gy) || landing !== grid.index(gx, gy)) {
+    gx = landing % grid.width;
+    gy = Math.floor(landing / grid.width);
     x = tileCenter(gx);
     y = tileCenter(gy);
+    if (clearRoute(grid, owner, px, py, x, y)) return { x, y };
   }
-  if (clearRoute(grid, owner, px, py, x, y)) return { x, y };
   const flow = session.flowCache.get(grid, gx, gy, owner, grid.index(tx, ty));
   let wx = tx, wy = ty;
   let goalX = tileCenter(tx), goalY = tileCenter(ty);

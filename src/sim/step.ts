@@ -33,10 +33,11 @@ import { stepProduction } from "./systems/production";
 import { stepAgeUp } from "./systems/ageUp";
 import { stepTech } from "./systems/tech";
 import { stepVictory } from "./systems/victory";
+import { finishFirstWatchTick, orderFirstWatch } from "./systems/firstWatch";
 import { applyPowerGridDetection, bindModernSim, stepPowerGrid } from "./systems/powerGrid";
 import { stepAirUnits, stepNavalUnits } from "./systems/airNaval";
 import { stepWonders } from "./systems/wonders";
-import { processTributeCommands, stepLobbyMatchRules } from "./serialization/matchRules";
+import { getLobbyMatch, processTributeCommands, stepLobbyMatchRules } from "./serialization/matchRules";
 import { stepFutureEra } from "./systems/futureTech";
 import { syncSessionQueuesToMatch, type EconomySession } from "./world/session";
 import { attachAntiquity, markEconomyAttached, stepMorale } from "./systems/morale";
@@ -66,6 +67,7 @@ export const SIM_STEP_ORDER = [
 ] as const;
 
 export interface StepMatchOptions {
+  beforeOrders?: (world:SimWorld)=>void;
   aiMode: "none" | "opponent" | "all";
   difficulty?: AIDifficulty | string;
 }
@@ -77,8 +79,12 @@ export function issueAiCommands(
 ): void {
   if (aiMode === "none") return;
   const first = aiMode === "all" ? 0 : 1;
+  // Local skirmishes can mix difficulty levels. The headless "all" mode
+  // intentionally supplies its own difficulty for every seat.
+  const seats = aiMode === "opponent" && world.players.count > 2 ? getLobbyMatch(world)?.config.slots : undefined;
   for (let playerId = first; playerId < world.players.count; playerId++) {
-    const commands = stepAIOpponent(world, playerId, difficulty);
+    const seat = seats?.[playerId];
+    const commands = stepAIOpponent(world, playerId, seat?.kind === "ai" ? seat.aiDifficulty : difficulty);
     for (const command of commands) enqueueCommand(world, command);
   }
 }
@@ -88,7 +94,9 @@ export function stepMatch(session: EconomySession, options: StepMatchOptions): v
     attachAntiquity(session.world, session.registry);
     markEconomyAttached(session.world, session.researched);
   }
-  issueAiCommands(session.world, options.aiMode, options.difficulty ?? "normal");
+  if (session.prologue) orderFirstWatch(session);
+  else issueAiCommands(session.world, options.aiMode, options.difficulty ?? "normal");
+  options.beforeOrders?.(session.world);
   processTributeCommands(session);
   stepGather(session);
   // Standalone systems persist their own queues. In a combined step we
@@ -103,7 +111,8 @@ export function stepMatch(session: EconomySession, options: StepMatchOptions): v
     stepMorale(session.world);
   }
   stepAttackMove(session.world);
-  stepPathing(session.world);
+  // Target selection has already refreshed the grid after construction.
+  stepPathing(session.world, true);
   stepAirUnits(session);
   stepNavalUnits(session);
   stepCombat(session.world);
@@ -116,7 +125,8 @@ export function stepMatch(session: EconomySession, options: StepMatchOptions): v
     stepMercenaries(session.world);
   }
   discardDestroyedQueues(session);
-  stepVictory(session);
+  if (session.prologue) finishFirstWatchTick(session);
+  else stepVictory(session);
   stepLobbyMatchRules(session);
   syncSessionQueuesToMatch(session);
   session.world.tick += 1;

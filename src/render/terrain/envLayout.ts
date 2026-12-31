@@ -3,6 +3,7 @@
  * Places trees, rocks, ferns, grass clumps, reeds, and stumps without touching sim state.
  */
 
+import type { Age1PropLayout, PropInstance } from "../age1/props/layout";
 import { sampleSplatChannel } from "./splatMap";
 import { fbm, hash2 } from "./noise";
 import {
@@ -17,13 +18,23 @@ import {
 
 // Cap GPU instances *after* visibility culling. A row-major map-wide cap
 // otherwise removes economic forests from the southern half of large maps.
-const MAX_TREES = Infinity;
-const MAX_PINES = Infinity;
-const MAX_ROCKS = 480;
+const MAX_ROCKS = 700;
 const MAX_FERNS = 1800;
 const MAX_GRASS = 2600;
 const MAX_REEDS = 1500;
-const MAX_STUMPS = 400;
+export const MAX_STUMPS = 400;
+
+/** Reuse the terrain's camera-facing plant atlas and rock batch for the
+ * settlement margins. Both now respect the same lane/footprint exclusions. */
+export function dressVillage(layout: Pick<Age1EnvironmentLayout, "ferns" | "rocks" | "grassClumps">,
+  props: Age1PropLayout, place?: (p: PropInstance) => boolean): void {
+  function scatter(items: readonly PropInstance[], list: ScatterInstance[]) {
+    for (const p of items) if (!place || place(p)) list.push({...p, kind: 0});
+  }
+  scatter(props.ferns, layout.ferns);
+  scatter(props.rocks, layout.rocks);
+  scatter(props.grassTufts, layout.grassClumps);
+}
 
 function tileAt(map: TerrainMapView, x: number, y: number): number {
   if (x < 0 || y < 0 || x >= map.width || y >= map.height) return TerrainId.Water;
@@ -63,8 +74,14 @@ function neighborTerrain(map: TerrainMapView, x: number, y: number, terrain: num
   return false;
 }
 
-function push(list: ScatterInstance[], cap: number, item: ScatterInstance): void {
-  if (list.length < cap) list.push(item);
+export function stumpAt(x: number, z: number): ScatterInstance {
+  return {
+    x: x + .5 + (hash2(x, z, 5) - .5) * .72,
+    z: z + .5 + (hash2(x, z, 8) - .5) * .72,
+    yaw: hash2(x, z, 3) * Math.PI * 2,
+    scale: .92 + hash2(x, z, 17) * .25,
+    kind: 0,
+  };
 }
 
 export function buildAge1EnvironmentLayout(
@@ -85,13 +102,14 @@ export function buildAge1EnvironmentLayout(
   // A fixed prefix of the map left the south half bare. Keep deterministic
   // reservoir samples for the small plants without allocating a map-sized list.
   const seen = new Map<ScatterInstance[], number>();
-  const plant = (list: ScatterInstance[], cap: number, item: ScatterInstance) => {
-    if (masks && sampleSplatChannel(masks, item.x, item.z, 3, 0) > .12) return;
+  const scatter = (list: ScatterInstance[], cap: number, item: ScatterInstance) => {
+    if (item.x < 0 || item.z < 0 || item.x >= map.width || item.z >= map.height) return;
+    if (list !== rocks && masks && sampleSplatChannel(masks, item.x, item.z, 3, 0) > .12) return;
     const count = (seen.get(list) ?? 0) + 1;
     seen.set(list, count);
     if (list.length < cap) list.push(item);
     else {
-      const index = Math.floor(hash2(item.x, item.z, 372) * count);
+      const index = Math.floor(hash2(item.x * 64, item.z * 64, 372) * count);
       if (index < cap) list[index] = item;
     }
   };
@@ -110,8 +128,8 @@ export function buildAge1EnvironmentLayout(
       const elev = elevAt(map, x, y);
 
       if (terrain === TerrainId.Water) {
-        if (h > .78 && neighborTerrain(map, x, y, TerrainId.Riverbank)) {
-          push(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.28 + h2 * 0.38, kind: 1 });
+        if (h > .65 && neighborTerrain(map, x, y, TerrainId.Riverbank)) {
+          scatter(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.28 + h2 * 0.38, kind: 1 });
         }
         continue;
       }
@@ -121,21 +139,21 @@ export function buildAge1EnvironmentLayout(
       // one stump, never a radius which erases the rest of the wood line.
       if (cut.has(y * map.width + x) && terrain !== TerrainId.Forest && occupiedAt(map,x,y)) continue;
       if (cut.has(y * map.width + x)) {
-        push(stumps, MAX_STUMPS, { x:px, z:pz, yaw, scale:.92+h2*.25, kind:0 });
+        if (stumps.length < MAX_STUMPS) stumps.push(stumpAt(x, y));
         continue;
       }
       if (terrain === TerrainId.Forest) {
         const pineBias = fbm(x * 0.08, y * 0.08, 4, 3);
-        const scale = 0.73 + h2 * 0.38;
+        const scale = .69 + h2 * .425;
         // Forest regions still have a dominant species, with an occasional
         // evergreen breaking up a long, uniform margin of deciduous crowns.
-        if (pineBias > 0.58 || (pineBias > .26 && hash2(x,y,813)<.19)) {
-          push(pineTrees, MAX_PINES, { x: px, z: pz, yaw, scale, kind: 1 });
+        if (pineBias > .565 || (pineBias > .23 && hash2(x,y,813) < .27)) {
+          pineTrees.push({ x: px, z: pz, yaw, scale: scale * 1.075, kind: 1 });
         } else {
-          push(leafyTrees, MAX_TREES, { x: px, z: pz, yaw, scale, kind: 0 });
+          leafyTrees.push({ x: px, z: pz, yaw, scale, kind: 0 });
         }
         if (h3 > 0.5) {
-          plant(ferns, MAX_FERNS, {
+          scatter(ferns, MAX_FERNS, {
             x: px + (h - 0.5) * 0.4,
             z: pz + (h2 - 0.5) * 0.4,
             yaw: h3 * Math.PI * 2,
@@ -147,43 +165,51 @@ export function buildAge1EnvironmentLayout(
       }
 
       if (occupiedAt(map,x,y) || nearBuilding(buildings,x,y,0)) continue;
+      if (terrain === TerrainId.Ford) {
+        // A broken shoal of pale stones indicates where units can wade.
+        if (h > .32) scatter(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: .25 + h2 * .36, kind: 1 });
+        continue;
+      }
+
       if (terrain === TerrainId.Riverbank || neighborTerrain(map, x, y, TerrainId.Water)) {
-        if (terrain !== TerrainId.Ford && h > .34) {
-          plant(reeds, MAX_REEDS, { x: px, z: pz, yaw, scale: .66 + h2 * .64, kind: 0 });
+        if (h > .54 || (h > .22 && h3 < .31)) {
+          // Give each stone and reed clump a separate rooting position.
+          const clear = h3 > .48 ? .48 + h * .38 : 0;
+          const rx = px + Math.cos(yaw) * clear, rz = pz + Math.sin(yaw) * clear;
+          const shore = tileAt(map, Math.floor(rx), Math.floor(rz));
+          if (shore === TerrainId.Riverbank || shore === TerrainId.Grass) {
+            scatter(reeds, MAX_REEDS, { x: rx, z: rz, yaw, scale: .58 + h2 * .67, kind: 0 });
+          }
         }
-        if (h3 > 0.72) {
-          push(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: .34 + h * .65, kind: 0 });
+        if (h3 > .48) {
+          scatter(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: .34 + h * .81, kind: 0 });
         }
         if (h2 > 0.62) {
-          plant(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.65 + h3 * 0.4, kind: 0 });
+          scatter(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.65 + h3 * 0.4, kind: 0 });
         }
         continue;
       }
 
-      if (terrain === TerrainId.Ford) {
-        if (h > 0.62) push(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.35 + h2 * 0.3, kind: 1 });
-        continue;
-      }
 
       if (elev >= 3 && h > 0.42) {
-        push(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.7 + h2 * 0.8, kind: 0 });
-      } else if (h > 0.93) {
-        push(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.4 + h2 * 0.45, kind: 1 });
+        scatter(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.7 + h2 * 0.8, kind: 0 });
+      } else if (h > .972) {
+        scatter(rocks, MAX_ROCKS, { x: px, z: pz, yaw, scale: 0.4 + h2 * 0.45, kind: 1 });
       }
 
       if (h2 + .47 * fbm(px * .27, pz * .27, 699, 2) > .91) {
         const scale = .42 + h * .63;
-        plant(grassClumps, MAX_GRASS, { x: px, z: pz, yaw, scale, kind: 0 });
+        scatter(grassClumps, MAX_GRASS, { x: px, z: pz, yaw, scale, kind: 0 });
         if (h > .57) {
-          plant(grassClumps, MAX_GRASS, {
+          scatter(grassClumps, MAX_GRASS, {
             x: px + Math.cos(yaw) * .41, z: pz + Math.sin(yaw) * .41, yaw: yaw + 2.4, scale: scale * .73, kind: 0,
           });
         }
       }
       if (neighborTerrain(map, x, y, TerrainId.Forest) && h3 > 0.32) {
-        plant(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.7 + h * 0.45, kind: 0 });
+        scatter(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.7 + h * 0.45, kind: 0 });
       } else if (h3 > 0.9) {
-        plant(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.6 + h2 * 0.4, kind: 0 });
+        scatter(ferns, MAX_FERNS, { x: px, z: pz, yaw, scale: 0.6 + h2 * 0.4, kind: 0 });
       }
 
     }

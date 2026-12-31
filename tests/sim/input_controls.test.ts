@@ -7,7 +7,8 @@ import { loadControlsConfig } from "../../src/input/controlsConfig";
 import { villageReport } from "../../src/ui/village";
 import { InputController } from "../../src/input/InputController";
 import { CameraStub, OrthoPickStub, PlacementStub } from "../../src/input/stubs";
-import type { InputBuildingView, InputEntityView, InputWorldView, PointerSample } from "../../src/input/types";
+import { IsometricCameraController } from "../../src/render/IsometricCameraController";
+import type { InputBuildingView, InputEntityView, InputWorldView, KeySample, PointerSample } from "../../src/input/types";
 
 const DATA_DIR = path.resolve(process.cwd(), "data");
 
@@ -487,5 +488,423 @@ describe("context tap commands", () => {
     h.tap(18, 18, 250);
     h.tap(12.2, 12.2, 280);
     expect(h.controller.drainCommands()[0]).toMatchObject({ type: "populate", buildingSlot: 1 });
+  });
+});
+
+describe("tactical map",()=>{
+  it("keeps ordinary map navigation separate from remote orders",()=>{
+    const world=baseWorld([unit(3,"clubman",18,18)]);
+    const {tap,controller:c}=makeHarness(world);
+    tap(18,18,0);
+    c.hudAction({type:"minimapTap",nx:.4,ny:.25});
+    c.hudAction({type:"minimapDrag",nx:.75,ny:.5});
+    expect(c.drainCommands()).toEqual([]);
+    expect(c.drainCameraIntents().filter(x=>x.type==="jump")).toHaveLength(2);
+    c.hudAction({type:"mapOrder",order:"move",nx:1,ny:-.1});
+    c.hudAction({type:"attackMove"});
+    c.hudAction({type:"mapOrder",order:"attackMove",nx:.5,ny:.25});
+    expect(c.drainCommands()).toMatchObject([
+      {type:"move",entityIds:[3],x:SCALE*(world.mapWidth-.5),y:SCALE*.5},
+      {type:"attackMove",entityIds:[3],x:SCALE*world.mapWidth*.5,y:SCALE*world.mapHeight*.25},
+    ]);
+    expect(c.getState().attackMoveArmed).toBe(false);
+    expect(c.drainCameraIntents()).toEqual([]);
+    c.hudAction({type:"pauseMenu"});
+    c.hudAction({type:"mapOrder",order:"move",nx:.25,ny:.3});
+    expect(c.drainCommands()).toEqual([]);
+  });
+  it("only sets a rally point for a selected training site",()=>{
+    const world=baseWorld([],[building(2,"home_base",16,16),building(3,"dwelling",23,23)]);
+    const {controller:c,tap}=makeHarness(world);
+    const order={type:"mapOrder",order:"rally",nx:.5,ny:.25} as const;
+    c.hudAction(order);
+    tap(23.5,23.5,1);
+    c.hudAction(order);
+    tap(16.5,16.5,1500);
+    c.drainCommands();
+    c.hudAction({...order,nx:NaN});
+    c.hudAction(order);
+    expect(c.drainCommands()).toMatchObject([{type:"rally",buildingSlot:2,x:SCALE*world.mapWidth*.5,y:SCALE*world.mapHeight*.25}]);
+  });
+});
+
+function key(name:string,timeMs:number,modifiers:Partial<KeySample>={}):KeySample {
+  return {key:name,code:name,repeat:false,timeMs,altKey:false,metaKey:false,ctrlKey:false,shiftKey:false,...modifiers};
+}
+
+function mouse(h:Harness,x:number,y:number,timeMs:number,button=0,shiftKey=false):PointerSample {
+  return pointer({...h.pick.project(x,y),pointerType:"mouse",timeMs,button,shiftKey});
+}
+
+function click(h:Harness,sample:PointerSample):void {
+  h.controller.pointerDown(sample);
+  h.controller.pointerUp({...sample,buttons:0,timeMs:sample.timeMs+10});
+}
+
+describe("Hearth field selection",()=>{
+  it("recognizes a closed lasso ending at its origin, without issuing a move",()=>{
+    const h=makeHarness(baseWorld([
+      unit(3,"civilian",18,18),unit(9,"clubman",22,20),unit(1,"rock_slinger",18,19,1),
+    ]));
+    h.tap(22,20,0);
+    h.drag([{x:16,y:16},{x:20,y:16},{x:20,y:20},{x:16,y:20},{x:16,y:16}],20);
+    expect(h.controller.getState().selectedUnits).toEqual([3]);
+    expect(h.controller.drainCommands()).toEqual([]);
+  });
+
+  it("keeps a drag rectangular through small corrections, then extends it with Shift",()=>{
+    const h=makeHarness(baseWorld([
+      unit(0,"clubman",17,19),unit(1,"civilian",19,17),unit(2,"rock_slinger",22,20),
+    ]));
+    h.drag([{x:16,y:16},{x:18,y:18},{x:17.9,y:18.1},{x:20,y:20}],0);
+    expect(h.controller.getState().selectedUnits).toEqual([0,1]);
+    // Coalescing can leave only the start and end events.
+    h.controller.pointerDown(mouse(h,21,19,90,0,true));
+    h.controller.pointerUp(mouse(h,23,21,120,0,true));
+    expect(h.controller.getState().selectedUnits).toEqual([0,1,2]);
+    click(h,mouse(h,19,17,150,0,true));
+    expect(h.controller.getState().selectedUnits).toEqual([0,2]);
+    expect(h.controller.drainCommands()).toEqual([]);
+  });
+
+  it("selects the moving villager pressed under the finger but drops a vanished target",()=>{
+    const ally=unit(4,"civilian",18,18), enemy=unit(6,"clubman",22,20,1);
+    const h=makeHarness(baseWorld([ally,enemy]));
+    const press=pointer({...h.pick.project(18,18),timeMs:30});
+    h.controller.pointerDown(press);
+    ally.x+=1;
+    h.controller.pointerUp({...press,x:press.x+4,timeMs:110});
+    expect(h.controller.getState().selectedUnits).toEqual([4]);
+    const attack=pointer({...h.pick.project(22,20),timeMs:200});
+    h.controller.pointerDown(attack);
+    enemy.alive=false;
+    h.controller.pointerUp({...attack,timeMs:250});
+    expect(h.controller.getState().selectedUnits).toEqual([4]);
+    expect(h.controller.drainCommands()).toEqual([]);
+  });
+
+  it("does not retarget a touch when a fallen unit slot changes hands",()=>{
+    const pressed=unit(6,"civilian",22,20);
+    const h=makeHarness(baseWorld([unit(1,"clubman",18,18),pressed]));
+    h.tap(18,18,0);
+    const touch=pointer({...h.pick.project(22,20),timeMs:90});
+    h.controller.pointerDown(touch);
+    Object.assign(pressed,unit(6,"rock_slinger",45,48,1));
+    h.world.tick++;
+    h.controller.pointerUp({...touch,timeMs:190});
+    expect(h.controller.getState().selectedUnits).toEqual([1]);
+    expect(h.controller.drainCommands()).toEqual([]);
+  });
+
+  it("never interprets separate orders or Shift toggles as a double tap",()=>{
+    const h=makeHarness(baseWorld([unit(0,"clubman",18,18),unit(2,"clubman",19,19)]));
+    h.tap(18,18,0);
+    h.tap(20,21,50);
+    h.tap(18,18,110);
+    expect(h.controller.getState().selectedUnits).toEqual([0]);
+    click(h,mouse(h,18,18,140,0,true));
+    expect(h.controller.getState().selectedUnits).toEqual([]);
+    expect(h.controller.drainCommands()).toMatchObject([{type:"move",entityIds:[0]}]);
+  });
+
+  it("cycles to the next idle slot after the previous worker starts work",()=>{
+    const first=unit(0,"civilian",19,19);
+    const h=makeHarness(baseWorld([first,unit(3,"civilian",26,19),unit(4,"civilian",30,19)]));
+    h.controller.hudAction({type:"idleCiv"});
+    expect(h.controller.getState().selectedUnits).toEqual([0]);
+    first.idle=false;
+    h.world.tick++;
+    h.controller.hudAction({type:"idleCiv"});
+    expect(h.controller.getState()).toMatchObject({selectedUnits:[3],idleCivilianCount:2});
+    expect(h.camera.getLookAt()).toEqual({x:26,y:19});
+  });
+
+  it("dispatches a different free worker on each rapid deposit tap before a new snapshot",()=>{
+    const h=makeHarness(baseWorld([
+      unit(6,"civilian",20,18),unit(9,"civilian",23,18),unit(4,"civilian",25,18,1),
+      unit(2,"rock_slinger",25,18),unit(1,"civilian",25,18,0,false),
+    ]));
+    const order={type:"assignIdle",siteId:0} as const;
+    for(let i=0;i<3;i++)h.controller.hudAction(order);
+    expect(h.controller.drainCommands()).toMatchObject([
+      {type:"gather",siteId:0,entityIds:[9]},{type:"gather",siteId:0,entityIds:[6]},
+    ]);
+    // Unacknowledged or rejected commands do not permanently reserve anyone.
+    h.world.tick+=5;
+    h.controller.hudAction(order);
+    expect(h.controller.drainCommands()).toMatchObject([{type:"gather",siteId:0,entityIds:[9]}]);
+  });
+});
+
+describe("Hearth desktop orders",()=>{
+  it("routes Shift shortcuts through the live command buttons only once and respects pause",()=>{
+    const h=makeHarness(baseWorld([unit(0,"clubman",18,18)]));
+    const requests:number[]=[];
+    const c=new InputController({
+      registry:h.registry,playerId:0,getWorld:()=>h.world,pick:h.pick,camera:h.camera,
+      requestCommandSlot:index=>requests.push(index),
+    });
+    c.hudAction({type:"focusUnit",slot:0});
+    c.keyDown(key("Q",10,{shiftKey:true}));
+    c.keyDown(key("Q",90,{shiftKey:true,repeat:true}));
+    c.keyDown(key("D",120,{shiftKey:true}));
+    c.keyDown(key("V",160,{shiftKey:true}));
+    c.hudAction({type:"pauseMenu"});
+    c.keyDown(key("S",200,{shiftKey:true}));
+    c.hudAction({type:"toggleLasso"});
+    expect(c.getState().lassoMode).toBe(true);
+    expect(requests).toEqual([0,6,11]);
+    expect(c.drainCommands()).toEqual([]);
+  });
+
+  it("keeps camera and browser shortcuts separate from the command grid",()=>{
+    const h=makeHarness(baseWorld([unit(9,"civilian",20,20)],[building(3,"home_base",16,16)]));
+    const c=h.controller;
+    h.tap(16.5,16.5,0);
+    for(const k of ["w","d","a","s"]) {
+      const before=h.camera.getLookAt();
+      c.keyDown(key(k,40));
+      c.advanceTime(70,30);
+      c.keyUp(key(k,80));
+      expect(h.camera.getLookAt()).not.toEqual(before);
+    }
+    c.keyDown(key("q",90,{ctrlKey:true}));
+    c.keyDown(key("w",100,{metaKey:true}));
+    expect(c.drainCommands()).toEqual([]);
+    c.keyDown(key("Q",120,{shiftKey:true}));
+    expect(c.drainCommands()).toMatchObject([{type:"train",unitId:"civilian",buildingSlot:3}]);
+    c.keyDown(key("b",160));
+    expect(c.getState().selectedUnits).toEqual([9]);
+    c.keyDown(key("w",200));
+    expect(c.getState().placement).toBeNull();
+    c.keyUp(key("w",210));
+    c.keyDown(key("W",230,{shiftKey:true}));
+    expect(c.getState().placement?.buildingId).toBe("granary_silo");
+  });
+
+  it("right-click cancels a placement or armed attack, then moves without losing selection",()=>{
+    const h=makeHarness(baseWorld([unit(0,"civilian",18,18)]));
+    const c=h.controller;
+    h.tap(18,18,0);
+    c.hudAction({type:"beginPlace",buildingId:"war_camp"});
+    click(h,mouse(h,21,20,100,2));
+    expect(c.getState().placement).toBeNull();
+    c.keyDown(key("a",120));
+    expect(c.getState().attackMoveArmed).toBe(true);
+    click(h,mouse(h,21,20,200,2));
+    expect(c.getState().attackMoveArmed).toBe(false);
+    click(h,mouse(h,21,20,250,2));
+    expect(c.drainCommands()).toMatchObject([{type:"move",entityIds:[0],x:21*SCALE,y:20*SCALE}]);
+  });
+
+  it("uses ground coordinates within map bounds and only rallies ready training buildings",()=>{
+    const h=makeHarness(baseWorld([],[building(0,"dwelling",20,16),building(1,"home_base",16,16)]));
+    const c=h.controller;
+    h.world.report={workshops:{1:{ready:false,occupants:0,queue:[]}},learned:[]};
+    h.tap(20.5,16.5,0);
+    h.tap(20,18,120);
+    h.tap(16.5,16.5,200);
+    h.tap(20,18,230);
+    expect(c.drainCommands()).toEqual([]);
+    h.world.report.workshops[1]!.ready=true;
+    h.camera.jumpToWorld(0,0);
+    click(h,mouse(h,-3,8,300,2));
+    expect(c.drainCommands()).toMatchObject([{type:"rally",buildingSlot:1,x:SCALE*.5,y:SCALE*8}]);
+    h.tap(24.2,18.3,400);
+    expect(c.drainCommands()).toMatchObject([{type:"rally",buildingSlot:1,x:SCALE*24.5,y:SCALE*18.5}]);
+  });
+
+  it("supports a direct Hearth-to-farm rally without reselecting the farm",()=>{
+    const h=makeHarness(baseWorld([],[building(1,"home_base",16,16),building(2,"farm_plot",20,20)]));
+    h.world.resources=[{slot:4,resourceId:"food",siteKind:8,tileX:21,tileY:21,remaining:100,alive:true}];
+    h.tap(16.5,16.5,0);
+    click(h,mouse(h,20.5,20.5,100,2));
+    expect(h.controller.getState()).toMatchObject({selectedBuildings:[1],selectedSite:4});
+    expect(h.controller.drainCommands()).toMatchObject([{type:"rally",buildingSlot:1,x:SCALE*21.5,y:SCALE*21.5}]);
+  });
+
+  it("cancels a held group on blur and ignores input until play resumes",()=>{
+    const h=makeHarness(baseWorld([unit(2,"clubman",18,18),unit(4,"rock_slinger",22,20)]));
+    const c=h.controller;
+    h.tap(18,18,10);
+    c.keyDown(key("1",40,{ctrlKey:true}));
+    h.tap(22,20,90);
+    c.hudAction({type:"groupDown",slot:1,timeMs:125});
+    c.cancelGesture();
+    c.advanceTime(820);
+    c.hudAction({type:"groupUp",slot:1,timeMs:840});
+    c.hudAction({type:"pauseMenu"});
+    c.keyDown(key("s",980));
+    h.tap(25,24,1070);
+    c.hudAction({type:"stop"});
+    c.keyDown(key("F3",1100));
+    expect(c.getState()).toMatchObject({pausedMenu:false,selectedUnits:[4]});
+    c.keyDown(key("1",1200));
+    expect(c.getState().selectedUnits).toEqual([2]);
+    expect(c.drainCommands()).toEqual([]);
+  });
+
+  it("clears a stale queued plan if the last builder dies mid-gesture",()=>{
+    const worker=unit(2,"civilian",18,18);
+    const h=makeHarness(baseWorld([worker]));
+    const c=h.controller;
+    h.tap(18,18,0);
+    c.hudAction({type:"beginPlace",buildingId:"war_camp"});
+    const tap=pointer({...h.pick.project(21.3,19.8),timeMs:40});
+    c.pointerDown(tap);
+    worker.alive=false;
+    h.world.tick++;
+    expect(c.getState()).toMatchObject({selectedUnits:[],placement:null,queuedFoundations:[]});
+    c.pointerUp({...tap,timeMs:120});
+    expect(c.drainCommands()).toEqual([]);
+  });
+});
+
+describe("Interrupted and coalesced construction",()=>{
+  it("finishes a timber palisade at the release tile even without a pointermove",()=>{
+    const h=makeHarness(baseWorld([unit(1,"civilian",18,18)]));
+    const c=h.controller;
+    h.tap(18,18,0);
+    c.hudAction({type:"beginPlace",buildingId:"palisade_wall"});
+    c.pointerDown(pointer({...h.pick.project(20.2,20.2),timeMs:10}));
+    c.pointerUp(pointer({...h.pick.project(23.2,20.2),timeMs:40}));
+    expect(c.drainCommands()).toMatchObject([20,21,22,23].map(x=>({
+      type:"build",buildingId:"palisade_wall",x:x*SCALE,y:20*SCALE,
+    })));
+  });
+
+  it("abandons a draft wall when pinching or losing capture but keeps confirmed plan entries",()=>{
+    const h=makeHarness(baseWorld([unit(1,"civilian",18,18)]));
+    const c=h.controller;
+    h.tap(18,18,0);
+    c.hudAction({type:"toggleMultiBuild"});
+    c.hudAction({type:"beginPlace",buildingId:"war_camp"});
+    h.tap(15,15,20);
+    c.hudAction({type:"beginPlace",buildingId:"palisade_wall"});
+    const touch=(id:number,x:number,timeMs:number)=>pointer({x,y:420,pointerId:id,timeMs});
+    c.pointerDown(touch(1,420,100));
+    c.pointerMove(touch(1,515,120));
+    expect(c.getState().placement!.tiles.length).toBeGreaterThan(2);
+    c.pointerDown(touch(2,740,130));
+    c.pointerMove(touch(2,810,140));
+    c.pointerUp(touch(2,810,150));
+    c.pointerMove(touch(1,550,160));
+    c.pointerUp(touch(1,550,170));
+    expect(c.getState().placement?.tiles).toEqual([{buildingId:"war_camp",tileX:15,tileY:15}]);
+    c.pointerDown(touch(1,450,180));
+    c.cancelGesture();
+    c.pointerUp(touch(1,460,200));
+    expect(c.drainCommands()).toEqual([]);
+    c.hudAction({type:"confirmMultiBuild"});
+    expect(c.drainCommands()).toMatchObject([{type:"build",buildingId:"war_camp"}]);
+  });
+});
+
+describe("Isometric camera gestures",()=>{
+  it.each([1,.5])("anchors a rotated playfield under fingers and the wheel at render scale %s",scale=>{
+    const world=baseWorld([]), registry=DataRegistry.fromBundle(loadBundleFromDisk());
+    const width=1366,height=1024;
+    const view=new IsometricCameraController(loadControlsConfig(registry),width*scale,height*scale);
+    view.jumpToWorld(30,40);
+    view.setYawDeg(322);
+    const ground=(sx:number,sy:number)=>{
+      const hit=view.pickWorld({x:2*sx/width-1,y:1-2*sy/height})!;
+      return {kind:"ground" as const,x:hit.x,y:hit.z,tileX:hit.tileX,tileY:hit.tileY};
+    };
+    const project=(x:number,y:number)=>{
+      const p=view.worldToScreen(x,0,y);
+      return {x:p.x/scale,y:p.y/scale};
+    };
+    const c=new InputController({
+      registry,playerId:0,getWorld:()=>world,
+      pick:{ground,pick:ground,project,isOnScreen:()=>true,viewport:()=>({width,height})},
+      camera:{
+        getZoomTiles:()=>view.getZoomTiles(),setZoomTiles:n=>view.setZoomTiles(n),
+        panByScreen:(dx,dy)=>view.panScreen(dx*scale,dy*scale),
+        jumpToWorld:(x,y)=>view.jumpToWorld(x,y),resetNorth:()=>view.resetNorth(),
+        getLookAt:()=>({x:view.getTarget().x,y:view.getTarget().z}),
+        rotateBy:radians=>view.rotateBy(radians*180/Math.PI),
+      },
+    });
+    const finger=(pointerId:number,x:number,y:number,timeMs:number)=>pointer({pointerId,x,y,timeMs});
+    const anchor=ground(300,220);
+    c.pointerDown(finger(1,180,220,10));
+    c.pointerDown(finger(2,420,220,20));
+    c.pointerMove(finger(1,150,180,30));
+    c.pointerMove(finger(2,490,320,40));
+    // Both touches moved. The original ground anchor must now project to
+    // the new midpoint, despite simultaneous zoom, rotation and panning.
+    expect(view.getZoomTiles()).toBeLessThan(36);
+    expect(view.getYawDeg()).toBeGreaterThan(322);
+    expect(project(anchor.x,anchor.y).x).toBeCloseTo(320,5);
+    expect(project(anchor.x,anchor.y).y).toBeCloseTo(250,5);
+    c.pointerUp(finger(2,490,320,50));
+    c.pointerUp(finger(1,150,180,60));
+    const underPointer=ground(1090,710), zoom=view.getZoomTiles();
+    c.wheel(-5,{x:1090,y:710});
+    expect(view.getZoomTiles()).toBeCloseTo(zoom-.05);
+    expect(project(underPointer.x,underPointer.y).x).toBeCloseTo(1090,5);
+    expect(project(underPointer.x,underPointer.y).y).toBeCloseTo(710,5);
+    expect(c.drainCommands()).toEqual([]);
+  });
+
+  it("accepts a replacement finger, reverses from a zoom limit, and preserves an inspected site",()=>{
+    const h=makeHarness(baseWorld([]));
+    const c=h.controller;
+    h.tap(24.5,18.5,0);
+    const touch=(pointerId:number,x:number,timeMs:number)=>pointer({x,y:200,timeMs,pointerId});
+    c.pointerDown(touch(1,180,100));
+    c.pointerDown(touch(2,360,110));
+    c.pointerMove(touch(2,620,130));
+    expect(h.camera.getZoomTiles()).toBe(c.config.zoomMinTiles);
+    c.pointerMove(touch(2,590,160));
+    expect(h.camera.getZoomTiles()).toBeGreaterThan(c.config.zoomMinTiles);
+    const before=h.camera.getZoomTiles();
+    c.pointerDown(touch(3,260,180));
+    c.pointerUp(touch(1,180,190));
+    expect(h.camera.getZoomTiles()).toBe(before);
+    c.pointerMove(touch(3,281,210));
+    expect(h.camera.getZoomTiles()).toBeGreaterThan(before);
+    c.pointerUp(touch(3,281,230));
+    c.pointerUp(touch(2,590,245));
+    expect(c.getState().selectedSite).toBe(0);
+    expect(c.drainCommands()).toEqual([]);
+  });
+});
+
+import {planCrew, crewPreview} from "../../src/input/crews";
+describe("Village work detail",()=>{
+  function crewHarness(){
+    const units=Array.from({length:6},(_,i)=>unit(i,"civilian",18+i,18));
+    const h=makeHarness(baseWorld(units,[building(0,"home_base",17,17)]));
+    h.world.age=h.world.endAge=1;
+    h.world.resources=["food","wood","wood","stone","water","food","food","water"].map((resourceId,i)=>({
+      slot:i,tileX:15+i,tileY:17,siteKind:[6,7,7,3,12,10,11,2][i]!,resourceId,remaining:9999,alive:true,
+    }));
+    return h;
+  }
+  it("dispatches each civilian once and avoids wildlife and raw aquifers",()=>{
+    const h=crewHarness();
+    const jobs=planCrew(h.registry,h.world,()=>0);
+    expect(crewPreview(jobs)).toBe("2 food · 2 wood · 1 water · 1 stone");
+    expect(new Set(jobs.map(j=>j.siteId))).toEqual(new Set([0,1,2,3,4]));
+    for(let i=0;i<2;i++)for(const j of jobs)h.controller.hudAction({type:"assignIdle",...j});
+    const orders=h.controller.drainCommands();
+    expect(orders).toHaveLength(6);
+    expect(orders.map(o=>o.type==="gather"&&o.entityIds[0]).sort()).toEqual([0,1,2,3,4,5]);
+  });
+  it("leaves far away, active and laden workers alone, accounts for current jobs and skips saturated sites",()=>{
+    const h=crewHarness();
+    h.world.entities[0]!.idle=false;
+    const list=()=>planCrew(h.registry,h.world,id=>id==="food"?1:0);
+    expect(crewPreview(list())).toBe("1 food · 2 wood · 1 water · 1 stone");
+    h.world.entities[1]!.x=80;
+    h.world.entities[2]!.carryAmount=12;
+    h.world.entities[3]!.owner=1;
+    h.world.resources[3]!.workers=6;
+    expect(list().map(j=>j.workerSlot).sort()).toEqual([4,5]);
+    expect(crewPreview(list())).toBe("1 wood · 1 water");
+    h.world.buildings[0]!.progress=.5;
+    expect(list()).toEqual([]);
   });
 });

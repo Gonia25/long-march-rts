@@ -5,6 +5,35 @@ import { CanopyCover } from "./canopy";
 import { ScatterWindow } from "./scatterWindow";
 
 describe("Hearth battlefield visibility", () => {
+  it("culls large stands without dropping edge casters across pans or rotations", () => {
+    const items = Array.from({length: 1200},(_,i) => ({
+      id:i, x:(i*1.029)%99, z:(i*2.013)%91, scale:.69+(i%13)*.045,
+    }));
+    const cam = new THREE.OrthographicCamera(-12,12,8,-8,.1,240);
+    const window = new ScatterWindow<(typeof items)[number]>();
+    window.set(items);
+    for (const [x,z,yaw] of [[5,5,.79],[41,39,1.56],[92,86,3.8]] as const) {
+      cam.position.set(x+42*Math.sin(yaw),61,z+42*Math.cos(yaw));
+      cam.lookAt(x,0,z);
+      cam.updateMatrixWorld(true);
+      const frustum = new THREE.Frustum().setFromProjectionMatrix(
+        new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+      const expected = items.filter(p => {
+        const h = p.scale*3.3, sphere = new THREE.Sphere(new THREE.Vector3(p.x,h*.5,p.z),2.45*p.scale+.25);
+        if (frustum.intersectsSphere(sphere)) return true;
+        sphere.center.set(p.x+.561*h,0,p.z-.288*h);
+        sphere.radius += .64*h;
+        return frustum.intersectsSphere(sphere);
+      });
+      const result = window.update(cam,2.45,3.3,true)!;
+      expect(result.map(p=>p.id).sort((a,b)=>a-b)).toEqual(expected.map(p=>p.id));
+      window.set(items);
+      expect(window.update(cam,2.45,3.3,true)).toBeUndefined();
+    }
+    expect(window.update(undefined,2.45,3.3,true)).toBe(items);
+    expect(window.update(cam,2.45,3.3,true)!.length).toBeLessThan(items.length);
+  });
+
   it("brings trees back when panning and invalidates a stationary camera on resource changes", () => {
     const cam = new THREE.OrthographicCamera(-4, 4, 4, -4, .1, 200);
     const setX = (x: number) => {

@@ -14,6 +14,7 @@ import {
   type Fixed,
 } from "../math/fixed";
 import { EntityFlag, getPlayerStock, RESOURCE_CHANNEL_COUNT, setPlayerStock, spawnEntity } from "../worldState";
+import { hearthBuildingStats, hearthCiv, hearthTraining, hearthUnitStats } from "../data/hearthBonuses";
 import { SIM_TICK_HZ } from "../world/clock";
 import { autoContinueRadiusFx, costAmount, parseFootprint, unitDefAt, unitTypeIndex } from "../world/dataAccess";
 import {
@@ -172,11 +173,12 @@ function cancelLast(session: EconomySession, command: CancelLastCommand): void {
   if (!def || def.age !== 1) return;
   queue.pop();
   b.queueCount[buildingSlot] = queue.length;
-  // Reverse the original catalog price. A refund is not gathered income.
+  // Reverse the exact faction price. A refund is not gathered income.
+  const cost = "train_time_s" in def ? hearthTraining(registry, hearthCiv(world, playerId), def).cost : def.cost;
   for (let r = 0; r < RESOURCE_CHANNEL_COUNT; r++) {
     const id = registry.resources.types[r]?.id;
     if (id === undefined) continue;
-    const amount = costAmount(def.cost, id);
+    const amount = costAmount(cost, id);
     if (amount) setPlayerStock(world, playerId, r, getPlayerStock(world, playerId, r) + amount);
   }
 }
@@ -283,9 +285,10 @@ export function enqueueTrain(
   const pop = session.world.players.pop[playerId] ?? 0;
   const cap = session.world.players.popCap[playerId] ?? 0;
   if (pop + unit.pop > cap) return { ok: false, reason: "pop cap" };
-  if (!canAfford(session, playerId, unit.cost)) return { ok: false, reason: "cannot afford" };
-  deductCost(session, playerId, unit.cost);
-  const item: QueueItem = { kind: "unit", id: unitId, remainingFx: unit.trainTimeFx };
+  const { cost, ticks } = hearthTraining(session.registry, hearthCiv(session.world, playerId), unit);
+  if (!canAfford(session, playerId, cost)) return { ok: false, reason: "cannot afford" };
+  deductCost(session, playerId, cost);
+  const item: QueueItem = { kind: "unit", id: unitId, remainingFx: fxDiv(fxFromInt(ticks), ticksPerSecondFx()) };
   const queue = session.queues[buildingSlot];
   if (queue === undefined) return { ok: false, reason: "missing queue" };
   queue.push(item);
@@ -359,7 +362,7 @@ function spawnTrainedUnit(session: EconomySession, buildingSlot: number, unitId:
     x: exit.x,
     y: exit.y,
     facing: 0,
-    hp: unit.hp,
+    hp: hearthUnitStats(session.registry, hearthCiv(session.world, owner), unit).hp,
   });
   if (slot >= 0) {
     applyRally(session, buildingSlot, slot);
@@ -423,16 +426,20 @@ function stepConstruction(session: EconomySession): void {
     if (builders <= 0) continue;
     const def = session.registry.buildings[b.typeIndex[slot] ?? 0];
     if (def === undefined) continue;
-    const totalTicks = def.build_time_s * SIM_TICK_HZ;
+    const { seconds } = hearthBuildingStats(session.registry, hearthCiv(session.world, b.owner[slot]!), def);
+    const totalTicks = Math.round(seconds * SIM_TICK_HZ);
     const progressPerTick = fxDiv(fxFromInt(builders), fxFromInt(totalTicks));
     const old = b.buildProgress[slot] ?? 0;
     const progress = Math.min(fxFromInt(1), fxAdd(old, progressPerTick));
     b.buildProgress[slot] = progress;
-    const gained = Math.trunc(progress * def.hp / fxFromInt(1)) - Math.trunc(old * def.hp / fxFromInt(1));
-    b.hp[slot] = Math.min(def.hp, (b.hp[slot] ?? 0) + gained);
+    const max = b.hpMax[slot] ?? def.hp;
+    const gained = Math.trunc(progress * max / fxFromInt(1)) - Math.trunc(old * max / fxFromInt(1));
+    b.hp[slot] = Math.min(max, (b.hp[slot] ?? 0) + gained);
     if ((b.buildProgress[slot] ?? 0) >= fxFromInt(1)) {
       const remainingHp = b.hp[slot] ?? 0;
       completeBuilding(session, slot);
+      // First Watch counts completions even if the wall later falls.
+      if (session.prologue && b.owner[slot] === 0 && def.id === "palisade_wall") session.prologue.walls++;
       // Finishing a foundation must not erase damage suffered during construction.
       b.hp[slot] = remainingHp;
       for (let i = 0; i < e.count; i++) {
@@ -463,6 +470,7 @@ function stepQueues(session: EconomySession): void {
     if (head === undefined || head.kind !== "unit") continue;
     head.remainingFx = Math.max(0, head.remainingFx - dt);
     if (head.remainingFx === 0 && spawnTrainedUnit(session, slot, head.id)) {
+      if (session.prologue && b.owner[slot] === 0 && head.id === "spiked_ram_cart") session.prologue.ram = true;
       queue.shift();
       b.queueCount[slot] = queue.length;
     }

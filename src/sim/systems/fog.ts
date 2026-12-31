@@ -14,6 +14,12 @@ import {
 import { radarDetectRadiusFx } from "./powerGrid";
 import { keenWatchActive } from "./mercenaries";
 
+/** A spotter can see one elevation step uphill. The targeting pass also
+ * uses this before a new soldier's first visibility stamp. */
+export function maxVisibleElevation(session: CombatPathingSession, x: Fixed, y: Fixed): number {
+  return session.grid.elevationAt(x >> 16, y >> 16) + 1;
+}
+
 function stampCircle(
   session: CombatPathingSession,
   grid: Uint8Array,
@@ -31,7 +37,7 @@ function stampCircle(
   const right = Math.min(width - 1, (cx + radiusFx - FX_HALF) >> 16);
   const top = Math.max(0, (cy - radiusFx - FX_HALF + FX_ONE - 1) >> 16);
   const bottom = Math.min(height - 1, (cy + radiusFx - FX_HALF) >> 16);
-  const maxElev = session.grid.elevationAt(cx >> 16, cy >> 16) + 1;
+  const maxElev = maxVisibleElevation(session, cx, cy);
   const rSq = radiusFx * radiusFx;
   const startDx = (left << 16) + FX_HALF - cx;
   const isFog = mode === "fog";
@@ -88,7 +94,7 @@ export function stepFog(world: SimWorld): void {
     }
     stampCircle(session, fog, e.posX[slot] ?? 0, e.posY[slot] ?? 0, vision, FOG_VISIBLE, "fog");
     let detect = stats.detectionFx;
-    if ((session.keenWatch || keenWatchActive(world, owner)) && detect > 0) {
+    if (detect > 0 && (session.keenWatch || keenWatchActive(world, owner))) {
       detect = detect + session.rules.keenWatchBonusFx;
     }
     if (detect > 0) {
@@ -114,7 +120,7 @@ export function stepFog(world: SimWorld): void {
     let detect = stats.detectionFx;
     const radarRadius = radarDetectRadiusFx(world, owner, stats.id);
     if (radarRadius !== undefined) detect = radarRadius;
-    if ((session.keenWatch || keenWatchActive(world, owner)) && detect > 0) {
+    if (detect > 0 && (session.keenWatch || keenWatchActive(world, owner))) {
       detect = detect + session.rules.keenWatchBonusFx;
     }
     if (detect > 0) stampCircle(session, det, center.x, center.y, detect, 1, "detect");

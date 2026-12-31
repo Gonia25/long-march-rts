@@ -1,6 +1,8 @@
+import { hearthTraining, hearthUnitStats, hearthBuildingStats } from "../sim/data/hearthBonuses";
+import { SIM_TICK_HZ } from "../sim/world/clock";
 import type { DataRegistry } from "../sim/data/registry";
 import type { InputWorldView } from "../input/types";
-import { costLine } from "./hearth";
+import { costLine, hearthOwner, shownStat } from "./hearth";
 import { createCommandIcon } from "./hud/icons";
 
 export type ManualSection="First moves"|"Units"|"Buildings"|"Research"|"Controls";
@@ -19,10 +21,10 @@ const uses:Record<string,string>={
   rock_slinger:"Throw from behind the front line. Shoot downhill for extra reach.",
   spiked_ram_cart:"Break a defended entrance. The first strike delivers a charge. Bring an escort.",
   trail_scout:"Explore beyond the woods. Use its speed to find safe crossings and the enemy settlement.",
-  hearth_shaman:"Stand behind your fighters. Wounded living allies in range recover health automatically.",
+  hearth_shaman:"Each shaman tends one wounded ally at a time for 10 HP/s. Keep them behind your fighters.",
   hero_a1:"Lead a group of clubmen. Every third strike weakens the target’s armor.",
-  home_base:"Train civilians and your hero. All six resources can be delivered here. Permanent residents improve deliveries.",
-  dwelling:"Raise the population limit. Put homes near troops for a morale bonus.",
+  home_base:"Train civilians and your hero. All six resources can be delivered here. Residents improve deliveries from within 4 tiles. Bonuses round to whole supplies.",
+  dwelling:"Raise the population limit and help the morale of troops defending your Hearth.",
   supply_outpost:"Shorten long trips back to the Hearth. Accepts all six resources. Settle 10 workers for a 25% bonus.",
   timber_yard:"Place at the edge of a forest and research better axes. Settle 6 workers for a 25% wood bonus.",
   granary_silo:"Receive food and support up to eight nearby farm plots. Settle 8 workers for a 25% food bonus.",
@@ -36,7 +38,7 @@ const uses:Record<string,string>={
 const sections:ManualSection[]=["First moves","Units","Buildings","Research","Controls"];
 
 const opening:ManualEntry[]=[
-  {icon:"civilian",name:"Feed the village",description:"Start with two civilians on berries, two cutting wood, one gathering water and one on stone. Tap a resource counter to find it, then tap + Idle worker."},
+  {icon:"civilian",name:"Feed the village",description:"Tap population, then Send idle workers for two on berries, two on wood and one each on water and stone. To assign one at a time, tap a resource counter and choose + Idle worker."},
   {icon:"home_base",name:"Keep training",description:"Tap the age emblem to return to the Hearth. Train civilians, then tap a deposit to send new workers there. A second tap on the same resource counter cycles to the next source."},
   {icon:"timber_yard",name:"Shorten the trip",description:"Build a Timber Yard at the edge of the grove. Put a Supply Outpost near several distant deposits. The top bar counts deliveries in the last minute."},
   {icon:"war_camp",name:"Prepare for a raid",description:"Build a War Camp and train clubmen early. Guard the approach to your workers. Add a Dwelling before you run out of space."},
@@ -45,14 +47,20 @@ const opening:ManualEntry[]=[
 ];
 
 const controls:ManualEntry[]=[
+  {icon:"guard",name:"Plan a battle",description:"In a Hearth Age skirmish, tap the clock or press P to pause. Choose groups and give orders. Undo removes the last batch. Execute sends them together. A saved plan runs on load. The usual costs and limits apply."},
+  {icon:"war_camp",name:"Field map",description:"Tap the folded map beside group 5 or press M. Look moves the camera. With units selected, choose Move or Advance, then tap a destination. With a training building selected, choose Rally. Right-clicking the minimap issues a direct order."},
   {icon:"trail_scout",name:"Look around",description:"Use two fingers to pan, pinch or twist. Tap or drag the minimap to travel. The white outline marks your view. On desktop use the wheel to zoom, Q or E to turn and Home to reset."},
   {icon:"civilian",name:"Select and direct",description:"Tap a unit or drag around several. Tap the ground to move, a resource to work, or an enemy to attack. Tap a portrait in a mixed group to keep just that type. With no troops selected, tap a visible rival to inspect its health and range."},
+  {icon:"trail_scout",name:"Desktop orders",description:"Arrows pan. Shift-click toggles a unit. Shift-drag adds a group. B finds a builder. Hold Shift and press Q W E R, A S D F, or Z X C V for the first 12 command buttons in order. Hover to see the key. Right-click the field to cancel placement or an armed advance."},
+  {icon:"civilian",name:"Keyboard groups",description:"Ctrl + 1–9 saves a group. Press its number twice to center. Tab cycles idle workers and Shift + Tab cycles idle troops."},
   {icon:"clubman",name:"Keep control groups",description:"Hold a numbered button to save your selection. Tap to recall it, or double tap to center the view. Control groups return with a saved game."},
   {icon:"guard",name:"Engage on your terms",description:"Advance engages enemies on the way. Hold keeps troops in position. Guard limits how far they look for opponents. Tap Guarding to restore full pursuit."},
   {icon:"dwelling",name:"Build and inspect",description:"Select a civilian. Hold a command to read its details without buying. Tap a building icon to place it. Drag a wall line or turn on Multi to plan several foundations."},
   {icon:"timber_yard",name:"Return a load",description:"When a civilian has gathered supplies, tap Deliver on the portrait to return early and resume work. You can also right-click a compatible drop-off building."},
   {icon:"civilian",name:"Village overview",description:"Tap the population count to see the last minute of deliveries. Tap a worker count to find a person on that job. If the Hearth falls, the age badge finds a surviving builder."},
-  {icon:"home_base",name:"Settle workers",description:"Select a drop-off building and tap Settle twice. One idle worker moves in permanently. Settled workers continue to use population space."},
+  {icon:"home_base",name:"Skirmish objectives",description:"In a Hearth Age skirmish, hold the hill or over 60% of the marked hubs for eight uninterrupted minutes. Tap the banner or a flag number on the field map. Blue means yours, amber neutral and red enemy."},
+  {icon:"rock_slinger",name:"Watch a duel",description:"After a Hearth duel, choose Watch replay on the results screen. Watch last duel on the main menu opens the latest completed recording on this device. Choose a banner to visit a village, or follow the fighting and change playback speed."},
+  {icon:"home_base",name:"Settle workers",description:"Select a drop-off building and tap Settle twice. One idle worker moves in permanently. Settled workers still use population space. The delivery bonus applies to resource sites within 4 tiles."},
 ];
 
 export function manualEntries(registry:DataRegistry,section:ManualSection,world?:InputWorldView):ManualEntry[]{
@@ -62,17 +70,25 @@ export function manualEntries(registry:DataRegistry,section:ManualSection,world?
   };
   if(section==="First moves")return opening;
   if(section==="Controls")return controls;
-  if(section==="Units")return registry.units.filter(u=>u.age===1).map(u=>({
-    icon:u.id,name:u.name,description:uses[u.id]??u.role,
-    numbers:[registry.buildingsById.get(u.building_id)?.name,u.train_time_s+"s",u.pop+" pop",u.hp+" HP",
-      u.attack?u.attack+" attack":"Healer",u.range_tiles+" range",u.vision_tiles+" sight"].join(" · "),
-    ...price(u.cost),
-  }));
-  if(section==="Buildings")return registry.buildings.filter(b=>b.age===1).map(b=>({
-    icon:b.id,name:b.name,description:uses[b.id]??b.function,
-    numbers:[b.build_time_s+"s",b.footprint.replace("x"," × ")+" tiles",b.hp+" HP",
-      ...(b.pop_provide?["+"+b.pop_provide+" pop"]:[])].join(" · "),...price(b.cost),
-  }));
+  const civ=hearthOwner(world);
+  if(section==="Units")return registry.units.filter(u=>u.age===1).map(u=>{
+    const {hp,attack,range}=hearthUnitStats(registry,civ,u);
+    const quote=hearthTraining(registry,civ,u);
+    return {
+      icon:u.id,name:u.name,description:uses[u.id]??u.role,
+      numbers:[registry.buildingsById.get(u.building_id)?.name,shownStat(quote.ticks/SIM_TICK_HZ)+"s",u.pop+" pop",hp+" HP",
+        attack?shownStat(attack)+" attack":"Healer",shownStat(range)+" range",u.vision_tiles+" sight"].join(" · "),
+      ...price(quote.cost),
+    };
+  });
+  if(section==="Buildings")return registry.buildings.filter(b=>b.age===1).map(b=>{
+    const {hp,seconds}=hearthBuildingStats(registry,civ,b);
+    return {
+      icon:b.id,name:b.name,description:uses[b.id]??b.function,
+      numbers:[shownStat(seconds)+"s",b.footprint.replace("x"," × ")+" tiles",hp+" HP",
+        ...(b.pop_provide?["+"+b.pop_provide+" pop"]:[])].join(" · "),...price(b.cost),
+    };
+  });
   return registry.technologies.filter(t=>t.age===1).map(t=>{
     const learned=world?.report?.learned.includes(t.id);
     const queued=Object.values(world?.report?.workshops??{}).some(w=>w.queue.some(q=>q.id===t.id));

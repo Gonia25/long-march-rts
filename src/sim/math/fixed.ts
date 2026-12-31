@@ -1,8 +1,8 @@
 /**
  * Signed 16.16 fixed-point math for the deterministic simulation.
  *
- * All values are integers: `real = fixed / SCALE`. Arithmetic uses BigInt
- * intermediates so 32-bit overflow cannot silently wrap a multiply or divide.
+ * All values are integers: `real = fixed / SCALE`. Common operations stay inside
+ * the exact 53-bit integer range. Long squared distances still use BigInt.
  * This module never calls Math.sin, Math.cos, Math.atan2, or Math.sqrt, and it
  * stores no floating-point state.
  */
@@ -34,8 +34,6 @@ export const FX_HALF_PI: Fixed = 102944;
 /** 2π in 16.16. */
 export const FX_TWO_PI: Fixed = 411775;
 
-const SCALE_BI = 65536n;
-const HALF_SCALE_BI = 32768n;
 const INT32_MIN = -2147483648;
 const INT32_MAX = 2147483647;
 
@@ -47,23 +45,9 @@ const CORDIC_ATAN: readonly Fixed[] = [
   51472, 30386, 16055, 8150, 4091, 2047, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1,
 ];
 
-function saturateInt32(value: bigint): Fixed {
-  if (value > BigInt(INT32_MAX)) return INT32_MAX;
-  if (value < BigInt(INT32_MIN)) return INT32_MIN;
-  return Number(value);
-}
-
-function roundDiv(numer: bigint, denom: bigint): bigint {
-  if (denom === 0n) {
-    throw new RangeError("fxDiv division by zero");
-  }
-  const negative = numer < 0n !== denom < 0n;
-  const n = numer < 0n ? -numer : numer;
-  const d = denom < 0n ? -denom : denom;
-  const q = n / d;
-  const r = n % d;
-  const rounded = r * 2n >= d ? q + 1n : q;
-  return negative ? -rounded : rounded;
+/** Saturate before truncation, including overflow in any 32-bit sum. */
+function saturateInt32(value: number): Fixed {
+  return value > INT32_MAX ? INT32_MAX : value < INT32_MIN ? INT32_MIN : value | 0;
 }
 
 /** Convert a whole integer into 16.16. */
@@ -71,7 +55,7 @@ export function fxFromInt(value: number): Fixed {
   if (!Number.isInteger(value)) {
     throw new RangeError(`fxFromInt expects an integer, got ${value}`);
   }
-  return saturateInt32(BigInt(value) * SCALE_BI);
+  return saturateInt32(value * SCALE);
 }
 
 /**
@@ -84,7 +68,7 @@ export function fxFromJsonNumber(value: number): Fixed {
   }
   const scaled = value * SCALE;
   const rounded = scaled >= 0 ? Math.floor(scaled + 0.5) : Math.ceil(scaled - 0.5);
-  return saturateInt32(BigInt(rounded));
+  return saturateInt32(rounded);
 }
 
 /** Truncate a 16.16 value toward zero and return the integer part. */
@@ -100,31 +84,36 @@ export function fxFloorToInt(value: Fixed): number {
 
 /** Add two 16.16 values with int32 saturation. */
 export function fxAdd(a: Fixed, b: Fixed): Fixed {
-  return saturateInt32(BigInt(a | 0) + BigInt(b | 0));
+  return saturateInt32((a | 0) + (b | 0));
 }
 
 /** Subtract two 16.16 values with int32 saturation. */
 export function fxSub(a: Fixed, b: Fixed): Fixed {
-  return saturateInt32(BigInt(a | 0) - BigInt(b | 0));
+  return saturateInt32((a | 0) - (b | 0));
 }
 
 /** Multiply two 16.16 values: (a * b) / SCALE, round-to-nearest. */
 export function fxMul(a: Fixed, b: Fixed): Fixed {
-  const product = BigInt(a | 0) * BigInt(b | 0);
-  const rounded = product >= 0n ? (product + HALF_SCALE_BI) >> 16n : -(((-product) + HALF_SCALE_BI) >> 16n);
-  return saturateInt32(rounded);
+  // Every non-saturating product is at most 2^47. A larger product
+  // could lose low bits, but is already far outside the output range.
+  const product = (a | 0) * (b | 0);
+  return saturateInt32((product + (product < 0 ? -FX_HALF : FX_HALF)) / SCALE);
 }
 
-/** Divide two 16.16 values: (a * SCALE) / b, round-to-nearest. */
+/** Divide two 16.16 values, rounding ties away from zero. */
 export function fxDiv(a: Fixed, b: Fixed): Fixed {
-  const numer = BigInt(a | 0) * SCALE_BI;
-  return saturateInt32(roundDiv(numer, BigInt(b | 0)));
+  const num = (a | 0) * SCALE, den = b | 0;
+  if (!den) throw new RangeError("fxDiv division by zero");
+  // The biased numerator is integral and smaller than 2^48. The maximum
+  // division rounding error is less than 1/|den|, the smallest non-zero
+  // gap to a truncation boundary. Exact integer quotients remain exact.
+  const half = Math.abs(den) >>> 1;
+  return saturateInt32((num + (num < 0 ? -half : half)) / den);
 }
 
 /** Absolute value of a 16.16 number. */
 export function fxAbs(value: Fixed): Fixed {
-  const v = value | 0;
-  return v < 0 ? saturateInt32(-BigInt(v)) : v;
+  return saturateInt32(Math.abs(value | 0));
 }
 
 /** Minimum of two 16.16 values. */
@@ -175,15 +164,17 @@ export function fxAtan2(y: Fixed, x: Fixed): Fixed {
   if (x0 === 0 && y0 === 0) return 0;
   if (x0 === 0) return y0 > 0 ? FX_HALF_PI : -FX_HALF_PI;
 
-  let xi = BigInt(x0);
-  let yi = BigInt(y0);
-  let angle = 0n;
+  // CORDIC gain is below 2. Intermediates fit in 34 bits, so signed
+  // floor division by powers of two is exact without wrapping to 32 bits.
+  let xi = x0;
+  let yi = y0;
+  let angle = 0;
 
-  if (xi < 0n) {
+  if (xi < 0) {
     // Map left half-plane onto the right half-plane, then restore ±π.
     xi = -xi;
     yi = -yi;
-    angle = y0 >= 0 ? BigInt(FX_PI) : -BigInt(FX_PI);
+    angle = y0 >= 0 ? FX_PI : -FX_PI;
   }
 
   for (let i = 0; i < CORDIC_ATAN.length; i++) {
@@ -191,16 +182,17 @@ export function fxAtan2(y: Fixed, x: Fixed): Fixed {
     if (atanI === undefined) {
       throw new Error("CORDIC table index missing");
     }
-    const xShift = xi >> BigInt(i);
-    const yShift = yi >> BigInt(i);
-    if (yi >= 0n) {
+    const scale = 1 << i;
+    const xShift = Math.floor(xi / scale);
+    const yShift = Math.floor(yi / scale);
+    if (yi >= 0) {
       xi = xi + yShift;
       yi = yi - xShift;
-      angle += BigInt(atanI);
+      angle += atanI;
     } else {
       xi = xi - yShift;
       yi = yi + xShift;
-      angle -= BigInt(atanI);
+      angle -= atanI;
     }
   }
 

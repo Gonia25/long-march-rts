@@ -5,6 +5,7 @@
  */
 
 import * as THREE from "three";
+import { selectionBand } from "./selectionBand";
 import { SCALE } from "../../sim/math/fixed";
 import { teamColorRgb } from "../teamColors";
 import type { RenderCatalog, RenderSnapshot, SnapshotEntity } from "../types";
@@ -19,6 +20,7 @@ import {
   isConstructing,
   projectileArc,
 } from "./detect";
+import { isAge1BuildingId } from "../age1/buildings";
 import { Age1Clip } from "../age1/units/clips";
 import { BuildingDebris } from "./debris";
 import { ParticlePool } from "./particles";
@@ -86,6 +88,7 @@ export class VfxLayer {
   private readonly markers: THREE.InstancedMesh;
   private readonly scaffold: THREE.InstancedMesh;
   private readonly shots: THREE.InstancedMesh;
+  private readonly stoneShadows: THREE.InstancedMesh;
   private readonly ghosts: THREE.InstancedMesh;
   private readonly dummy = new THREE.Object3D();
   private readonly color = new THREE.Color();
@@ -111,7 +114,7 @@ export class VfxLayer {
 
     this.rings = new THREE.InstancedMesh(
       ringGeometry(),
-      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.92, depthWrite: false, side: THREE.DoubleSide }),
+      selectionBand(),
       MAX_RINGS,
     );
     this.rings.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_RINGS * 3), 3);
@@ -173,6 +176,28 @@ export class VfxLayer {
       new THREE.MeshLambertMaterial({ color: 0xcbb998, flatShading: true }),
       MAX_SHOTS,
     );
+    // A flat, soft shadow makes a fast moving sling stone readable against
+    // grass. Only pay for the extra batch while a projectile is in flight.
+    this.stoneShadows = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),
+      new THREE.ShaderMaterial({
+        transparent:true, depthWrite:false,
+        vertexShader:`
+          varying vec2 tex;
+          void main(){
+            tex = uv * 2. - 1.;
+            gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.);
+          }`,
+        fragmentShader:`
+          varying vec2 tex;
+          void main(){
+            gl_FragColor = vec4(.018,.012,.007, .42 * (1. - smoothstep(.08,1.,dot(tex,tex))));
+            #include <colorspace_fragment>
+          }`,
+      }),MAX_SHOTS);
+    this.stoneShadows.name="Projectile shadows";
+    this.stoneShadows.frustumCulled=false;
+    this.stoneShadows.count=0;
     this.shots.frustumCulled = false;
     this.shots.count = 0;
 
@@ -185,7 +210,7 @@ export class VfxLayer {
     this.ghosts.frustumCulled = false;
     this.ghosts.count = 0;
 
-    this.group.add(this.rings, this.bars, this.barFill, this.heals, this.markers, this.scaffold, this.shots, this.ghosts);
+    this.group.add(this.rings, this.bars, this.barFill, this.heals, this.markers, this.scaffold, this.shots, this.stoneShadows, this.ghosts);
 
     this.shotPool = Array.from({ length: MAX_SHOTS }, () => ({
       alive: false,
@@ -226,6 +251,18 @@ export class VfxLayer {
 
   pushMarker(marker: OrderMarker): void {
     this.pendingMarkers.push(marker);
+  }
+
+  /** A time jump is not a simultaneous death or impact for every missing unit. */
+  resetPlayback():void {
+    this.prev=this.previousTick=null;
+    this.strides.clear();this.healed.clear();this.healBars.clear();
+    this.pendingMarkers.length=this.liveMarkers.length=0;
+    for(const shot of this.shotPool)shot.alive=false;
+    for(const ghost of this.ghostPool)ghost.alive=false;
+    this.fireAcc=0;
+    this.particles.step(30);
+    this.debris.step(30);
   }
 
   ingest(snapshot: RenderSnapshot,draw=true): void {
@@ -280,6 +317,12 @@ export class VfxLayer {
     if(draw) this.rebuildOverlays(snapshot);
   }
 
+  showSigns(on:boolean):void {
+    for(const mesh of [this.rings,this.bars,this.barFill,this.markers,this.heals]){
+      mesh.visible=on&&mesh.count>0;
+    }
+  }
+
   update(dtMs: number, camera: THREE.Camera): void {
     const dt = dtMs / 1000;
     this.fireAcc += dt;
@@ -299,7 +342,8 @@ export class VfxLayer {
   dispose(): void {
     this.particles.dispose();
     this.debris.dispose();
-    for (const mesh of [this.rings, this.bars, this.barFill, this.heals, this.markers, this.scaffold, this.shots, this.ghosts]) {
+    for (const mesh of [this.rings, this.bars, this.barFill, this.heals, this.markers, this.scaffold, this.shots, this.stoneShadows, this.ghosts]) {
+      mesh.dispose();
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();
     }
@@ -358,7 +402,7 @@ export class VfxLayer {
       const old=allied.get(e.slot);
       if(!old || old.typeIndex!==e.typeIndex || old.owner!==e.owner || e.hp<=old.hp) continue;
       const p=entityTile(e);
-      if(healers.some(h=>h.slot!==e.slot && h.owner===e.owner && (h.posX-e.posX)**2+(h.posY-e.posY)**2<=(SCALE*6.1)**2)) {
+      if(healers.some(h=>h.slot!==e.slot && h.owner===e.owner && (h.posX-e.posX)**2+(h.posY-e.posY)**2<=(SCALE*7.6)**2)) {
         const last=this.healed.get(e.slot);
         if(last===undefined || now.tick-last>=8) {
           this.healed.set(e.slot,now.tick);
@@ -380,8 +424,10 @@ export class VfxLayer {
       if (ratio < .45 && !isConstructing(building)) {
         const extent=Math.max(1,def?.footprintW??1);
         const x=pose.x+extent*.21, z=pose.z-extent*.10;
-        this.particles.spawn("fire",x,.56+extent*.29,z,2,.48);
-        this.particles.spawn("smoke",x,.87+extent*.37,z,2,.35);
+        if (!id || !isAge1BuildingId(id)) {
+          this.particles.spawn("fire",x,.56+extent*.29,z,2,.48);
+          this.particles.spawn("smoke",x,.87+extent*.37,z,2,.35);
+        }
         if(!this.lowQuality)this.particles.spawn("ember",x,.83+extent*.36,z,1,.64);
       }
     }
@@ -403,7 +449,8 @@ export class VfxLayer {
       if (selected && ringN < MAX_RINGS) {
         this.dummy.position.set(pose.x + spread.dx, 0.04, pose.z + spread.dz);
         this.dummy.rotation.set(0, 0, 0);
-        this.dummy.scale.set(1, 1, 1);
+        const span=unitId==="spiked_ram_cart"?1.8:1;
+        this.dummy.scale.set(span, 1, span);
         this.dummy.updateMatrix();
         this.rings.setMatrixAt(ringN, this.dummy.matrix);
         const rgb = teamColorRgb(entity.owner);
@@ -440,7 +487,9 @@ export class VfxLayer {
         ringN += 1;
       }
       if ((selected || building.hp < building.hpMax) && barN < MAX_BARS) {
-        this.writeBar(barN, pose.x, 1.8, pose.z, building.hp, building.hpMax);
+        // Keep the meter just clear of the roof as the structure rises.
+        const height=id==="home_base"?4.4:id==="farm_plot"?.9:Math.min(3.55,1.05+Math.max(fw,fh)*.5);
+        this.writeBar(barN,pose.x,.46+height*Math.min(1,building.buildProgress/SCALE),pose.z,building.hp,building.hpMax);
         barN += 1;
       }
       if (isConstructing(building) && scaffoldN + 4 <= MAX_SCAFFOLD) {
@@ -539,7 +588,12 @@ export class VfxLayer {
   }
 
   workImpact(clip: Age1Clip, x: number, z: number): void {
-    if (clip === Age1Clip.Gather) return;
+    if (clip === Age1Clip.Water) {
+      this.particles.spawn("droplet", x, .15, z, this.lowQuality ? 3 : 7, .23);
+      return;
+    }
+    if (clip === Age1Clip.Hunt) this.particles.spawn("chaff", x, .42, z, this.lowQuality ? 1 : 3, .19);
+    else if (clip !== Age1Clip.Mine && clip !== Age1Clip.Chop && clip !== Age1Clip.Build) return;
     if (clip === Age1Clip.Chop) this.particles.spawn("splinter",x,.59,z,this.lowQuality?1:3,.12);
     if (clip === Age1Clip.Mine) this.particles.spawn("spark", x, .38, z, this.lowQuality ? 1 : 3, .11);
     this.particles.spawn("dust", x, .11, z, this.lowQuality ? 1 : 2, .14);
@@ -607,11 +661,23 @@ export class VfxLayer {
       this.dummy.rotation.set(shot.t * 6, shot.t * 4, 0);
       this.dummy.updateMatrix();
       this.shots.setMatrixAt(n, this.dummy.matrix);
+      this.dummy.position.set(pose.x + pose.y * .18, .04, pose.z - pose.y * .12);
+      this.dummy.rotation.set(0,0,0);
+      const width = .20 + pose.y * .07;
+      this.dummy.scale.set(width,1,width);
+      this.dummy.updateMatrix();
+      this.stoneShadows.setMatrixAt(n,this.dummy.matrix);
       n += 1;
     }
-    this.shots.count = n;
-    this.shots.visible = n > 0;
-    this.shots.instanceMatrix.needsUpdate = true;
+    for (const mesh of [this.shots, this.stoneShadows]) {
+      mesh.count = n;
+      mesh.visible = n > 0;
+      if (n) {
+        mesh.instanceMatrix.clearUpdateRanges();
+        mesh.instanceMatrix.addUpdateRange(0, n * 16);
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
   }
 
   private spawnGhost(x: number, z: number, owner: number): void {

@@ -28,12 +28,12 @@ function clampShift(b: Body): void {
   b.goalZ *= f;
 }
 
-function separate(a: Body, b: Body): void {
+function separate(a: Body, b: Body): boolean {
   let x = a.x - b.x + (a.goalX - b.goalX);
   let z = a.z - b.z + (a.goalZ - b.goalZ);
   const gap = (a.owner === b.owner ? .96 : .84) + a.extra + b.extra;
   const squared = x * x + z * z;
-  if (squared >= gap * gap) return;
+  if (squared >= gap * gap) return false;
   const d = Math.sqrt(squared);
   if (d < .0001) {
     // Exact overlap has no usable normal. Stable slot IDs break the tie.
@@ -51,6 +51,7 @@ function separate(a: Body, b: Body): void {
   b.goalZ -= z * shift;
   clampShift(a);
   clampShift(b);
+  return true;
 }
 
 export class CrowdSpacing {
@@ -108,6 +109,7 @@ export class CrowdSpacing {
     this.scratch = last;
     for (let pass = 0; pass < 3 && this.bodies.size > 1; pass++) {
       this.cells.clear();
+      let changed = false;
       for (const b of this.bodies.values()) {
         const cell = Math.floor((b.x + b.goalX) / cellSize) * 65536 + Math.floor((b.z + b.goalZ) / cellSize);
         for (let ix = -1; ix <= 1; ix++) {
@@ -116,7 +118,7 @@ export class CrowdSpacing {
             // arrays per frame. Bound stacks such as a mass spawn on one tile.
             let neighbour = this.cells.get(cell + 65536 * ix + iz);
             for (let n = 0; neighbour && n < 12; n++) {
-              separate(b, neighbour);
+              if (separate(b, neighbour)) changed = true;
               neighbour = neighbour.next;
             }
           }
@@ -124,6 +126,7 @@ export class CrowdSpacing {
         b.next = this.cells.get(cell);
         this.cells.set(cell, b);
       }
+      if (!changed) break;
     }
     for (const b of this.bodies.values()) {
       b.next = undefined;

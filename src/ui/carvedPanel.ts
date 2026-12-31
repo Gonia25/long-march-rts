@@ -1,3 +1,4 @@
+import { fieldStyles } from "./hud/fieldStyles";
 /**
  * Carved-wood Age 1 command panel, portrait frame, and minimap chrome.
  * CSS-only overlay so HUD layout/test ids stay owned by GameHUD.
@@ -137,6 +138,6 @@ export function ensureCarvedPanelStyles(doc: Document): void {
   if (doc.getElementById(CARVED_PANEL_STYLE_ID) !== null) return;
   const style = doc.createElement("style");
   style.id = CARVED_PANEL_STYLE_ID;
-  style.textContent = CARVED_PANEL_CSS;
+  style.textContent = CARVED_PANEL_CSS + fieldStyles;
   doc.head.append(style);
 }

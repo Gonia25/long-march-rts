@@ -1,3 +1,4 @@
+import { Age1Clip } from "../age1/units/clips";
 import { describe, expect, it } from "vitest";
 import { SCALE } from "../../sim/math/fixed";
 import * as THREE from "three";
@@ -152,6 +153,30 @@ describe("battlefield particles", () => {
     pool.dispose();
   });
 
+  it("throws droplets from the pail and scatters hide at the hunter's contact point", () => {
+    for (const low of [false,true]) {
+      const layer=new VfxLayer(low);
+      const camera=new THREE.PerspectiveCamera();
+      layer.workImpact(Age1Clip.Idle,0,0);
+      layer.workImpact(Age1Clip.Gather,0,0);
+      expect(layer.liveParticleCount()).toBe(0);
+      layer.workImpact(Age1Clip.Water,2,5);
+      layer.update(48,camera);
+      const drops=layer.group.children[0] as THREE.InstancedMesh;
+      expect(drops.count).toBe(low?3:7);
+      const transform=new THREE.Matrix4();
+      drops.getMatrixAt(0,transform);
+      expect(transform.elements[13]).toBeGreaterThan(.19);
+      expect(Math.abs(transform.elements[12]-2)).toBeLessThan(.2);
+      expect(Math.abs(transform.elements[14]-5)).toBeLessThan(.2);
+      for(let t=0;t<10;t++)layer.update(50,camera);
+      expect(layer.liveParticleCount()).toBe(0);
+      layer.workImpact(Age1Clip.Hunt,1,2);
+      expect(layer.liveParticleCount()).toBe(low?2:5);
+      layer.dispose();
+    }
+  });
+
   it("avoids a second death silhouette on an animated Clubman, retaining the fallback for later units", () => {
     function ghostsFor(id: string) {
       const layer = new VfxLayer(false);
@@ -201,6 +226,8 @@ describe("Rock Slinger projectile playback", () => {
     layer.ingest({ ...release, entities: [{ ...release.entities[0]!, posX: -.125 * SCALE }, release.entities[1]!] });
     layer.update(360, camera);
     expect(shots.count).toBe(1);
+    const shadows=layer.group.getObjectByName("Projectile shadows") as THREE.InstancedMesh;
+    expect(shadows.count).toBe(1);
     expect(layer.liveParticleCount()).toBe(0);
     const transform = new THREE.Matrix4();
     shots.getMatrixAt(0, transform);
@@ -212,6 +239,7 @@ describe("Rock Slinger projectile playback", () => {
     expect(transform.elements[12]).toBeGreaterThan(2);
     layer.update(90, camera);
     expect(shots.count).toBe(0);
+    expect(shadows.visible).toBe(false);
     expect(layer.liveParticleCount()).toBeGreaterThan(0);
     layer.dispose();
   });

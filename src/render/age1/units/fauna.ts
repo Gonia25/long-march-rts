@@ -165,13 +165,14 @@ export async function dressFauna(root: THREE.Object3D, meshes: THREE.Mesh[], spe
   root.updateMatrixWorld(true);
 }
 
-/** Strategic view uses an unmarked side-on silhouette from the real animal. */
+/** The reduced outline samples the same animated skin as the near mesh. */
 export function faunaSilhouette(close: THREE.BufferGeometry): THREE.BufferGeometry {
   const p = close.getAttribute("position");
   const points = new Float32Array(p.array);
-  const ids = MeshoptSimplifier.generatePositionRemap(points, 3);
+  const weld = MeshoptSimplifier.generatePositionRemap(points, 3);
+  const ids = close.index ? Uint32Array.from(close.index.array, i => weld[i]!) : weld;
   const [compact] = MeshoptSimplifier.simplify(ids, points, 3, 210 * 3, .13, ["Permissive","RegularizeLight"]);
-  const geometry = close.clone().rotateY(-1.23);
+  const geometry = close.clone();
   geometry.setIndex(new THREE.BufferAttribute(compact, 1));
   return geometry;
 }
@@ -232,4 +233,35 @@ function furTips(mesh: THREE.SkinnedMesh, species: string, bounds: THREE.Box3) {
   const child = new THREE.SkinnedMesh(fur,mesh.material);
   child.bind(mesh.skeleton,mesh.bindMatrix);
   mesh.add(child);
+}
+
+/** The wild boar does not have an authored forage take. Layer rooting onto
+ * a copy of the idle rig, leaving the feet planted and other takes intact.
+ * The rig's local X points across the snout toward the animal's right. */
+export function boarClips(animations: THREE.AnimationClip[]): THREE.AnimationClip[] {
+  const idle = animations.find(a => a.name === "Idle");
+  if (!idle) return animations;
+  const rooting = idle.clone();
+  rooting.name = "Eating";
+  const q = new THREE.Quaternion(), pitch = new THREE.Quaternion();
+  const axis = new THREE.Vector3(1,0,0);
+  for (const track of rooting.tracks) {
+    if (track.name !== "Neck.quaternion" && track.name !== "Head.quaternion") continue;
+    const neck = track.name === "Neck.quaternion";
+    for (let i=0; i<track.times.length; i++) {
+      const t = track.times[i]! / idle.duration;
+      const dip = smooth(t,0,.24) - smooth(t,.84,1);
+      const nudge = Math.sin(6*Math.PI*t);
+      const angle = neck ? -.46 : -.136 + .119*nudge;
+      q.fromArray(track.values,i*4).premultiply(pitch.setFromAxisAngle(axis, dip * angle));
+      q.toArray(track.values,i*4);
+    }
+  }
+  // The supplied Walk holds its final pose for half its duration. WalkSlow
+  // has a complete, continuous four-beat gait, appropriate for foraging.
+  const pace = animations.find(a=>a.name === "WalkSlow")?.clone();
+  if (pace) pace.name = "Walk";
+  // The GLB lists a death clip first. Keep unmatched poses on idle.
+  return [idle, rooting, ...(pace ? [pace] : []),
+    ...animations.filter(a=>a !== idle && (!pace || a.name !== "Walk"))];
 }

@@ -5,7 +5,7 @@
 
 import * as THREE from "three";
 
-export type ParticleKind = "fire" | "smoke" | "dust" | "spark" | "blood" | "ember" | "heal" | "splinter";
+export type ParticleKind = "fire" | "smoke" | "dust" | "spark" | "blood" | "ember" | "heal" | "splinter" | "droplet" | "chaff";
 
 interface Particle {
   alive: boolean;
@@ -34,6 +34,8 @@ const STYLE: Record<ParticleKind, ParticleStyle> = {
   blood: { color: [0.27, 0.045, 0.02], opacity: 0.5, size: 0.105, life: 0.24 },
   heal: { color:[.32,1,.48], opacity:.88,size:.115,life:.84 },
   splinter: {color:[.69,.363,.16], opacity:.87,size:.105,life:.38},
+  droplet: {color:[.51,.94,1.21], opacity:.94,size:.081,life:.46},
+  chaff: {color:[.74,.50,.23], opacity:.86,size:.078,life:.32},
   ember: { color: [1, 0.62, 0.18], opacity: 0.9, size: 0.18, life: 0.7 },
 };
 
@@ -124,6 +126,12 @@ export class ParticlePool {
         p.vx *= 0.4;
         p.vz *= 0.4;
         p.vy = 0.12;
+      } else if (kind === "droplet" || kind === "chaff") {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = (.3 + Math.random() * .54) * (kind === "droplet" ? 1 : .65);
+        p.vx = Math.sin(angle) * speed;
+        p.vz = Math.cos(angle) * speed;
+        p.vy = kind === "droplet" ? 1.15 + Math.random() * .85 : .24 + Math.random() * .5;
       } else if (kind === "heal") {
         p.vy=.80+Math.random()*.38;
         p.vx*=.37; p.vz*=.37;
@@ -152,7 +160,13 @@ export class ParticlePool {
       p.y += p.vy * clamped;
       p.z += p.vz * clamped;
       if (p.kind === "smoke") p.vy += 0.08 * clamped;
-      else p.vy -= (p.kind==="splinter"?4.9:0.35) * clamped;
+      else if (p.kind === "droplet" || p.kind === "chaff") {
+        p.vy -= 9.8 * clamped;
+        if (p.y < .025) {
+          p.alive = false;
+          continue;
+        }
+      } else p.vy -= (p.kind==="splinter"?4.9:0.35) * clamped;
       const style = STYLE[p.kind];
       const fade = p.life / style.life;
       const size = style.size * (p.kind === "smoke" ? 1.4 - fade * 0.4 : 0.45 + fade * 0.55);
@@ -160,6 +174,8 @@ export class ParticlePool {
       if (p.kind === "dust") {
         const diameter = style.size * (1.35 - 0.55 * fade);
         this.dummy.scale.set(diameter, diameter * 0.6, 1);
+      } else if (p.kind === "droplet" || p.kind === "chaff" || p.kind === "splinter") {
+        this.dummy.scale.set(size * .78, size * (1.1 + .28 * Math.abs(p.vy)), 1);
       } else {
         this.dummy.scale.setScalar(Math.max(0.02, size));
       }
@@ -168,7 +184,7 @@ export class ParticlePool {
       this.mesh.setMatrixAt(written, this.dummy.matrix);
       this.color.setRGB(...style.color);
       const alpha = style.opacity * fade;
-      this.edge.setXY(written, alpha, p.kind === "spark" || p.kind === "ember" ? 0.48 : 0);
+      this.edge.setXY(written, alpha, p.kind === "droplet" ? .66 : p.kind === "spark" || p.kind === "ember" || p.kind === "splinter" ? 0.48 : 0);
       this.mesh.setColorAt(written, this.color);
       written += 1;
     }

@@ -4,15 +4,17 @@
  */
 
 import type { DataRegistry } from "../data/registry";
-import { computeSimStateHash64, enqueueCommand, type SimWorld } from "../worldState";
+import { computeSimStateHash64, enqueueCommand, SIM_WORLD_CAPACITY, type SimWorld } from "../worldState";
 import type { EntityKind, PlayerCommand, UnitStance } from "../types";
 import { SIM_TICK_HZ } from "../world/clock";
 import { createDawnRuntime, stepDawnRuntime, type DawnRuntime } from "../simWorker";
 import { issueAiCommands } from "../step";
 import { ByteReader, ByteWriter } from "./bytes";
+import { occupiedPlayerCount, type SkirmishLobbyConfig } from "./lobbySettings";
+import { getLobbyMatch } from "./matchRules";
 
 export const REPLAY_MAGIC = 0x4c4d5250; // 'LMRP'
-export const REPLAY_VERSION = 1;
+export const REPLAY_VERSION = 2;
 export const REPLAY_BUDGET_BYTES_PER_HOUR = 200 * 1024;
 
 export const REPLAY_SPEEDS = [1, 2, 4, 8] as const;
@@ -25,6 +27,9 @@ export interface ReplayHeader {
   mapSizeId: string;
   popCap: number;
   durationTicks: number;
+  /** Required to reconstruct the same factions, objectives, starting units
+   * and Hearth-only map crossings during command playback. */
+  lobby?: SkirmishLobbyConfig;
 }
 
 export interface RecordedReplay {
@@ -60,14 +65,16 @@ function typeIndex(type: PlayerCommand["type"]): number {
   return index;
 }
 
-function writeIds(writer: ByteWriter, ids: readonly number[]): void {
-  writer.u8(Math.min(255, ids.length));
-  const n = Math.min(255, ids.length);
-  for (let i = 0; i < n; i++) writer.u16(ids[i] ?? 0);
+function writeIds(writer: ByteWriter, ids: readonly number[], version: number): void {
+  if (ids.length > SIM_WORLD_CAPACITY) throw new Error("Too many units in replay selection");
+  if (version === 1) writer.u8(ids.length);
+  else writer.u16(ids.length);
+  for (const id of ids) writer.u16(id);
 }
 
-function readIds(reader: ByteReader): number[] {
-  const n = reader.u8();
+function readIds(reader: ByteReader, version: number): number[] {
+  const n = version === 1 ? reader.u8() : reader.u16();
+  if (n > SIM_WORLD_CAPACITY) throw new Error("Too many units in replay selection");
   const ids: number[] = [];
   for (let i = 0; i < n; i++) ids.push(reader.u16());
   return ids;
@@ -75,14 +82,19 @@ function readIds(reader: ByteReader): number[] {
 
 export function encodeReplay(replay: RecordedReplay): ArrayBuffer {
   const writer = new ByteWriter(1024);
+  // Preserve the original wire format for logs that need neither lobby
+  // metadata nor a selection wider than one byte.
+  const version = replay.header.lobby || replay.commands.some(c => "entityIds" in c && c.entityIds.length > 255)
+    ? REPLAY_VERSION : 1;
   writer.u32(REPLAY_MAGIC);
-  writer.u16(REPLAY_VERSION);
+  writer.u16(version);
   writer.u32(replay.header.seed);
   writer.u8(replay.header.playerCount);
   writer.utf8(replay.header.mapTypeId);
   writer.utf8(replay.header.mapSizeId);
   writer.u16(replay.header.popCap);
   writer.u32(replay.header.durationTicks);
+  if (version === 2) writer.utf8(replay.header.lobby ? JSON.stringify(replay.header.lobby) : "");
   writer.u32(replay.commands.length);
   for (const command of replay.commands) {
     writer.u8(typeIndex(command.type));
@@ -91,21 +103,21 @@ export function encodeReplay(replay: RecordedReplay): ArrayBuffer {
     switch (command.type) {
       case "move":
       case "attackMove":
-        writeIds(writer, command.entityIds);
+        writeIds(writer, command.entityIds, version);
         writer.i32(command.x);
         writer.i32(command.y);
         break;
       case "attack":
-        writeIds(writer, command.entityIds);
+        writeIds(writer, command.entityIds, version);
         writer.i32(command.targetId);
         writer.u8(Math.max(0, KINDS.indexOf(command.targetKind)));
         break;
       case "gather":
-        writeIds(writer, command.entityIds);
+        writeIds(writer, command.entityIds, version);
         writer.i32(command.siteId);
         break;
       case "build":
-        writeIds(writer, command.entityIds);
+        writeIds(writer, command.entityIds, version);
         writer.utf8(command.buildingId);
         writer.i32(command.x);
         writer.i32(command.y);
@@ -113,12 +125,12 @@ export function encodeReplay(replay: RecordedReplay): ArrayBuffer {
       case "deliver":
       case "repair":
       case "populate":
-        writeIds(writer, command.entityIds);
+        writeIds(writer, command.entityIds, version);
         writer.i32(command.buildingSlot);
         break;
       case "stop":
       case "holdPosition":
-        writeIds(writer, command.entityIds);
+        writeIds(writer, command.entityIds, version);
         break;
       case "train":
         writer.i32(command.buildingSlot);
@@ -141,7 +153,7 @@ export function encodeReplay(replay: RecordedReplay): ArrayBuffer {
         writer.i32(command.expectedLength);
         break;
       case "stance":
-        writeIds(writer, command.entityIds);
+        writeIds(writer, command.entityIds, version);
         writer.u8(Math.max(0, STANCES.indexOf(command.stance)));
         break;
       default: {
@@ -158,7 +170,7 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
   const magic = reader.u32();
   if (magic !== REPLAY_MAGIC) throw new Error("Invalid replay magic");
   const version = reader.u16();
-  if (version !== REPLAY_VERSION) throw new Error(`Unsupported replay version ${version}`);
+  if (version !== 1 && version !== REPLAY_VERSION) throw new Error(`Unsupported replay version ${version}`);
   const header: ReplayHeader = {
     seed: reader.u32(),
     playerCount: reader.u8(),
@@ -167,6 +179,16 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
     popCap: reader.u16(),
     durationTicks: reader.u32(),
   };
+  if (version === 2) {
+    const setup = reader.utf8();
+    if (setup) {
+      const lobby = JSON.parse(setup) as SkirmishLobbyConfig;
+      if (!Array.isArray(lobby?.slots) || occupiedPlayerCount(lobby) !== header.playerCount) {
+        throw new Error("Invalid replay lobby");
+      }
+      header.lobby = lobby;
+    }
+  }
   const count = reader.u32();
   const commands: PlayerCommand[] = [];
   for (let i = 0; i < count; i++) {
@@ -177,24 +199,24 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
     switch (type) {
       case "move":
       case "attackMove":
-        commands.push({ type, tick, playerId, entityIds: readIds(reader), x: reader.i32(), y: reader.i32() });
+        commands.push({ type, tick, playerId, entityIds: readIds(reader, version), x: reader.i32(), y: reader.i32() });
         break;
       case "attack": {
-        const entityIds = readIds(reader);
+        const entityIds = readIds(reader, version);
         const targetId = reader.i32();
         const targetKind = KINDS[reader.u8()] ?? "unit";
         commands.push({ type, tick, playerId, entityIds, targetId, targetKind });
         break;
       }
       case "gather":
-        commands.push({ type, tick, playerId, entityIds: readIds(reader), siteId: reader.i32() });
+        commands.push({ type, tick, playerId, entityIds: readIds(reader, version), siteId: reader.i32() });
         break;
       case "build":
         commands.push({
           type,
           tick,
           playerId,
-          entityIds: readIds(reader),
+          entityIds: readIds(reader, version),
           buildingId: reader.utf8(),
           x: reader.i32(),
           y: reader.i32(),
@@ -203,11 +225,11 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
       case "deliver":
       case "repair":
       case "populate":
-        commands.push({ type, tick, playerId, entityIds: readIds(reader), buildingSlot: reader.i32() });
+        commands.push({ type, tick, playerId, entityIds: readIds(reader, version), buildingSlot: reader.i32() });
         break;
       case "stop":
       case "holdPosition":
-        commands.push({ type, tick, playerId, entityIds: readIds(reader) });
+        commands.push({ type, tick, playerId, entityIds: readIds(reader, version) });
         break;
       case "train":
         commands.push({ type, tick, playerId, buildingSlot: reader.i32(), unitId: reader.utf8() });
@@ -225,7 +247,7 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
         commands.push({ type, tick, playerId, buildingSlot: reader.i32(), expectedLength: reader.i32() });
         break;
       case "stance": {
-        const entityIds = readIds(reader);
+        const entityIds = readIds(reader, version);
         const stance = STANCES[reader.u8()] ?? "aggressive";
         commands.push({ type, tick, playerId, entityIds, stance });
         break;
@@ -296,7 +318,9 @@ export interface RecordedMatchResult {
 }
 
 function headerFromRuntime(runtime: DawnRuntime, durationTicks: number): ReplayHeader {
+  const lobby = getLobbyMatch(runtime.world)?.config;
   return {
+    ...(lobby ? { lobby: { ...lobby, slots: lobby.slots.map(slot => ({ ...slot })) } } : {}),
     seed: runtime.world.seed,
     playerCount: runtime.world.players.count,
     mapTypeId: runtime.world.match.mapTypeId,
@@ -311,18 +335,21 @@ export function recordHeadlessMatch(
   registry: DataRegistry,
   seed: number,
   durationSeconds: number,
-  setup: { playerCount?: number; mapSize?: string; mapType?: string; popCap?: number } = {},
+  setup: {
+    playerCount?: number;
+    mapSize?: string;
+    mapType?: string;
+    popCap?: number;
+    lobby?: Partial<SkirmishLobbyConfig>;
+    difficulty?: string;
+  } = {},
 ): RecordedMatchResult {
-  const runtime = createDawnRuntime(registry, seed, setup.playerCount ?? 2, {
-    ...(setup.mapSize !== undefined ? { mapSize: setup.mapSize } : {}),
-    ...(setup.mapType !== undefined ? { mapType: setup.mapType } : {}),
-    ...(setup.popCap !== undefined ? { popCap: setup.popCap } : {}),
-  });
+  const runtime = createDawnRuntime(registry, seed, setup.playerCount ?? 2, setup);
   const ticks = durationSeconds * SIM_TICK_HZ;
   const recorder = new ReplayRecorder(headerFromRuntime(runtime, ticks));
   for (let i = 0; i < ticks; i++) {
     const alreadyQueued = runtime.world.commandQueue.commands.length;
-    issueAiCommands(runtime.world, "all", "normal");
+    issueAiCommands(runtime.world, "all", setup.difficulty ?? "normal");
     recorder.record(runtime.world.commandQueue.commands.slice(alreadyQueued));
     stepDawnRuntime(runtime, "none");
   }
@@ -344,6 +371,7 @@ export function playReplay(
     mapSize: replay.header.mapSizeId,
     mapType: replay.header.mapTypeId,
     popCap: replay.header.popCap,
+    ...(replay.header.lobby ? { lobby: replay.header.lobby } : {}),
   });
   const player = new ReplayPlayer(replay);
   for (let i = 0; i < replay.header.durationTicks; i++) {

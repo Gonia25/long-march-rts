@@ -1,6 +1,10 @@
 import { dropoffBonusPct,populateCap } from "../systems/gather";
 import { SCALE } from "../math/fixed";
 import { SIM_TICK_HZ } from "./clock";
+import { getLobbyMatch } from "../serialization/matchRules";
+import type { HearthObjective } from "./hearthObjectives";
+import { prologueStatus, type PrologueState, type PrologueStatus } from "./hearthPrologue";
+import { hearthCiv, hearthTraining } from "../data/hearthBonuses";
 import { QueueKindCode, QUEUE_SLOT_CAP, queueOffset } from "./matchState";
 import type { EconomySession, QueueItem } from "./session";
 
@@ -35,15 +39,20 @@ export interface PlayerTotals {
 }
 
 export interface MatchHistory {
+  prologue?: PrologueState;
+  recording?:import("../serialization/duelTape").DuelTape;
   totals?: PlayerTotals[];
   rules?: {holdTicks:number[];stances:string[];firedTriggers:string[]};
   timeline: number[];
+  populationHistory?:number[][];
   deliveries: Delivery[];
   tiles?: Uint8Array;
   occupied?: Uint8Array;
 }
 
 export interface PlayerReport {
+  prologue?: PrologueStatus;
+  objective?: HearthObjective;
   /** Local assignments only, including workers returning with full loads. */
   jobs?: Record<number,number>;
   workshops: Record<number, BuildingReport>;
@@ -120,9 +129,11 @@ export function ledgerFor(session: EconomySession): DeliveryLog {
   return ledgers.get(session) ?? startLedger(session);
 }
 
-function reportOrder(session: EconomySession, item: QueueItem): ProductionOrder {
+function reportOrder(session: EconomySession, item: QueueItem, player: number): ProductionOrder {
   const registry=session.registry;
-  const seconds=item.kind==="unit" ? (registry.unitsById.get(item.id) ?? registry.mercenaries.find(m=>m.id===item.id))?.train_time_s :
+  const unit=item.kind==="unit" ? registry.unitsById.get(item.id) : undefined;
+  const seconds=unit ? hearthTraining(registry,hearthCiv(session.world,player),unit).ticks / SIM_TICK_HZ :
+    item.kind==="unit" ? registry.mercenaries.find(m=>m.id===item.id)?.train_time_s :
     item.kind==="tech" ? registry.technologiesById.get(item.id)?.research_time_s :
       registry.agesById.get(Number(item.id))?.research_time_s;
   return {kind:item.kind,id:item.id,left:Math.max(0,item.remainingFx/SCALE),seconds:seconds??1};
@@ -136,7 +147,7 @@ export function playerReport(session: EconomySession, player = 0): PlayerReport 
     const queue=session.queues[i]??[];
     const report: BuildingReport={
       ready:session.buildingComplete[i]===1,occupants:session.populated[i]??0,
-      queue:queue.map(q=>reportOrder(session,q)),
+      queue:queue.map(q=>reportOrder(session,q,player)),
     };
     const capacity=populateCap(session,i);
     if(capacity>0){
@@ -156,7 +167,14 @@ export function playerReport(session: EconomySession, player = 0): PlayerReport 
     const site=session.assignedSite[i]??-1;
     if(site>=0 && site<resourceSites.count) jobs[i]=resourceSites.resourceIndex[site]!;
   }
-  return {workshops,jobs,learned:[...session.researched[player]??[]],...(last?{lastDelivery:last}:{})};
+  const objective = getLobbyMatch(session.world)?.objective;
+  const prologue = session.prologue && prologueStatus(session, ledgerFor(session).players[0]?.delivered[1] ?? 0);
+  return {
+    workshops, jobs, learned: [...session.researched[player] ?? []],
+    ...(prologue ? { prologue } : {}),
+    ...(last ? { lastDelivery: last } : {}),
+    ...(objective ? { objective: { ...objective, targets: objective.targets.map(t => ({ ...t })) } } : {}),
+  };
 }
 
 /** The binary stores integer IDs. Rehydrate mutable production lists for the next tick. */

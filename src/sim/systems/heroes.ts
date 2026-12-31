@@ -8,6 +8,7 @@
  */
 
 import type { CivBonusDef, CivilizationDef, UnitDef } from "../data/schema";
+import { hearthCiv, hearthPct } from "../data/hearthBonuses";
 import { calamitiesEnabled } from "../serialization/matchRules";
 import {
   fxAbs,
@@ -151,6 +152,8 @@ export function applyCustomCiv(world: SimWorld, playerId: number, bonusIds: read
 
 export function civBonusPct(world: SimWorld, playerId: number, stat: string, unitClass?: string): number {
   const runtime = getAntiquity(world);
+  const civ = hearthCiv(world, playerId);
+  if (civ >= 0) return hearthPct(runtime.registry, civ, stat, unitClass);
   let pct = 0;
   for (const bonusId of runtime.civBonusIds[playerId] ?? []) {
     const bonus: CivBonusDef | undefined = runtime.registry.civBonusPool.bonuses.find((entry) => entry.id === bonusId);
@@ -197,7 +200,7 @@ export function antiquityAttackFactorFx(world: SimWorld, attacker: number, targe
     factor = fxMul(factor, fxAdd(fxFromInt(1), fxFromJsonNumber(pct / 100)));
   }
   const cls = unitClassOf(unit);
-  const atkPct = civBonusPct(world, owner, "attack", cls);
+  const atkPct = cls ? civBonusPct(world, owner, "attack", cls) : 0;
   if (atkPct !== 0) factor = fxMul(factor, fxAdd(fxFromInt(1), fxFromJsonNumber(atkPct / 100)));
 
   if (unit === undefined || !isHero) return factor;
@@ -434,9 +437,38 @@ export function castCalamity(world: SimWorld, seerSlot: number, targetX: Fixed, 
   return { ok: true };
 }
 
+/** One Hearth shaman tends one nearby wounded ally. Assign in healer slot
+ * order, nearest first, with slot order breaking ties. Stacking a dozen
+ * shamans behind a narrow crossing must not create an invincible front. */
+function nearestPatient(
+  session: CombatPathingSession, healer: number, reach: Fixed, claimed: Uint8Array,
+): number {
+  const e = session.world.entities;
+  const x = e.posX[healer]!, y = e.posY[healer]!;
+  let patient = -1, best = reach * reach + 1;
+  for (let ally = 0; ally < e.count; ally++) {
+    if (ally === healer || !e.alive[ally] || claimed[ally] || e.owner[ally] !== e.owner[healer]) continue;
+    if (e.hp[ally]! <= 0 || e.hp[ally]! >= e.hpMax[ally]!) continue;
+    const d = (e.posX[ally]! - x) ** 2 + (e.posY[ally]! - y) ** 2;
+    if (d >= best) continue;
+    const stats = session.statsForSlot(ally);
+    if (!stats || !isBiologicalArmor(stats.armorClass)) continue;
+    best = d;
+    patient = ally;
+  }
+  return patient;
+}
+
 function stepPriests(world: SimWorld, session: CombatPathingSession): void {
   const runtime = getAntiquity(world);
   const e = world.entities;
+  let treated: Uint8Array | undefined;
+  function tend(ally: number, rate: Fixed): void {
+    const total = fxAdd(runtime.healFracFx[ally] ?? 0, rate);
+    const whole = Math.max(0, fxRoundToInt(total));
+    runtime.healFracFx[ally] = fxSub(total, fxFromInt(whole));
+    if (whole) e.hp[ally] = Math.min(e.hpMax[ally]!, e.hp[ally]! + whole);
+  }
   for (let slot = 0; slot < e.count; slot++) {
     if (e.alive[slot] !== 1) continue;
     const unit = runtime.registry.unitsById.get(entityId(session, slot));
@@ -446,21 +478,21 @@ function stepPriests(world: SimWorld, session: CombatPathingSession): void {
     const heal = priestHealPerSecond(unit);
     if (heal > 0) {
       const rate = fxDiv(fxFromJsonNumber(heal), fxFromInt(SIM_TICK_HZ));
-      for (let ally = 0; ally < e.count; ally++) {
-        if (ally === slot || e.alive[ally] !== 1) continue;
-        if ((e.owner[ally] ?? 0) !== owner) continue;
-        const stats = session.statsForSlot(ally);
-        if (stats === undefined || !isBiologicalArmor(stats.armorClass)) continue;
-        if (!withinRadius(e.posX[slot] ?? 0, e.posY[slot] ?? 0, e.posX[ally] ?? 0, e.posY[ally] ?? 0, unit.rangeTilesFx)) {
-          continue;
+      if (age === 1 && unit.id === "hearth_shaman") {
+        treated ??= new Uint8Array(e.count);
+        const reach = session.statsForSlot(slot)?.rangeFx ?? unit.rangeTilesFx;
+        const patient = nearestPatient(session, slot, reach, treated);
+        if (patient >= 0) {
+          treated[patient] = 1;
+          tend(patient, rate);
         }
-        runtime.healFracFx[ally] = fxAdd(runtime.healFracFx[ally] ?? 0, rate);
-        const whole = fxRoundToInt(runtime.healFracFx[ally] ?? 0);
-        if (whole <= 0) continue;
-        runtime.healFracFx[ally] = fxSub(runtime.healFracFx[ally] ?? 0, fxFromInt(whole));
-        const max = e.hpMax[ally] ?? 0;
-        const next = (e.hp[ally] ?? 0) + whole;
-        e.hp[ally] = next > max ? max : next;
+      } else {
+        for (let ally = 0; ally < e.count; ally++) {
+          if (ally === slot || !e.alive[ally] || e.owner[ally] !== owner) continue;
+          if (!withinRadius(e.posX[slot]!, e.posY[slot]!, e.posX[ally]!, e.posY[ally]!, unit.rangeTilesFx)) continue;
+          const stats = session.statsForSlot(ally);
+          if (stats && isBiologicalArmor(stats.armorClass)) tend(ally, rate);
+        }
       }
     }
     if (age < convertMinAge(unit)) continue;

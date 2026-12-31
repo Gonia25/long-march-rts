@@ -2,6 +2,7 @@
  * Gathering, drop-off bonuses, site caps, populate, and Persistent Gather Orders.
  */
 
+import { hearthCiv, hearthPct } from "../data/hearthBonuses";
 import {
   FX_HALF,
   FX_ONE,
@@ -332,7 +333,8 @@ function gatherRateFx(session: EconomySession, playerId: number, resourceIndex: 
   if (type.id === "stone") apply("tech_a2_eco", (e) => e.includes("Stone"));
   if (type.id === "gold" || type.id === "copper") apply("tech_a3_eco", (e) => e.includes("Gold") || e.includes("Copper"));
   if (type.id === "wood") apply("tech_timber_axes", (e) => e.includes("Wood"));
-  return rate;
+  const bonus = hearthPct(session.registry, hearthCiv(session.world, playerId), "gather_" + type.id);
+  return bonus ? Math.round(rate * (100 + bonus) / 100) : rate;
 }
 
 function findDropoff(session: EconomySession, entitySlot: number, resourceIndex: number): number {

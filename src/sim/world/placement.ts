@@ -3,6 +3,7 @@
  */
 
 import { refreshHutBlockers } from "./hutBlockers";
+import { hearthBuildingStats, hearthCiv } from "../data/hearthBonuses";
 import { fxFromInt } from "../math/fixed";
 import { spawnBuilding, spawnResourceSite } from "../worldState";
 import {
@@ -165,7 +166,7 @@ export function placeBuildingFoundation(
     typeIndex: buildingTypeIndex(session.registry, buildingId),
     tileX,
     tileY,
-    hp: def.hp,
+    hp: hearthBuildingStats(session.registry, hearthCiv(session.world, playerId), def).hp,
   });
   if (slot < 0) return { ok: false, reason: "world full" };
   session.world.buildings.hp[slot] = 1;
@@ -282,8 +283,7 @@ export function completeBuilding(session: EconomySession, slot: number): void {
   if (def === undefined) return;
   session.buildingComplete[slot] = 1;
   b.buildProgress[slot] = fxFromInt(1);
-  b.hp[slot] = def.hp;
-  b.hpMax[slot] = def.hp;
+  b.hp[slot] = b.hpMax[slot] ?? def.hp;
   const owner = b.owner[slot] ?? 0;
   const lobbyCap = session.world.match.lobbyPopCap;
   const nextCap = (session.world.players.popCap[owner] ?? 0) + def.pop_provide;

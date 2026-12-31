@@ -3,14 +3,14 @@
  * scenery changes. Positive world X points down and right from the opening
  * camera. Keeping that direction in map space preserves it when rotating.
  */
-import type { Age1PropLayout, PropInstance } from "../age1/props/layout";
+import type { Age1PropLayout, PropInstance, PropResource } from "../age1/props/layout";
 import { clamp01, fade } from "./noise";
 import { SPLAT_SCALE } from "./splatMap";
 import type { Age1EnvironmentLayout, BuildingStamp, ScatterInstance, SplatMaps } from "./types";
 
 export function bakeGroundContact(
   maps: Pick<SplatMaps,"splat1"|"width"|"height">, buildings: readonly BuildingStamp[], layout: Age1EnvironmentLayout,
-  props?: Age1PropLayout,
+  props?: Age1PropLayout, sites: readonly PropResource[] = [],
 ): void {
   // Overlapping canopy shadows should not multiply to pitch black. Take the
   // deepest occlusion, with a tighter silhouette at the contact than at the tip.
@@ -41,9 +41,9 @@ export function bakeGroundContact(
   }
   function grove(trees: readonly ScatterInstance[]): void {
     for (const {x, z, scale: s} of trees) {
-      shade(x + s * 1.39, z - .12 * s, s * 1.63, s * 1.08, .45, .55);
-      shade(x + .12 * s, z, s * 1.01, s * .89, .54, .24);
-      shade(x, z, s * .5, s * .5, .76, .25);
+      shade(x + s * 1.49, z - .43 * s, s * 1.59, s * 1.09, .43, .49);
+      shade(x + .57 * s, z - .18 * s, s * 1.04, s * .72, .51, .33);
+      shade(x, z, s * .66, s * .61, .78, .35);
     }
   }
   grove(layout.pineTrees);
@@ -53,7 +53,7 @@ export function bakeGroundContact(
     shade(x + .22 * s, z, .91 * s, .61 * s, .47, .42);
     shade(x, z, .72 * s, .64 * s, .76, .35);
   }
-  function lowCover(items: readonly ScatterInstance[], r: number): void {
+  function lowCover(items: readonly PropInstance[], r: number): void {
     for (const {x, z, scale: s} of items) {
       shade(x + .075 * s, z, r * s, r * s * .87, .58, .25);
     }
@@ -63,10 +63,21 @@ export function bakeGroundContact(
   lowCover(layout.ferns, .57);
   lowCover(layout.reeds, .38);
 
+  // Only stamped by the renderer for deposits the player knows about.
+  // Their material doesn't receive the engine's directional shadow map.
+  for (const site of sites) {
+    const x = site.tileX + .5, z = site.tileY + .5;
+    if (site.resourceIndex === 1) {
+      shade(x + .06, z, .81, .73, .63, .49);
+    } else if (site.resourceIndex >= 3) {
+      shade(x + .41, z - .14, .91, .69, .5, .59);
+      shade(x, z, .86, .86, .74, .53);
+    }
+  }
   if (!props) return;
   for (const {x, z, scale: s} of props.berryBushes) {
-    shade(x + .18 * s, z, .72 * s, .57 * s, .55, .44);
-    shade(x, z, .46 * s, .46 * s, .72, .35);
+    shade(x + .18 * s, z - .07 * s, .68 * s, .55 * s, .52, .45);
+    shade(x, z, .47 * s, .46 * s, .67, .42);
   }
   for (const {x, z, scale: s} of props.stonePiles) {
     shade(x + .25 * s, z, .92 * s, .72 * s, .58, .48);

@@ -2,12 +2,15 @@
  * Attack-Move leash (aggro / chase / corridor) and military Persistent Orders.
  */
 
-import { fxDistSq, fxFromInt, type Fixed } from "../math/fixed";
+import { fxFromInt, type Fixed } from "../math/fixed";
 import type { PlayerCommand } from "../types";
-import { EntityFlag, type SimWorld } from "../worldState";
+import { EntityFlag, worldTileMap, type SimWorld } from "../worldState";
 import { formRanks } from "../pathing/formation";
+import { indexUnits, tileCenter } from "../pathing/avoidance";
 import { buildingBox, nearestWall } from "../pathing/perimeter";
+import { clearRoute } from "../pathing/route";
 import { arePlayersHostile } from "../serialization/matchRules";
+import { maxVisibleElevation } from "./fog";
 import {
   ORDER_ATTACK,
   ORDER_ATTACK_MOVE,
@@ -28,28 +31,30 @@ import {
   type CombatPathingSession,
 } from "../pathing/session";
 
-function distSqToCorridor(
-  px: Fixed,
-  py: Fixed,
-  ax: Fixed,
-  ay: Fixed,
-  bx: Fixed,
-  by: Fixed,
-): bigint {
-  const abx = BigInt(bx - ax);
-  const aby = BigInt(by - ay);
-  const apx = BigInt(px - ax);
-  const apy = BigInt(py - ay);
-  const abLenSq = abx * abx + aby * aby;
-  if (abLenSq === 0n) return apx * apx + apy * apy;
-  let tNumer = apx * abx + apy * aby;
-  if (tNumer < 0n) tNumer = 0n;
-  if (tNumer > abLenSq) tNumer = abLenSq;
-  const cx = BigInt(ax) + (abx * tNumer) / abLenSq;
-  const cy = BigInt(ay) + (aby * tNumer) / abLenSq;
-  const dx = BigInt(px) - cx;
-  const dy = BigInt(py) - cy;
-  return dx * dx + dy * dy;
+/** Leash a soldier to its own file. Using the centre of a wide formation
+ * here made the wings ignore enemies right in front of them. */
+function withinMarch(
+  session: CombatPathingSession, slot: number, x: Fixed, y: Fixed, reach: Fixed,
+): boolean {
+  const { entities: e, match } = session.world;
+  const cell = match.formationCell[slot] ?? -1;
+  const ax = session.corridorX[slot]!, ay = session.corridorY[slot]!;
+  const bx = cell >= 0 ? tileCenter(cell % session.grid.width) : e.orderX[slot]!;
+  const by = cell >= 0 ? tileCenter(Math.floor(cell / session.grid.width)) : e.orderY[slot]!;
+  const u = bx - ax, v = by - ay, dx = x - ax, dy = y - ay;
+  const dot = dx * u + dy * v, lengthSq = u * u + v * v;
+  if (dot <= 0) return dx * dx + dy * dy <= reach * reach;
+  if (dot >= lengthSq) return (x - bx) ** 2 + (y - by) ** 2 <= reach * reach;
+
+  // Map bounds keep the dot and cross products within 53 bits. The
+  // max norm bounds the segment length from below and the sum from
+  // above. Leave two fixed-point units for projection truncation.
+  const cross = Math.abs(dx * v - dy * u);
+  if (cross <= (reach - 2) * Math.max(Math.abs(u), Math.abs(v))) return true;
+  if (cross > (reach + 2) * (Math.abs(u) + Math.abs(v))) return false;
+  const n = BigInt(dot), d = BigInt(lengthSq);
+  const rx = dx - Number(BigInt(u) * n / d), ry = dy - Number(BigInt(v) * n / d);
+  return rx * rx + ry * ry <= reach * reach;
 }
 
 function visibleEnemy(session: CombatPathingSession, observer: number, enemy: number): boolean {
@@ -60,6 +65,7 @@ function visibleEnemy(session: CombatPathingSession, observer: number, enemy: nu
   if (isStealthed(session, enemy) && !session.detectors[owner]?.[tile]) return false;
   if (session.fog[owner]?.[tile] === 2) return true;
   // A freshly spawned unit can see nearby objects before its first fog pass.
+  if (session.grid.elevationAt(x >> 16, y >> 16) > maxVisibleElevation(session, e.posX[observer]!, e.posY[observer]!)) return false;
   const sight = session.statsForSlot(observer)?.visionFx ?? 0;
   return (x - (e.posX[observer] ?? 0)) ** 2 + (y - (e.posY[observer] ?? 0)) ** 2 <= sight * sight;
 }
@@ -117,12 +123,30 @@ function reachableFromMarch(session: CombatPathingSession, slot: number, x: Fixe
   const e = session.world.entities;
   if (e.orderType[slot] !== ORDER_ATTACK_MOVE) return true;
   const reach = session.rules.attackMove.corridorMaxFx + (session.statsForSlot(slot)?.rangeFx ?? 0);
-  return distSqToCorridor(x, y, session.corridorX[slot] ?? 0, session.corridorY[slot] ?? 0,
-    e.orderX[slot] ?? 0, e.orderY[slot] ?? 0) <= BigInt(reach) ** 2n;
+  return withinMarch(session, slot, x, y, reach);
+}
+
+/** A visible enemy on a far bank can be close in a straight line but
+ * dozens of tiles away on foot. Keep melee escorts with their column in
+ * that case. Slingers can still shoot across, and an explicit attack
+ * always takes the longer route. */
+function shortApproach(session: CombatPathingSession, slot: number, enemy: number): boolean {
+  const { entities: e, players } = session.world;
+  const owner = e.owner[slot]!;
+  if (players.age[owner] !== 1 || e.orderType[slot] !== ORDER_ATTACK_MOVE) return true;
+  const range = session.statsForSlot(slot)?.rangeFx ?? 0;
+  if (range >= fxFromInt(2)) return true;
+  const x = e.posX[slot]!, y = e.posY[slot]!, tx = e.posX[enemy]!, ty = e.posY[enemy]!;
+  const { grid, rules } = session;
+  if ((x - tx) ** 2 + (y - ty) ** 2 <= range ** 2 || clearRoute(grid, owner, x, y, tx, ty)) return true;
+  // One tile of tolerance accounts for rounding both positions to cells.
+  const steps = 1 + Math.ceil((rules.attackMove.chaseLeashFx + range) / fxFromInt(1));
+  return session.flowCache.withinSteps(grid, tx >> 16, ty >> 16, owner, grid.index(x >> 16, y >> 16), steps);
 }
 
 function nearestEnemyInAggro(
-  session: CombatPathingSession, slot: number, radius: Fixed, claims?: Uint16Array,
+  session: CombatPathingSession, slot: number, radius: Fixed, nearby: ReturnType<typeof indexUnits>,
+  claims?: Uint16Array,
 ): number {
   const e = session.world.entities;
   const px = e.posX[slot] ?? 0, py = e.posY[slot] ?? 0;
@@ -130,18 +154,23 @@ function nearestEnemyInAggro(
   const radiusSq = radius * radius;
   const civilianPenalty = fxFromInt(3) ** 2;
   let bestSq = Infinity;
-  for (let other = 0; other < e.count; other++) {
+  const count = nearby?.collect(px, py, radius) ?? e.count;
+  for (let i = 0; i < count; i++) {
+    const other = nearby?.candidates[i] ?? i;
     if (other === slot || e.alive[other] !== 1 || e.owner[other] === e.owner[slot]) continue;
     const dx = (e.posX[other] ?? 0) - px, dy = (e.posY[other] ?? 0) - py;
     if (Math.abs(dx) > radius || Math.abs(dy) > radius) continue;
     const dSq = dx * dx + dy * dy;
-    if (dSq > radiusSq || dSq >= bestSq || !arePlayersHostile(session.world, e.owner[slot] ?? 0, e.owner[other] ?? 0)) continue;
+    if (dSq > radiusSq || dSq > bestSq || !arePlayersHostile(session.world, e.owner[slot] ?? 0, e.owner[other] ?? 0)) continue;
     if (!visibleEnemy(session, slot, other)) continue;
     // A nearby guard takes priority over an equally close worker.
     const congestion = claims && dSq > fxFromInt(1) ** 2 ? Math.min(4, claims[other] ?? 0) : 0;
     const score = dSq + (session.statsForSlot(other)?.id === "civilian" ? civilianPenalty : 0) +
       (congestion * fxFromInt(2)) ** 2;
-    if (score >= bestSq || !reachableFromMarch(session, slot, e.posX[other] ?? 0, e.posY[other] ?? 0)) continue;
+    // Keep ties identical whether using buckets or a full slot scan.
+    if (score > bestSq || (score === bestSq && other >= best) ||
+        !reachableFromMarch(session, slot, e.posX[other] ?? 0, e.posY[other] ?? 0) ||
+        !shortApproach(session, slot, other)) continue;
     best = other;
     bestSq = score;
   }
@@ -160,6 +189,9 @@ function nearestEnemyBuilding(session: CombatPathingSession, slot: number, radiu
     const wall = nearestWall(buildingBox(session.world, i, def.footprintW, def.footprintH), x, y);
     const dist = (wall.x - x) ** 2 + (wall.y - y) ** 2;
     if (dist >= bestSq || !reachableFromMarch(session, slot, wall.x, wall.y)) continue;
+    const tx = b.tileX[i]!, ty = b.tileY[i]!;
+    if (session.fog[e.owner[slot]!]?.[session.grid.index(tx, ty)] !== 2 &&
+        session.grid.elevationAt(tx, ty) > maxVisibleElevation(session, x, y)) continue;
     bestSq = dist;
     best = i;
   }
@@ -199,22 +231,9 @@ function leashBroken(session: CombatPathingSession, slot: number): boolean {
   const e = session.world.entities;
   const leash = session.rules.attackMove.chaseLeashFx;
   const corridor = session.rules.attackMove.corridorMaxFx;
-  const fromEngage = fxDistSq(
-    e.posX[slot] ?? 0,
-    e.posY[slot] ?? 0,
-    session.engageX[slot] ?? 0,
-    session.engageY[slot] ?? 0,
-  );
-  if (fromEngage > BigInt(leash) * BigInt(leash)) return true;
-  const corridorSq = distSqToCorridor(
-    e.posX[slot] ?? 0,
-    e.posY[slot] ?? 0,
-    session.corridorX[slot] ?? 0,
-    session.corridorY[slot] ?? 0,
-    e.orderX[slot] ?? 0,
-    e.orderY[slot] ?? 0,
-  );
-  return corridorSq > BigInt(corridor) * BigInt(corridor);
+  const x = e.posX[slot]!, y = e.posY[slot]!;
+  if ((x - session.engageX[slot]!) ** 2 + (y - session.engageY[slot]!) ** 2 > leash * leash) return true;
+  return !withinMarch(session, slot, x, y, corridor);
 }
 
 function applyCommand(session: CombatPathingSession, command: PlayerCommand): void {
@@ -299,6 +318,9 @@ function applyCommand(session: CombatPathingSession, command: PlayerCommand): vo
 
 export function applyQueuedCommands(world: SimWorld): void {
   const session = getCombatPathing(world);
+  // Construction may have altered a route this tick. Use the same grid
+  // for every order and target check, including immediately after a load.
+  session.grid.syncFromTileMap(worldTileMap(world));
   const queue = world.commandQueue;
   for (const command of queue.commands) {
     if (command.tick <= world.tick) applyCommand(session, command);
@@ -325,6 +347,7 @@ export function stepAttackMove(world: SimWorld): void {
   const calls = alarms(session);
   const regroup = new Map<string, number[]>();
   const e = world.entities;
+  const nearby = e.count > 240 ? indexUnits(world) : undefined;
   const claims = new Uint16Array(e.count);
   for (let i = 0; i < e.count; i++) {
     if (!e.alive[i] || session.targetKind[i] !== TARGET_UNIT) continue;
@@ -386,7 +409,8 @@ export function stepAttackMove(world: SimWorld): void {
     const currentKind = session.targetKind[slot];
     const current = e.orderTarget[slot] ?? -1;
     if (order === ORDER_ATTACK_MOVE && targetAlive(session, slot) && currentKind === TARGET_UNIT) {
-      if (leashBroken(session, slot) || !visibleEnemy(session, slot, current)) {
+      if (leashBroken(session, slot) || !visibleEnemy(session, slot, current) ||
+          ((world.tick + slot) % 4 === 0 && !shortApproach(session, slot, current))) {
         e.orderTarget[slot] = -1;
         session.targetKind[slot] = TARGET_NONE;
       } else {
@@ -396,7 +420,7 @@ export function stepAttackMove(world: SimWorld): void {
           const d = ((e.posX[current] ?? 0) - (e.posX[slot] ?? 0)) ** 2 +
             ((e.posY[current] ?? 0) - (e.posY[slot] ?? 0)) ** 2;
           if (d > stats.rangeFx ** 2) {
-            const close = nearestEnemyInAggro(session, slot, fxFromInt(4));
+            const close = nearestEnemyInAggro(session, slot, fxFromInt(4), nearby);
             const delta = ((e.posX[close] ?? 0) - (e.posX[slot] ?? 0)) ** 2 +
               ((e.posY[close] ?? 0) - (e.posY[slot] ?? 0)) ** 2;
             if (close >= 0 && close !== current && (delta <= stats.rangeFx ** 2 || delta * 4 < d * 3)) {
@@ -417,7 +441,7 @@ export function stepAttackMove(world: SimWorld): void {
     const buildingEngaged = order === ORDER_ATTACK_MOVE && currentKind === TARGET_BUILDING && targetAlive(session, slot);
     if (buildingEngaged && stats.ramCharge) continue;
     const balance = order === ORDER_ATTACK_MOVE && stats.rangeFx < fxFromInt(2) ? claims : undefined;
-    let target = nearestEnemyInAggro(session, slot, radius, balance);
+    let target = nearestEnemyInAggro(session, slot, radius, nearby, balance);
     if (target >= 0) claims[target] = (claims[target] ?? 0) + 1;
     let kind = TARGET_UNIT;
     if (target < 0 && buildingEngaged) continue;
