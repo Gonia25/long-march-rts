@@ -2,7 +2,7 @@
  * A stationary, rotated grid for large shadow receivers. One comparison
  * already samples four neighbouring depths on WebGL2. Three comparisons
  * avoid a per-pixel random rotation and moving grain along the sunny bank.
- * Leave the original filter on the intricate silhouettes of the actors.
+ * Hearth actors share this stable edge on clothing and small weapons.
  */
 export const sunFilter = /* glsl */ `
 #include <shadowmap_pars_fragment>

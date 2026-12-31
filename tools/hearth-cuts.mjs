@@ -1,0 +1,93 @@
+/**
+ * Build the three animated distance index lists while authoring the GLBs.
+ * Keep the elbow, planted foot, wrist, knee, waist and shoulder loops in
+ * the same order at all distances. Reduce rigid things (hair, equipment)
+ * separately so a hand cannot collapse into a grip in another pose.
+ */
+import { MeshoptSimplifier } from "meshoptimizer/simplifier";
+
+const cuts = {
+  arm:    [[6,0,2,4,6,8,10,12,13,14], [5,0,2,5,8,10,12,14], [4,1,5,8,10,13,14]],
+  thumb:  [null,null,null],
+  panel:  [[4,0,1,2,3], [3,0,2,3], null],
+  leg:    [[6,0,2,3,6,8,9,11], [5,0,2,4,6,8,11], [4,0,2,6,8,11]],
+  torso:  [[10,1,3,5,6,8,10], [8,1,4,6,8,10], [6,1,5,7,10]],
+  hem:    [[12,1,2,3,5], [10,2,3,5], [8,2,3,5]],
+  belt:   [[8,0,1,3], [8,0,3], [6,0,3]],
+  mantle: [[16,0,1,2,3], [12,0,2,3], [8,0,2,3]],
+  band:   [[7,0,2], [5,0,2], null],
+  pouch:  [[5,0,2,4,5], [4,0,2,5], null],
+  strap:  [[3,0,2,4,5,6,7,9,11,12], [3,0,3,5,6,7,9,12], [2,0,3,5,6,7,9,12]],
+};
+
+function garment(sections,level) {
+  const elements=[];
+  for(const [name,start,width] of sections) {
+    const selection=cuts[name][level];
+    if(!selection) continue;
+    const [n,...rows]=selection;
+    const open=name==="strap" || name==="panel";
+    const point=(row,i)=>start+width*row+Math.round(i*(open?(width-1)/(n-1):width/n));
+    for(let j=1;j<rows.length;j++) {
+      for(let i=0;i<(open?n-1:n);i++) {
+        const next=(i+1)%n;
+        const a=point(rows[j-1],i), b=point(rows[j-1],next);
+        const c=point(rows[j],i), d=point(rows[j],next);
+        elements.push(a,b,c,c,b,d);
+      }
+    }
+  }
+  return elements;
+}
+
+function rigid(prim,head,level) {
+  const pos=prim.getAttribute("POSITION");
+  const indices=prim.getIndices()?.getArray() ?? Uint32Array.from({length:pos.getCount()},(_,i)=>i);
+  const keep=head ? [.56,.37,.214][level] : [.66,.42,.25][level];
+  const target=Math.max(8,Math.round(keep*indices.length/3));
+  if(indices.length<=target*3) return indices;
+  const locked=new Uint8Array(pos.getCount());
+  const cost=new Float32Array(pos.getCount()*3);
+  const color=prim.getAttribute("COLOR_0");
+  for(let i=0;i<pos.getCount();i++) {
+    if(color) cost.set(color.getElement(i,[]),3*i);
+    const [x,y,z]=pos.getElement(i,[]);
+    if (head && (!level && z>.145 || y>.291 && Math.abs(x)>.16)) locked[i]=1;
+  }
+  // Each rigid piece keeps its own extrema, including the points of
+  // antlers and the shaft and ferrule on the long scout spear.
+  for(let d=0;d<6;d++) {
+    const axis=d>>1, sign=d&1?1:-1;
+    let best=-Infinity, index=0;
+    for(let i=0;i<pos.getCount();i++) {
+      const v=sign*pos.getArray()[i*3+axis];
+      if(v>best) { best=v; index=i; }
+    }
+    locked[index]=1;
+  }
+  return MeshoptSimplifier.simplifyWithAttributes(Uint32Array.from(indices),pos.getArray(),3,
+    cost,3,[.043,.063,.05],locked,target*3,.34,["Permissive","RegularizeLight"])[0];
+}
+
+export async function bakeCuts(root,sections) {
+  await MeshoptSimplifier.ready;
+  const totals=[0,0,0];
+  for(const node of root.listNodes()) {
+    if (!node.getMesh()) continue;
+    const primitives=node.getMesh().listPrimitives();
+    if(primitives.length!==1)throw Error("Expected one primitive per kit part");
+    const prim=primitives[0],count=prim.getAttribute("POSITION").getCount();
+    const lists=[0,1,2].map(level=>{
+      const ids=node.getName()==="Fitted" ? garment(sections,level) : rigid(prim,node.getName()==="Portrait",level);
+      if(!ids.length || ids.length%3 || ids.some(i=>i>=count || !Number.isInteger(i))) throw Error("Invalid distance kit "+node.getName());
+      totals[level]+=ids.length/3;
+      // Little-endian unsigned shorts, local to this mesh. Node extras
+      // survive GLTFLoader without requiring another decoder or request.
+      const bytes=Buffer.alloc(ids.length*2);
+      ids.forEach((id,i)=>bytes.writeUInt16LE(id,i*2));
+      return bytes.toString("base64");
+    });
+    node.setExtras({...node.getExtras(), distanceIndices:lists});
+  }
+  return totals;
+}

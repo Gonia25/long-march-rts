@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import { operatorBody, operatorHead, operatorLimbs } from "./ramOperator";
 
 const up = new THREE.Vector3(0, 1, 0);
 const { sin, cos, PI, sqrt, hypot } = Math;
@@ -13,11 +15,10 @@ export function rigCrew(root: THREE.Group, clips: THREE.AnimationClip[]): void {
     crew.name = name;
     crew.position.x = side * .435;
     root.add(crew);
-    const skin = side < 0 ? 0xac6c49 : 0xc58b61;
-    const hair = side < 0 ? 0x35251f : 0x563628;
-    const hide = side < 0 ? 0x805231 : 0x61452b;
+    const skin = 0xbf7853, hair = 0x30211f;
+    const hide = side < 0 ? 0x72462d : 0x583928;
     function shape(parent: THREE.Group, geometry: THREE.BufferGeometry, color: number) {
-      const paint = new THREE.MeshBasicMaterial({ color });
+      const paint = new THREE.MeshBasicMaterial({ color, vertexColors:geometry.hasAttribute("color") });
       paint.name = color === 0xffffff ? "team_color" : color === skin ? "ram_skin"
         : color === hair ? "ram_hair" : "ram_hide";
       const mesh = new THREE.Mesh(geometry, paint);
@@ -26,27 +27,30 @@ export function rigCrew(root: THREE.Group, clips: THREE.AnimationClip[]): void {
     }
     const torso = new THREE.Group();
     crew.add(torso);
-    shape(torso, new THREE.CylinderGeometry(.161, .112, .334, 6), hide).position.y = .148;
-    shape(torso, new THREE.CylinderGeometry(.166, .149, .079, 6, 1, true), 0xffffff).position.y = .243;
-    shape(torso, new THREE.CylinderGeometry(.123, .155, .132, 6, 1, true), 0x423226).position.y = .012;
+    const {back,wrap,strap} = operatorBody(side);
+    shape(torso,back,skin).name = name+"Back";
+    shape(torso,wrap,hide).name = name+"Wrap";
+    shape(torso,strap,0xffffff).name = name+"Strap";
     const head = new THREE.Group();
     torso.add(head);
-    head.position.set(0, .392, .036);
-    shape(head, new THREE.CylinderGeometry(.107,.072,.172,6), skin).position.z = .01;
-    shape(head, new THREE.CylinderGeometry(.074,.126,.099,6), hair).position.set(0,.081,-.018);
-    shape(head, new THREE.CylinderGeometry(.133,.121,.058,6,1,true), 0xffffff).position.y = .045;
-    // A broad dyed shoulder wrap reads from overhead when the shelter
-    // hides the tunic. Match the headband and the cart's bindings.
-    shape(head, new THREE.OctahedronGeometry(.039), skin).position.set(0,-.003,.106);
-    shape(torso, new THREE.CylinderGeometry(.107,.201,.095,6,1,true), 0xffffff).position.y = .317;
+    head.position.set(0,.398,.037);
+    const skull = operatorHead(side);
+    shape(head,skull.face,skin).name = name+"Face";
+    shape(head,skull.hair,hair).name = name+"Hair";
+    shape(head,skull.beard,hair).name = name+"Beard";
     const limbs = [-1,1].map(sign => {
-      function limb(color: number, radius: number) {
-        return shape(crew, new THREE.CylinderGeometry(radius*.74, radius, 1, 4, 1, true), color);
-      }
-      const hand = shape(crew, new THREE.OctahedronGeometry(.069), skin);
-      const foot = shape(crew, new THREE.BoxGeometry(.109,.089,.184), 0x432d21);
-      return {sign, hand, foot, upper:limb(skin,.058), arm:limb(skin,.049),
-        thigh:limb(hide,.091), shin:limb(0x71432b,.067)};
+      const parts = operatorLimbs();
+      // A smooth, untextured grip needs six animated points instead of
+      // duplicating the same poles for all eight facets.
+      const grip = new THREE.OctahedronGeometry(.069).deleteAttribute("normal").deleteAttribute("uv");
+      const palm = mergeVertices(grip);
+      palm.computeVertexNormals();
+      const hand = shape(crew,palm,skin);
+      return {
+        sign,hand,foot:shape(crew,parts.foot,0x493227),
+        upper:shape(crew,parts.shoulder,skin),arm:shape(crew,parts.forearm,skin),
+        thigh:shape(crew,parts.thigh,hide),shin:shape(crew,parts.shin,0x925e3b),
+      };
     });
     const joints = [torso, head, ...limbs.flatMap(l => [l.upper,l.arm,l.thigh,l.shin,l.foot,l.hand])];
     for (const [i, joint] of joints.entries()) joint.name = name + "Joint" + i;
@@ -77,6 +81,7 @@ export function rigCrew(root: THREE.Group, clips: THREE.AnimationClip[]): void {
       // handle to two braced shoulders, one fractionally later than the other.
       const track = (path:string) => clip.tracks.find(c => c.name === path);
       const stroke = track("Piston.position[z]");
+      const handle = track("Handle.position[z]");
       const chassis = track("Chassis.position[z]");
       const rise = track("Chassis.position[y]");
       const at = (channel: THREE.KeyframeTrack | undefined, t: number) => {
@@ -94,16 +99,22 @@ export function rigCrew(root: THREE.Group, clips: THREE.AnimationClip[]): void {
         const push = at(stroke,Math.max(0,t - (side===1 ? .033 : .012)));
         const load = Math.max(0,-push);
         const effort = walking ? .032*cos(4*PI*phase) : .012*sin(2*PI*t+side);
-        const pitch = .32 + .43*push - .12*load - 1.71*fall;
+        // Brace on the bar before the load arrives. Keep the original
+        // collapse at the end of the death clip.
+        const brace = (walking ? .203 : .131) * (1-fall);
+        const pitch = .32 + brace + .43*push - .12*load - 1.71*fall;
         torso.position.set(sway,.599 - .13*load + effort - .432*fall,
           -1.294 + .39*push + .43*at(chassis,t) - .27*fall);
         torso.rotation.set(pitch,0,-2*sway+.31*side*fall);
-        head.rotation.x = -.59*pitch + .12*load;
+        head.rotation.set(-.59*pitch+.12*load,-.083*side,.57*sway);
+        // Hands follow the handle itself, including when only the hanging
+        // beam sways at rest. Release it as the chassis comes apart.
+        const travel = clip.name === "death" ? .5*at(stroke,t) : at(handle,t);
         for (const {sign,hand,foot,upper,arm,thigh,shin} of limbs) {
           const grip = new THREE.Vector3(.117*sign, .724+at(rise,t)-.56*fall,
-            -.968+at(chassis,t)+.5*at(stroke,t)-.78*fall);
+            -.968+at(chassis,t)+travel-.78*fall);
           hand.position.copy(grip);
-          const shoulder = new THREE.Vector3(.14*sign,.257,0).applyQuaternion(torso.quaternion).add(torso.position);
+          const shoulder = new THREE.Vector3(.166*sign,.257,-.007).applyQuaternion(torso.quaternion).add(torso.position);
           const elbow = bend(shoulder,grip,-.22);
           elbow.x += sign*.046;
           link(upper,shoulder,elbow);

@@ -196,6 +196,8 @@ export class Age1UnitLayer {
   private zoomTiles = 36;
   private detail: UnitDetail="close";
   private fieldView = false;
+  private pixelsPerTile = Infinity;
+  private distantPaint: UnitDetail = "close";
   private formation = 0;
   private yawDeg = 45;
   private readonly contacts = new GroundContacts(MAX_INSTANCES);
@@ -261,7 +263,7 @@ export class Age1UnitLayer {
             for (const g of loaded.kit.formations ?? []) g.dispose();
             return;
           }
-          displayAtlas(loaded.vat,this.quality);
+          displayAtlas(loaded.vat,this.quality,!!loaded.kit.field);
           this.replaceBatch(id, loaded.kit, loaded.vat);
         } catch (error) {
           console.warn(`Age 1 glTF kit ${id} failed; using procedural fallback`, error);
@@ -287,7 +289,8 @@ export class Age1UnitLayer {
     return this.frustum.intersectsSphere(this.sphere);
   }
 
-  setView(zoomTiles: number, yawDeg: number, lod: LodConfig, camera?: THREE.Camera): void {
+  setView(zoomTiles: number, yawDeg: number, lod: LodConfig, camera?: THREE.Camera, pixels?: number): void {
+    this.pixelsPerTile = pixels ? pixels / zoomTiles : Infinity;
     this.shelter.begin(camera);
     this.culling = !!camera;
     if (camera) this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -312,6 +315,7 @@ export class Age1UnitLayer {
     this.elapsed = this.tickId = this.serial = 0;
     this.detail = "close";
     this.fieldView = false;
+    this.distantPaint = "close";
     this.formation = 0;
     this.live.clear();
     this.drawn.length = this.corpses.length = this.animalTargets.length = 0;
@@ -396,10 +400,16 @@ export class Age1UnitLayer {
     let count = this.drawn.length;
     for (const body of this.corpses) if (this.inView(body.x, body.z)) count++;
     this.detail = unitDetail(this.detail, count, this.quality);
-    // At ordinary camera height a person occupies only about 40 pixels.
-    // Let the prefiltered paint take over before individual UV islands
-    // become points. Keep a two-tile dead band while pinching the camera.
-    this.fieldView = !!this.lod && this.zoomTiles > this.lod.closeMaxTiles - (this.fieldView ? 6 : 4);
+    // Choose the painted figure by its actual pixel footprint. The same
+    // zoom may span a 4K monitor or a much smaller tablet drawing buffer.
+    // This only changes triangle indices. Carry, impact, pose, contact and
+    // camera logic keep the same original ranges. Hysteresis at each edge.
+    const px = this.pixelsPerTile;
+    this.fieldView = px < (this.fieldView ? 55 : 50)
+      || (px < (this.fieldView ? 72 : 66) && count > (this.fieldView ? 42 : 55))
+      || (!!this.lod && this.zoomTiles > this.lod.closeMaxTiles - (this.fieldView ? 6 : 4));
+    this.distantPaint = px < (this.distantPaint === "strategic" ? 18 : 15) ? "strategic"
+      : px < (this.distantPaint !== "close" ? 29 : 26) ? "combat" : "close";
     this.formation = formationTier(this.formation, count, this.quality);
     for (const batch of this.batches.values()) this.resetBatch(batch);
     for (const mesh of this.carry.values()) {
@@ -525,7 +535,10 @@ export class Age1UnitLayer {
         // Distance kits collapse triangle lists, preserving vertex indices.
         // Borrow that outline only for depth, never for the colour pass.
         // Sheep use a separate topology and must keep their own indices.
-        const full = opaque.geometry.index, outline = impostorOpaque.geometry.index;
+        const full = opaque.geometry.index;
+        // The first crowd outline has separate feet, weapon and articulated
+        // hands. At shadow-map resolution it preserves the projected pose.
+        const outline = (kit.field && kit.formations?.[0]?.index) || impostorOpaque.geometry.index;
         if (outline && (vat.hearth || kit.animatedDistance && visualId !== "sheep") &&
             kit.close.getAttribute("position").count === kit.strategic.getAttribute("position").count) {
           opaque.onBeforeShadow = () => { opaque.geometry.setIndex(outline); };
@@ -534,8 +547,12 @@ export class Age1UnitLayer {
             // A normal camera still gets the projected animated shadow.
             // The colour and depth lists address the same pose texture.
             impostorOpaque.customDepthMaterial = opaque.customDepthMaterial;
-            impostorOpaque.onBeforeShadow = () => { impostorOpaque.geometry.setIndex(outline); };
-            impostorOpaque.onAfterShadow = () => { impostorOpaque.geometry.setIndex(kit.field!); };
+            let visible = kit.field;
+            impostorOpaque.onBeforeShadow = () => {
+              visible = impostorOpaque.geometry.index!;
+              impostorOpaque.geometry.setIndex(outline);
+            };
+            impostorOpaque.onAfterShadow = () => { impostorOpaque.geometry.setIndex(visible); };
           }
         }
       }
@@ -648,6 +665,7 @@ export class Age1UnitLayer {
           normalized = undefined;
         }
       }
+      if (clip === Age1Clip.Idle && (seed*3)%1 > .51) rowStart = batch.vat.hearth.alternateGuard;
       if (batch.vat.hearth.alternateStrike !== undefined && normalized !== undefined &&
           (clip === Age1Clip.AttackMelee || clip === Age1Clip.AttackThrow) &&
           this.motion.alternateStrike(entity.slot, clip, normalized)) {
@@ -826,7 +844,8 @@ export class Age1UnitLayer {
       if (!batch.opaqueOwners.length && !batch.stealthOwners.length) continue;
       if (this.distanceModel(batch)) {
         if(batch.vat.hearth){
-          const field = !this.impostors(batch) && batch.kit.field;
+          const field = !this.impostors(batch) && batch.kit.field &&
+            (this.distantPaint === "close" ? batch.kit.field : batch.kit[this.distantPaint].index);
           batch.impostorOpaque.castShadow = !!field && !!batch.impostorOpaque.customDepthMaterial;
           const smaller = batch.kit.formations?.[this.formation - 1];
           const index = field || (smaller ?? (this.detail==="combat" && !this.impostors()

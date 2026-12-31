@@ -60,9 +60,9 @@ export function appendFormation(root: THREE.Object3D, role: string, stream: Stre
   const worker = role.startsWith("civilian"), woman = role === "civilian_f";
   const club = role === "clubman", sling = role === "rock_slinger", scout = role === "trail_scout";
   const priest = role === "hearth_shaman", king = role === "hero_a1";
-  const leather = 0x68472d, skin = king ? 0x9b5934 : 0xb77b50;
-  const cloth = priest ? 0x29615c : woman ? 0x507764 : king ? 0xe7d3a9 : 0x735137;
-  const hair = king ? 0xf3dfac : priest ? 0x923727 : sling ? 0x677656 : role === "civilian" ? 0xcbb78c : 0x40281d;
+  const leather = 0x68472d, skin = king ? 0x965433 : 0xb66f49;
+  const cloth = priest ? 0x87705c : woman ? 0x956f53 : king ? 0xab764d : 0x885737;
+  const hair = king ? 0xf3dfac : priest ? 0xdec7a5 : sling ? 0x362a28 : scout ? 0x533725 : 0x2f1c14;
   for (const side of ["L", "R"]) {
     for (const arm of [false, true]) {
       const u = (arm ? "UpperArm" : "Thigh") + side, l = (arm ? "Forearm" : "Shin") + side;
@@ -80,14 +80,15 @@ export function appendFormation(root: THREE.Object3D, role: string, stream: Stre
   }
   const hem = priest ? -.64 : woman ? -.47 : -.24;
   const bottom = ring("Hips", hem, 0, 0, leather);
-  const skirt = ring("Hips", hem, .312, .24, cloth, 0, 0, 0, 8);
+  const skirt = ring("Hips", hem, .306, .24, cloth, .52, 0, 0, 8);
   const waist = ring("Hips", .114, .21, .175, leather, -.51, 0, 0, 8);
-  const shoulders = ring("Chest", .145, .335, worker ? .323 : .214, scout ? 0x557043 : king ? 0xd9a843 : 0x84603c, .98, 0, worker ? -.053 : 0, 8);
+  const coat = scout ? 0xad926b : priest ? 0xe5cc9c : sling ? 0x786557 : king ? 0xd9a843 : worker ? cloth : skin;
+  const shoulders = ring("Chest", .145, .321, worker ? .323 : .214, coat, worker ? .91 : .69, 0, worker ? -.053 : 0, 8);
   const neck = ring("Chest", .247, 0, 0, skin);
   const jaw = ring("Head", -.095, 0, 0, leather, 0, 0, .068);
   const face = ring("Head", .059, .148, .155, skin, 0, 0, .027, 8);
   const crown = ring("Head", .192, .152, .159, hair, 0, 0, 0, 8);
-  const apex = ring("Head", king ? .586 : woman || scout ? .376 : .283, 0, 0, hair);
+  const apex = ring("Head", king ? .394 : woman || priest ? .341 : .239, 0, 0, hair);
   for (const tier of [0, 1, 2]) {
     const sides = tier ? 4 : 8;
     if (tier) strip(tier, sides, bottom, skirt, shoulders, neck);

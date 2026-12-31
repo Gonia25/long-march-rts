@@ -1,4 +1,5 @@
 import { rigCrew } from "./ramCrew";
+import { fitCrew } from "./ramOperatorLod";
 import * as THREE from "three";
 import { compileHearth, makeDistanceMeshes } from "./hearth";
 import type { LoadedAge1Kit } from "./gltfKits";
@@ -148,6 +149,7 @@ export async function makeRamCart(): Promise<LoadedAge1Kit> {
   try {
     const {geo,vat}=compileHearth(root,clips,1.18);
     const distance=await makeDistanceMeshes(geo,vat).catch(()=>({combat:geo,strategic:geo.clone()}));
+    fitCrew(root,distance);
     return {kit:{id:"spiked_ram_cart",rig:"cart",close:geo,...distance,impostorW:1.75,impostorH:1.18},vat};
   } finally {
     texture.dispose();

@@ -5,8 +5,10 @@ import { Age1Clip, AGE1_CLIP_COUNT } from "./clips";
 import { poseSampler, type Sample } from "./skin";
 import { appendFormation } from "./formation";
 import { drawPins, fastenPin } from "./costume";
+import { watchfulGuard } from "./bearing";
 import { GripTrack } from "./grip";
-import { distancePaint, drawHide, Panel } from "./distancePaint";
+import { readCuts, type Cuts } from "./distancePaint";
+import { drawWeave } from "./loom";
 import { drawCartHide } from "./ramFinish";
 import { dataTexture, normalByte as byte, sampleVatPosition, type BakedVat } from "./bake";
 
@@ -21,6 +23,7 @@ export interface HearthFrames {
   atlas: THREE.CanvasTexture;
   grip?: GripTrack;
   alternateStrike?: number;
+  alternateGuard?: number;
   clips: readonly MotionRange[];
 }
 
@@ -66,11 +69,18 @@ export function motionRows(animations: readonly THREE.AnimationClip[]) {
 type Surface = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 type Rect = { x: number; y: number; span: number };
 const SIZE = 1024;
-function makeAtlas(parts: Surface[], role?: string) {
+function makeAtlas(parts: Surface[]) {
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = SIZE;
+  const fitted = parts.some(p=>p.name==="Fitted");
+  canvas.width = canvas.height = fitted ? SIZE/2 : SIZE;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("2D atlas context unavailable");
+  // Pack straight into the display sheet. The glyph and textile strip
+  // is drawn once for the whole cast. No full-size temporary per role.
+  if (fitted) {
+    ctx.scale(.5,.5);
+    ctx.imageSmoothingQuality="high";
+  }
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, SIZE, SIZE);
   const maps = new Map<THREE.Texture, Rect>();
@@ -81,13 +91,13 @@ function makeAtlas(parts: Surface[], role?: string) {
   images.forEach((tex, i) => {
     const x = i === 0 ? 2 : 776;
     const y = i === 0 ? 2 : 2 + (i - 1) * (side + 4);
-    const span = i === 0 ? (images.length === 1 ? 940 : 768) : side;
+    const span = i === 0 ? (images.length === 1 && !fitted ? 940 : 768) : side;
     ctx.drawImage(tex.image as CanvasImageSource, x, y, span, span);
     maps.set(tex, {x, y, span});
   });
-  if (parts.some(p => p.name === "HideMantle")) drawHide(ctx, role === "civilian_f");
   if (parts.some(p => p.name === "RamMantle")) drawCartHide(ctx,2,2,940);
-  drawPins(ctx);
+  if(fitted) drawWeave(ctx);
+  else drawPins(ctx);
   const atlas = new THREE.CanvasTexture(canvas);
   atlas.flipY = false;
   atlas.colorSpace = THREE.SRGBColorSpace;
@@ -111,13 +121,19 @@ function assemble(parts: Surface[], maps: Map<THREE.Texture, Rect>, white: Rect,
   const uvs: number[] = [], teams: number[] = [], indices: number[] = [], ids: number[] = [];
   const samples: Sample[] = [];
   const surfaces: number[] = [];
-  const panels: Panel[] = [];
+  const variants = new Map<number,number>();
   for (const part of parts) {
     const g = part.geometry, mat = part.material;
     const p = g.getAttribute("position"), n = g.getAttribute("normal");
     const uv = g.getAttribute("uv"), colors = g.getAttribute("color");
     const surface = g.getAttribute("_surface");
-    const mantle = part.name === "HideMantle";
+    const pigment = g.getAttribute("_dye");
+    const profile = g.getAttribute("_profile");
+    // Only the points that actually move need a second column in the bake.
+    // These rigid profiles share the same world transform on the head bone.
+    const alternate = profile ? new THREE.BufferGeometry().setIndex(g.index).setAttribute("position",profile) : undefined;
+    alternate?.computeVertexNormals();
+    const sculpted = part.name === "Fitted" || part.name === "Portrait";
     const tool = part.name === "Tool", weapon = part.name === "Weapon";
     const club = part.name === "WarClub_Hardwood", flint = part.name === "WarClub_Flint" || mat.name === "ram_flint";
     const dyed = part.name.endsWith("_TeamDye") || (!mat.map && /^team[_ -]?colou?r/i.test(mat.name));
@@ -125,56 +141,36 @@ function assemble(parts: Surface[], maps: Map<THREE.Texture, Rect>, white: Rect,
     const start = ids.length;
     const seen = new Map<string, number>();
     for (let i = 0; i < p.count; i++) {
-      const key = sampleKey(g, i);
-      let id = seen.get(key);
+      const key = sculpted ? undefined : sampleKey(g, i);
+      let id = key === undefined ? undefined : seen.get(key);
       if (id === undefined) {
         id = samples.length;
         samples.push({part, index: i});
-        seen.set(key, id);
+        if (key !== undefined) seen.set(key,id);
+      }
+      if (alternate && profile && (p.getX(i)!==profile.getX(i) || p.getY(i)!==profile.getY(i) || p.getZ(i)!==profile.getZ(i))) {
+        variants.set(id,samples.length);
+        samples.push({part:{geometry:alternate,matrixWorld:part.matrixWorld},index:i});
       }
       ids.push(id);
       positions.push(p.getX(i), p.getY(i), p.getZ(i));
       normals.push(n?.getX(i) ?? 0, n?.getY(i) ?? 1, n?.getZ(i) ?? 0);
       const u = THREE.MathUtils.clamp(uv?.getX(i) ?? 0, 0, 1);
       const v = THREE.MathUtils.clamp(uv?.getY(i) ?? 0, 0, 1);
-      const x = p.getX(i), y = p.getY(i);
+      const y = p.getY(i);
       const r = mat.color.r * (colors?.getX(i) ?? 1);
       const green = mat.color.g * (colors?.getY(i) ?? 1);
       const b = mat.color.b * (colors?.getZ(i) ?? 1);
       const clasp = part.name === "Clasp", crest = part.name === "RamMantle" && n && n.getY(i) > .95;
-      const shawl = part.name === "FursAndHead" && role === "civilian_f" && green>r*1.06 && y<1.59;
-      const apron = shawl && y<1.17;
       if (clasp || crest) uvs.push((2 + 60 * u) / SIZE, (958 + 60 * (1 - v)) / SIZE);
-      else if (apron) {
-        // Preserve the existing seam. Four rings of vertices follow
-        // the waistband, pleats and uneven lower edge of the wrap.
-        uvs.push((276+496*(u-.5))/SIZE, (784+(y<.65 ? 140 : y<.81 ? 89 : y<1 ? 39 : 8))/SIZE);
-      } else uvs.push((rect.x + rect.span * u) / SIZE, (rect.y + rect.span * v) / SIZE);
-      let tint = clasp || crest ? 2 : dyed ? 1 : 0;
+      else if (part.name === "Fitted") uvs.push(u,v);
+      else uvs.push((rect.x + rect.span * u) / SIZE, (rect.y + rect.span * v) / SIZE);
+      let tint = clasp || crest ? 2 : dyed ? 1 : pigment?.getX(i) ?? 0;
       let light = 1;
-      let skin = surface?.getY(i) ?? 0;
-      if (mantle) {
-        // Follow the painted sash across the chest and over the shoulder.
-        // Keep its width as the camera recedes and individual islands merge.
-        const strap = Math.abs(x - .71*(y-1.25));
-        if (y>1.03 && y<1.62 && Math.abs(x)<.275) {
-          tint = .87*(1-THREE.MathUtils.smoothstep(strap,.061,.136));
-          if (strap>.095 && strap<.136) light *= .65;
-        }
-        const arm = Math.abs(x)>.227 && y>.862 && y<1.46;
-        if (arm) skin = Math.max(skin, .94);
-        if (arm || (skin>.7 && y>.55)) light *= 1.47;
-        else if (y>1.39) light *= 1.28;
-      } else if (shawl) {
-        // Keep the dress's regional pigment beneath a dyed shoulder shawl
-        // and hem. The legs and the woodcutting tool keep their own paint.
-        tint = apron ? .54 : .67;
-        if (apron) light = 3.9;
-      } else if (part.name === "Cast" && green>r*1.06) {
-        tint = role === "hearth_shaman" ? .38 : .56;
-      } else if (flint || (tool && green>r*.84 && y>.24) || (weapon && y>1.02)) {
+      const skin = surface?.getY(i) ?? 0;
+      if (flint || (tool && green>r*.84 && y>.24) || (weapon && y>1.02)) {
         tint = -2; // Polished tool edge, ineligible for team dye.
-        light = 1.42;
+        light = flint && mat.name !== "ram_flint" ? .85 : 1.21;
       } else if (club || weapon || tool || part.name === "Creel") {
         light = 1.21;
       }
@@ -184,11 +180,6 @@ function assemble(parts: Surface[], maps: Map<THREE.Texture, Rect>, white: Rect,
       else if (mat.name === "ram_hide") surfaces.push(.88,0,0,.64);
       else surfaces.push(surface?.getX(i) ?? 1, skin, surface?.getZ(i) ?? 0, surface?.getW(i) ?? 0);
       teams.push(tint);
-      // Temporary reduction hints. No extra vertex attribute or sampler.
-      const head = (part.name==="FursAndHead" || part.name==="Cast") && y>1.50;
-      panels.push(mantle || part.name==="Buckskin" ? Panel.Hide :
-        tool || weapon || flint || club || part.name==="Weapon_TeamDye" || part.name==="CastStone" ? Panel.Tool :
-        head && (p.getZ(i)>.047 || y>1.74) ? Panel.Face : Panel.Ordinary);
     }
     if (g.index) for (let i = 0; i < g.index.count; i++) indices.push(start + g.index.getX(i));
     else for (let i = 0; i < p.count; i++) indices.push(start + i);
@@ -200,11 +191,19 @@ function assemble(parts: Surface[], maps: Map<THREE.Texture, Rect>, white: Rect,
   geo.setIndex(indices);
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
-  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute("uv", new THREE.Uint16BufferAttribute(uvs.map(v=>Math.round(v*65535)), 2, true));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(paint, 3));
   geo.setAttribute("teamMask", new THREE.Float32BufferAttribute(teams, 1));
-  geo.setAttribute("vertexIndex", new THREE.Float32BufferAttribute(ids, 1));
-  return { geo, samples, formation, panels };
+  // Two 16-bit addresses occupy the original float's four bytes. Both
+  // versions have the same paint, triangles, animation times and draw.
+  const lookup = new Uint16Array(ids.length*2);
+  for (let i=0; i<ids.length; ++i) {
+    const id=ids[i]!;
+    lookup[2*i]=id;
+    lookup[2*i+1]=variants.get(id) ?? id;
+  }
+  geo.setAttribute("vertexIndex", new THREE.Uint16BufferAttribute(lookup, 2));
+  return { geo, samples, formation };
 }
 
 // A second, oblique strike for each authored combat rig. Turn the ribcage
@@ -254,8 +253,17 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
       rows += frames;
     }
   }
-  const { atlas, maps, white } = makeAtlas(parts, role);
-  const { geo, samples, formation, panels } = assemble(parts, maps, white, root, role);
+  const hasSecondStrike = rows > baseRows;
+  const idle = animations.find(clip => clip.name === "idle");
+  let alternateGuard: number | undefined;
+  if (idle && (role === "clubman" || role === "trail_scout" || role === "rock_slinger")) {
+    alternateGuard = rows;
+    const frames = unique.get(idle)!.frames;
+    unique.set(watchfulGuard(idle,role),{start:rows,frames});
+    rows += frames;
+  }
+  const { atlas, maps, white } = makeAtlas(parts);
+  const { geo, samples, formation } = assemble(parts, maps, white, root, role);
   const layers = Math.ceil(samples.length / 4096);
   const width = Math.ceil(samples.length / layers), height = rows * layers;
   const pos = new Uint16Array(width * height * 4);
@@ -267,11 +275,11 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
   const tool = root.getObjectByName("ToolPivot");
   const grip = left && right && tool && animations.some(clip => clip.name === "carry")
     ? new GripTrack(rows) : undefined;
-  const bounds = new THREE.Box3();
+  // All seven fitted bodies use the same metre-scale bind skeleton.
+  // An antler, braid or crown must not shrink the character's stride.
   root.updateMatrixWorld(true);
-  for (const part of parts) if (part instanceof THREE.SkinnedMesh) bounds.expandByObject(part, true);
-  if (bounds.isEmpty()) bounds.setFromObject(root, true);
-  const scale = targetHeight / Math.max(0.01, bounds.max.y - bounds.min.y);
+  const bounds = role ? undefined : new THREE.Box3().setFromObject(root, true);
+  const scale = targetHeight / (bounds ? Math.max(.01, bounds.max.y - bounds.min.y) : 1.82);
   const mixer = new THREE.AnimationMixer(root);
   for (const [source, range] of unique) {
     const stride = source.userData.stride;
@@ -312,53 +320,57 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
     normalTexture: dataTexture(normals, width, height, THREE.UnsignedByteType),
     width, height, vertexCount: samples.length, hearth: { atlas, clips },
   };
-  if (rows > baseRows) vat.hearth!.alternateStrike = baseRows;
+  if (hasSecondStrike) vat.hearth!.alternateStrike = baseRows;
+  if (alternateGuard!==undefined) vat.hearth!.alternateGuard=alternateGuard;
   if (grip) vat.hearth!.grip = grip;
-  return { geo, vat, formation, panels };
+  return { geo, vat, formation, cuts:role ? readCuts(parts) : undefined };
 }
 
-/**
- * A small animated mesh replaces the old solid-colored strategic rectangle.
- * Preserve the vertex lookup so transitions require no second animation bake.
- * Sample the atlas before collapse so merged UV islands cannot stretch across
- * a torso. Only the small triangle index list is different between poses.
- */
-export async function makeDistanceMeshes(geo: THREE.BufferGeometry, vat: BakedVat, formation?: number[][], panels?: Panel[]) {
+/** Indexed folds share continuous UVs across all viewing distances.
+ * Keep the same paint, animation and lookup arrays. Only the triangle
+ * list changes. No GPU readback or second atlas is needed. */
+export async function makeDistanceMeshes(geo: THREE.BufferGeometry, vat: BakedVat, formation?: number[][], cuts?: Cuts) {
+  function tier(indices: number[] | THREE.BufferAttribute) {
+    const g = new THREE.BufferGeometry();
+    for (const [name, attr] of Object.entries(geo.attributes)) g.setAttribute(name,attr);
+    return g.setIndex(indices);
+  }
+  if (cuts && formation) {
+    return {
+      field: new THREE.Uint16BufferAttribute(cuts[0],1),
+      combat:tier(cuts[1]), strategic:tier(cuts[2]), formations:formation.map(tier),
+    };
+  }
+  // The procedural ram has no GLB. Reduce its assembled pose, retaining
+  // its crest. This is also a fallback for a rig without authored lists.
   const { MeshoptSimplifier } = await import("meshoptimizer/simplifier");
   await MeshoptSimplifier.ready;
-  const atlas = vat.hearth!.atlas.image as HTMLCanvasElement;
-  const pixels = atlas.getContext("2d")!.getImageData(0, 0, SIZE, SIZE).data;
-  const result = new THREE.BufferGeometry();
-  for (const [name, attr] of Object.entries(geo.attributes)) {
-    const paint = name === "color" || name === "uv" || name === "teamMask";
-    result.setAttribute(name, paint ? attr.clone() : attr);
-  }
-  const {elements, locked, portrait, attributes} = distancePaint(result, geo, pixels, SIZE, panels);
-  const lookup = result.getAttribute("vertexIndex");
+  const lookup = geo.getAttribute("vertexIndex"), uv = geo.getAttribute("uv");
+  const paint = geo.getAttribute("color"), mask = geo.getAttribute("teamMask");
+  const locked = new Uint8Array(lookup.count);
+  const attributes = new Float32Array(lookup.count*6);
+  const elements = new Uint32Array(geo.index!.array);
   const points = new Float32Array(lookup.count * 3);
   for (let i = 0; i < lookup.count; i++) {
     // The local coordinates of a staff are relative to its handle, and a
     // wheel's coordinates to its axle. Reduce the assembled, posed outline
     // instead of collapsing their points into the center of the rig.
+    if (mask.getX(i)>1.5) locked[i]=1;
+    attributes.set([paint.getX(i),paint.getY(i),paint.getZ(i),mask.getX(i),uv.getX(i),uv.getY(i)],i*6);
     points.set(sampleVatPosition(vat, Age1Clip.Idle, 0, lookup.getX(i)), i*3);
   }
   function reduce(triangles: number) {
     const [indices] = MeshoptSimplifier.simplifyWithAttributes(
-      elements, points, 3, attributes, 6, [.052,.065,.082,.106,.18,.18], triangles>820 ? portrait : locked,
+      elements, points, 3, attributes, 6, [.052,.065,.082,.106,.18,.18], locked,
       triangles*3, triangles >= 420 ? .115 : .34, ["Permissive","RegularizeLight"],
     );
     if (indices.length < 60) throw new Error("Empty strategic geometry");
     return new THREE.BufferAttribute(new Uint16Array(indices),1);
   }
-  function tier(triangles: number, ids?: number[]) {
-    // All resolutions share the same animation, paint and vertex lookups.
-    // The prefiltered field view adds only a 16-bit triangle list, ~6.6 KiB.
-    const g = new THREE.BufferGeometry();
-    for (const [name, attr] of Object.entries(result.attributes)) g.setAttribute(name,attr);
-    g.setIndex(ids ?? reduce(triangles));
-    return g;
-  }
-  result.setIndex(reduce(420));
-  return {strategic:result, combat:tier(820), ...(formation ? {field: reduce(1120)} : {}),
-    formations: [tier(192, formation?.[0]), tier(104, formation?.[1]), tier(58, formation?.[2])]};
+  return {
+    strategic:tier(reduce(formation ? 364 : 420)),
+    combat:tier(reduce(formation ? 590 : 820)),
+    ...(formation ? {field: reduce(798)} : {}),
+    formations:formation?.map(tier) ?? [tier(reduce(192)), tier(reduce(104)), tier(reduce(58))],
+  };
 }

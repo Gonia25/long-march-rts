@@ -61,13 +61,13 @@ export function drawPins(ctx: CanvasRenderingContext2D): void {
 // The tie sits on the existing sash or torque. Coordinates are local to
 // Chest, so a pin follows a bow, backswing or twist without sliding.
 const pins: Readonly<Record<string, [number, number, number, number]>> = {
-  civilian:       [.076, .075, .248, .072],
-  civilian_f:     [.073, .075, .225, .071],
-  clubman:        [.076, .078, .263, .078],
-  rock_slinger:   [.072, .077, .234, .072],
-  trail_scout:    [.081, .108, .274, .078],
-  hearth_shaman:  [0, .003, .301, .074],
-  hero_a1:        [0, .049, .291, .077],
+  civilian: [0.078, 0.109, 0.217, 0.051],
+  civilian_f: [0.078, 0.107, 0.214, 0.046],
+  clubman: [0.076, 0.109, 0.218, 0.048],
+  rock_slinger: [0.054, 0.064, 0.255, 0.055],
+  trail_scout: [0.079, 0.102, 0.251, 0.052],
+  hearth_shaman: [0, 0.015, 0.252, 0.065],
+  hero_a1: [0, 0.033, 0.253, 0.068],
 };
 
 export function fastenPin(root: THREE.Object3D, role: string): void {

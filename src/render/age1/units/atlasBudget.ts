@@ -1,13 +1,13 @@
 import type { GraphicsQualityPreset } from "../../types";
 import type { BakedVat } from "./bake";
 
-/** Apply after strategic colors have been sampled from the master sheet and
- * before WebGL uploads it. UVs stay normalized. Pose and normal samples are
- * deliberately left untouched at every quality level. */
-export function displayAtlas(vat:BakedVat,quality:GraphicsQualityPreset): void {
+/** Fitted humans only use the sheet for small props, seams and clasps.
+ * The largest embedded prop is 384px, exactly 3/4 of the finished atlas.
+ * Keep the full painted timber sheet on the ram. UVs stay normalized. */
+export function displayAtlas(vat:BakedVat,quality:GraphicsQualityPreset,fitted:boolean): void {
   const atlas=vat.hearth?.atlas;
-  if(!atlas || quality==="high")return;
-  const side=quality==="low"?512:768;
+  if(!atlas)return;
+  const side=fitted ? (quality==="low"?384:512) : quality==="low"?512:quality==="high"?1024:768;
   const src=atlas.image as HTMLCanvasElement;
   if(src.width<=side)return;
   const dest=document.createElement("canvas");

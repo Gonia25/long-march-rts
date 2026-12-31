@@ -353,6 +353,7 @@ export class IsometricRenderer {
       this.cameraController.getYawDeg(),
       this.catalog.lod,
       this.cameraController.camera,
+      this.canvas.width,
     );
     if (this.snapshot !== null) this.age1Units.applySnapshot(this.snapshot, this.catalog);
     const target = this.cameraController.getTarget();
@@ -636,7 +637,7 @@ export class IsometricRenderer {
     const snap = this.snapshot;
     if (snap === null) return;
     if(!deferred) {
-      this.age1Units.setView(this.cameraController.getZoomTiles(),this.cameraController.getYawDeg(),this.catalog.lod,this.cameraController.camera);
+      this.age1Units.setView(this.cameraController.getZoomTiles(),this.cameraController.getYawDeg(),this.catalog.lod,this.cameraController.camera,this.canvas.width);
       this.age1Units.applySnapshot(snap,this.catalog);
     }
     // Interpolated frames move units only. Update buildings and terrain
