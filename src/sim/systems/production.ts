@@ -144,6 +144,19 @@ function findNearestUnfinished(
   return best;
 }
 
+/** Continue only to reachable work within the existing local radius.
+ * A destroyed, completed or genuinely unreachable target cannot leave a
+ * permanent stale Build order or silently pin the worker at a barrier. */
+function continueOrIdleBuilder(session:EconomySession,slot:number,exclude:number):void {
+  const next=findNearestUnfinished(session,slot,exclude);
+  if(next>=0 && assignBuild(session,slot,next))return;
+  const e=session.world.entities;
+  e.orderType[slot]=OrderKind.None;
+  e.orderTarget[slot]=-1;
+  e.stateFlags[slot]=e.stateFlags[slot]! | EntityFlag.Idle;
+  session.buildTarget[slot]=-1;
+}
+
 function atWall(session: EconomySession, slot: number, box: Footprint): boolean {
   const e = session.world.entities;
   const x = e.posX[slot] ?? 0, y = e.posY[slot] ?? 0;
@@ -398,15 +411,7 @@ function stepConstruction(session: EconomySession): void {
     if ((e.orderType[i] ?? 0) !== OrderKind.Build) continue;
     const target = session.buildTarget[i] ?? -1;
     if (target < 0 || !workRemaining(session, e.owner[i] ?? 0, target)) {
-      const next = findNearestUnfinished(session, i, target);
-      if (next >= 0) {
-        assignBuild(session, i, next);
-      } else {
-        e.orderType[i] = OrderKind.None;
-        e.orderTarget[i] = -1;
-        e.stateFlags[i] = (e.stateFlags[i] ?? 0) | EntityFlag.Idle;
-        session.buildTarget[i] = -1;
-      }
+      continueOrIdleBuilder(session,i,target);
       continue;
     }
     const box = footprint(session, target);
@@ -422,6 +427,7 @@ function stepConstruction(session: EconomySession): void {
     }
     const point = workPoint(session.world, i, box);
     if (point) moveToward(session, i, point.x, point.y);
+    else continueOrIdleBuilder(session,i,target);
   }
 
   const b = session.world.buildings;
@@ -462,14 +468,7 @@ function stepConstruction(session: EconomySession): void {
       for (let i = 0; i < e.count; i++) {
         if (e.alive[i] !== 1) continue;
         if (e.orderType[i] !== OrderKind.Build || session.buildTarget[i] !== slot) continue;
-        const next = findNearestUnfinished(session, i, slot);
-        if (next >= 0) assignBuild(session, i, next);
-        else {
-          e.orderType[i] = OrderKind.None;
-          e.orderTarget[i] = -1;
-          e.stateFlags[i] = (e.stateFlags[i] ?? 0) | EntityFlag.Idle;
-          session.buildTarget[i] = -1;
-        }
+        continueOrIdleBuilder(session,i,slot);
       }
     }
   }

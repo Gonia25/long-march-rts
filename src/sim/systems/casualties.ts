@@ -3,6 +3,7 @@ import { TARGET_BUILDING, TARGET_UNIT, tryGetCombatPathing, type CombatPathingSe
 import { buildingBox } from "../pathing/perimeter";
 import { embarked, fortTarget, NavalOrder } from "../world/navalOrders";
 import { refreshHutBlockers } from "../world/hutBlockers";
+import { rebindGranaryFarms } from "../world/granaries";
 import { OrderKind, SiteKind, type EconomySession } from "../world/session";
 import { EntityFlag, despawnEntity, type SimWorld } from "../worldState";
 
@@ -81,6 +82,7 @@ export function killBuilding(session: CombatPathingSession, slot: number): void 
   m.buildingComplete[slot] = 0;
   m.gateOpen[slot] = 0;
   m.farmSilo[slot] = -1;
+  if(def?.id==="granary_silo")rebindGranaryFarms(world,registry,owner);
   m.rallyX[slot] = m.rallyY[slot] = -1;
   if (m.ageUpBuilding[owner] === slot) m.ageUpBuilding[owner] = -1;
   players.pop[owner] = Math.max(0, (players.pop[owner] ?? 0) - (m.populated[slot] ?? 0));

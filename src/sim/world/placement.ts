@@ -5,12 +5,12 @@ import { buildingHealthPct } from "../data/advances";
  */
 
 import { refreshHutBlockers } from "./hutBlockers";
+import { nearestCompletedGranary,rebindGranaryFarms } from "./granaries";
 import { hearthBuildingStats, hearthCiv } from "../data/hearthBonuses";
 import { fxFromInt } from "../math/fixed";
-import { freeResourceSiteSlot, spawnBuilding, spawnResourceSite } from "../worldState";
+import { freeBuildingSlot, freeResourceSiteSlot, spawnBuilding, spawnResourceSite } from "../worldState";
 import {
   buildingTypeIndex,
-  farmsPerGranary,
   parseFootprint,
   resourceIndexOf,
 } from "./dataAccess";
@@ -77,39 +77,6 @@ function nearAquifer(session: EconomySession, tileX: number, tileY: number, w: n
   return false;
 }
 
-function nearestCompletedSilo(session: EconomySession, playerId: number, tileX: number, tileY: number): number {
-  const radius = session.registry.resources.dropoff_bonus_radius_tiles;
-  let best = -1;
-  let bestDist = Number.POSITIVE_INFINITY;
-  const b = session.world.buildings;
-  for (let i = 0; i < b.count; i++) {
-    if (b.alive[i] !== 1) continue;
-    if ((b.owner[i] ?? 0) !== playerId) continue;
-    if (session.buildingComplete[i] !== 1) continue;
-    const def = session.registry.buildings[b.typeIndex[i] ?? 0];
-    if (def?.id !== "granary_silo") continue;
-    const dx = (b.tileX[i] ?? 0) - tileX;
-    const dy = (b.tileY[i] ?? 0) - tileY;
-    const dist = dx * dx + dy * dy;
-    if (dist < bestDist) {
-      bestDist = dist;
-      best = i;
-    }
-  }
-  if (best < 0) return -1;
-  if (bestDist > radius * radius) return -1;
-  return best;
-}
-
-function farmsAssignedToSilo(session: EconomySession, siloSlot: number): number {
-  let count = 0;
-  for (let i = 0; i < session.world.buildings.count; i++) {
-    if (session.world.buildings.alive[i] !== 1) continue;
-    if (session.farmSilo[i] === siloSlot) count += 1;
-  }
-  return count;
-}
-
 export function validateBuildingPlacement(
   session: EconomySession,
   playerId: number,
@@ -141,16 +108,16 @@ export function validateBuildingPlacement(
     return { ok: false, reason: "requires aquifer node" };
   }
   if (buildingId === "farm_plot") {
-    const silo = nearestCompletedSilo(session, playerId, tileX, tileY);
-    if (silo < 0) return { ok: false, reason: "requires granary silo" };
-    if (farmsAssignedToSilo(session, silo) >= farmsPerGranary(session.registry)) {
-      return { ok: false, reason: "granary farm cap" };
+    const silo=nearestCompletedGranary(session.world,session.registry,playerId,tileX,tileY);
+    if(silo<0){
+      return {ok:false,reason:nearestCompletedGranary(session.world,session.registry,playerId,tileX,tileY,false)<0?
+        "requires granary silo":"granary farm cap"};
     }
   }
   // A full allocator must reject the transaction before debiting materials.
   // Farm and well foundations also need a free site slot for real output.
   const buildings=session.world.buildings;
-  if (buildings.count>=buildings.capacity && !buildings.alive.includes(0)) return {ok:false,reason:"world full"};
+  if (buildings.count>=buildings.capacity && freeBuildingSlot(session.world)<0) return {ok:false,reason:"world full"};
   if ((buildingId==="farm_plot"||buildingId==="water_well") &&
       freeResourceSiteSlot(session.world)<0) return {ok:false,reason:"resource sites full"};
   if (!canAfford(session, playerId, def.cost)) {
@@ -188,8 +155,9 @@ export function placeBuildingFoundation(
   refreshHutBlockers(session.world, session.registry);
 
   if (buildingId === "farm_plot") {
-    const silo = nearestCompletedSilo(session, playerId, tileX, tileY);
-    session.farmSilo[slot] = silo;
+    session.farmSilo[slot]=-1;
+    const silo=nearestCompletedGranary(session.world,session.registry,playerId,tileX,tileY);
+    session.farmSilo[slot]=silo;
     const food = session.registry.resources.types.find((t) => t.id === "food");
     const site = spawnResourceSite(session.world, {
       resourceIndex: resourceIndexOf(session.registry, "food"),
@@ -296,6 +264,7 @@ export function completeBuilding(session: EconomySession, slot: number): void {
   b.buildProgress[slot] = fxFromInt(1);
   b.hp[slot] = b.hpMax[slot] ?? def.hp;
   const owner = b.owner[slot] ?? 0;
+  if(def.id==="granary_silo")rebindGranaryFarms(session.world,session.registry,owner);
   const lobbyCap = session.world.match.lobbyPopCap;
   const nextCap = (session.world.players.popCap[owner] ?? 0) + def.pop_provide;
   session.world.players.popCap[owner] = lobbyCap > 0 ? Math.min(nextCap, lobbyCap) : nextCap;

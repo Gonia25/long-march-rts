@@ -63,6 +63,47 @@ describe("Hearth builders continue reachable local work",()=>{
     expect(e.orderType[builder]).toBe(OrderKind.None);
   });
 
+  function cutBuilderRoute(alternative:boolean){
+    const f=game(),{economy,session,builder,place,ticks,e,m}=f;
+    spawnCatalogUnit(session,{contentId:"civilian",owner:1,x:fx(35.5),y:fx(35.5)});
+    const target=place("palisade_wall",25,15);
+    const nearby=alternative?place("palisade_wall",13,18):-1;
+    expect(assignBuild(economy,builder,target)).toBe(true);
+    ticks(2);
+    expect(e.posX[builder]!>>16).toBeLessThan(18);
+    // Enemy construction is legal and can physically close the original
+    // route while this civilian is still walking toward its foundation.
+    for(let y=0;y<40;y++){
+      const segment=placeBuildingFoundation(economy,1,"palisade_wall",18,y);
+      expect(segment.ok,"segment "+y+": "+segment.reason).toBe(true);completeBuilding(economy,segment.slot!);
+    }
+    expect(m.buildingComplete[target]).toBe(0);
+    return {...f,target,nearby};
+  }
+
+  it("does not remain stuck on an active distant foundation after construction seals its route",()=>{
+    const {world,m,e,builder,target,nearby,ticks}=cutBuilderRoute(true);
+    const restored=game();
+    deserializeSimWorld(serializeSimWorld(world),restored.world,registry);
+    attachCombatPathing(restored.world,registry,{width:40,height:40,docs});
+    ticks(110);restored.ticks(110);
+    expect(m.buildTarget[builder]).toBe(nearby);
+    expect(e.orderTarget[builder]).toBe(nearby);
+    ticks(260);restored.ticks(260);
+    expect(computeSimStateHash64(restored.world)).toBe(computeSimStateHash64(world));
+    expect(m.buildingComplete[nearby]).toBe(1);
+    expect(m.buildingComplete[target]).toBe(0);
+    expect(e.orderType[builder]).toBe(OrderKind.None);
+  });
+
+  it("frees an unreachable active builder when no reachable local work remains",()=>{
+    const {m,e,builder,target,ticks}=cutBuilderRoute(false);
+    ticks(110);
+    expect(m.buildingComplete[target]).toBe(0);
+    expect(e.orderType[builder]).toBe(OrderKind.None);
+    expect(m.buildTarget[builder]).toBe(-1);
+  });
+
   it("does not mistake a distant foundation in a reused destroyed slot for the builder's old target",()=>{
     const {world,economy,session,builder,place,ticks,e,m}=game();
     const first=place("palisade_wall",15,16);

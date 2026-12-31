@@ -78,6 +78,48 @@ describe("crowded formation landing allocation",()=>{
   }
   expect(actual.ids.every(id=>actual.world.entities.orderType[id]===ORDER_NONE)).toBe(true);
  });
+ it.each([0,1])("allocates nonoverlapping same-rally landing slots for two independently ordered friendly ranks, second owner %i",secondOwner=>{
+  const r=stage(48,0),e=r.world.entities,m=r.world.match;
+  if(secondOwner===1){
+   const lobby=defaultSkirmishLobbyConfig(registry,321);
+   lobby.lockTeams=true;lobby.slots[0]!.team=lobby.slots[1]!.team=1;
+   bindLobbyMatch(r.world,lobby);
+  }
+  const types=["bastion_swordsman","heavy_crossbow","bastion_knight","trebuchet","hero_a6","civilian"];
+  const second=Array.from({length:48},(_,i)=>spawnCatalogUnit(r.session,{owner:secondOwner,contentId:types[i%6]!,
+   x:fx(84+Math.floor(i/6)+.5),y:fx(45+i%6+.5)}));
+  expect(enqueueCommand(r.world,{type:"move",playerId:secondOwner,entityIds:second,tick:0,x:fx(68),y:fx(48)}).ok).toBe(true);
+  tick(r.world);
+  const all=[...r.ids,...second];
+  const cells=all.map(id=>m.formationCell[id]!);
+  expect(cells.every(cell=>cell>=0)).toBe(true);
+  expect(new Set(cells).size).toBe(all.length);
+  for(let t=0;t<650&&!all.every(id=>e.orderType[id]===ORDER_NONE);t++)tick(r.world);
+  expect(all.every(id=>e.orderType[id]===ORDER_NONE)).toBe(true);
+  expect(new Set(all.map(id=>(e.posX[id]!>>16)+"/"+(e.posY[id]!>>16))).size).toBe(all.length);
+ });
+ it("uses a marching rank's earlier claimed cells after a cold save and subsequent rally order",()=>{
+  const live=stage(48,0),e=live.world.entities;
+  const second=Array.from({length:48},(_,i)=>spawnCatalogUnit(live.session,{owner:0,contentId:"clubman",
+    x:fx(84+Math.floor(i/6)+.5),y:fx(45+i%6+.5)}));
+  for(let t=0;t<40;t++)tick(live.world);
+  const resumed=blank();
+  deserializeSimWorld(serializeSimWorld(live.world),resumed.world,registry);
+  attachCombatPathing(resumed.world,registry,{width:96,height:96,docs});
+  const all=[...live.ids,...second];
+  for(const w of [live.world,resumed.world]){
+   expect(enqueueCommand(w,{type:"move",playerId:0,entityIds:second,tick:w.tick,x:fx(68),y:fx(48)}).ok).toBe(true);
+   tick(w);
+   expect(new Set(all.map(id=>w.match.formationCell[id])).size).toBe(all.length);
+  }
+  expect(duelFingerprint(resumed.world)).toEqual(duelFingerprint(live.world));
+  for(let t=0;t<650&&!all.every(id=>e.orderType[id]===ORDER_NONE);t++){
+   tick(live.world);tick(resumed.world);
+   if(t%20===0)expect(duelFingerprint(resumed.world)).toEqual(duelFingerprint(live.world));
+  }
+  expect(all.every(id=>e.orderType[id]===ORDER_NONE)).toBe(true);
+  expect(duelFingerprint(resumed.world)).toEqual(duelFingerprint(live.world));
+ });
  it("keeps the assigned landing cells and movement deterministic on cold restore",()=>{
   const live=stage(48,48);for(let t=0;t<70;t++)tick(live.world);
   const restored=blank();deserializeSimWorld(serializeSimWorld(live.world),restored.world,registry);

@@ -7,7 +7,7 @@ import { stepMatch } from "../../src/sim/step";
 import { assignGather } from "../../src/sim/systems/gather";
 import { completeBuilding,placeBuildingFoundation } from "../../src/sim/world/placement";
 import { OrderKind,SiteKind,resourceIndex,wrapEconomySession } from "../../src/sim/world/session";
-import { createSimWorld,computeSimStateHash64,deserializeSimWorld,enqueueCommand,getPlayerStock,serializeSimWorld,spawnResourceSite } from "../../src/sim/worldState";
+import { createSimWorld,computeSimStateHash64,deserializeSimWorld,enqueueCommand,getPlayerStock,serializeSimWorld,spawnResourceSite,freeResourceSiteSlot } from "../../src/sim/worldState";
 
 const registry=DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(name=>[name.slice(0,-5),JSON.parse(readFileSync("data/"+name,"utf8"))])) as DataBundleInput);
 const docs={gameDesignDocument:readFileSync("docs/GAME_DESIGN_DOCUMENT.md","utf8"),buildPlan:readFileSync("docs/BUILD_PLAN.md","utf8")};
@@ -87,7 +87,7 @@ describe("Resource site references remain stable until retired orders release th
     expect(m.siteKind[former]).toBe(SiteKind.Generic);
   });
 
-  it("holds a dead resource identity for a queued gather, then reuses it once that command has expired",()=>{
+  it("holds a dead resource identity through the queued gather and its persistent last-location walk",()=>{
     const {world,food,unit,forage,ticks,s,e}=game();
     const former=forage(24,24,1),worker=unit(24.5,23.5);
     s.alive[former]=0;s.remaining[former]=0;
@@ -96,12 +96,15 @@ describe("Resource site references remain stable until retired orders release th
     const newSite=spawnResourceSite(world,{resourceIndex:food,tileX:50,tileY:48,remaining:100});
     expect(newSite).not.toBe(former);
     ticks(7);
+    expect(e.orderType[worker]).toBe(OrderKind.SeekLast);
+    expect(freeResourceSiteSlot(world)).not.toBe(former);
+    for(let i=0;i<100 && e.orderType[worker]!==OrderKind.None;i++)ticks(1);
     expect(e.orderType[worker]).toBe(OrderKind.None);
     expect(spawnResourceSite(world,{resourceIndex:food,tileX:25,tileY:25,remaining:50})).toBe(former);
   });
 
   it("refuses a farm transaction if the only dead slot is still reserved by a queued gather",()=>{
-    const {world,food,unit,forage,ticks,s,economy}=game();
+    const {world,food,unit,forage,ticks,s,economy,e}=game();
     const former=forage(24,24,1),worker=unit(24.5,23.5);
     while(s.count<s.capacity)expect(spawnResourceSite(world,{resourceIndex:food,tileX:1,tileY:1,remaining:300})).toBeGreaterThanOrEqual(0);
     s.alive[former]=0;s.remaining[former]=0;
@@ -112,6 +115,11 @@ describe("Resource site references remain stable until retired orders release th
     expect(Array.from(world.players.stock)).toEqual(stock);
     expect(world.buildings.count).toBe(buildings);
     ticks(7);
+    expect(e.orderType[worker]).toBe(OrderKind.SeekLast);
+    expect(placeBuildingFoundation(economy,0,"farm_plot",48,45)).toEqual({ok:false,reason:"resource sites full"});
+    expect(Array.from(world.players.stock)).toEqual(stock);
+    for(let i=0;i<100 && e.orderType[worker]!==OrderKind.None;i++)ticks(1);
+    expect(e.orderType[worker]).toBe(OrderKind.None);
     expect(placeBuildingFoundation(economy,0,"farm_plot",48,45).ok).toBe(true);
   });
 });

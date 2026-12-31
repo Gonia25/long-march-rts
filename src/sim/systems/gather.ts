@@ -163,6 +163,42 @@ function finishSite(session: EconomySession, slot: number): void {
   hold(session, slot);
 }
 
+function rememberSource(session:EconomySession,slot:number,site:number):void{
+  const sites=session.world.resourceSites;
+  session.lastSiteX[slot]=fxFromInt(sites.tileX[site]!);
+  session.lastSiteY[slot]=fxFromInt(sites.tileY[site]!);
+  session.lastResource[slot]=sites.resourceIndex[site]!;
+}
+
+/** A real tap can arrive after another worker has depleted or filled the
+ * source. Preserve the existing persistent gather contract: travel to
+ * its last location, then select nearby same-type work. If a partial old
+ * cart exists, bank it under its original source/bonus before redirecting. */
+function continueUnavailableGather(session:EconomySession,slot:number,site:number):void{
+  const {world}=session;
+  const {entities:e,resourceSites:sites,match:m}=world;
+  if(site<0 || site>=sites.count || !session.registry.resources.types[sites.resourceIndex[site]!])return;
+  // Do not turn a rejected foreign/incomplete farm or well into an order.
+  if(sites.alive[site] && sites.remaining[site]!>0 && !availableSite(session,site,e.owner[slot]!))return;
+  releaseSite(session,slot);
+  session.dropoffSlot[slot]=session.buildTarget[slot]=-1;
+  session.gatherProgressFx[slot]=0;
+  e.orderTarget[slot]=site;
+  e.stance[slot]=0;
+  e.stateFlags[slot]=e.stateFlags[slot]! & ~EntityFlag.Idle;
+  m.targetKind[slot]=0;
+  m.formationCell[slot]=-1;
+  m.persistHold[slot]=0;
+  if(session.carryAmount[slot]!>0){
+    // Leave lastSite intact until the current cart is actually delivered.
+    e.orderType[slot]=OrderKind.Dropoff;
+  }else{
+    rememberSource(session,slot,site);
+    e.orderType[slot]=OrderKind.SeekLast;
+  }
+  hold(session,slot);
+}
+
 export function assignGather(session: EconomySession, entitySlot: number, siteSlot: number): AssignResult {
   const { entities: e, resourceSites: sites } = session.world;
   if (e.alive[entitySlot] !== 1) return { ok: false, reason: "dead unit" };
@@ -507,7 +543,7 @@ function processGatherCommands(session: EconomySession): void {
         if (e.owner[id] !== command.playerId || !e.alive[id] || !isCivilian(session, id)) continue;
         const kind = session.siteKind[site]!;
         const group = command.entityIds.length > 1 && (kind === SiteKind.Wood || isHerdSite(kind));
-        if (group && sites.gatherers[site]! >= 3 && session.assignedSite[id] !== site) {
+        if (group && sites.alive[site] && sites.remaining[site]!>0 && sites.gatherers[site]! >= 3 && session.assignedSite[id] !== site) {
           const neighbor = findNearestSameType(session, id, site, true);
           if (neighbor >= 0 && assignGather(session, id, neighbor).ok) continue;
         }
@@ -516,6 +552,8 @@ function processGatherCommands(session: EconomySession): void {
         if (kind === SiteKind.Wood && result.reason === "no approach") {
           const edge = findNearestSameType(session, id, site, true);
           if (edge >= 0) assignGather(session, id, edge);
+        } else if(result.reason==="missing site" || result.reason==="depleted" || result.reason==="site cap"){
+          continueUnavailableGather(session,id,site);
         }
       }
       continue;
@@ -575,12 +613,9 @@ function unload(session: EconomySession, slot: number): void {
     stopWorking(session, slot);
     return;
   }
-  if (resume >= 0) {
-    e.orderTarget[slot] = resume;
-    session.lastSiteX[slot] = fxFromInt(sites.tileX[resume]!);
-    session.lastSiteY[slot] = fxFromInt(sites.tileY[resume]!);
-    session.lastResource[slot] = sites.resourceIndex[resume]!;
-  }
+  if(resume>=0)e.orderTarget[slot]=resume;
+  const source=e.orderTarget[slot]!;
+  if(source>=0 && source<sites.count)rememberSource(session,slot,source);
   if (resume >= 0 && sites.alive[resume]) e.orderType[slot] = OrderKind.Gather;
   else finishSite(session, slot);
 }
@@ -647,7 +682,11 @@ export function stepGather(session: EconomySession): void {
     if (order === OrderKind.SeekLast) {
       const point = lastKnownSpot(session.world, i, fxFloorToInt(session.lastSiteX[i]!), fxFloorToInt(session.lastSiteY[i]!));
       if (point && !moveToward(session, i, point.x, point.y)) continue;
-      const next = findNearestSameType(session, i, e.orderTarget[i]!);
+      const source=e.orderTarget[i]!;
+      // A full source may have released a place while the worker walked.
+      // Keep that original choice if it is now available.
+      if(sites.alive[source] && assignGather(session,i,source).ok)continue;
+      const next = findNearestSameType(session, i, source);
       if (next < 0 || !assignGather(session, i, next).ok) stopWorking(session, i);
       continue;
     }

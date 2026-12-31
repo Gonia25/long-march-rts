@@ -6,6 +6,7 @@ import { defaultSkirmishLobbyConfig } from "../../src/sim/serialization/lobbySet
 import { decodeReplay, encodeReplay } from "../../src/sim/serialization/replay";
 import { restoreWorldFromJson, saveWorldJson } from "../../src/sim/serialization/saveLoad";
 import { createDawnRuntime, encodeLmr1Snapshot, restoreDawnGame, saveHistory } from "../../src/sim/simWorker";
+import { applyQueuedCommands } from "../../src/sim/systems/attackMove";
 import { enqueueTrain, stepProduction } from "../../src/sim/systems/production";
 import { attachAntiquity } from "../../src/sim/systems/morale";
 import { getFutureEra } from "../../src/sim/systems/futureTech";
@@ -132,6 +133,12 @@ describe("full lobby unit pools", () => {
     expect(() => restoreDawnGame(resumed, saved.slice(0, -1), history)).toThrow();
     expect(computeSimStateHash64(resumed.world)).toBe(hash);
     despawnEntity(w, last);
+    // The old pending attack still selects this exact dead slot. Do not
+    // assign it to a recruit until that delayed command has been consumed.
+    expect(spawnEntity(w, { ...recruit, owner })).toBe(-1);
+    w.tick = command.tick;
+    applyQueuedCommands(w);
+    expect(w.commandQueue.count).toBe(0);
     expect(spawnEntity(w, { ...recruit, owner })).toBe(last);
     expect(w.match.slingImpacts[0]!.target).toBe(-1);
     expect(w.match.formationCell[last]).toBe(-1);
