@@ -22,6 +22,10 @@ export interface LocalMatch {
 
 const TABLE="matches";
 type LocalSlot = "manual" | "recovery";
+/** PR51 keeps its original slots. Both compatibility stages understand the
+ * extra slots; reverting the default cannot destroy a previous settlement. */
+const layoutSlot=(slot:LocalSlot)=>slot+"-layout-v2";
+const CLEARED_LAYOUT_RECOVERY="cleared-recovery-layout-v2";
 const NEXT="long-march-next-game";
 
 export async function openDatabase(): Promise<IDBDatabase> {
@@ -41,7 +45,7 @@ export async function saveMatch(value: LocalMatch,slot:LocalSlot="manual"): Prom
       const tx=db.transaction(TABLE,"readwrite");
       tx.oncomplete=()=>resolve();
       tx.onabort=()=>reject(tx.error);
-      tx.objectStore(TABLE).put(value,slot);
+      tx.objectStore(TABLE).put(value,value.lobby.mapLayoutVersion===2?layoutSlot(slot):slot);
     });
   } finally {db.close();}
 }
@@ -55,8 +59,16 @@ export async function clearRecovery(run:string):Promise<void> {
       tx.oncomplete=()=>resolve();
       tx.onabort=()=>reject(tx.error);
       const store=tx.objectStore(TABLE);
-      const req=store.get("recovery");
-      req.onsuccess=()=>{if(req.result?.run===run) store.delete("recovery");};
+      const legacy=store.get("recovery");
+      legacy.onsuccess=()=>{if(legacy.result?.run===run)store.delete("recovery");};
+      const modern=store.get(layoutSlot("recovery"));
+      modern.onsuccess=()=>{
+        if(modern.result?.run!==run)return;
+        // Hide older legacy autosaves in current menus without deleting them
+        // for PR51 rollback. A newer old-client checkpoint remains visible.
+        store.put({before:modern.result.savedAt??Date.now()},CLEARED_LAYOUT_RECOVERY);
+        store.delete(layoutSlot("recovery"));
+      };
     });
   } finally {db.close();}
 }
@@ -70,16 +82,25 @@ export function canRecover(saved:LocalMatch|null, checkpoint:LocalMatch|null):ch
 export async function lastMatch(slot:LocalSlot="manual"): Promise<LocalMatch | null> {
   const db=await openDatabase();
   try {
-    return await new Promise((resolve,reject)=>{
-      const req=db.transaction(TABLE,"readonly").objectStore(TABLE).get(slot);
-      req.onsuccess=()=>{
-        const s=req.result as LocalMatch | undefined;
-        if(!s || s.version!==1 || !(s.binary instanceof ArrayBuffer) || !s.lobby ||
-            s.binary.byteLength<48 || new DataView(s.binary).getInt32(4,true)!==s.tick) resolve(null);
-        else resolve(s);
-      };
+    const store=db.transaction(TABLE,"readonly").objectStore(TABLE);
+    const get=(key:string)=>new Promise<unknown>((resolve,reject)=>{
+      const req=store.get(key);
+      req.onsuccess=()=>resolve(req.result);
       req.onerror=()=>reject(req.error);
     });
+    const [old,next,clear]=await Promise.all([get(slot),get(layoutSlot(slot)),
+      slot==="recovery"?get(CLEARED_LAYOUT_RECOVERY):Promise.resolve(undefined)]);
+    const valid=(value:unknown):value is LocalMatch=>{
+      const s=value as LocalMatch|undefined;
+      return !!s&&s.version===1&&s.binary instanceof ArrayBuffer&&!!s.lobby&&
+        s.binary.byteLength>=48&&new DataView(s.binary).getInt32(4,true)===s.tick;
+    };
+    let legacy=valid(old)?old:undefined;
+    const modern=valid(next)&&next.lobby.mapLayoutVersion===2?next:undefined;
+    const before=(clear as {before?:number}|undefined)?.before;
+    if(legacy&&before!==undefined&&(legacy.savedAt??0)<=before)legacy=undefined;
+    if(modern&&(!legacy||(modern.savedAt??0)>=(legacy.savedAt??0)))return modern;
+    return legacy??null;
   } finally {db.close();}
 }
 

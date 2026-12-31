@@ -12,6 +12,7 @@ import {
   type SkirmishLobbyConfig,
   type SkirmishSlotConfig,
 } from "../sim/serialization/index";
+import { DEFAULT_MAP_LAYOUT_VERSION } from "../sim/world/maps/types";
 import type { DataRegistry } from "../sim/data/registry";
 import { applyTheme } from "./theme/applyTheme";
 import { createButton, createPanel } from "./theme/widgets";
@@ -807,6 +808,7 @@ function defaultFromUi(data: UiData): SkirmishLobbyConfig {
     slots,
     mapTypeId: data.mapTypes[0]?.id ?? "",
     mapSizeId: defaultSize?.id ?? "",
+    mapLayoutVersion: DEFAULT_MAP_LAYOUT_VERSION,
     populationCap: data.populationDefault,
     startAge: data.lobby.start_age.default,
     endAge: data.lobby.end_age.default,

@@ -1,3 +1,4 @@
+import { DEFAULT_MAP_LAYOUT_VERSION } from "./world/maps/types";
 import { fieldEvents,resetFieldEvents,type ImpactEvent } from "./world/fieldEvents";
 import { enjoysWonder } from "./world/wonderBenefits";
 import { embarked, fortTarget } from "./world/navalOrders";
@@ -207,6 +208,7 @@ export interface MatchSetupOptions {
   playerCount?: number;
   mapType?: string;
   mapSize?: string;
+  mapLayoutVersion?: import("./world/maps/types").MapLayoutVersion;
   popCap?: number;
   difficulty?: string;
   lobby?: Partial<SkirmishLobbyConfig>;
@@ -337,6 +339,8 @@ export function createDawnRuntime(
   setup: Partial<MatchSetupOptions> = {},
 ): DawnRuntime {
   const lobby = setup.lobby !== undefined ? compactLobby(lobbyConfigFromSetup(registry, setup.lobby)) : undefined;
+  const mapLayoutVersion = setup.mapLayoutVersion ?? lobby?.mapLayoutVersion ?? DEFAULT_MAP_LAYOUT_VERSION;
+  if (lobby) lobby.mapLayoutVersion = mapLayoutVersion;
   const popCap = setup.popCap ?? lobby?.populationCap ?? registry.modes.population_per_player_default;
   const resolvedPlayers = lobby !== undefined ? playerCountFromLobby(lobby) : (setup.playerCount ?? playerCount);
   const scenario =
@@ -348,6 +352,7 @@ export function createDawnRuntime(
     registry,
     sizeId: setup.mapSize ?? scenario?.sizeId ?? lobby?.mapSizeId ?? twoPlayerSizeId(registry),
     typeId: setup.mapType ?? scenario?.typeId ?? lobby?.mapTypeId ?? "river_valley",
+    mapLayoutVersion,
     generateMap: scenario === undefined,
     applyStandardStart: false,
     ...(scenario !== undefined ? { generated: scenario } : {}),

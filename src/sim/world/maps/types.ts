@@ -10,10 +10,16 @@ export type { GeneratedSite, GeneratedStart };
 /** Same layout the economy session already consumes. */
 export type GeneratedMap = GeneratedRiverValleyMap;
 
+/** Version 1 is the original PR51 layout, retained for older saves/replays. */
+export type MapLayoutVersion = 1 | 2;
+/** Stage A supports both layouts while new openings still use PR51 geometry. */
+export const DEFAULT_MAP_LAYOUT_VERSION: MapLayoutVersion = 1;
+
 export interface MapGenerateOptions {
   sizeId?: string;
   playerCount?: number;
   typeId?: string;
+  mapLayoutVersion?: MapLayoutVersion;
 }
 
 export const MAP_SCRIPT_IDS = [

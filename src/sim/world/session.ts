@@ -104,6 +104,7 @@ export interface CreateEconomySessionOptions {
   registry: DataRegistry;
   sizeId?: string;
   typeId?: string;
+  mapLayoutVersion?: import("./maps/types").MapLayoutVersion;
   populationCap?: number;
   generateMap?: boolean;
   applyStandardStart?: boolean;
@@ -163,6 +164,7 @@ export function createEconomySession(options: CreateEconomySessionOptions): Econ
           playerCount: options.playerCount,
           ...(options.sizeId !== undefined ? { sizeId: options.sizeId } : {}),
           typeId: options.typeId ?? "river_valley",
+          ...(options.mapLayoutVersion !== undefined ? {mapLayoutVersion:options.mapLayoutVersion} : {}),
         }));
   const session = wrapEconomySession(world, options.registry, generated);
   if (generated !== undefined) {

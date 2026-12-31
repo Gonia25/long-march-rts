@@ -73,7 +73,7 @@ export async function watchDuel(root:HTMLElement,registry:DataRegistry,tape:Duel
     const {durationTicks:total,seed,lobby}=header;
     if(!lobby||!tape.finalState)throw Error("Missing match details");
     const catalog=catalogFromRegistry(registry);
-    const start=()=>createDawnRuntime(registry,seed,2,{lobby,mapType:header.mapTypeId,mapSize:header.mapSizeId,popCap:header.popCap});
+    const start=()=>createDawnRuntime(registry,seed,2,{lobby,mapLayoutVersion:header.mapLayoutVersion??lobby.mapLayoutVersion??1,mapType:header.mapTypeId,mapSize:header.mapSizeId,popCap:header.popCap});
     const checkpoint=join ? await fordCheckpoint().catch(()=>undefined) : undefined;
     if(!alive)return;
     let game=start();
