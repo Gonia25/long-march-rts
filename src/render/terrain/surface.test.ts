@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { RepeatWrapping } from "three";
 import { villageHutStamps, villageHutsForHomes } from "../age1/villageLayout";
 import { buildAge1EnvironmentLayout } from "./envLayout";
-import { buildRockKit, disposeKit } from "./foliage";
+import { buildRockKit, buildStumpKit, disposeKit } from "./foliage";
 import { bakeGroundContact } from "./groundContact";
 import { buildSplatMaps, sampleSplatChannel } from "./splatMap";
 import { surfaceNoise } from "./surfaceNoise";
@@ -85,6 +85,24 @@ describe("Hearth Age ground rendering", () => {
     expect(rocks.combat.getAttribute("position").count / 3).toBeLessThanOrEqual(20);
     expect(rocks.strategic.getAttribute("color")).toBeTruthy();
     disposeKit(rocks);
+  });
+
+  it("keeps the cut visible from all angles, even with the 15 triangle stump", () => {
+    const kit = buildStumpKit();
+    for (const [level,budget] of [["close",128],["combat",49],["strategic",15]] as const) {
+      const mesh = kit[level];
+      expect(mesh.getAttribute("position").count/3).toBeLessThanOrEqual(budget);
+      expect(mesh.boundingBox!.min.z).toBeLessThan(-.12);
+      expect(mesh.boundingBox!.max.z).toBeGreaterThan(.12);
+      const normals = mesh.getAttribute("normal");
+      const colors = mesh.getAttribute("color");
+      let cut = 0;
+      for (let i=0;i<normals.count;i++) {
+        if (normals.getY(i)>.85 && colors.getX(i)>.71) cut++;
+      }
+      expect(cut).toBeGreaterThanOrEqual(15);
+    }
+    disposeKit(kit);
   });
 
   it("uses a single mipmapped field and two triangles per ground plant across zoom levels", () => {

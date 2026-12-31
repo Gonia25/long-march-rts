@@ -7,9 +7,9 @@ import type { FoliageKit } from "./foliage";
  * The view has fixed pitch. Keep a rooted upright quad aligned to yaw so that
  * units can walk behind it, and project the same alpha-tested shadow in depth.
  */
-export async function loadCanopyAtlas(asset: "hearth_canopy" | "hearth_berries" = "hearth_canopy"): Promise<THREE.Texture | undefined> {
+export async function loadCanopyAtlas(asset: "hearth_canopy" | "hearth_berries" | "hearth_flora" = "hearth_canopy"): Promise<THREE.Texture | undefined> {
   try {
-    const texture = await new THREE.TextureLoader().loadAsync(import.meta.env.BASE_URL + "assets/age1/env/" + asset + ".webp");
+    const texture = await new THREE.TextureLoader().loadAsync(import.meta.env.BASE_URL + "assets/age1/env/" + asset + ".webp?v=5");
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 2;
     return texture;
@@ -42,28 +42,28 @@ export function canopyMaterials(atlas: THREE.Texture, kind: string, wind: number
   for (const mat of [color, depth]) {
     mat.customProgramCacheKey = () => "hearth-canopy-" + kind + "-" + wind;
     mat.onBeforeCompile = shader => {
-      // Add a warm key on the upper branches and cooler shade around
-      // the roots. Keep the red berries legible against their leaves.
+      // The bakes carry occlusion and light between individual leaves.
+      // Keep that detail through the mip chain and vary the tint, rather
+      // than mirroring the image and reversing its cast shadows.
       if (mat === color) {
         shader.fragmentShader = environmentFog(shader.fragmentShader);
         shader.vertexShader = "varying vec3 vCrownLight;\n" +
           shader.vertexShader.replace("#include <uv_vertex>", `
             #include <uv_vertex>
-            float sun = 1. - uv.x;
+            float sun = dot(uRight,vec3(-.89,0.,.46)) * (uv.x-.5);
             float seed = fract(dot(instanceMatrix[3].xz, vec2(.413, .277)));
             vCrownLight = vec3(sun, uv.y, seed);
           `);
         shader.fragmentShader = "varying vec3 vCrownLight;\n" +
           shader.fragmentShader.replace("#include <map_fragment>", `
-            #include <map_fragment>
-            float top = smoothstep(.19,.89, vCrownLight.y + .26 * (vCrownLight.x - .5));
-            float sun = clamp(.13 + top * .49 + .19 * vCrownLight.z + diffuseColor.g*.64, .19, 1.33);
-            vec3 leaf = diffuseColor.rgb * mix(vec3(.83,.88,.94),vec3(1.09,1.,.92),top) * sun;
-            // The same grove ranges from cool, shaded olive to warm green.
-            // Vary the leaves, leaving the bark and fruit untouched.
-            float chlorophyll = smoothstep(.01,.085,diffuseColor.g - diffuseColor.b) * (vCrownLight.z - .4);
-            leaf *= 1. + chlorophyll * vec3(.55,.14,-.27);
-            diffuseColor.rgb = ${berries ? "mix(leaf, diffuseColor.rgb, smoothstep(.1,.34, diffuseColor.r - diffuseColor.g))" : "leaf"};
+            diffuseColor *= texture2D(map, vMapUv, -.52);
+            float top = smoothstep(.16,.88, vCrownLight.y + .43*vCrownLight.x);
+            float seed = vCrownLight.z;
+            vec3 leaf = diffuseColor.rgb * mix(vec3(.58,.62,.65),vec3(.83,.82,.79),top);
+            leaf *= 1. + (seed - .44) * vec3(.41,.19,-.22);
+            float bark = smoothstep(.008,.04,diffuseColor.r - diffuseColor.g);
+            ${berries ? "" : "bark *= 1. - smoothstep(.26,.57,vCrownLight.y);"}
+            diffuseColor.rgb = mix(leaf, diffuseColor.rgb * ${berries ? "1.04" : "1.14"}, bark);
           `);
       }
       if (mat === color && !berries) {
@@ -84,17 +84,18 @@ export function canopyMaterials(atlas: THREE.Texture, kind: string, wind: number
         float variant = fract(dot(root.xz, vec2(.75488,.56984)));
         float cell = ${berries ? "floor(variant * 6.)" : `${first}.0 + step(.5,variant) * ${stride}.0`};
         vec2 tile = vec2(mod(cell,3.0), 1.0-floor(cell/3.0));
-        vMapUv.x = mix(vMapUv.x, 1.-vMapUv.x, step(.5,fract(variant*5.)));
-        vMapUv = (tile + .007 + .986*vMapUv) / vec2(3.,2.);
+        vMapUv = (tile + vMapUv) / vec2(3.,2.);
       `).replace("#include <begin_vertex>", `
         #include <begin_vertex>
-        float sway = sin(uTime * 1.15 + root.x*.35 + root.z*.27) * ${wind.toFixed(4)};
+        float gust = sin(uTime * 1.15 + root.x*.35 + root.z*.27);
+        float sway = (gust + .28*sin(uTime*2.7 + variant*9.3 + gust)) * ${wind.toFixed(4)};
         float crown = smoothstep(${berries ? ".1,.52" : ".5,3.2"},position.y);
         vec3 axis = uRight * mat3(instanceMatrix);
         // Keep the crown cross-section perpendicular to a tipping trunk.
         axis = normalize(vec3(axis.x, 0., axis.z));
-        float height = ${berries ? "position.y * .78 + .19" : "position.y"};
-        transformed = vec3(0., height, 0.) + axis * (position.x + crown*sway);
+        float height = ${berries ? "position.y * .78 + .17" : "position.y"};
+        float breadth = ${berries ? ".88 + .21" : ".84 + .31"} * fract(variant * 4.81);
+        transformed = vec3(0., height, 0.) + axis * (position.x * breadth + crown*sway);
       `);
     };
   }
@@ -106,12 +107,14 @@ export function canopyMaterials(atlas: THREE.Texture, kind: string, wind: number
  * Bucket the subjects across the screen so nearby trees alone test them.
  */
 export class CanopyCover {
-  private readonly columns = new Map<number, number[]>();
+  private readonly columns = new Map<number, { points: number[]; used: number }>();
   private sin = 0;
   private cos = 1;
 
   reset(yaw: number): void {
-    this.columns.clear();
+    // Keep storage for each four-tile strip. A moving army shouldn't
+    // allocate another set of coordinate arrays on every render frame.
+    for (const column of this.columns.values()) column.used = 0;
     this.sin = Math.sin(yaw);
     this.cos = Math.cos(yaw);
   }
@@ -119,8 +122,9 @@ export class CanopyCover {
     const u = this.cos * x - this.sin * z, d = this.sin * x + this.cos * z;
     const key = Math.floor(u / 4);
     let list = this.columns.get(key);
-    if (!list) this.columns.set(key, list = []);
-    list.push(u, d);
+    if (!list) this.columns.set(key, list = {points:[], used:0});
+    list.points[list.used++] = u;
+    list.points[list.used++] = d;
   }
   overlaps(x: number, z: number, scale: number): boolean {
     const u = this.cos * x - this.sin * z, d = this.sin * x + this.cos * z;
@@ -128,9 +132,9 @@ export class CanopyCover {
     for (let k = Math.floor((u - pad) / 4); k <= Math.floor((u + pad) / 4); k++) {
       const col = this.columns.get(k);
       if (!col) continue;
-      for (let i = 0; i < col.length; i += 2) {
-        const delta = d - col[i+1]!;
-        if (delta > -.2 && delta < 3.75 * scale && Math.abs(col[i]! - u) < pad) return true;
+      for (let i = 0; i < col.used; i += 2) {
+        const delta = d - col.points[i+1]!;
+        if (delta > -.2 && delta < 3.75 * scale && Math.abs(col.points[i]! - u) < pad) return true;
       }
     }
     return false;

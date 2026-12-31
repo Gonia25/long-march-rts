@@ -196,6 +196,9 @@ export type MainMenuAction =
   | "credits";
 
 export interface MainMenuEvents {
+  onExample?():void;
+  onReplay?():void;
+  council?: import("./hearthDuel").HearthCouncil;
   onHearth?(): void;
   onContinue?(): void;
   resumeLabel?: string;
@@ -210,6 +213,7 @@ export interface SkirmishLobbyEvents {
 }
 
 export interface CampaignSelectEvents {
+  onFirstWatch?():void;
   onBack(): void;
   onStartMission(payload: { campaign: "tutorial" | "story" | "historical"; missionId: string }): void;
 }
@@ -222,6 +226,7 @@ export interface OptionsValues {
   voiceVolume: number;
   leftHandedHud: boolean;
   lassoDefault: boolean;
+  showPerformance?: boolean;
 }
 
 export interface OptionsEvents {
@@ -233,6 +238,7 @@ export interface PauseEvents {
   details?:string;
   onRestart?(): void;
   onManual?(): void;
+  onPhoto?(): void;
   onResume(): void;
   onOptions(): void;
   onSave(): void;
@@ -247,7 +253,12 @@ export interface StatsRow {
 }
 
 export interface StatsScreenData {
+  prologue?:import("../../sim/world/hearthPrologue").PrologueStatus;
   conclusion?: string;
+  civilizationIds?: string[];
+  elapsedSeconds?: number;
+  /** One series per player, sampled each second and again at the end of play. */
+  populationHistory?: number[][];
   outcome: "victory" | "defeat" | "draw";
   title: string;
   durationLabel: string;
@@ -260,6 +271,7 @@ export interface StatsScreenData {
 }
 
 export interface StatsEvents {
+  onReplay?():void;
   onContinue(): void;
   onRematch?(): void;
   onNewMap?():void;

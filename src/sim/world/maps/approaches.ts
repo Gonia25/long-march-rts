@@ -5,7 +5,7 @@ import type { GeneratedMap } from "./types";
 
 interface Point { x: number; y: number }
 
-function flood(map: TileMap, start: number, throughTrees: boolean, range = Infinity) {
+function flood(map: TileMap, start: number, throughTrees: boolean, range = Infinity, throughWater = false) {
   const { width, tiles, occupied } = map;
   const from = new Int32Array(tiles.length).fill(-1);
   const steps = new Uint16Array(tiles.length);
@@ -21,13 +21,19 @@ function flood(map: TileMap, start: number, throughTrees: boolean, range = Infin
       const j = i + step;
       if (j < 0 || j >= from.length || from[j] !== -1 || occupied[j]) continue;
       if (Math.abs(j % width - i % width) > 1) continue;
-      if (tiles[j] === Terrain.Water || (!throughTrees && tiles[j] === Terrain.Forest)) continue;
+      if ((!throughWater && tiles[j] === Terrain.Water) || (!throughTrees && tiles[j] === Terrain.Forest)) continue;
       from[j] = i;
       steps[j] = steps[i]! + 1;
       queue[length++] = j;
     }
   }
   return { from, steps };
+}
+
+/** The finished map already marks timber, deposits and buildings occupied.
+ * Only open water can be changed when laying down a new crossing. */
+export function fordRoutes(map: TileMap, start: number) {
+  return flood(map, start, true, Infinity, true);
 }
 
 function clearTrail(map: TileMap, from: Int32Array, goal: number, reserved?: Uint8Array) {

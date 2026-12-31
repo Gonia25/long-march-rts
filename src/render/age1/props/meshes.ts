@@ -1,10 +1,10 @@
 /**
  * Original procedural Age 1 settlement props: palisade stakes, log/stone piles,
- * berry bushes, hide racks, rocks, ferns, and grass tufts.
+ * berry bushes and hide racks.
  */
 
 import * as THREE from "three";
-import { billboard, box, cone, crossedPlanes, cyl, merge, paint, sphere } from "./geom";
+import { billboard, box, cone, cyl, merge, paint, sphere } from "./geom";
 
 export interface PropKit {
   close: THREE.BufferGeometry;
@@ -114,20 +114,6 @@ function hideRackClose(): THREE.BufferGeometry {
   ]);
 }
 
-function rockClose(): THREE.BufferGeometry {
-  const g = new THREE.IcosahedronGeometry(0.34, 1);
-  g.scale(1.2, 0.7, 1.0);
-  g.translate(0, 0.18, 0);
-  return paint(g, STONE);
-}
-
-function rockCombat(): THREE.BufferGeometry {
-  const g = new THREE.IcosahedronGeometry(0.32, 0);
-  g.scale(1.15, 0.68, 0.95);
-  g.translate(0, 0.16, 0);
-  return paint(g, STONE);
-}
-
 export function buildPalisadeKit(): PropKit {
   return { close: palisadeClose(), combat: palisadeCombat(), strategic: billboard(1.7, 1.3, WOOD) };
 }
@@ -152,31 +138,6 @@ export function buildHideRackKit(): PropKit {
   return { close, combat: close.clone(), strategic: billboard(1.0, 1.3, HIDE) };
 }
 
-export function buildPropRockKit(): PropKit {
-  return { close: rockClose(), combat: rockCombat(), strategic: rockCombat().clone() };
-}
-
-function whorl(count:number, grass:boolean):THREE.BufferGeometry{
-  const parts:THREE.BufferGeometry[]=[];
-  for(let i=0;i<count;i++){
-    const a=2.4*i,r=(.56+.51*(i*17%11)/11)*(grass?.27:.49);
-    const w=grass?.022:.061;
-    const h=r*(grass?1.06:.84)*(.7+.6*Math.sin(a)*Math.sin(a));
-    const g=new THREE.BufferGeometry();
-    g.setAttribute("position",new THREE.Float32BufferAttribute([
-       0,0,0,-w,h*.87,r*.49,0,h*.95,r*.45,0,h*.95,r*.45,w,h*.87,r*.49,0,0,0,
-       0,h*.95,r*.45,-w,h*.87,r*.49,0,h*.59,r, 0,h*.59,r,w,h*.87,r*.49,0,h*.95,r*.45
-    ],3));g.rotateY(a); g.computeVertexNormals();
-    parts.push(paint(g,[0x506421,0x829142,0x556233,0x383e14][i%4]!));
-  }
-  return merge(parts);
-}
-export function buildPropFernKit():PropKit{
-  return {close:whorl(15,false),combat:whorl(9,false),strategic:crossedPlanes(.09,.06,0x556233)};
-}
-export function buildPropGrassKit():PropKit{
-  return {close:whorl(10,true),combat:whorl(6,true),strategic:crossedPlanes(.06,.04,0x556233)};
-}
 export function disposePropKit(kit: PropKit): void {
   kit.close.dispose();
   kit.combat.dispose();

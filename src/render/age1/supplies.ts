@@ -85,30 +85,88 @@ function basket(near:boolean):Age1Part[] {
   return parts;
 }
 
-function outcrop(id:string, near:boolean):Age1Part[] {
-  const pieces:Age1Part[]=[];
-  const ore=id==="gold"?0xffbd19:id==="copper"?0xfc5a1b:0xf7eed4;
-  const mottling = id==="stone" ? [0xdedbcf,0x939599,0xc3bfb3] : [0x625e55,0x8c8173,0x929280];
-  // Three upright fracture faces, mostly embedded. Exposed streaks of metal
-  // are set into the rock instead of floating above it.
-  for(let i=0;i<4;i++) {
-    const x=[-.178,.278,.26,-.32][i]!,z=[-.13,-.25,.214,.29][i]!;
-    const size=[.47,.36,.33,.31][i]!;
-    const h=[.36,.205,.168,.126][i]!;
-    const block=stone(i+1,x,h,z,size,mottling[i%3]!,true);
-    pieces.push(block);
-    if(id!=="stone") {
-      const strip=new THREE.IcosahedronGeometry(size,0);
-      strip.scale(.29,1.035,1.09).rotateX(.638+i).rotateZ(.69).rotateY(.31+i*1.78).translate(x,h,z);
-      pieces.push({geometry:strip,tile:T.Stone,color:ore});
+/** Four fractured blocks with individually chipped brows. Every seam sits on
+ * a real face, with a quartz or patina border and a brighter mineral centre.
+ * The same fracture profile survives the combat LOD. */
+function outcrop(id: string, near: boolean): Age1Part[] {
+  const pieces: Age1Part[] = [];
+  const quarry = id === "stone", copper = id === "copper";
+  const ore = copper ? 0xff5615 : 0xffc326;
+  const seam = copper ? 0x589581 : 0xcda879;
+  const rock = quarry ? [0xe3e0d9, 0x9ca5b2, 0xbebdb7] :
+    copper ? [0x6a6b63, 0x806660, 0x79867d] : [0x655f59, 0x80776a, 0x8c877e];
+  const n = near ? 7 : 5;
+  for (let b = 0; b < 4; b++) {
+    const x = [-.167, .302, .293, -.263][b]!, z = [-.113, -.28, .232, .34][b]!;
+    const size = [.481, .357, .29, .317][b]!;
+    const height = [.84, .624, .415, .37][b]! * (copper ? 1.18 : quarry ? .94 : 1);
+    const cap = new THREE.Vector3(x - .082, height, z + .027);
+    const edge = (i: number, layer: number) => {
+      const angle = 2*Math.PI*i/n + .053*Math.sin(i*4.2 + b) + 2.43*b;
+      const r = size * (1 + .132*Math.sin(1.43*i+b)) *
+        [1.01, .94, quarry ? .746 : copper ? .515 : .657][layer]!;
+      const h = [-.097, .54, .91][layer]! + .106*Math.sin(2.56*i + b + layer);
+      return new THREE.Vector3(
+        x + r*Math.sin(angle)*1.09 - h*.105,
+        h*height,
+        z + r*Math.cos(angle)*.85 + h*.063,
+      );
+    };
+    const base: number[] = [], crust: number[] = [], vein: number[] = [];
+    function face(dst: number[], a: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3) {
+      dst.push(a.x,a.y,a.z, c.x,c.y,c.z, d.x,d.y,d.z);
     }
+    for (let j = 0; j < n; j++) {
+      const k = (j+1) % n;
+      const lo = edge(j,0), right = edge(k,0), mid = edge(j,1), next = edge(k,1);
+      const top = edge(j,2), rim = edge(k,2);
+      face(base,lo,right,next);
+      face(base,lo,next,mid);
+      face(base,mid,next,rim);
+      face(base,mid,rim,top);
+      face(base,top,rim,cap);
+      if (quarry || (j+b)%3 === 1) continue;
+
+      // A broken run of ore and a few exposed nodules, not regular bands.
+      const ridge = top.clone().lerp(rim,.21).add(new THREE.Vector3(0,.026,0));
+      const shoulder = top.clone().lerp(mid,.72);
+      const lower = mid.clone().lerp(next,.27);
+      const crown = cap.clone().lerp(top,.29);
+      const tip = top.clone().lerp(shoulder,.14);
+      face(crust,shoulder,ridge,top);
+      face(crust,ridge,rim.clone().lerp(top,.57),crown);
+      face(vein,shoulder,lower,ridge);
+      face(vein,tip,ridge,crown);
+      if (near && (j+b)%3 === 0) {
+        const p = top.clone().lerp(mid,.39);
+        pieces.push(stone(j,p.x,p.y,p.z,size*.202,ore,false));
+      }
+    }
+    function add(positions: number[], color: number) {
+      if (!positions.length) return;
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
+      geometry.computeVertexNormals();
+      const p = geometry.getAttribute("position"), normals = geometry.getAttribute("normal");
+      const uv = new THREE.BufferAttribute(new Float32Array(p.count*2),2);
+      for (let i=0; i<p.count; i++) {
+        const above = Math.abs(normals.getY(i)) > .68;
+        const across = !above && Math.abs(normals.getX(i)) > Math.abs(normals.getZ(i));
+        const dx = (p.getX(i)-x)/size, dz = (p.getZ(i)-z)/size;
+        uv.setXY(i,.5+.354*(across ? dz : dx), above ? .5+dz*.431 : p.getY(i)/height);
+      }
+      geometry.setAttribute("uv",uv);
+      pieces.push({geometry,tile:T.Stone,color});
+    }
+    add(base,rock[b%3]!);
+    add(crust,seam);
+    add(vein,ore);
   }
-  // Bits of talus and exposed nodules along the edge.
-  for(let i=0;i<(near?16:9);i++){
-    const a=i*2.4,r=.523+.208*(.5+.5*Math.sin(i*1.7)),s=.076+.133*(.5+.5*Math.cos(i*1.1));
-    const x=r*Math.sin(a),z=r*Math.cos(a);
-    pieces.push(stone(i,x,s*.46,z,s,mottling[i%3]!,near && i<5));
-    if(i%3===0 && id!=="stone") pieces.push(stone(i+1,x,s*1.05,z,s*.66,ore,false));
+  for (let i=0; i<(near ? 19 : 10); i++) {
+    const a=i*2.4, r=.57+.203*(.5+.5*Math.sin(i*1.7)), s=.073+.13*(.5+.5*Math.cos(i*1.1));
+    const x=r*Math.sin(a), z=r*Math.cos(a);
+    pieces.push(stone(i,x,s*.46,z,s,rock[i%3]!,near && i<6));
+    if (i%3===0 && !quarry) pieces.push(stone(i+1,x,s*1.05,z,s*.66,ore,false));
   }
   return pieces;
 }
@@ -125,39 +183,96 @@ export function timberKit(kind:"palisades"|"logPiles"|"stonePiles"|"hideRacks"):
     const near=d==="close";
     const parts:Age1Part[]=[];
     const put=(geometry:THREE.BufferGeometry,tile=T.Timber,color=0xffffff)=>parts.push({geometry,tile,color});
-    if(kind==="logPiles"){
-      for(let i=0;i<(near?6:5);i++){
+    // Thin open cylinders follow a tensioned cord. The ends enter the
+    // timber so there is no need to draw caps inside a pole.
+    const lash = (a: THREE.Vector3, b: THREE.Vector3, radius = .019) => {
+      const along = b.clone().sub(a);
+      const rope = new THREE.CylinderGeometry(radius, radius, along.length(), near ? 4 : 3, 1, true);
+      rope.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),along.normalize()));
+      put(rope.translate((a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2),T.Rope,0xe6be82);
+    };
+    const point = (x: number,y: number,z: number) => new THREE.Vector3(x,y,z);
+    if (kind === "logPiles") {
+      const n = near ? 9 : 5;
+      for (let i=0; i<(near ? 6 : 5); i++) {
         const z=[-.278,.012,.287,-.138,.144,0][i]!;
         const h=[.113,.116,.113,.335,.329,.539][i]!;
-        const l=1.05+.19*Math.sin(i+1);
+        const length=1.09+.19*Math.sin(i+1);
         const x=.119*Math.sin(i*4);
-        const n=near?8:5;
-        put(cyl(.134,.146,l,x,h,z,n,0,Math.PI/2),T.Timber,i%2?0xcca087:0x937560);
+        put(cyl(.134,.146,length,x,h,z,n,0,Math.PI/2),T.Timber,i%2?0xcfa88f:0x9b7a60);
         for (const sign of [-1,1]) {
-          put(new THREE.CircleGeometry(.111,n).rotateY(sign*Math.PI/2).translate(x+sign*(l*.5+.002),h,z),T.Logs);
+          const end = x+sign*(length*.5+.003);
+          put(new THREE.CircleGeometry(.114,n).rotateY(sign*Math.PI/2).translate(end,h,z),T.Logs,0xf5c88c);
+          if (near) {
+            const ring = new THREE.RingGeometry(.055,.078,n);
+            put(ring.rotateY(sign*Math.PI/2).translate(end+sign*.003,h+.009,z),T.Logs,0x966944);
+          }
         }
       }
-      if(near)for (const x of [-.32,.29])for(const s of [-1,1]){
-        put(cyl(.021,.021,.77,x,.331,s*.244,5,-s*.59),T.Rope);
+      for (const x of [-.32,.29]) {
+        const ridge = near ? .685 : .484;
+        for (const s of [-1,1]) {
+          lash(point(x,.03,s*.431),point(x+.025,ridge,s*.085),.021);
+        }
+        lash(point(x+.025,ridge,-.104),point(x+.025,ridge,.104),.021);
       }
-    } else if(kind==="palisades"){
-      for(let i=0;i<9;i++){
-        const x=(i-4)*.23,z=.052*Math.sin(i*2.7),h=.925+.158*Math.cos(i*1.6)+.069*Math.sin(i*2.11);
-        const n=near?7:4;
-        put(cyl(.102,.12,h,x,h*.49,z,n),T.Timber,i%2?0xb79974:0xe1b690);
-        const cap=.123+.047*Math.cos(i*.76);
-        put(cyl(.026+.017*Math.sin(i),.102,cap,x,h*.99+cap*.5,z,n),T.Logs,0xd1ae86);
-        if(near&&i%2===0)put(cyl(.126,.126,.069,x,h*.79,z,n),T.Rope);
+    } else if (kind === "palisades") {
+      for (let i=0; i<9; i++) {
+        const x=(i-4)*.23,z=.041*Math.sin(i*2.7),h=.925+.158*Math.cos(i*1.6)+.069*Math.sin(i*2.11);
+        const n = near ? 7 : 4;
+        const stake = new THREE.CylinderGeometry(.102,.12,h,n,1,true).translate(x,h*.49,z);
+        put(stake,T.Timber,[0xa68869,0xb89c78,0xe3c4a4,0xc69d79][i%4]!);
+        const cap = .078+.061*Math.cos(i*.76);
+        put(cyl(.053+.035*Math.sin(i*1.71),.102,cap,x,h*.99+cap*.5,z,n),T.Logs,0xf2c790);
+        if (near && i%3===1) {
+          const ring = new THREE.CylinderGeometry(.123,.124,.053,n,1,true);
+          put(ring.translate(x,.632,z),T.Rope);
+          for (const sign of [-1,1]) {
+            lash(point(x+sign*.116,.74,z+.064),point(x-sign*.116,.51,z+.195));
+          }
+        }
       }
-      for(const h of [.19,.61])put(cyl(.051,.061,2.24,0,h,.134,5,0,Math.PI/2));
-    } else if(kind==="hideRacks"){
-      for(const x of [-.735,.735]) {
-        put(cyl(.049,.064,1.58,x,.755,0,6));
-        for(const y of [.27,1.3]) put(cyl(.097,.097,.083,x,y,0,6),T.Rope);
+      for (const h of [.19,.61]) put(cyl(.051,.061,2.24,0,h,.134,5,0,Math.PI/2));
+    } else if (kind === "hideRacks") {
+      for (const x of [-.843,.843]) {
+        put(cyl(.049,.064,1.66,x,.796,0,5));
+        for (const y of [.24,1.38]) put(cyl(.091,.095,.085,x,y,0,5),T.Rope);
+        if (near) {
+          put(cyl(.043,.071,1.29,x,.548,-.314,5,.527),T.Timber,0xb19073);
+          for (const s of [-1,1]) lash(point(x+s*.11,1.47,0),point(x-s*.091,1.286,.1));
+        }
       }
-      for(const h of [.27,1.3])put(cyl(.062,.063,1.83,0,h,-.068,6,0,Math.PI/2));
-      put(box(1.17,.82,.055,0,.79,0),T.StretchedHide,0xc89059);
-      for(const x of [-.648,.648]) for(const y of [.45,.78,1.11]) put(box(.18,.038,.03,x,y,0),T.Rope);
+      for (const h of [.24,1.38]) put(cyl(.049,.061,2.01,0,h,-.052,5,0,Math.PI/2));
+      // Two pelts dry at different lengths. Folded skins are built on both
+      // sides so the rack can be viewed through a full camera rotation.
+      for (const side of [-1,1]) {
+        const n = near ? 5 : 3;
+        const cloth = new THREE.PlaneGeometry(1,1,n,n).toNonIndexed();
+        const pos = cloth.getAttribute("position");
+        const uv = cloth.getAttribute("uv");
+        const center = side*.379;
+        for (let k=0;k<pos.count;k++) {
+          const u=uv.getX(k), v=uv.getY(k);
+          const fold = Math.sin(u*11+side*2+v*1.24);
+          const cut = (.58+.099*Math.cos(v*6.28)+.054*Math.sin(v*13+side));
+          pos.setXYZ(k,center+(u-.5)*cut,
+            1.27-(1-v)*((side>0?.921:.822)+.057*Math.cos(u*11)),
+            .059+fold*.062+.043*Math.sin(v*Math.PI));
+        }
+        cloth.computeVertexNormals();
+        const tone = side < 0 ? 0xefbd84 : 0xb87c52;
+        put(cloth,T.StretchedHide,tone);
+        const reverse = cloth.clone();
+        const faces = Array.from({length:pos.count},(_,i) => i%3===0 ? i : i%3===1 ? i+1 : i-1);
+        reverse.setIndex(faces);
+        reverse.computeVertexNormals();
+        put(reverse,T.StretchedHide,tone);
+        for (const edge of [-1,1]) {
+          const x=center+edge*.246;
+          lash(point(x,1.223,.092),point(x+edge*.049,1.423,-.034));
+          if (near) lash(point(x,.47,.063),point(x+edge*.064,.24,-.041));
+        }
+      }
     } else {
       // Stored supplies look different from a working quarry. Keep a low
       // slatted bin, freshly split blocks and a pair of earthen vessels.

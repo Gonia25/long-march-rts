@@ -1,0 +1,223 @@
+/* A duel fits on a single landscape sheet. On narrow screens only the
+   report scrolls, leaving every match action reachable with a thumb. */
+.lm-stats.lm-hearth-report {
+  --hr-gold: #ffda92;
+  --hr-faint: #ccb99f;
+  --hr-rule: #c38b4e56;
+  --hr-pad: clamp(14px, 2.7vmin, 32px);
+  --hr-edge: clamp(8px, 2vmin, 24px);
+  padding: calc(var(--hr-edge) + var(--lm-safe-t)) calc(var(--hr-edge) + var(--lm-safe-r))
+           calc(var(--hr-edge) + var(--lm-safe-b)) calc(var(--hr-edge) + var(--lm-safe-l));
+  display: grid;
+  place-items: center;
+  grid-template: minmax(0, 1fr)/minmax(0, 1fr);
+  overflow: hidden;
+  color: #ffefd7;
+  background: linear-gradient(#0e0b07ae,#100b06ee), var(--lm-valley) center/cover, #170e06;
+  font: 500 clamp(14px, 1.65vw, 17px)/1.3 "LM Source Sans", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.hr-sheet {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  width: min(100%, 1120px);
+  max-height: 100%;
+  border: 1px solid #d5a657;
+  box-shadow: 0 0 0 3px #24170c, 0 0 0 4px #855525, 0 18px 56px #080501e6;
+  background:
+    repeating-linear-gradient(5deg, #fde0a103, transparent 2px 6px),
+    radial-gradient(ellipse at 30% 4%, #452c18, transparent 80%), #20160f;
+}
+.hr-scroll { overflow: auto; overscroll-behavior: contain; scrollbar-color: #9c7140 #1b120d; }
+.hr-sheet .hr-you { color: #93d4ff; --hr-flag: #204f98; }
+.hr-sheet .hr-rival { color: #ff9a76; --hr-flag: #922b1e; }
+.hr-sheet .hr-both { color: var(--hr-gold); }
+
+.hr-banner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(26%, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--hr-pad);
+  min-height: clamp(106px, 16.3vh, 156px);
+  padding: 0 var(--hr-pad);
+  text-align: center;
+  background:
+    linear-gradient(90deg, #170d04d9, transparent 45% 55%, #170d04d9),
+    linear-gradient(#180e0690, #2415048a 46%, #0e0904f0), var(--lm-valley) 50% 45%/cover, #21150c;
+  box-shadow: inset 0 -1px #e6b15f99;
+  text-shadow: 0 2px 5px #090703, 0 0 12px #080501;
+}
+.hr-banner p { margin: 0; color: #ffedc8; }
+.hr-result p:first-child, .hr-side small {
+  font-size: clamp(12px, 1.4vw, 14px);
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.hr-result p:first-child { color: var(--hr-gold); }
+.hr-sheet .hr-banner h1 {
+  margin: 4px 0;
+  color: #ffe2a8;
+  font-size: clamp(29px, 4vw, 50px);
+  line-height: 1.1;
+  letter-spacing: .085em;
+}
+.hr-side { align-self: stretch; display: flex; gap: calc(.75 * var(--hr-pad)); align-items: center; text-align: left; }
+.hr-side.hr-rival { flex-direction: row-reverse; text-align: right; }
+.hr-side strong {
+  display: block;
+  font: 700 clamp(16px, 1.85vw, 21px)/1.2 "LM Cinzel", Georgia, serif;
+  color: #fff0d9;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.hr-side small { display: block; margin-top: 6px; letter-spacing: .07em; }
+.hr-standard {
+  display: grid;
+  place-items: center;
+  align-self: flex-start;
+  flex: 0 0 auto;
+  width: clamp(50px, 6vw, 76px);
+  height: 85%;
+  clip-path: polygon(0 0,100% 0,100% 78%,50% 100%,0 78%);
+  background:
+    linear-gradient(180deg, #070100b0, transparent 15%, transparent 62%, #0501005e),
+    linear-gradient(90deg, #eac37a 2%, #10070488 3% 7%, #dfb464 8%, #0003 10%, #ffffff12 48%, #0003 90%, #dfb464 92%, #10070488 93% 97%, #eac37a 98%),
+    var(--hr-flag);
+}
+.hr-standard svg { width: 73%; margin-top: -26%; color: #ffd68a; filter: drop-shadow(0 2px 1px #160904); }
+
+.hr-split { display: grid; grid-template-columns: minmax(0,.94fr) minmax(0,1.06fr); }
+.hr-split > :first-child { border-right: 1px solid var(--hr-rule); }
+.hr-overview { background: #100b07a6; border-bottom: 1px solid var(--hr-rule); }
+.hr-sheet h2, .hr-sheet thead tr:first-child th:first-child, .hr-sheet .hr-resources thead tr:first-child th {
+  margin: 0;
+  color: var(--hr-gold);
+  font: 700 clamp(15px, 1.78vw, 20px)/1.25 "LM Cinzel", Georgia, serif;
+  letter-spacing: .015em;
+  text-wrap: balance;
+}
+.hr-history { display: flex; flex-direction: column; padding: var(--hr-pad); }
+.hr-readout { display: flex; align-items: baseline; gap: clamp(6px, 1.1vw, 16px); white-space: nowrap; flex-wrap: wrap; }
+.hr-readout time { margin-right: auto; color: var(--hr-faint); font-size: .9em; }
+.hr-readout span::before { content: ""; display: inline-block; vertical-align: middle; width: 1em; margin-right: 5px; border-top: 2px solid; }
+.hr-readout .hr-rival::before { border-top-style: dashed; }
+.hr-plot {
+  position: relative;
+  min-height: clamp(72px, 12vh, 135px);
+  flex: 1;
+  margin: 16px 5px 6px 28px;
+  background: repeating-linear-gradient(to bottom, transparent 0 calc(25% - 1px), #fff0b21c calc(25% - 1px) 25%);
+  border-block: 1px solid #daa45854;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.hr-plot[role=slider] { cursor: crosshair; }
+.hr-plot:focus-visible { outline: 1px solid var(--hr-gold); outline-offset: 6px; }
+.hr-plot svg { width: 100%; height: 100%; position: absolute; inset: 0; overflow: visible; }
+.hr-plot path { fill: none; stroke: currentColor; stroke-width: 2.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.hr-plot path.hr-rival { stroke-dasharray: 6 4; }
+.hr-plot span { position: absolute; pointer-events: none; }
+.hr-band { inset-block: 0; background: #ffcf631c; border-inline: 1px solid #efb65354; }
+.hr-y, .hr-times { color: var(--hr-faint); font-size: .85em; }
+.hr-y { right: calc(100% + 8px); transform: translateY(-50%); }
+.hr-times { display: flex; justify-content: space-between; padding-left: 24px; }
+.hr-cursor { inset-block: 0; width: 1px; background: #fff3d3a8; }
+.hr-dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; transform: translate(-45%,-50%); box-shadow: 0 0 0 1px #1a1109; }
+.hr-dot.hr-rival { width: 11px; height: 11px; background: transparent; border: 2px solid; }
+.hr-insight {
+  display: flex;
+  overflow: hidden;
+  align-items: center;
+  background: radial-gradient(ellipse at 85% 98%, #9f602a69, transparent 60%);
+  padding: var(--hr-pad) 0 var(--hr-pad) var(--hr-pad);
+}
+.hr-insight div { position: relative; z-index: 1; }
+.hr-insight p { margin: .55em 0 0; line-height: 1.32; text-wrap: pretty; }
+.hr-insight p:last-child { color: #dfc9ac; }
+.hr-insight img { width: 31%; margin: 0 1% calc(-1 * var(--hr-pad)) -1%; align-self: flex-end; filter: drop-shadow(0 5px 6px #160a06); }
+
+.hr-ledger { padding-block: calc(.8 * var(--hr-pad)); }
+.hr-sheet table { width: 100%; border-spacing: 0; padding-inline: var(--hr-pad); table-layout: fixed; }
+.hr-sheet th, .hr-sheet td {
+  height: clamp(24px, 4.3vh, 38px);
+  padding: 0 3px;
+  text-align: center;
+  border-bottom: 1px solid #c6935133;
+  font-weight: 500;
+}
+.hr-sheet thead th { font-weight: 700; border-color: #ca955567; }
+.hr-sheet tbody tr:last-child > * { border-bottom: none; }
+.hr-sheet tbody tr:hover { background: #ffce7710; }
+.hr-sheet tr > :first-child { text-align: left; padding-left: 0; }
+.hr-sheet tbody th { color: #e6d3ba; }
+.hr-sheet td { font-weight: 700; }
+.hr-sheet .hr-forces th:first-child { width: 54%; }
+.hr-sheet .hr-material { width: 31%; }
+.hr-sheet .hr-emphasis > :nth-child(-n+3) { color: #ffe2a8; background: #e6a14e20; }
+.hr-resources thead tr:first-child th:nth-child(2), .hr-resources tr > :nth-child(4) { border-left: 1px solid var(--hr-rule); }
+.hr-sheet .hr-resources img { height: clamp(20px, 3.8vh, 32px); vertical-align: middle; margin-right: 6px; }
+
+.lm-stats.lm-hearth-report .lm-screen-actions {
+  position: static;
+  display: flex;
+  flex-wrap: nowrap;
+  margin: 0;
+  gap: 10px;
+  padding: calc(.8 * var(--hr-pad)) var(--hr-pad);
+  background: #140c07ad;
+  border-top: 1px solid var(--hr-rule);
+}
+.hr-sheet .lm-screen-actions button { padding: .55rem clamp(12px, 2.2vw, 30px); min-height: 44px; }
+.hr-sheet .lm-screen-actions button:first-child { margin-right: auto; }
+.hr-sheet .lm-screen-actions .lm-btn-primary {
+  background: linear-gradient(#ffe49e, #f3bb64 54%, #c3853e);
+  color: #211303;
+  border-color: #ffdda0;
+  box-shadow: inset 0 0 0 2px #644424, inset 0 0 0 3px #fff3c377;
+}
+@media (max-width: 800px), (max-height: 570px) {
+  .lm-stats.lm-hearth-report { --hr-pad: 12px; --hr-edge: 6px; }
+  .hr-standard { width: 44px; }
+  .hr-insight img { width: 27%; }
+  .hr-side strong { font-size: 15px; }
+  .hr-banner { min-height: 92px; }
+  .hr-readout span::before { width: .75em; margin-right: 3px; }
+}
+@media (min-width: 711px) and (max-height: 650px) {
+  .lm-stats.lm-hearth-report { --hr-pad: 12px; }
+  .hr-insight img { max-width: 22vh; }
+  .hr-banner { min-height: 94px; }
+  .hr-sheet .hr-banner h1 { font-size: 32px; }
+}
+@media (max-width: 710px) {
+  .lm-stats.lm-hearth-report { --hr-pad: 14px; --hr-edge: 6px; }
+  .hr-split { grid-template-columns: minmax(0, 1fr); }
+  .hr-split > :first-child { border-right: none; border-bottom: 1px solid var(--hr-rule); }
+  .hr-ledger { padding: 0; }
+  .hr-sheet table { padding-block: var(--hr-pad); }
+  .hr-sheet th, .hr-sheet td { height: 30px; }
+  .hr-sheet .hr-resources img { height: 25px; }
+  .hr-insight img { width: min(29%, 127px); }
+  .hr-sheet .lm-screen-actions button { padding-inline: 6px; font-size: 12px; }
+}
+@media (max-width: 560px) {
+  .hr-banner { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; padding-block: 12px; }
+  .hr-result { grid-column: 1 / -1; grid-row: 1; }
+  .hr-side { gap: 6px; }
+  .hr-side strong { font-size: 13px; }
+  .hr-side small { font-size: 11px; letter-spacing: .025em; }
+  .hr-standard { height: 56px; width: 36px; border-top: 2px solid #ebb464; }
+  .hr-sheet .hr-resources thead tr:first-child th { font-size: 14px; }
+  .hr-sheet .hr-resources img { margin-right: 3px; }
+  .hr-readout { gap: 6px; }
+  .lm-stats.lm-hearth-report .lm-screen-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 9px; }
+  .hr-sheet .lm-screen-actions button:first-child { margin-right: 0; }
+  .hr-sheet .lm-screen-actions button:last-child:nth-child(odd) { grid-column: 1/-1; }
+}
+@media (max-width: 365px) {
+  .lm-stats.lm-hearth-report { --hr-pad: 9px; font-size: 13px; }
+  .hr-readout span::before { display: none; }
+  .hr-sheet .hr-resources img { height: 18px; }
+}

@@ -4,6 +4,9 @@ import * as THREE from "three";
 import { Age1AtlasTile as T } from "./atlas";
 import { box, cyl, type Age1Detail, type Age1Part } from "./geometry";
 
+import { HOMELAND, addCrest } from "./traditions";
+import type { ArchitectureSetId } from "../types";
+
 type Point = [number, number, number];
 type Ring = [radius: number, height: number];
 const { sin, cos, PI } = Math;
@@ -11,7 +14,9 @@ const tau = 2 * PI;
 const around = (r: number, y: number, a: number): Point => [r*sin(a), y, r*cos(a)];
 const up = new THREE.Vector3(0,1,0);
 
-export function roundhouse(detail: Age1Detail, hall: boolean): Age1Part[] {
+export function roundhouse(detail: Age1Detail, hall: boolean, region: ArchitectureSetId = "Hearth-Timber"): Age1Part[] {
+  const local=HOMELAND[region];
+  const tent=region==="Steppe-Nomad";
   const close = detail === "close";
   const parts: Age1Part[] = [];
   const count = hall ? (close ? 40 : 24) : (close ? 24 : 16);
@@ -65,13 +70,13 @@ export function roundhouse(detail: Age1Detail, hall: boolean): Age1Part[] {
   const gap = hall ? .425 : .335;
   const wall = hall ? 1.87 : 1.034;
   const eave = hall ? 1.49 : .94;
-  skin([wall*1.04,.02],[wall*.94,eave+.14],T.Hide,hall?6:3,gap,hall?0x827668:0xafa699,.027);
-  skin([wall*1.055,.019],[wall*1.036,hall?.52:.26],T.PlasterBand,hall?7:4,gap,0xafa599,.027);
+  skin([wall*1.04,.02],[wall*.94,eave+.14],local.wall,hall?6:3,gap,local.lining,.042);
+  skin([wall*1.055,.019],[wall*1.036,hall?.52:.26],region==="Obsidian-Industrial"?T.Stone:T.PlasterBand,hall?7:4,gap,local.lining,.036);
   const posts = hall ? 14 : 10;
   for(let i=0;i<=posts;i++) {
     const a=gap+(tau-2*gap)*i/posts;
     const p=around(wall*1.044,.03,a), q=around(wall*.978,eave+.006,a);
-    beam(p,q,hall?.078:.041, hall?.063:.034,T.Timber,0xb4a38b);
+    beam(p,q,hall?.093:.047, hall?.069:.037,T.Timber,local.frames);
     if(close && (hall || i%2===0)) {
       const r=hall?.086:.052;
       beam(around(wall*.992,eave*.70,a),around(wall*.986,eave*.78,a),r,r,T.Rope);
@@ -86,27 +91,44 @@ export function roundhouse(detail: Age1Detail, hall: boolean): Age1Part[] {
     if(hall && close && i%3!==0) rock(x*.994,r*1.46,z*.994,r*.64,i+3);
   }
 
-  const layers: Ring[] = hall
-    ? [[2.142,1.365],[1.77,2.095],[1.19,2.756],[.505,3.187],[.192,3.30]]
-    : [[1.155,.87],[1.020,1.212],[.672,1.562],[.19,1.787]];
+  const layers = hall?local.hall:local.hut;
+  const vent = local.vent - 3.41;
+  const bind = local.hut[3]![1]-1.787;
+  // Follow the slope of each roof with a braided hemp binding. Irregular
+  // drape keeps a woven silhouette even on the single-piece hide coverings.
+  function binding(r:number,y:number,thickness:number){
+    const g = new THREE.TorusGeometry(r,thickness,4,hall?36:24).rotateX(-PI/2);
+    const pos=g.getAttribute("position");
+    for(let i=0;i<pos.count;i++){
+      const a=Math.atan2(pos.getX(i),pos.getZ(i));
+      const f=1+.016*sin(5*a+.1)+.012*cos(11*a);
+      pos.setXYZ(i,pos.getX(i)*f,pos.getY(i)+y+.027*cos(7*a+.5)+.013*sin(11*a),pos.getZ(i)*f);
+    }
+    g.computeVertexNormals();
+    add(g,T.Rope,0x705543);
+  }
+  if(close||hall) {
+    const [r,h]=layers[1]!;
+    binding(r+(hall?.094:.063),h+.019,hall?.035:.024);
+  }
   for(let i=0;i<layers.length-1;i++) {
     const [r,y]=layers[i]!, [R,Y]=layers[i+1]!;
     const hem = hall ? .049 : .033;
     const cloth = !hall && i===0;
     skin([r-.04,y-.048],[r+hem,y+.022],T.Timber,4,0,0x8c7c69,.026);
-    skin([r+hem,y],[R-.005,Y+.039],cloth?T.Cloth:T.Thatch,
-      hall ? [5,4,3,2][i]! : [4,3,2][i]!,0,cloth?0xffffff:0xa08c6b,hall?.047:.032,cloth);
-    if(!cloth && close) {
+    skin([r+hem,y],[R-.005,Y+.039],cloth?T.Cloth:tent?T.StretchedHide:T.Thatch,
+      hall ? [5,4,3,2][i]! : [4,3,2][i]!,0,cloth?0xffffff:local.thatch,hall?.076:.049,cloth);
+    if(!cloth && !tent && close) {
       // Scattered straw tips break up the hard boundary between courses.
       // Single triangles share the underlying stalk texture and material.
       const points:number[]=[], uvs:number[]=[];
-      const n = Math.round(r*52);
+      const n = Math.round(r*69);
       for(let j=0;j<n;j++){
         const a=tau*(j+.34*sin(j*44.81))/n;
         const h=sin(a*9+y*3.7)*.51 + cos(a*16)*.45;
         const f=sin(5*a+.1)*.45 + cos(11*a)*.18 + sin(3*a)*.41;
-        const rough=hall?.047:.032;
-        const tip=.04+.067*(1+.87*sin(j*35.2));
+        const rough=hall?.076:.049;
+        const tip=.057+.081*(1+.87*sin(j*35.2));
         const radius=r+hem+rough*f;
         const bottom=y+rough*h;
         const width=(.016+.015*(1+sin(j*3.87)))/r;
@@ -122,33 +144,45 @@ export function roundhouse(detail: Age1Detail, hall: boolean): Age1Part[] {
       g.computeVertexNormals();
       add(g,T.Thatch,0x89745d);
     }
+    if(region==="Ashlar-Imperial" && i===1){
+      skin([r+hem+.041,y+.008],[r+hem-.066,y+.192],T.Daub,6,0,0xdf7039,.024);
+    }
+    if(region==="Luminous-Cyber" && i>0){
+      skin([r+hem+.061,y-.048],[r+hem-.032,y+.091],T.Stone,7,0,0x94dacf,.022);
+    }
     if(hall || i===2) {
       skin([r+hem+.012,y+.042],[r+hem-.013,y+.096],T.Timber,4,0,0x6a604d,.014);
     }
   }
   if(hall) {
     // Radial spars follow the roof instead of running through its interior.
-    const spars=close?12:9;
+    const spars=close?local.ribs:Math.min(8,local.ribs);
     for(let i=0;i<spars;i++) {
       const a=i*tau/spars;
       for(let j=0;j<3;j++) {
         if(i===0&&j<2)continue;
         const [r,y]=layers[j]!,[R,Y]=layers[j+1]!;
         const tip=around(r+.104,y-.005,a), base=around(R+.056,Y+.109,a);
-        beam(base,tip,.037,.052,T.Timber,0x9e9589,j===0);
+        beam(base,tip,.048,.057,T.Timber,local.frames,j===0);
+        if(close && j===0) {
+          const pin=around(r+.156,y-.146,a);
+          beam(tip,pin,.072,.062,T.Timber,0x7d695b,true);
+          beam(around(r+.126,y-.077,a),around(r+.093,y+.01,a),.077,.075,T.Rope);
+        }
         if(close && j===1)beam(around(r+.087,y+.01,a),around(r+.038,y+.103,a),.066,.062,T.Rope);
       }
     }
-    skin([.304,3.206],[.23,3.41],T.Stone,2,0,0x635e58,.03);
-    add(cyl(.19,.21,.035,0,3.407,0,10),T.Char);
-    for(let i=0;i<6;i++)beam(around(.45,3.17,i*PI/3),around(.235,3.67,i*PI/3+.88),.058,.044,T.Timber,0x887969,true);
-    skin([.262,3.34],[.236,3.45],T.Rope,4,0,0x999381);
+    skin([.338,3.21+vent],[.23,3.41+vent],T.Stone,2,0,0x635e58,.03);
+    add(cyl(.19,.21,.035,0,3.407+vent,0,10),T.Char);
+    for(let i=0;i<6;i++)beam(around(.45,3.17+vent,i*PI/3),around(.235,3.67+vent,i*PI/3+.88),.058,.044,T.Timber,0x887969,true);
+    skin([.262,3.34+vent],[.236,3.45+vent],T.Rope,4,0,0x999381);
   } else {
-    add(cyl(.12,.222,.064,0,1.81,0,10),T.Char);
-    for(let i=0;i<8;i++)beam(around(.45,1.65,i*PI/4),around(.056,1.86,i*PI/4),.026,.018,T.Timber,0x8f8b86);
-    skin([.212,1.756],[.169,1.795],T.Rope,2);
+    add(cyl(.12,.222,.064,0,1.81+bind,0,10),T.Char);
+    for(let i=0;i<8;i++)beam(around(.45,1.65+bind,i*PI/4),around(.056,1.86+bind,i*PI/4),.026,.018,T.Timber,0x8f8b86);
+    skin([.212,1.756+bind],[.169,1.795+bind],T.Rope,2);
   }
 
+  addCrest(parts,region,detail,hall);
   if(!hall) {
     add(box(.686,.823,.109,0,.446,.966),T.Char);
     if(close) {
@@ -171,8 +205,18 @@ export function roundhouse(detail: Age1Detail, hall: boolean): Age1Part[] {
 
   // Stone steps and an open, firelit alcove beneath the gabled canopy.
   add(box(1.60,1.82,.20,0,.94,1.18),T.Char);
+  // A ribbed firelit passage grounds the fire pit under the projecting porch.
+  for(let i=-4;i<=4;i++) {
+    beam([i*.168,.068,1.31],[i*.168,1.512,1.283],.091,.083,T.Timber,0x372319);
+  }
+  for(const z of [1.672,1.982,2.284]){
+    beam([-.77,1.468,z],[.77,1.468,z],.05,.05,T.Timber,0x806344);
+    for(const s of [-1,1]){
+      beam([.78*s,.015,z],[.70*s,1.48,z],.068,.064,T.Timber,0x7b5541);
+    }
+  }
   add(box(1.78,.115,1.28,0,.092,1.88),T.Char,0x473526);
-  add(box(1.652,.123,.394,0,.067,2.48),T.Stone,0xafa692);
+  add(box(1.652,.094,.394,0,.047,2.48),T.Dirt,0x746044);
   for(const s of [-1,1]) {
     add(box(.177,1.48,1.26,.832*s,.768,1.781),T.Timber,0x996c49);
     for(let i=0;i<5;i++){
@@ -180,13 +224,21 @@ export function roundhouse(detail: Age1Detail, hall: boolean): Age1Part[] {
       rock(x,.125,z,.205+i*.007,i+1);
       if(close)rock(x,.35,z-.022,.152,i+2);
     }
+    if(close) {
+      // Rough stone edge under the entrance posts.
+      for(let j=0;j<4;j++)rock(s*(.55+.079*j),.051,2.691-.095*j,.079,j);
+    }
     const ridge:Point=[0,2.47,1.17], nose:Point=[0,2.36,2.55];
     const corner:Point=[1.11*s,1.415,2.55], rear:Point=[1.11*s,1.62,1.17];
     const g=new THREE.BufferGeometry();
     g.setAttribute("position",new THREE.Float32BufferAttribute([...ridge,...nose,...corner,...rear],3));
     g.setAttribute("uv",new THREE.Float32BufferAttribute([0,1,1,1,1,0,0,0],2));
     g.setIndex(s>0?[0,1,2,0,2,3]:[0,2,1,0,3,2]);g.computeVertexNormals();
-    add(g,T.Thatch,0x8e8067);
+    add(g,tent?T.StretchedHide:T.Thatch,local.thatch);
+    for(let j=0;j<(close?5:3);j++){
+      const z=2.57-j*(close?.265:.41);
+      beam([0,2.39+(2.57-z)*.08,z],[1.127*s,1.402+(2.57-z)*.132,z],.035,.04,T.Timber,0x9b8272,true);
+    }
     beam([.897*s,.03,2.495],[.735*s,1.72,2.462],.109,.108,T.Timber,0xcac1ab,true);
     beam([.93*s,1.398,2.45],[.42*s,1.843,2.43],.052,.049,T.Timber);
     beam([-.12*s,2.493,2.55],[1.179*s,1.386,2.55],.089,.087,T.Timber,0xb4ae92,true);
@@ -196,11 +248,11 @@ export function roundhouse(detail: Age1Detail, hall: boolean): Age1Part[] {
       beam([x,y,2.476],[x-.015*s,y+.139,2.473],.124,.122,T.Rope);
     }
     // Deep blue forked standards on either side of the fire.
-    const x=1.26*s, z=2.31, top=s<0?1.83:1.53;
+    const x=1.356*s, z=2.32, top=s<0?1.96:1.71;
     beam([x,.07,z],[x,top+.176,z],.037,.031,T.Timber,0xe7d9bb,true);
-    beam([x-.26,top,z],[x+.27,top,z],.025,.028,T.Logs);
+    beam([x-.31,top,z],[x+.31,top,z],.025,.028,T.Logs);
     if(close)beam([x,top+.033,z],[x,top+.141,z],.054,.05,T.Rope);
-    const flag=new THREE.PlaneGeometry(.466,.884,6,9),p=flag.getAttribute("position");
+    const flag=new THREE.PlaneGeometry(.56,.93,6,9),p=flag.getAttribute("position");
     for(let i=0;i<p.count;i++){
       const a=p.getX(i),b=p.getY(i);
       p.setXYZ(i,a+.067*(.442-b),b+Math.max(0,.146-Math.abs(a))*(b<-.43?1:0),.054*cos(a*16+b*.85));

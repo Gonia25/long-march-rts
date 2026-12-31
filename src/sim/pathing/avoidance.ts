@@ -4,7 +4,7 @@
  */
 
 import { FX_HALF, fxAdd, fxDiv, fxFromInt, fxMul, type Fixed } from "../math/fixed";
-import { ORDER_ATTACK, ORDER_ATTACK_MOVE } from "./session";
+import { ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_MOVE, ORDER_PERSIST_MOVE } from "./session";
 import type { SimWorld } from "../worldState";
 import { fxLen } from "./fxUtil";
 
@@ -81,20 +81,25 @@ const COS_30 = 56756; // sqrt(3)/2 in 16.16
  * already in front. Do not let a second row march straight through them. */
 function steerBattle(
   world: SimWorld, slot: number, vx: Fixed, vy: Fixed, body: Fixed, nearby?: NearbyUnits,
-  heading?: { dx: number; dy: number },
+  heading?: { dx: number; dy: number }, marching = false,
 ): { x: Fixed; y: Fixed } {
   const e = world.entities;
   const x = e.posX[slot] ?? 0, y = e.posY[slot] ?? 0;
   const radius = body + Math.abs(vx) + Math.abs(vy);
   const count = nearby?.collect(x, y, radius) ?? e.count;
   const offsets: number[] = [];
+  let front = false;
   for (let i = 0; i < count; i++) {
     const other = nearby?.candidates[i] ?? i;
     if (other === slot || !e.alive[other]) continue;
     const dx = (e.posX[other] ?? 0) - x, dy = (e.posY[other] ?? 0) - y;
-    if (dx * dx + dy * dy < radius * radius) offsets.push(dx, dy);
+    if (dx * dx + dy * dy >= radius * radius) continue;
+    offsets.push(dx, dy);
+    if (e.cooldown[other] || world.match.targetKind[other]) front = true;
   }
   if (!offsets.length) return { x: vx, y: vy };
+  if (front && e.orderType[slot] === ORDER_ATTACK_MOVE) marching = false;
+  const bodySq = body * body, coreSq = bodySq * 9 / 16;
   let best = Infinity, dx = vx, dy = vy;
   function consider(sx: Fixed, sy: Fixed, stopped = false): void {
     let cost = (vx - sx) ** 2 + (vy - sy) ** 2;
@@ -105,7 +110,13 @@ function steerBattle(
     }
     for (let j = 0; j < offsets.length; j += 2) {
       const px = offsets[j]! - sx, py = offsets[j + 1]! - sy;
-      cost += Math.max(0, body * body - px * px - py * py);
+      const d = px * px + py * py;
+      if (d >= bodySq) continue;
+      // Resist deep overlaps more strongly than a shoulder brush. Never
+      // squeeze through a planted front rank to reach a distant target.
+      if (!marching && d < coreSq && d < offsets[j]! ** 2 + offsets[j + 1]! ** 2) return;
+      const depth = bodySq - d;
+      cost += depth * (depth / bodySq * 2 + 0.125);
       if (cost >= best) return;
     }
     best = cost;
@@ -121,11 +132,19 @@ function steerBattle(
     consider(hx, hy);
     consider(hx - v, hy + u);
     consider(hx + v, hy - u);
-    consider(-hy, hx);
-    consider(hy, -hx);
-    consider(0, 0, true);
-    consider(-vy, vx);
-    consider(vy, -vx);
+    if (marching) {
+      // Always allow some forward progress in a bottleneck. A stationary
+      // neighbour can't permanently pin the next file against a corner.
+      consider((hx >> 1) - hy, (hy >> 1) + hx);
+      consider((hx >> 1) + hy, (hy >> 1) - hx);
+      consider(hx >> 1, hy >> 1);
+    } else {
+      consider(-hy, hx);
+      consider(hy, -hx);
+      consider(0, 0, true);
+      consider(-vy, vx);
+      consider(vy, -vx);
+    }
   }
   return { x: dx, y: dy };
 }
@@ -143,6 +162,11 @@ export function applyLocalAvoidance(
     // Even the short reach of an armed worker must remain attainable.
     const body = reach ? Math.min(BODY, reach - (fxFromInt(1) >> 4)) : BODY;
     return steerBattle(world, slot, desiredX, desiredY, body, nearby, heading);
+  }
+  const order = e.orderType[slot];
+  if ((order === ORDER_MOVE || order === ORDER_ATTACK_MOVE || order === ORDER_PERSIST_MOVE) &&
+      (world.match.formationCell[slot] ?? -1) >= 0) {
+    return steerBattle(world, slot, desiredX, desiredY, BODY, nearby, heading, true);
   }
   let pushX = 0;
   let pushY = 0;

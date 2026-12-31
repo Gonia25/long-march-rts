@@ -92,9 +92,6 @@ export function buildSplatMaps(map: TerrainMapView, buildings: readonly Building
   const splat0 = new Uint8Array(width * height * 4);
   const splat1 = new Uint8Array(width * height * 4);
   const heightMap = new Uint8Array(width * height);
-  const pathWear = new Float32Array(width * height);
-  const dirtWear = new Float32Array(width * height);
-  stampWear(pathWear, dirtWear, map, SPLAT_SCALE, buildings);
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -106,8 +103,6 @@ export function buildSplatMaps(map: TerrainMapView, buildings: readonly Building
       const n = fbm(x * 0.07, y * 0.07, 11, 4);
       const n2 = fbm(x * 0.13 + 20, y * 0.13, 29, 3);
       const idx = y * width + x;
-      const wearPath = pathWear[idx] ?? 0;
-      const wearDirt = dirtWear[idx] ?? 0;
       const flags = context[ty * map.width + tx] ?? 0;
       const waterField = organicWater(map, x, y, flags);
 
@@ -159,12 +154,11 @@ export function buildSplatMaps(map: TerrainMapView, buildings: readonly Building
         rock = 0.12;
       }
 
-      if (occupied !== 0 || wearPath > 0.05) {
-        path = Math.max(path, wearPath * 1.05);
-        dirt = Math.max(dirt, wearDirt * 0.85 + (occupied !== 0 ? 0.2 : 0));
-        grass *= 1 - Math.max(wearPath * 0.7, occupied !== 0 ? 0.28 : 0);
-        lush *= 1 - Math.max(wearPath * 0.7, occupied !== 0 ? 0.32 : 0);
-        ao = Math.min(ao, 0.84 - wearPath * 0.08);
+      if (occupied !== 0) {
+        dirt = Math.max(dirt, .20);
+        grass *= .72;
+        lush *= .68;
+        ao = Math.min(ao, .84);
       }
 
       if (water < 0.92) {
@@ -204,7 +198,47 @@ export function buildSplatMaps(map: TerrainMapView, buildings: readonly Building
   blurSplat(splat0, width, height);
   blurSplat(splat1, width, height);
   blurSplat(splat1, width, height);
-  return { width, height, splat0, splat1, heightMap };
+  const masks = { width, height, splat0, splat1, heightMap };
+  if (buildings.length) new VillageWear(map).stamp(masks, buildings);
+  return masks;
+}
+
+/**
+ * The river, soil and elevation are independent of new buildings. Stamp the
+ * footpaths on top of that immutable base, touching only crossed texels. The
+ * brush scratch survives between placements and is cleared as it is read.
+ */
+export class VillageWear {
+  private readonly path: Float32Array;
+  private readonly soil: Float32Array;
+  private readonly touched: number[] = [];
+  constructor(private readonly view: TerrainMapView) {
+    this.path = new Float32Array(view.width * view.height * SPLAT_SCALE ** 2);
+    this.soil = new Float32Array(this.path.length);
+  }
+
+  stamp({splat0, splat1}: SplatMaps, buildings: readonly BuildingStamp[], light = false): void {
+    stampWear(this.path, this.soil, this.view, SPLAT_SCALE, buildings, this.touched);
+    for (const i of this.touched) {
+      const o = 4 * i;
+      if (light) {
+        // The low preset folds the lane into the green channel of its
+        // single RGBA texture. Preserve the bank colour underneath.
+        splat1[o+1] = Math.min(255, Math.max(splat1[o+1]!, this.path[i]! * 255, this.soil[i]! * 331));
+        this.path[i] = this.soil[i] = 0;
+        continue;
+      }
+      const dry = clamp01(1 - (splat1[o + 2]! + splat1[o + 1]! * .37) / 255);
+      const wear = dry * this.path[i]!;
+      const clear = 1 - .77 * wear;
+      splat0[o] = Math.round(splat0[o]! * clear);
+      splat0[o + 1] = Math.round(splat0[o + 1]! * clear);
+      splat0[o + 2] = Math.max(splat0[o + 2]!, Math.round(this.soil[i]! * dry * 143));
+      splat0[o + 3] = Math.max(splat0[o + 3]!, Math.round(wear * 154));
+      this.path[i] = this.soil[i] = 0;
+    }
+    this.touched.length = 0;
+  }
 }
 
 function blurSplat(data: Uint8Array, width: number, height: number): void {

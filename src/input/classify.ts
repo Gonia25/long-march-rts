@@ -55,14 +55,18 @@ export function selectedCivilians(
   world: InputWorldView,
   selectedUnits: readonly number[],
 ): number[] {
-  const out: number[] = [];
-  for (const slot of selectedUnits) {
-    const entity = world.entities.find((e) => e.slot === slot && e.alive);
-    if (entity !== undefined && entity.owner === world.playerId && isCivilianType(registry, entity.typeId)) {
-      out.push(slot);
-    }
+  if (!selectedUnits.length) return [];
+  const isWorker = (e: InputEntityView): boolean =>
+    e.alive && e.owner === world.playerId && isCivilianType(registry, e.typeId);
+  if (selectedUnits.length === 1) {
+    const unit = world.entities.find(e => e.slot === selectedUnits[0]);
+    return unit && isWorker(unit) ? [unit.slot] : [];
   }
-  return out;
+  // Snapshots omit dead and unseen units. Index the visible slots once so
+  // selecting an entire village stays linear and preserves selection order.
+  const workers = new Set<number>();
+  for (const entity of world.entities) if (isWorker(entity)) workers.add(entity.slot);
+  return selectedUnits.filter(slot => workers.has(slot));
 }
 
 export function idleCivilians(registry: DataRegistry, world: InputWorldView): InputEntityView[] {

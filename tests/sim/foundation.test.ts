@@ -104,6 +104,22 @@ describe("DataRegistry", () => {
 });
 
 describe("Fixed16.16 and DeterministicRng", () => {
+  it("matches exact integer rounding at ties, sign changes and saturation boundaries", () => {
+    function rounded(num: bigint, den: bigint): number {
+      const n = num < 0n ? -num : num, d = den < 0n ? -den : den;
+      const magnitude = (n + d / 2n) / d;
+      const signed = (num < 0n) !== (den < 0n) ? -magnitude : magnitude;
+      return Math.max(-2147483648, Math.min(2147483647, Number(signed)));
+    }
+    const values = [0, 1, 2, 32767, 32768, 32769, 65535, 65536, 65537, 131072, 2147483647, -2147483648]
+      .flatMap(v => [v, -v | 0]);
+    for (const x of values) for (const y of values) {
+      expect(fxMul(x, y)).toBe(rounded(BigInt(x) * BigInt(y), 65536n));
+      if (y) expect(fxDiv(x, y)).toBe(rounded(BigInt(x) * 65536n, BigInt(y)));
+    }
+    expect(() => fxDiv(123, 0)).toThrow(RangeError);
+  });
+
   it("uses SCALE 65536 and produces stable arithmetic", () => {
     expect(SCALE).toBe(65536);
     expect(fxFromInt(1)).toBe(65536);

@@ -5,7 +5,7 @@
 
 import * as THREE from "three";
 import { Age1Bone, type RigKind } from "./rig";
-import { sheepGeometry } from "./sheep";
+import { sheepGeometry, sheepSilhouette } from "./sheep";
 
 export interface Age1MeshKit {
   id: string;
@@ -13,6 +13,8 @@ export interface Age1MeshKit {
   close: THREE.BufferGeometry;
   combat: THREE.BufferGeometry;
   strategic: THREE.BufferGeometry;
+  formations?: readonly THREE.BufferGeometry[];
+  animatedDistance?: boolean;
   impostorW: number;
   impostorH: number;
 }
@@ -381,7 +383,7 @@ export function buildAge1UnitKit(unitId: string): Age1MeshKit {
     case "sheep": {
       const close = sheepGeometry();
       return { id: unitId, rig: "quadruped", close, combat: close,
-        strategic: sheepGeometry(true), impostorW: 1.18, impostorH: .82 };
+        strategic: sheepSilhouette(close), animatedDistance: true, impostorW: 1.18, impostorH: .82 };
     }
     case "deer":
       return kit("deer", "quadruped", quadruped("deer"), 1.05, 0.95, 0xa07848);

@@ -1,117 +1,140 @@
-/**
- * Instanced visual thatched huts around the starting lodge.
- * Uses the Age 1 dwelling kit; never creates sim buildings.
- */
-
+/** Visual-only huts. Collisions and build sites remain in the village plan. */
 import * as THREE from "three";
-import type { GraphicsQualityPreset, LodTier, RenderCatalog, RenderSnapshot } from "../types";
+import type { ArchitectureSetId, GraphicsQualityPreset, LodTier, RenderCatalog, RenderSnapshot } from "../types";
 import type { TerrainMapView } from "../terrain/types";
 import { buildAge1BuildingKit } from "./buildings";
 import { villageHutsForHomes, type VillageHome, type VillageHut } from "./villageLayout";
-
 import { writeInstanceTeamColors } from "../shaders";
 import { ScatterWindow } from "../terrain/scatterWindow";
 type Placed = VillageHut & {x:number;z:number};
 const MAX_HUTS = 64;
 
+interface Cluster {
+  colors:THREE.InstancedBufferAttribute;
+  mesh:THREE.InstancedMesh;
+  close:THREE.BufferGeometry;
+  combat:THREE.BufferGeometry;
+  owners:number[];
+}
+
 export class VillageDressingLayer {
   readonly group = new THREE.Group();
-
   private readonly window = new ScatterWindow<Placed>();
-  private readonly colors = new THREE.InstancedBufferAttribute(new Float32Array(MAX_HUTS*3),3);
-  private readonly mesh: THREE.InstancedMesh;
+  private readonly clusters = new Map<ArchitectureSetId,Cluster>();
   private readonly dummy = new THREE.Object3D();
-  private readonly quality: GraphicsQualityPreset;
   private mapView: TerrainMapView | null = null;
   private homes: VillageHome[] = [];
   private placed: VillageHut[] = [];
+  private regions:ArchitectureSetId[]=[];
+  private tier:LodTier="close";
 
-  constructor(material: THREE.Material, quality: GraphicsQualityPreset) {
-    this.quality = quality;
-    const kit = buildAge1BuildingKit("dwelling", 2, 2, "complete");
-    const geo = (quality === "low" ? kit.combat : kit.close).clone();
-    geo.setAttribute("instanceTeamColor", this.colors);
-    this.mesh = new THREE.InstancedMesh(geo, material, MAX_HUTS);
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.mesh.count = 0;
-    this.mesh.castShadow = quality !== "low";
-    this.mesh.receiveShadow = true;
-    this.mesh.frustumCulled = false;
-    this.mesh.visible = false;
-    this.group.add(this.mesh);
-    kit.close.dispose();
-    kit.combat.dispose();
-    kit.strategic.dispose();
+  constructor(private readonly material: THREE.Material, private readonly quality: GraphicsQualityPreset) {}
+
+  private cluster(region:ArchitectureSetId):Cluster {
+    const current=this.clusters.get(region);
+    if(current) return current;
+    // A single visible settlement still uses one draw, including all its doors,
+    // ropes, local roof shapes, crown ornaments and team-color cloth.
+    const {close,combat,strategic}=buildAge1BuildingKit("dwelling",2,2,"complete",region);
+    strategic.dispose();
+    const colors=new THREE.InstancedBufferAttribute(new Float32Array(MAX_HUTS*3),3);
+    close.setAttribute("instanceTeamColor",colors);
+    combat.setAttribute("instanceTeamColor",colors);
+    const mesh=new THREE.InstancedMesh(this.quality==="low"||this.tier!=="close"?combat:close,this.material,MAX_HUTS);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.count=0;
+    mesh.castShadow=this.quality!=="low"&&this.tier!=="strategic";
+    mesh.receiveShadow=true;
+    mesh.frustumCulled=false;
+    mesh.visible=false;
+    this.group.add(mesh);
+    const cluster={mesh,colors,close,combat,owners:[]};
+    this.clusters.set(region,cluster);
+    return cluster;
   }
 
   setMapView(view: TerrainMapView): void {
-    this.mapView = view;
+    this.mapView=view;
     this.rebuild();
   }
 
-  applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog): void {
-    const next: VillageHome[] = [];
-    for (const building of snapshot.buildings) {
-      const id = catalog.buildingIdByTypeIndex[building.typeIndex] ?? catalog.buildings[building.typeIndex]?.id;
-      const def = catalog.buildings.find((entry) => entry.id === id);
-      if (id === undefined) continue;
-      next.push({
-        id, owner: building.owner,
-        tileX: building.tileX,
-        tileY: building.tileY,
-        footprintW: def?.footprintW ?? 1,
-        footprintH: def?.footprintH ?? 1,
-      });
+  applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog, regions:readonly ArchitectureSetId[]=[]):void {
+    const next: VillageHome[]=[];
+    for(const building of snapshot.buildings){
+      const id=catalog.buildingIdByTypeIndex[building.typeIndex]??catalog.buildings[building.typeIndex]?.id;
+      if(id===undefined)continue;
+      const def=catalog.buildings.find(b=>b.id===id);
+      next.push({id,owner:building.owner,tileX:building.tileX,tileY:building.tileY,
+        footprintW:def?.footprintW??1,footprintH:def?.footprintH??1});
     }
-    if (next.length===this.homes.length && next.every((h,i) => {
-      const old=this.homes[i]!;
-      return h.owner===old.owner && h.id===old.id && h.tileX===old.tileX && h.tileY===old.tileY;
-    })) return;
-    this.homes = next;
+    if(this.regions.length===regions.length && this.regions.every((v,i)=>v===regions[i]) &&
+      next.length===this.homes.length && next.every((h,i)=>{
+        const old=this.homes[i]!;
+        return h.owner===old.owner && h.id===old.id && h.tileX===old.tileX && h.tileY===old.tileY;
+      }))return;
+    this.regions=regions.slice();
+    this.homes=next;
     this.rebuild();
   }
 
-  huts(): readonly VillageHut[] {
-    return this.placed;
-  }
+  huts(): readonly VillageHut[] { return this.placed; }
 
   update(lodTier: LodTier, camera?: THREE.Camera): void {
-    this.mesh.castShadow = this.quality !== "low" && lodTier !== "strategic";
+    this.tier=lodTier;
+    const shadows=this.quality!=="low"&&lodTier!=="strategic";
+    for(const {mesh,close,combat} of this.clusters.values()) {
+      mesh.castShadow=shadows;
+      mesh.geometry=this.quality!=="low"&&lodTier==="close"?close:combat;
+    }
     if(camera) {
-      const visible=this.window.update(camera,1.72,2.68,this.mesh.castShadow);
-      if(visible) this.fill(visible);
+      const visible=this.window.update(camera,1.72,2.68,shadows);
+      if(visible)this.fill(visible);
     }
   }
 
   drawCalls(): number {
-    return this.mesh.count > 0 ? 1 : 0;
+    let count=0;
+    for(const {mesh} of this.clusters.values())if(mesh.count)count++;
+    return count;
   }
 
   dispose(): void {
-    this.mesh.geometry.dispose();
-    this.mesh.dispose();
+    for(const {mesh,close,combat} of this.clusters.values()){
+      close.dispose();combat.dispose();mesh.dispose();
+    }
+    this.clusters.clear();
+    this.group.clear();
   }
 
   private rebuild(): void {
-    this.placed = villageHutsForHomes(this.homes, this.mapView, this.homes);
+    this.placed=villageHutsForHomes(this.homes,this.mapView,this.homes);
     this.window.set(this.placed.map(h=>({...h,x:h.tileX+1,z:h.tileY+1})));
     this.fill(this.placed);
   }
 
   private fill(visible: readonly VillageHut[]): void {
-    const count = Math.min(visible.length, MAX_HUTS);
-    writeInstanceTeamColors(this.colors,visible.slice(0,count).map(h=>h.owner??0));
-    for (let i = 0; i < count; i++) {
-      const hut = visible[i];
-      if (hut === undefined) continue;
-      this.dummy.position.set(hut.tileX + 1, 0, hut.tileY + 1);
-      this.dummy.rotation.set(0, hut.yaw, 0);
-      this.dummy.scale.setScalar(hut.scale);
-      this.dummy.updateMatrix();
-      this.mesh.setMatrixAt(i, this.dummy.matrix);
+    for(const {mesh,owners} of this.clusters.values()){
+      mesh.count=0;
+      owners.length=0;
     }
-    this.mesh.count = count;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.mesh.visible = count > 0;
+    for(const hut of visible){
+      const owner=hut.owner??0;
+      const {mesh,owners}=this.cluster(this.regions[owner]??"Hearth-Timber");
+      if(mesh.count>=MAX_HUTS)continue;
+      owners.push(owner);
+      const x=hut.tileX+1, z=hut.tileY+1;
+      const shape=Math.sin(x*5.216+z*2.85);
+      this.dummy.position.set(x,0,z);
+      this.dummy.rotation.set(0,hut.yaw,0);
+      this.dummy.scale.set(hut.scale*(1-.032*shape),hut.scale*(.994+.078*shape),hut.scale);
+      this.dummy.updateMatrix();
+      mesh.setMatrixAt(mesh.count++,this.dummy.matrix);
+    }
+    for(const {mesh,owners,colors} of this.clusters.values()){
+      mesh.visible=mesh.count>0;
+      if(!mesh.visible)continue;
+      writeInstanceTeamColors(colors,owners);
+      mesh.instanceMatrix.needsUpdate=true;
+    }
   }
 }

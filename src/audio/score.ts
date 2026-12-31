@@ -1,3 +1,4 @@
+import type { Region } from "./elders";
 import { identity, pick, type AmbienceId } from "./catalog";
 import { EFFECTS, LANDSCAPE, SIGNALS } from "./recordings";
 import type { HearthMix, Playing } from "./mix";
@@ -24,6 +25,12 @@ export class HearthScore {
   private bleatAt = 4;
   private landscapeAt = -Infinity;
   private lastSignalAt = -Infinity;
+
+  setRegion(region: Region): void {
+    if(this.track || this.ended)return;
+    this.theme = region==="timber" || region==="tide" ? "river" :
+      region==="plains" || region==="sky" ? "journey" : "woods";
+  }
 
   get ended(): boolean {
     return this.ending !== undefined;

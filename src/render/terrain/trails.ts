@@ -27,7 +27,7 @@ function between(a: Point, b: Point, ratio: number): Point {
 
 export function stampWear(
   path: Float32Array, dirt: Float32Array, map: TerrainMapView,
-  scale: number, stamps: readonly BuildingStamp[],
+  scale: number, stamps: readonly BuildingStamp[], touched?: number[],
 ): void {
   const w = map.width * scale, h = map.height * scale;
 
@@ -40,6 +40,7 @@ export function stampWear(
         const d2 = ((i + .5 - cx)**2 + (j + .5 - cy)**2) / (r * r);
         if (d2 >= 1) continue;
         const ix = j * w + i;
+        if (touched && !dirt[ix]) touched.push(ix);
         const wear = strength * fade(clamp01((1 - d2) * 1.17));
         path[ix] = Math.max(path[ix] ?? 0, wear);
         dirt[ix] = Math.max(dirt[ix] ?? 0, (1 - d2) * .34);
@@ -68,12 +69,12 @@ export function stampWear(
     const size = Math.max(stamp.footprintW, stamp.footprintH) * .5;
     const threshold = localOffset(stamp, 0, stamp.footprintH * .5);
     dab(center.x, center.z, size * 1.24 + .43, .69);
-    dab(threshold.x, threshold.z, stamp.centralHearth ? 1.60 : .90, .85);
+    dab(threshold.x, threshold.z, stamp.centralHearth ? 1.65 : .97, .85);
     if (stamp.centralHearth) {
       // The central fork leads between the berry patch and the front hut.
       const offset = (side: number, front: number) => localOffset(stamp, side, size + front);
       const bend = offset(-2.66, 3.64);
-      lane(threshold, offset(-.12, 1.68), offset(-2.24, 1.92), bend, 1.04);
+      lane(threshold, offset(-.12, 1.68), offset(-2.24, 1.92), bend, 1.13);
       lane(bend, offset(-4.27, 8.86), offset(-10.2, 9.9), offset(-15.9, 12.35), 1.24, true);
       continue;
     }
@@ -99,7 +100,7 @@ export function stampWear(
       const yaw = nearest.yaw ?? 0;
       const side = Math.cos(yaw) * (threshold.x - origin.x) - Math.sin(yaw) * (threshold.z - origin.z);
       const verge = localOffset(nearest, Math.sign(side) * (nearest.footprintW * .5 + .83), 1.03);
-      lane(threshold, apron, verge, target, .71);
+      lane(threshold, apron, verge, target, .755);
     } else {
       lane(threshold, apron, between(apron, target, .58), target, .68);
     }

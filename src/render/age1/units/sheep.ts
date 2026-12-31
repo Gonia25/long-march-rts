@@ -20,7 +20,7 @@ export function sheepGeometry(distant = false): THREE.BufferGeometry {
       pos.push(x + nx * raised, y + ny * raised, z + nz * raised);
       normals.push(nx + .13 * curls, ny - .21 * curls, nz + .15 * curls);
       const depth = Math.max(0, .54 - y);
-      const shade = fleece ? .93 + curls * .46 + ny * .104 - depth * 1.27 : .96 + ny * .07;
+      const shade = fleece ? .91 + curls * .61 + ny * .16 - depth * 1.39 : .96 + ny * .07;
       colors.push(color.r * shade, color.g * shade, color.b * shade);
       bones.push(bone);
     }
@@ -37,7 +37,7 @@ export function sheepGeometry(distant = false): THREE.BufferGeometry {
     part(g, bone, hex, fleece);
   }
 
-  const cream = 0xe3ceaf, straw = 0xceaf84, skin = 0x67493b, hoof = 0x332722;
+  const cream = 0xcbb184, straw = 0xa68054, skin = 0x5d4031, hoof = 0x30231c;
   oval(Bone.Pelvis, cream, -.038, .507, 0, .446, .285, .261, .02, true, 16);
   oval(Bone.Spine, straw, .292, .546, 0, .227, .204, .201, .32, true, 9);
   oval(Bone.Carry, straw, -.469, .486, 0, .068, .132, .074, -.22, true);
@@ -55,12 +55,13 @@ export function sheepGeometry(distant = false): THREE.BufferGeometry {
       const leg = new THREE.CylinderGeometry(.062, .034, .337, distant ? 4 : 6, 1, true);
       part(leg.rotateZ(tilt).translate(x, .203, side), bone, skin);
       if (!distant) oval(bone, hoof, x + .012 + tilt * .16, .046, side, .06, .048, .042, 0, false, 5);
+      else part(new THREE.OctahedronGeometry(.053).translate(x + .012 + tilt * .16, .046, side), bone, hoof);
     }
     const ear = new THREE.SphereGeometry(1, distant ? 4 : 6, 3).scale(.047, .041, .125);
-    part(ear.rotateY(-.33 * sign).rotateX(.26 * sign).translate(.446, .632, .18 * sign), Bone.Head, skin);
+    part(ear.rotateY(-.33 * sign).rotateX(.26 * sign).translate(.446, .632, .18 * sign), Bone.Weapon, skin);
     if (!distant) {
-      oval(Bone.Head, 0x1e1512, .576, .631, .108 * sign, .029, .026, .016, 0, false, 5);
-      oval(Bone.Head, 0xffe6ba, .582, .639, .122 * sign, .009, .008, .005, 0, false, 4);
+      oval(Bone.Head, 0x171210, .576, .631, .108 * sign, .034, .032, .019, 0, false, 5);
+      oval(Bone.Head, 0xffedc1, .582, .639, .124 * sign, .011, .009, .007, 0, false, 4);
       // A warm, swept horn with a narrow turned-in tip.
       const arc = new THREE.CatmullRomCurve3([
         new THREE.Vector3(.482, .714, .066 * sign), new THREE.Vector3(.405, .783, .151 * sign),
@@ -90,4 +91,26 @@ export function sheepGeometry(distant = false): THREE.BufferGeometry {
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   return geometry;
+}
+
+/** Reuse the moving sheep's VAT at strategic zoom. A reduced sphere has
+ * fewer meridians, so map only to a nearby point on the very same joint. */
+export function sheepSilhouette(close: THREE.BufferGeometry) {
+  const far = sheepGeometry(true);
+  const a = close.getAttribute("position"), b = far.getAttribute("position");
+  const source = close.getAttribute("boneIndex"), target = far.getAttribute("boneIndex");
+  const lookup = far.getAttribute("vertexIndex");
+  const p = new THREE.Vector3(), q = new THREE.Vector3();
+  for (let i=0; i<b.count; i++) {
+    p.fromBufferAttribute(b, i);
+    let distance = Infinity;
+    for (let j=0; j<a.count; j++) {
+      if (source.getX(j) !== target.getX(i)) continue;
+      const d = p.distanceToSquared(q.fromBufferAttribute(a,j));
+      if (d >= distance) continue;
+      distance = d;
+      lookup.setX(i,j);
+    }
+  }
+  return far;
 }

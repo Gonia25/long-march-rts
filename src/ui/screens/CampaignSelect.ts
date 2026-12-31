@@ -1,3 +1,4 @@
+import { missionCard } from "../firstWatch";
 import { applyTheme } from "../theme/applyTheme";
 import { createButton, createPanel } from "../theme/widgets";
 import type { ThemeEraId } from "../theme/types";
@@ -67,6 +68,7 @@ export class CampaignSelectScreen implements ScreenMount {
     if (this.tab === "tutorial") blurb.textContent = this.data.tutorialTitle;
     else if (this.tab === "story") blurb.textContent = this.data.storySetting;
     else blurb.textContent = this.historicalBlurb();
+    if(this.tab==="story" && this.events.onFirstWatch)inner.append(missionCard(this.doc,this.events.onFirstWatch));
     inner.append(blurb);
 
     const list = this.doc.createElement("div");
@@ -129,7 +131,10 @@ export class CampaignSelectScreen implements ScreenMount {
       actions.append(campaigns);
     }
     const start = createButton(this.doc, "Begin Mission", { primary: true, testId: "campaign-start" });
-    start.disabled = this.selectedId === null;
+    const preview=this.events.onFirstWatch && this.selectedId!==null &&
+      (this.tab!=="tutorial" || !["tut_1","tut_2"].includes(this.selectedId));
+    start.disabled = this.selectedId === null || !!preview;
+    if(preview)start.textContent="Preview only";
     start.addEventListener("click", () => {
       if (this.selectedId === null) return;
       this.events.onStartMission({ campaign: this.tab, missionId: this.selectedId });

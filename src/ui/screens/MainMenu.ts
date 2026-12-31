@@ -1,3 +1,4 @@
+import { openCouncil } from "./HearthCouncil";
 import { applyTheme, setThemeEra } from "../theme/applyTheme";
 import { createButton } from "../theme/widgets";
 import type { ThemeEraId } from "../theme/types";
@@ -36,7 +37,7 @@ export class MainMenuScreen implements ScreenMount {
     screen.dataset.testid = "screen-main-menu";
     if(this.events.onHearth) {
       screen.classList.add("lm-valley");
-      screen.style.setProperty("--lm-valley", 'url("' + import.meta.env.BASE_URL + 'assets/age1/valley.webp")');
+      screen.style.setProperty("--lm-valley", 'url("' + import.meta.env.BASE_URL + 'assets/age1/valley.webp?v=5")');
     }
     const inner = this.doc.createElement("div");
     inner.className = "lm-screen-inner lm-menu";
@@ -70,6 +71,23 @@ export class MainMenuScreen implements ScreenMount {
       button.title = "Age 1 only · River Valley · Conquest against one opponent";
       button.addEventListener("click", this.events.onHearth);
       nav.append(button);
+      const council=this.events.council;
+      if (council) {
+        const custom=createButton(this.doc,"Choose civilization",{testId:"menu-council"});
+        custom.addEventListener("click",()=>openCouncil(screen,council));
+        nav.append(custom);
+      }
+    }
+    if(this.events.onExample){
+      const demo=createButton(this.doc,"Watch a battle",{testId:"menu-example"});
+      demo.title="River Valley · Watch the fight or take command of the Valen raid";
+      demo.addEventListener("click",this.events.onExample);
+      nav.append(demo);
+    }
+    if(this.events.onReplay){
+      const replay=createButton(this.doc,"Watch last duel",{testId:"menu-replay"});
+      replay.addEventListener("click",this.events.onReplay);
+      nav.append(replay);
     }
     for (const action of ACTIONS) {
       const btn = createButton(this.doc, action.label, {

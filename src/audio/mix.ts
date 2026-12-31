@@ -1,3 +1,4 @@
+import type { Region } from "./elders";
 import { AGE1_AUDIO_ROOT, BANKS, type BankId } from "./catalog";
 import type { MixerLevels } from "./mixerSettings";
 
@@ -25,7 +26,34 @@ interface StartParams {
 /** Decode the mono atlases at their native rate. A 48 kHz hardware context
  * would otherwise expand all the voice and landscape samples to twice their size. */
 export class RecordingLibrary {
-  readonly buffers = new Map<BankId, AudioBuffer>();
+  readonly buffers = new Map<BankId | "elders", AudioBuffer>();
+  private requested: Region | undefined;
+
+  /** Only decode the selected tradition. A late response from a previous
+   * match must never replace a new speaker. This never delays the match. */
+  async loadRegion(region:Region,ctx:AudioContext,onReady:()=>void):Promise<void> {
+    if(this.requested===region)return;
+    this.requested=region;
+    this.buffers.delete("elders");
+    try {
+      const url=import.meta.env.BASE_URL+"assets/age1/audio/elders/"+region+".mp3";
+      const result=await fetch(url);
+      if(!result.ok)return;
+      const data=await result.arrayBuffer();
+      let decoded:AudioBuffer;
+      try {
+        decoded=await new OfflineAudioContext(1,1,24000).decodeAudioData(data.slice(0));
+      } catch {
+        decoded=await ctx.decodeAudioData(data);
+      }
+      if(this.requested!==region)return;
+      this.buffers.set("elders",decoded);
+      onReady();
+    } catch {
+      // Core effects, unit voices and music work independently of this layer.
+    }
+  }
+
   private loading: Promise<void> | undefined;
   private readonly deferred = new Map<BankId, ArrayBuffer>();
   loaded = false;
@@ -158,7 +186,7 @@ export class HearthMix {
     this.duck.gain.setTargetAtTime(1, this.duckUntil, .28);
   }
 
-  start(bank: BankId, channel: Bus, params: StartParams): Playing | undefined {
+  start(bank: BankId | "elders", channel: Bus, params: StartParams): Playing | undefined {
     const buffer = this.library.buffers.get(bank);
     if (!buffer) return undefined;
     const source = this.ctx.createBufferSource();

@@ -1,5 +1,6 @@
+import { isHerdSite } from "../../../sim/world/siteDisplay";
 import { SCALE } from "../../../sim/math/fixed";
-import type { RenderCatalog, RenderSnapshot, SnapshotEntity } from "../../types";
+import type { RenderCatalog, RenderSnapshot, SnapshotEntity, SnapshotResource } from "../../types";
 import { Age1Clip, clipInfo } from "./clips";
 import type { HearthFrames } from "./hearth";
 
@@ -18,7 +19,8 @@ interface Pose {
 }
 
 export function isWork(clip: Age1Clip): boolean {
-  return clip === Age1Clip.Chop || clip === Age1Clip.Mine || clip === Age1Clip.Build || clip === Age1Clip.Gather;
+  return clip === Age1Clip.Chop || clip === Age1Clip.Mine || clip === Age1Clip.Build ||
+    clip === Age1Clip.Gather || clip === Age1Clip.Water || clip === Age1Clip.Hunt;
 }
 
 export function settleWeight(elapsed: number): number {
@@ -45,6 +47,8 @@ export class PoseBlend {
     return this.slots.get(slot);
   }
 
+  clear(): void { this.slots.clear(); }
+
   forget(slot: number): void {
     this.slots.delete(slot);
   }
@@ -62,11 +66,12 @@ export class PoseBlend {
       // Always start a job at its first pose. Small, deterministic differences
       // in cycle duration keep a group of workers from chopping in unison.
       const speed = 1 + .055 * Math.sin(slot * 2.4);
-      const age = clip === Age1Clip.Idle ? now + slot * .17 : (now - start) * speed;
-      phase = info.loop ? (age / info.durationSec) % 1 : Math.min(1, age / info.durationSec);
+      const cycle = clip === Age1Clip.Idle
+        ? now * speed / 3.72 + (slot * .618034 % 1) : (now - start) * speed / info.durationSec;
+      phase = info.loop ? cycle % 1 : Math.min(1, cycle);
     }
     const range = frames.clips[clip]!;
-    const row = range.start + Math.round(phase * (range.frames - 1));
+    const row = range.start + phase * (range.frames - 1);
     const from = !valid || impact ? -1 : changed ? old.row : old.from;
     const pose: Pose = {
       at: now, start, clip, phase, row, from,
@@ -78,12 +83,53 @@ export class PoseBlend {
   }
 }
 
+const WORK_RANGE = 2.25;
+const CELL = 5;
+
+/** Once several workers need a target, index the visible sites for this
+ * frame. A worker can reach at most four cells. The linked lists and the
+ * short list of candidate indices are reused on subsequent frames. */
+export class WorkSites {
+  private readonly heads = new Map<number, number>();
+  private next = new Int32Array(0);
+  private readonly candidates: number[] = [];
+  private queries = 0;
+
+  begin(): void { this.queries = 0; }
+
+  near(sites: readonly SnapshotResource[], x: number, z: number): readonly number[] | undefined {
+    if (sites.length < 64 || ++this.queries < 5) return;
+    if (this.queries === 5) {
+      this.heads.clear();
+      if (this.next.length < sites.length) this.next = new Int32Array(sites.length * 2);
+      for (let i=sites.length-1; i>=0; --i) {
+        const site = sites[i]!;
+        if (site.remaining <= 0) continue;
+        const key = Math.floor((site.tileX+.5)/CELL) * 65536 + Math.floor((site.tileY+.5)/CELL);
+        this.next[i] = this.heads.get(key) ?? -1;
+        this.heads.set(key, i);
+      }
+    }
+    const hits = this.candidates;
+    hits.length = 0;
+    const right = Math.floor((x+WORK_RANGE)/CELL), top = Math.floor((z+WORK_RANGE)/CELL);
+    for (let ix = Math.floor((x-WORK_RANGE)/CELL); ix<=right; ix++) {
+      for (let iz = Math.floor((z-WORK_RANGE)/CELL); iz<=top; iz++) {
+        const first = this.heads.get(ix * 65536 + iz) ?? -1;
+        for (let i=first; i>=0; i=this.next[i]!) hits.push(i);
+      }
+    }
+    return hits;
+  }
+}
+
 /** Align working hands with a nearby visible matching resource or foundation.
  * Order targets do not travel over the render wire. Fall back to the last
  * simulation heading if there is no plausible visible site. */
-export function workDirection(snapshot: RenderSnapshot, catalog: RenderCatalog, e: SnapshotEntity, clip: Age1Clip): number | undefined {
+export function workDirection(snapshot: RenderSnapshot, catalog: RenderCatalog, e: SnapshotEntity, clip: Age1Clip,
+  index?: WorkSites): number | undefined {
   const x = e.posX / SCALE, z = e.posY / SCALE;
-  let best = 2.25 ** 2, heading: number | undefined;
+  let best = WORK_RANGE ** 2, heading: number | undefined;
   if (clip === Age1Clip.Build) {
     for (const b of snapshot.buildings) {
       if (b.owner !== e.owner || b.buildProgress >= SCALE) continue;
@@ -98,33 +144,91 @@ export function workDirection(snapshot: RenderSnapshot, catalog: RenderCatalog, 
       }
     }
   } else {
-    for (const site of snapshot.resources) {
+    const sites = snapshot.resources;
+    const hits = index?.near(sites,x,z);
+    const count = hits?.length ?? sites.length;
+    let winner = -1;
+    for (let n=0; n<count; n++) {
+      const i = hits ? hits[n]! : n;
+      const site = sites[i]!;
       if (site.resourceIndex !== e.carryResource || site.remaining <= 0) continue;
+      if (clip === Age1Clip.Hunt && !isHerdSite(site.siteKind)) continue;
+      if (clip === Age1Clip.Gather && isHerdSite(site.siteKind)) continue;
       const dx = site.tileX + .5 - x, dz = site.tileY + .5 - z;
       const sq = dx * dx + dz * dz;
-      if (sq < best && sq > .01) {
+      // Preserve snapshot order on ties, even across a cell boundary.
+      if (sq > .01 && (sq < best || (sq === best && i < winner))) {
         best = sq;
-        heading = Math.atan2(dz, dx);
+        winner = i;
       }
+    }
+    if (winner >= 0) {
+      const target = sites[winner]!;
+      heading = Math.atan2(target.tileY+.5-z, target.tileX+.5-x);
     }
   }
   return heading;
 }
 
-/** Shaman healing is passive. Gesture toward a nearby wounded ally only
- * while standing still. A contextual pose does not award or predict HP. */
-export function healingDirection(snapshot: RenderSnapshot, catalog: RenderCatalog, e: SnapshotEntity): number | undefined {
-  let best = 6 ** 2, heading: number | undefined;
-  for (const ally of snapshot.entities) {
+const PATIENTS = new Set(["clubman", "civilian", "rock_slinger", "hero_a1", "trail_scout", "hearth_shaman"]);
+
+export function shamanRange(civId: string | undefined): number {
+  return civId === "civ_solari" || civId === "civ_kemet" ? 7.5 : 6;
+}
+
+/** Mirror the simulation's nearest-patient rule on the visible snapshot.
+ * Use fixed-point positions so that a patient at the range limit is included.
+ * Resolve ties by slot even if an interpolated snapshot was reordered. */
+export function healingDirection(snapshot: RenderSnapshot, catalog: RenderCatalog, e: SnapshotEntity,
+  reach = 6, claimed?: Set<number>, candidates = snapshot.entities): number | undefined {
+  let best = (reach * SCALE) ** 2;
+  let patient: SnapshotEntity | undefined;
+  for (const ally of candidates) {
     if (ally.slot === e.slot || ally.owner !== e.owner || ally.hp >= ally.hpMax || ally.hp <= 0) continue;
-    const id = catalog.unitIdByTypeIndex[ally.typeIndex];
-    if (!id || !["clubman", "civilian", "rock_slinger", "hero_a1", "trail_scout", "hearth_shaman"].includes(id)) continue;
-    const dx = (ally.posX - e.posX) / SCALE, dz = (ally.posY - e.posY) / SCALE;
+    if (claimed?.has(ally.slot)) continue;
+    const dx = ally.posX - e.posX, dz = ally.posY - e.posY;
     const sq = dx * dx + dz * dz;
-    if (sq <= best) {
-      best = sq;
-      heading = Math.atan2(dz, dx);
+    if (sq > best || (sq === best && patient && ally.slot > patient.slot)) continue;
+    const id = catalog.unitIdByTypeIndex[ally.typeIndex];
+    if (!id || !PATIENTS.has(id)) continue;
+    best = sq;
+    patient = ally;
+  }
+  if (!patient) return;
+  claimed?.add(patient.slot);
+  return Math.atan2(patient.posY - e.posY, patient.posX - e.posX);
+}
+
+/** Moving or off-camera healers still reserve patients. Only stationary
+ * healers play the tending animation. No additional hit points are inferred. */
+export class HearthTriage {
+  private readonly healers: SnapshotEntity[] = [];
+  private readonly wounded: SnapshotEntity[] = [];
+  private readonly claimed = new Set<number>();
+  private readonly headings = new Map<number, number>();
+
+  clear(): void {
+    this.healers.length = this.wounded.length = 0;
+    this.claimed.clear();
+    this.headings.clear();
+  }
+
+  prepare(snapshot: RenderSnapshot, catalog: RenderCatalog, civilizations: readonly (string | undefined)[]): void {
+    this.clear();
+    for (const e of snapshot.entities) {
+      if (e.hp <= 0) continue;
+      if (e.hp < e.hpMax) this.wounded.push(e);
+      if (catalog.unitIdByTypeIndex[e.typeIndex] === "hearth_shaman") this.healers.push(e);
+    }
+    if (!this.healers.length || !this.wounded.length) return;
+    this.healers.sort((a, b) => a.slot - b.slot);
+    for (const e of this.healers) {
+      const heading = healingDirection(snapshot, catalog, e, shamanRange(civilizations[e.owner]), this.claimed, this.wounded);
+      if (heading !== undefined) this.headings.set(e.slot, heading);
     }
   }
-  return heading;
+
+  direction(slot: number): number | undefined {
+    return this.headings.get(slot);
+  }
 }

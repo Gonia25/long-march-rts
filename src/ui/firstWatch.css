@@ -1,0 +1,34 @@
+.lm-first-watch {
+  display:block; width:100%; min-height:12rem; margin:0 0 1rem; text-align:left;
+  color:#fff1d2; text-shadow:0 2px 3px #100a05; cursor:pointer; padding:0;
+  background: linear-gradient(90deg,#120b05 1%,#211608ed 26%,#2116087a 50%,transparent 73%),var(--valley) right 49% / 78% auto no-repeat,#211608;
+  border:1px solid #d8ae6f; border-radius:5px; box-shadow:inset 0 0 2px 3px #221404, inset 0 0 0 4px #b58b4f61;
+  font:500 1rem/1.35 "LM Source Sans",system-ui,sans-serif;
+}
+.lm-first-watch:hover,.lm-first-watch:focus-visible {filter:brightness(1.13);}
+.lm-first-watch>span {display:grid; justify-items:start; gap:5px; margin:1.35rem clamp(16px,3vw,40px);max-width:24rem;}
+.lm-first-watch small,.lm-watch-brief small {display:block; text-transform:uppercase; color:#e7bc78; letter-spacing:.14em; font-weight:700; font-size:.75rem;}
+.lm-first-watch strong {font:600 clamp(26px,3vw,40px)/1.12 "LM Cinzel",Georgia,serif;}
+.lm-first-watch b {padding:.6em 1em;color:#251406; text-shadow:none; margin-top:.4em; border-radius:3px; background:linear-gradient(#ffe1a2,#cc9654);}
+.lm-watch-brief.lm-raid {max-height:calc(100dvh - 26px); width:min(24rem,94vw); overflow:auto; box-sizing:border-box;}
+.lm-watch-brief footer {display:flex;gap:6px;position:sticky;bottom:0;background:#211608;}
+.lm-watch-brief [data-testid=watch-plan].lm-btn {background:linear-gradient(#55331b,#2c1809);color:#ffe0a6;}
+:is(.lm-watch,.lm-watch-brief,.lm-watch-results) ul {display:grid;list-style:none;padding:0;margin:6px 0;}
+:is(.lm-watch,.lm-watch-brief,.lm-watch-results) li {display:flex;align-items:center;gap:6px;min-height:26px;}
+:is(.lm-watch,.lm-watch-brief,.lm-watch-results) li b {margin-left:auto;font-variant-numeric:tabular-nums;}
+:is(.lm-watch,.lm-watch-brief,.lm-watch-results) li img {width:27px;height:27px;object-fit:contain;align-self:center;margin:0;}
+:is(.lm-watch,.lm-watch-results) li[data-earned=true] {color:#b1e39e;}
+.lm-watch-results>div{width:100%;}
+.lm-hud .lm-watch {pointer-events:auto;}
+.lm-hud .lm-watch>strong::after {content:"  ﹀";font:10px system-ui;}
+.lm-hud .lm-watch[aria-expanded=true] {background-color:#1d1209;z-index:4;padding-left:34px;}
+.lm-hud .lm-watch[aria-expanded=true]>strong::after {content:"  ×";}
+.lm-hud .lm-watch div {min-width:154px;margin-top:8px;}
+@media(max-width:700px){
+  .lm-first-watch {background-size:cover,cover; background-position:0,66% 45%;}
+  .lm-first-watch>span{width:65%;font-size:14px;}
+}
+@media(max-height:500px){
+  .lm-raid.lm-watch-brief {width:min(35rem,94vw);margin:auto;}
+  .lm-watch-brief ul {display:flex;flex-flow:row wrap;gap:3px 12px;}
+}

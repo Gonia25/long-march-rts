@@ -4,6 +4,10 @@
  * Footprints match buildings.json; visuals never write sim state.
  */
 
+import type { ArchitectureSetId } from "../types";
+import { buildersYard, unfinished, type BuildingStage } from "./raising";
+import { damagedFrame } from "./structuralDamage";
+import { regionalMaterials } from "./traditions";
 import { workshop } from "./workshop";
 import { roundhouse } from "./roundhouse";
 import { Age1AtlasTile as T } from "./atlas";
@@ -38,7 +42,7 @@ export const AGE1_HEARTH_SKIN_IDS = ["stone_wall", "wall_gate", "watchtower"] as
 
 export type Age1BuildingId = (typeof AGE1_BUILDING_IDS)[number];
 export type Age1HearthSkinId = (typeof AGE1_HEARTH_SKIN_IDS)[number];
-export type Age1VisualState = "complete" | "damaged" | "foundation" | "scaffold";
+export type Age1VisualState = "complete" | "damaged" | BuildingStage;
 
 const AGE1_ID_SET = new Set<string>(AGE1_BUILDING_IDS);
 const HEARTH_SKIN_SET = new Set<string>(AGE1_HEARTH_SKIN_IDS);
@@ -239,14 +243,16 @@ function palisadeSegment(detail: Age1Detail, length: number, depth: number): Age
   return parts;
 }
 
-function buildComplete(id: string, footprintW: number, footprintH: number, detail: Age1Detail): Age1Part[] {
+function buildComplete(id: string, footprintW: number, footprintH: number, detail: Age1Detail, region: ArchitectureSetId): Age1Part[] {
+  const yard=workshop(id,detail);
+  if (yard) return regionalMaterials(yard,region);
   const w = footprintW * 0.92;
   const d = footprintH * 0.92;
   switch (id) {
     case "dwelling":
-      return roundhouse(detail, false);
+      return roundhouse(detail, false, region);
     case "home_base":
-      return roundhouse(detail, true);
+      return roundhouse(detail, true, region);
     case "supply_outpost":
       return [
         pad(w, d),
@@ -377,25 +383,9 @@ function buildComplete(id: string, footprintW: number, footprintH: number, detai
   }
 }
 
-function charred(parts: Age1Part[]): Age1Part[] {
-  return parts.map((part,index) => {
-    if (part.tile === T.Thatch || part.tile === T.Hide || part.tile === T.Daub || part.tile === T.StretchedHide) {
-      return index%5===1 ? { ...part, tile:T.Char, color:0xf2d6bc } : { ...part, color:0xc38f66 };
-    }
-    if (part.tile === T.Timber || part.tile === T.Logs) {
-      return index%3===0 ? { ...part, tile: T.Char } : { ...part, color:0xb3856a };
-    }
-    return part;
-  });
-}
-
-function buildDamaged(id: string, footprintW: number, footprintH: number, detail: Age1Detail): Age1Part[] {
-  const parts = charred(workshop(id,detail) ?? buildComplete(id, footprintW, footprintH, detail));
-  parts.push(...firePit(detail, id === "home_base" ? 1.1 : 0.7));
-  if (detail === "close") {
-    parts.push({ geometry: box(0.35, 0.08, 0.18, footprintW * 0.18, 0.12, footprintH * 0.2, 0.2, 0.4, 0.1), tile: T.Char });
-  }
-  return parts;
+function buildDamaged(id: string, footprintW: number, footprintH: number, detail: Age1Detail, region: ArchitectureSetId): Age1Part[] {
+  const parts=buildComplete(id,footprintW,footprintH,detail,region);
+  return damagedFrame(parts,footprintW,footprintH,detail);
 }
 
 function buildFoundation(footprintW: number, footprintH: number, detail: Age1Detail): Age1Part[] {
@@ -460,8 +450,17 @@ export function buildAge1BuildingKit(
   footprintW: number,
   footprintH: number,
   state: Age1VisualState = "complete",
+  region: ArchitectureSetId = "Hearth-Timber",
 ): MeshKit {
   const size = impostorSize(buildingId, footprintW, footprintH);
+  if(isAge1BuildingId(buildingId) && state!=="complete" && state!=="damaged"){
+    return kitFromBuilders(detail=>{
+      const yard=buildersYard(footprintW,footprintH,buildingId,state,detail);
+      if(state==="foundation" || state==="scaffold")return yard;
+      const frame=unfinished(buildComplete(buildingId,footprintW,footprintH,detail,region),buildingId,state);
+      return [...frame,...yard];
+    }, size.w, state==="foundation"?.7:size.h, T.Timber);
+  }
   if (state === "foundation") {
     return kitFromBuilders((detail) => buildFoundation(footprintW, footprintH, detail), size.w, 0.7, T.Dirt);
   }
@@ -469,10 +468,10 @@ export function buildAge1BuildingKit(
     return kitFromBuilders((detail) => buildScaffold(footprintW, footprintH, detail), size.w, 1.5, T.Timber);
   }
   if (state === "damaged") {
-    return kitFromBuilders((detail) => buildDamaged(buildingId, footprintW, footprintH, detail), size.w, size.h, T.Char);
+    return kitFromBuilders((detail) => buildDamaged(buildingId, footprintW, footprintH, detail, region), size.w, size.h, T.Char);
   }
   return kitFromBuilders(
-    (detail) => workshop(buildingId, detail) ?? buildComplete(buildingId, footprintW, footprintH, detail),
+    (detail) => buildComplete(buildingId, footprintW, footprintH, detail, region),
     size.w, size.h, size.tile,
   );
 }

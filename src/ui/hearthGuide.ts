@@ -18,9 +18,9 @@ interface Task {
 const lessons: Record<Lesson, Task[]> = {
   tut_1: [
     {key:"camera",title:"Explore the valley",cue:"Slide two fingers to pan, pinch to zoom, or tap the minimap. Tap Hearth Age above to return home.",control:"hud-age"},
-    {key:"select",title:"Choose a civilian",cue:"Tap an idle worker or use Idle Civ beside the map. Drag around several workers to give them one order.",control:"btn_idle_civ"},
+    {key:"select",title:"Choose a civilian",cue:"Tap an idle worker or use Workers beside the map. Drag around several workers to give them one order.",control:"btn_idle_civ"},
     {key:"food",title:"Bring home food",cue:"With a civilian selected, tap the red berry patch. Workers gather and return on their own."},
-    {key:"wood",title:"Cut timber",cue:"Tap Idle Civ, then a tree. The forest thins as you chop. Send another worker to the same stand to speed it up.",control:"btn_idle_civ"},
+    {key:"wood",title:"Cut timber",cue:"Tap Workers, then a tree. The forest thins as you chop. Send another worker to the same stand to speed it up.",control:"btn_idle_civ"},
     {key:"water",title:"Draw water",cue:"Tap Water at the top to find the riverbank, then tap + Idle worker. A spring can also supply water."},
     {key:"stone",title:"Quarry stone",cue:"Choose another idle worker and tap a pale outcrop. The lower-left map shows the resource colors."},
     {key:"gold",title:"Find gold",cue:"Send a civilian to the rocks with golden seams. Pan out or pinch to see more of the valley."},
@@ -31,7 +31,7 @@ const lessons: Record<Lesson, Task[]> = {
     {key:"farm_plot",title:"Plant a farm",cue:"Build a Farm beside the granary for a renewable source of food. A finished farm can take a gather order.",control:"build-farm_plot"},
   ],
   tut_2: [
-    {key:"select",title:"Choose your builders",cue:"Tap Idle Civ or drag a box around a few workers. The Multi control beside Lasso can select all idle workers.",control:"btn_idle_civ"},
+    {key:"select",title:"Choose your builders",cue:"Tap Workers or drag a box around a few workers. The Multi control beside Lasso can select all idle workers.",control:"btn_idle_civ"},
     {key:"multi",title:"Plan several buildings",cue:"Tap Multi in the construction panel, beside Populate. The next placements will wait for confirmation.",control:"multi-build-toggle"},
     {key:"plan",title:"Lay out a short wall",cue:"Choose Palisade and drag a line over at least three open tiles. Leave a gap for your workers.",control:"build-palisade_wall"},
     {key:"wall",title:"Raise the palisade",cue:"Confirm the plan with the checkmark. Watch your builders move along the line. Finish three sections.",control:"multi-build-confirm"},

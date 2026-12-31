@@ -3,6 +3,14 @@ import type { InputResourceView, InputWorldView } from "../input/types";
 import { QUEUE_SLOT_CAP } from "../sim/world/matchState";
 import type { ProductionOrder } from "../sim/world/playerLedger";
 
+export function hearthOwner(world?: InputWorldView, player = world?.playerId): number {
+  return world?.endAge === 1 && player !== undefined ? world.playerCivs?.[player] ?? -1 : -1;
+}
+
+export function shownStat(value: number): string {
+  return String(Math.round(value * 100) / 100);
+}
+
 type Payment = Partial<Record<"food"|"water"|"wood"|"stone"|"gold"|"copper",number>>;
 
 export function costLine(cost:Payment, stock?:InputWorldView["stocks"]):string {

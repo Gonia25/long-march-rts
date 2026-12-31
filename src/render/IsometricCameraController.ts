@@ -14,6 +14,7 @@ export class IsometricCameraController {
   readonly config: CameraConfig;
 
   private zoomTiles: number;
+  private photoPitch:number|undefined;
   private yawDeg: number;
   private targetX: number;
   private targetZ: number;
@@ -62,9 +63,18 @@ export class IsometricCameraController {
     this.syncCamera();
   }
 
+  /** A paused local inspection never changes the match camera limits. */
+  portraitPitch(degrees?:number):void {
+    this.photoPitch=degrees===undefined||!Number.isFinite(degrees)?undefined:Math.min(64,Math.max(28,degrees));
+    this.zoomTiles=this.clampZoom(this.zoomTiles);
+    this.syncCamera();
+  }
+
+  getPitchDeg():number{return this.photoPitch??this.config.pitchDeg;}
+
   clampZoom(tiles: number): number {
     if (!Number.isFinite(tiles)) return this.config.zoomDefaultTiles;
-    return Math.min(this.config.zoomMaxTiles, Math.max(this.config.zoomMinTiles, tiles));
+    return Math.min(this.config.zoomMaxTiles, Math.max(this.photoPitch===undefined?this.config.zoomMinTiles:7, tiles));
   }
 
   setZoomTiles(tiles: number): void {
@@ -93,7 +103,7 @@ export class IsometricCameraController {
     const forwardZ = cos;
     // A downward screen drag carries the ground downward. The projected
     // depth axis is foreshortened by the sine of the camera pitch.
-    const depth = dyPx / Math.max(.1, Math.sin(THREE.MathUtils.degToRad(this.config.pitchDeg)));
+    const depth = dyPx / Math.max(.1, Math.sin(THREE.MathUtils.degToRad(this.getPitchDeg())));
     this.targetX -= (dxPx * rightX + depth * forwardX) * worldPerPixel;
     this.targetZ -= (dxPx * rightZ + depth * forwardZ) * worldPerPixel;
     this.syncCamera();
@@ -186,7 +196,7 @@ export class IsometricCameraController {
     this.camera.far = 4000;
     this.camera.updateProjectionMatrix();
 
-    const pitch = THREE.MathUtils.degToRad(this.config.pitchDeg);
+    const pitch = THREE.MathUtils.degToRad(this.getPitchDeg());
     const yaw = THREE.MathUtils.degToRad(this.yawDeg);
     const distance = Math.max(80, this.zoomTiles * 2.4);
     const horiz = Math.cos(pitch) * distance;

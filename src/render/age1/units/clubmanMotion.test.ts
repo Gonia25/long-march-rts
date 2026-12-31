@@ -41,6 +41,35 @@ function duel(slinger = false) {
 }
 
 describe("Hearth character motion", () => {
+  it("plays one recoil for observed damage, never on a stationary health bar or fog reentry", () => {
+    const motion = new ClubmanMotion();
+    const injured = entity({ hp: 82, animBits: 4 });
+    motion.sample(entity(), 1, 0);
+    motion.sample(injured, 2, .05);
+    const onset = motion.flinch(1, .05);
+    expect(onset).toBeGreaterThan(0);
+    motion.sample(injured, 2, .11);
+    expect(motion.flinch(1, .11)).toBeCloseTo(1);
+    motion.sample(injured, 3, .17);
+    expect(motion.flinch(1, .17)).toBeLessThan(1);
+    motion.sample(entity({ hp: 87 }), 4, .24);
+    expect(motion.flinch(1, .33)).toBe(0);
+    motion.forget(1);
+    motion.sample(entity({ hp: 33 }), 5, .35);
+    expect(motion.flinch(1, .35)).toBe(0);
+  });
+
+  it("takes the same left-foot step on two different-sized models", () => {
+    const motion = new ClubmanMotion();
+    for (const [slot, size] of [[1, .84], [3, 1.05]] as const) {
+      const length = 1.84 * size;
+      const worker = entity({ slot });
+      motion.locomotion(worker, 0, 0, Age1Clip.Walk, undefined, length);
+      worker.posX = Math.round(length * .25 * SCALE);
+      expect(motion.locomotion(worker, 1, .05, Age1Clip.Walk, undefined, length)).toBeCloseTo(.25, 4);
+    }
+  });
+
   it("counts actual displayed displacement once across raw, interpolated and repeated frames", () => {
     const motion = new ClubmanMotion();
     expect(motion.sample(entity(), 0, 0).clip).toBe(Age1Clip.Idle);

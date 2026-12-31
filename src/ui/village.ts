@@ -1,3 +1,4 @@
+import { planCrew,crewPreview } from "../input/crews";
 import { isCivilianType } from "../input/classify";
 import type { InputController } from "../input/InputController";
 import type { InputWorldView } from "../input/types";
@@ -107,6 +108,20 @@ export function openVillage(root:HTMLElement,registry:DataRegistry,controller:In
     return {id,site,workers,load,income,stock};
   });
   const tip=doc.createElement("footer");
+  const send=button("dispatch","",()=>{
+    if(send.disabled)return;
+    const world=getWorld();
+    const jobs=planCrew(registry,world,villageReport(registry,world).count);
+    if(!jobs.length||crewPreview(jobs)!==preview.textContent)return;
+    send.disabled=true;
+    for(const {workerSlot,siteId} of jobs)controller.hudAction({type:"assignIdle",workerSlot,siteId});
+    close();
+  });
+  const preview=doc.createElement("span");
+  const order=doc.createElement("b");
+  send.append(order,preview);
+  const hint=doc.createElement("span");
+  tip.append(send,hint);
   card.append(head,crew,subtitle,table,tip);
   root.append(shade);
   head.querySelector("button")?.focus({preventScroll:true});
@@ -133,7 +148,12 @@ export function openVillage(root:HTMLElement,registry:DataRegistry,controller:In
       set(row.income,"+"+(world.incomePerMin[id]??0));
       set(row.stock,String(world.stocks[id]??0));
     }
-    set(tip,report.tip);
+    const jobs=report.count("idle")?planCrew(registry,world,report.count):[];
+    send.hidden=!jobs.length;
+    hint.hidden=!!jobs.length;
+    set(hint,report.tip);
+    set(order,jobs.length===1?"Send idle worker":"Send idle workers");
+    set(preview,crewPreview(jobs));
     return true;
   };
   refresh(getWorld());

@@ -13,6 +13,7 @@ import { stepMatch } from "../../src/sim/step";
 import { stepVictory } from "../../src/sim/systems/victory";
 import { beginAgeUp } from "../../src/sim/systems/ageUp";
 import { stepAttackMove } from "../../src/sim/systems/attackMove";
+import { stepFog } from "../../src/sim/systems/fog";
 import { assignGather, stepGather } from "../../src/sim/systems/gather";
 import { killBuilding, killUnit } from "../../src/sim/systems/casualties";
 import { computeDamage, SLING_FLIGHT_TICKS, stepCombat } from "../../src/sim/systems/combat";
@@ -220,6 +221,40 @@ describe("Hearth orders and combat", () => {
     stepAttackMove(world);
     stepPathing(world);
     expect(army.posX[hero]).toBeLessThan(fx(10));
+  });
+
+  it("triages separate wounded allies without stacking, reviving, or healing self, enemies and distant units", () => {
+    const { world, army, unit, session } = arena();
+    const shaman = unit("hearth_shaman", 0, 10, 10);
+    const full = unit("clubman", 0, 10.5, 10);
+    const enemy = unit("rock_slinger", 1, 10, 11);
+    const far = unit("clubman", 0, 16.25, 10);
+    const fallen = unit("clubman", 0, 9.5, 10);
+    const near = unit("clubman", 0, 12, 10);
+    const second = unit("rock_slinger", 0, 8, 10);
+    const waiting = unit("clubman", 0, 10, 14);
+    for (const id of [shaman, enemy, far, near, second, waiting]) army.hp[id] = 15;
+    killUnit(session, fallen);
+    function heal() {
+      for (let i = 0; i < SIM_TICK_HZ; i++) {
+        stepHeroes(world);
+        world.tick++;
+      }
+    }
+    heal();
+    expect(army.hp[shaman]).toBe(15);
+    expect(army.hp[full]).toBe(army.hpMax[full]);
+    expect(army.hp[enemy]).toBe(15);
+    expect(army.hp[far]).toBe(15);
+    expect(army.hp[fallen]).toBe(0);
+    expect(army.hp[near]).toBe(25);
+    expect(army.hp[second]).toBe(15);
+    army.hp[shaman] = army.hpMax[shaman]!;
+    unit("hearth_shaman", 0, 10.5, 10);
+    heal();
+    expect(army.hp[near]).toBe(35);
+    expect(army.hp[second]).toBe(25);
+    expect(army.hp[waiting]).toBe(15);
   });
 
   it("releases a healer's focus on a fallen enemy and lets an aggressive guard leave hold", () => {
@@ -569,6 +604,136 @@ describe("Hearth orders and combat", () => {
       if (dx * dx + dy * dy < fxFromJsonNumber(0.5) ** 2) overlaps++;
     }
     expect(overlaps).toBeLessThan(3);
+  });
+
+  it("files through a one-tile pass and opens out without stacking", () => {
+    const { world, session, army, unit } = arena();
+    const group = Array.from({ length: 16 }, (_, i) => unit("clubman", 0, 7 - Math.floor(i / 4), 17 + i % 4));
+    session.grid.blockRect(19, 0, 1, 19);
+    session.grid.blockRect(19, 20, 1, 20);
+    enqueueCommand(world, { type: "move", tick: 0, playerId: 0, entityIds: group, x: fx(29), y: fx(19) });
+    let worst = 0;
+    for (let t = 0; t < 300; t++) {
+      world.tick = t;
+      stepAttackMove(world);
+      stepPathing(world);
+      let overlaps = 0;
+      for (const i of group) for (const j of group) {
+        if (j >= i) continue;
+        const dx = army.posX[i]! - army.posX[j]!, dy = army.posY[i]! - army.posY[j]!;
+        if (dx * dx + dy * dy < (fx(1) / 2) ** 2) overlaps++;
+      }
+      worst = Math.max(worst, overlaps);
+      if (group.every(id => army.orderType[id] === ORDER_NONE)) break;
+    }
+    expect(worst).toBeLessThan(3);
+    expect(group.every(id => army.posX[id]! > fx(26) && army.orderType[id] === ORDER_NONE)).toBe(true);
+  });
+
+  it("approaches a sealed bank, then uses a new opening on the next order", () => {
+    const { world, session, army, unit } = arena();
+    const group = Array.from({ length: 6 }, (_, i) => unit("clubman", 0, 7, 17 + i));
+    session.grid.blockRect(19, 0, 1, 40);
+    function march() {
+      enqueueCommand(world, { type: "move", tick: world.tick, playerId: 0, entityIds: group, x: fx(28), y: fx(19) });
+      for (let t = 0; t < 280; t++) {
+        stepAttackMove(world);
+        stepPathing(world);
+        world.tick++;
+        if (group.every(id => army.orderType[id] === ORDER_NONE)) break;
+      }
+    }
+    march();
+    expect(group.every(id => army.posX[id]! > fx(16) && army.posX[id]! < fx(19))).toBe(true);
+    session.grid.manualBlocked[session.grid.index(19, 19)] = 0;
+    march();
+    expect(group.every(id => army.posX[id]! > fx(26) && army.orderType[id] === ORDER_NONE)).toBe(true);
+  });
+
+  it("waits for a spotter before acquiring units or buildings above a cliff", () => {
+    const { world, army, session, unit, building } = arena();
+    const slinger = unit("rock_slinger", 0, 9.5, 10.5);
+    const enemy = unit("clubman", 1, 13.5, 10.5);
+    building("dwelling", 1, 13, 12);
+    for (let y = 9; y <= 14; y++) for (let x = 12; x <= 16; x++) {
+      world.match.elevation[session.grid.index(x, y)] = 3;
+    }
+    enqueueCommand(world, { type: "attackMove", playerId: 0, tick: 0, entityIds: [slinger], x: fx(9), y: fx(25) });
+    stepAttackMove(world);
+    expect(army.orderTarget[slinger]).toBe(-1);
+    stepFog(world);
+    stepAttackMove(world);
+    expect(army.orderTarget[slinger]).toBe(-1);
+    unit("trail_scout", 0, 15.5, 10.5);
+    stepFog(world);
+    stepAttackMove(world);
+    expect(army.orderTarget[slinger]).toBe(enemy);
+  });
+
+  it("keeps infantry on their bank while slingers fire, then permits a direct attack via the distant ford", () => {
+    const { world, army, session, unit } = arena();
+    const fighter = unit("clubman", 0, 9.5, 10.5);
+    const ranged = unit("rock_slinger", 0, 9.5, 11.5);
+    const enemy = unit("civilian", 1, 13.5, 10.5);
+    session.grid.blockRect(11, 0, 1, 23);
+    enqueueCommand(world, { type: "attackMove", playerId: 0, tick: 0, entityIds: [fighter, ranged], x: fx(9), y: fx(25) });
+    stepAttackMove(world);
+    expect(army.orderTarget[fighter]).toBe(-1);
+    expect(army.orderTarget[ranged]).toBe(enemy);
+    // A previous order may have expanded a full field to this tile.
+    // The local reachability check must give exactly the same answer.
+    session.flowCache.get(session.grid, 13, 10, 0);
+    stepAttackMove(world);
+    expect(army.orderTarget[fighter]).toBe(-1);
+    enqueueCommand(world, { type: "attack", playerId: 0, tick: 0, entityIds: [fighter], targetId: enemy, targetKind: "unit" });
+    for (let t = 0; t < 300; t++) {
+      world.tick = t;
+      stepAttackMove(world);
+      stepPathing(world);
+    }
+    expect(army.posX[fighter]).toBeGreaterThan(fx(12));
+    expect(army.orderTarget[fighter]).toBe(enemy);
+  });
+
+  it("lets a march answer an enemy around a short obstruction and drop it after the channel closes", () => {
+    const { world, army, session, unit } = arena();
+    const fighter = unit("clubman", 0, 9.5, 10.5);
+    const enemy = unit("civilian", 1, 13.5, 10.5);
+    session.grid.blockRect(11, 10, 1, 1);
+    enqueueCommand(world, { type: "attackMove", playerId: 0, tick: 0, entityIds: [fighter], x: fx(9), y: fx(25) });
+    stepAttackMove(world);
+    expect(army.orderTarget[fighter]).toBe(enemy);
+    session.grid.blockRect(11, 0, 1, 40);
+    for (let t = 1; t < 200; t++) {
+      world.tick = t;
+      stepAttackMove(world);
+      stepPathing(world);
+    }
+    expect(army.orderTarget[fighter]).toBe(-1);
+    expect(army.posX[fighter]).toBeLessThan(fx(11));
+    expect(army.posY[fighter]).toBeGreaterThan(fx(24));
+  });
+
+  it("keeps a healer behind a healthy combat line and steps slingers back only on attack-move", () => {
+    const { world, army, unit } = arena();
+    const ranged = unit("rock_slinger", 0, 10, 10);
+    const guard = unit("clubman", 0, 11, 10);
+    const healer = unit("hearth_shaman", 0, 6, 10);
+    const target = unit("clubman", 1, 12.5, 10);
+    army.cooldown[ranged] = 17;
+    enqueueCommand(world, { type: "attackMove", tick: 0, playerId: 0, entityIds: [ranged, guard, healer], x: fx(24), y: fx(10) });
+    stepAttackMove(world);
+    stepPathing(world);
+    expect(army.posX[ranged]).toBeLessThan(fx(10));
+    expect(army.posX[healer]).toBe(fx(6));
+    const before = army.posX[ranged];
+    enqueueCommand(world, { type: "attack", tick: 1, playerId: 0, entityIds: [ranged], targetKind: "unit", targetId: target });
+    enqueueCommand(world, { type: "move", tick: 1, playerId: 0, entityIds: [healer], x: fx(20), y: fx(14) });
+    world.tick++;
+    stepAttackMove(world);
+    stepPathing(world);
+    expect(army.posX[ranged]).toBe(before);
+    expect(army.posX[healer]).toBeGreaterThan(fx(6));
   });
 
   it("sends a small opening patrol on Normal and keeps home defenders on Hard", () => {

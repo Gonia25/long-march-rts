@@ -1,3 +1,8 @@
+import { drawPlan } from "./battlePlan";
+import { hearthUnitStats } from "../sim/data/hearthBonuses";
+import { hearthOwner } from "./hearth";
+import { controlObjective } from "./objective";
+import { drawControlZones, nearObjective } from "./objectiveMarkers";
 import type { DataRegistry } from "../sim/data/registry";
 import { parseFootprint } from "../sim/world/dataAccess";
 import { pathIsCurving } from "../input/geometry";
@@ -12,6 +17,8 @@ export class FieldCues {
   private readonly ctx:CanvasRenderingContext2D | null;
   private pulses:Pulse[]=[];
   private lastDelivery=-1;
+  private zoneView:InputWorldView["viewport"];
+  private zoneOwners="";
 
   constructor(host:HTMLElement,private readonly registry:DataRegistry,private readonly pick:PickAdapter){
     const canvas=this.canvas=host.ownerDocument.createElement("canvas");
@@ -44,7 +51,7 @@ export class FieldCues {
   }
 
   draw(dt:number,world:InputWorldView,state:InputHudState,commands:readonly PlayerCommand[],
-    herd:readonly {slot:number;x:number;z:number}[]):void {
+    herd:readonly {slot:number;x:number;z:number}[],planned:readonly PlayerCommand[]=[]):void {
     const ctx=this.ctx;
     if(!ctx) return;
     for (const c of commands) this.command(world,c);
@@ -66,7 +73,11 @@ export class FieldCues {
     const focus=state.observed?.kind==="unit"?state.observed.slot:state.selectedUnits.length===1?state.selectedUnits[0]:undefined;
     const single=focus===undefined?undefined:world.entities.find(e=>e.slot===focus);
     const ranged=single && (single.typeId==="rock_slinger" || single.typeId==="hearth_shaman") ? single:undefined;
-    const active=!!(drag || rally || site || ranged || placing?.tiles.length || this.pulses.length);
+    const objective=controlObjective(world);
+    const zones=objective && nearObjective(world,objective);
+    const transient=!!(planned.length || drag || rally || site || ranged || placing?.tiles.length || this.pulses.length);
+    const active=!!(zones || transient);
+    if(!zones || transient)this.zoneView=undefined;
     if(this.canvas.hidden===active) this.canvas.hidden=!active;
     if(!active) return;
     const size=this.pick.viewport();
@@ -76,15 +87,26 @@ export class FieldCues {
       this.canvas.width=w;
       this.canvas.height=h;
       ctx.setTransform(scale,0,0,scale,0,0);
+      this.zoneView=undefined;
+    }
+    // The camera reuses its footprint until it moves. Keep a static zone on
+    // the canvas without clearing and uploading the full surface each frame.
+    if(zones && !transient && world.viewport) {
+      const owners=objective.targets.map(t=>t.owner).join(",");
+      if(this.zoneView===world.viewport && this.zoneOwners===owners)return;
+      this.zoneView=world.viewport;
+      this.zoneOwners=owners;
     }
     ctx.clearRect(0,0,size.width,size.height);
     ctx.save();
     ctx.lineJoin="round";
     ctx.lineCap="round";
+    if(zones)drawControlZones(ctx,objective,world.playerId,this.pick);
     if(ranged) {
       // Project the horizontal disc using the two actual ground axes, so it
       // remains accurate under rotation, zoom and different aspect ratios.
-      const radius=this.registry.unitsById.get(ranged.typeId)?.range_tiles??0;
+      const def=this.registry.unitsById.get(ranged.typeId);
+      const radius=def?hearthUnitStats(this.registry,hearthOwner(world,ranged.owner),def).range:0;
       const p=this.pick.project(ranged.x,ranged.y);
       const u=this.pick.project(ranged.x+radius,ranged.y);
       const v=this.pick.project(ranged.x,ranged.y+radius);
@@ -100,6 +122,7 @@ export class FieldCues {
       ctx.lineWidth=1.5;ctx.stroke();
       ctx.restore();
     }
+    if(planned.length)drawPlan(ctx,planned,world,this.pick,this.registry);
     if(drag){
       const a=path[0]!,b=path[path.length-1]!;
       ctx.beginPath();

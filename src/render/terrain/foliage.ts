@@ -132,6 +132,50 @@ export function buildPineTreeKit(): FoliageKit {
   return { close, combat, strategic: billboard(1.35, 2.7, 0x244e2c) };
 }
 
+/** A fluted root collar and a bright axe cut stay readable from every
+ * angle. The strategic mesh keeps the top, even when viewed edge-on. */
+export function buildStumpKit(): FoliageKit {
+  const stump = (n: number, close: boolean, far: boolean): THREE.BufferGeometry => {
+    const trunk = new THREE.CylinderGeometry(.195,.256,.35,n,far ? 1 : 2,true);
+    const parts = [paint(trunk.translate(0,.141,0),0x92633e)];
+    const cut = (r: number, inside: number, tone: number) => {
+      const face = inside ? new THREE.RingGeometry(inside,r,n) : new THREE.CircleGeometry(r,n);
+      parts.push(paint(face.rotateX(-Math.PI/2).rotateY(-Math.PI/2).translate(0,.316,0),tone));
+    };
+    if (!far) cut(.195,.163,0x714527);
+    if (close) {
+      cut(.163,.112,0xffcf87);
+      cut(.112,.088,0xb8773f);
+    }
+    cut(close ? .088 : far ? .195 : .163,0,0xf4b969);
+    for (const part of parts) {
+      const pos = part.getAttribute("position"), colors = part.getAttribute("color");
+      for (let i=0;i<pos.count;i++) {
+        const x=pos.getX(i), y=pos.getY(i), z=pos.getZ(i);
+        const rib = Math.cos(5*Math.atan2(x,z));
+        const flare = y < 0 ? 1.24+.46*rib : 1;
+        const height = y>.3 ? y+.093*x+.015*Math.sin(x*27+z*13) : y;
+        pos.setXYZ(i,x*flare,height,z*flare);
+        if (part === parts[0]) {
+          const shade = .47+1.6*y + rib*.19;
+          colors.setXYZ(i,colors.getX(i)*shade,colors.getY(i)*shade,colors.getZ(i)*shade);
+        }
+      }
+      part.computeVertexNormals();
+    }
+    if (close) {
+      for (let i=0;i<6;i++) {
+        const a=i*2.4, r=.37+.092*Math.cos(i*1.67);
+        const chip=new THREE.ConeGeometry(.049,.147+.074*Math.sin(i),3,1,true);
+        chip.rotateX(Math.PI/2).rotateY(a*1.76).scale(1,.39,1);
+        parts.push(paint(chip.translate(r*Math.sin(a),.023,r*Math.cos(a)),i%2 ? 0xf5c181 : 0xbd8959));
+      }
+    }
+    return merge(parts);
+  };
+  return {close:stump(10,true,false), combat:stump(7,false,false), strategic:stump(5,false,true)};
+}
+
 export function buildRockKit(): FoliageKit {
   // Split and flatten river stones. Deform by position so co-located
   // vertices agree even across UV seams. A pale rim catches the low sun.

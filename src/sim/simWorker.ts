@@ -9,7 +9,7 @@
 
 import type { SlingRelease } from "../render/types";
 import { ledgerFor, playerReport, restoreProduction, startLedger, type MatchHistory, type PlayerReport } from "./world/playerLedger";
-import { countSiteWorkers, ObservedTiles } from "./world/siteDisplay";
+import { countSiteWorkers, ObservedTiles, packEntityAnimWord } from "./world/siteDisplay";
 import { DataRegistry, DATA_FILE_NAMES, type DataFileName } from "./data/index";
 import type { PlayerCommand } from "./types";
 import { fxFromInt } from "./math/fixed";
@@ -27,7 +27,11 @@ import {
 } from "./pathing/session";
 import { bindAIRuntime, createEmptyRuntime } from "./ai/runtime";
 import type { AIDifficulty, AIRuntime } from "./ai/types";
-import { addHearthFords } from "./world/maps/hearthFords";
+import { addHearthFords, openHillApproaches } from "./world/maps/hearthFords";
+import { prepareHearthObjective } from "./serialization/matchRules";
+import { updateHearthObjective } from "./world/hearthObjectives";
+import { prologueStatus } from "./world/hearthPrologue";
+import { copyPrologue, validPrologue } from "./systems/firstWatch";
 import { applyStandardStart, createEconomySession, type EconomySession } from "./world/session";
 import {
   applyLobbyMatchSetup,
@@ -50,6 +54,7 @@ import {
 import { compactLobby } from "./serialization/lobbySettings";
 import { parseFootprint } from "./world/dataAccess";
 import { Terrain, terrainAt } from "./world/tileMap";
+import { DuelCapture, duelFingerprint } from "./serialization/duelTape";
 import { stepMatch } from "./step";
 import { attachFutureEra } from "./systems/futureTech";
 import { fogPlane } from "./world/matchState";
@@ -135,12 +140,22 @@ export interface DawnRuntime {
   blockedBuildings: Uint8Array;
   difficulty: string;
   timeline: number[];
+  populationHistory: number[][];
 }
 
 export interface HeadlessMatchResult {
   hash: bigint;
   ticks: number;
   seed: number;
+}
+
+/** Preview orders never mutate the match or the replay. A save is a
+ * detached copy whose queue is applied exactly once by the load path. */
+export function saveWithPlan(world:SimWorld,orders?:readonly PlayerCommand[]):ArrayBuffer{
+  if(!orders?.length)return saveWorldBinary(world);
+  const queue=world.commandQueue;
+  const commands=[...queue.commands,...orders].slice(0,queue.capacity);
+  return saveWorldBinary({...world,commandQueue:{capacity:queue.capacity,count:commands.length,commands}});
 }
 
 interface WorkerInbound {
@@ -317,10 +332,16 @@ export function createDawnRuntime(
   });
   economy.world.match.lobbyPopCap = popCap;
   economy.world.match.mapTypeId = economy.generated?.typeId ?? setup.mapType ?? lobby?.mapTypeId ?? "river_valley";
+  let hill: { x: number; y: number } | undefined;
   if (economy.generated !== undefined) {
     applyStandardStart(economy, economy.generated);
     if (lobby !== undefined) applyLobbyMatchSetup(economy, lobby);
-    if(lobby?.endAge===1 && !scenario) addHearthFords(economy.map,economy.generated);
+    if (lobby?.endAge === 1 && !scenario) {
+      addHearthFords(economy.map, economy.generated);
+      if (lobby.gameModeId === "king_of_the_hill") {
+        hill = openHillApproaches(economy.map, economy.generated, registry.resources.dropoff_bonus_radius_tiles);
+      }
+    }
     if (setup.scenarioJson !== undefined) {
       if (lobby === undefined) applyLobbyMatchSetup(economy, lobbyConfigFromSetup(registry, { seed }));
       bindScenarioTriggers(economy.world, importScenarioJson(setup.scenarioJson).triggers);
@@ -359,6 +380,7 @@ export function createDawnRuntime(
     blockedBuildings: new Uint8Array(world.buildings.capacity),
     difficulty: setup.difficulty ?? "normal",
     timeline: [],
+    populationHistory:Array.from({length:world.players.count},()=>[]),
   };
   // Combat runs before the simulation increments its clock. Publish the
   // completed tick of release and arrival alongside the corresponding packet.
@@ -371,6 +393,7 @@ export function createDawnRuntime(
   choosePlaceTile(runtime);
   syncCombatContent(runtime);
   syncAiAdapters(runtime);
+  if (!scenario) prepareHearthObjective(economy, hill);
   for (let i = 0; i < world.entities.count; i++) {
     runtime.lastHp[i] = world.entities.hp[i] ?? 0;
   }
@@ -446,14 +469,16 @@ export function stepDawnRuntime(
   runtime: DawnRuntime,
   aiMode: "none" | "opponent" | "all",
   difficulty: AIDifficulty | string = "normal",
+  beforeOrders?:(world:SimWorld)=>void,
 ): void {
   runtime.pendingEvents = [];
   runtime.slingReleases=[];
   syncCombatContent(runtime);
   syncAiAdapters(runtime);
-  stepMatch(runtime.economy, { aiMode, difficulty });
+  stepMatch(runtime.economy, { aiMode, difficulty, ...(beforeOrders?{beforeOrders}:{}) });
   if (runtime.world.tick % SIM_TICK_HZ === 0) {
     runtime.timeline.push(sampleTimelinePoint(runtime.world));
+    runtime.populationHistory.forEach((row,p)=>row.push(runtime.world.players.pop[p]??0));
     ledgerFor(runtime.economy).sample(runtime.world.players.pop);
   }
   syncCombatContent(runtime);
@@ -495,25 +520,6 @@ function countIdleCivilians(runtime: DawnRuntime): number {
     if (((runtime.world.entities.stateFlags[i] ?? 0) & 8) !== 0) count += 1;
   }
   return count;
-}
-
-/** Packs read-only presentation bits into the unused LMR1 entity trailer. */
-function packPresentationTrailer(world: SimWorld, slot: number): number {
-  const orderType = world.entities.orderType[slot] ?? 0;
-  const carryResRaw = world.match.carryResource[slot] ?? -1;
-  const lastResRaw = world.match.lastResource[slot] ?? -1;
-  const workResRaw = carryResRaw >= 0 ? carryResRaw : lastResRaw;
-  const carryResource = workResRaw < 0 ? 255 : Math.min(254, workResRaw);
-  const carryAmount = Math.max(0, Math.min(255, world.match.carryAmount[slot] ?? 0));
-  let animBits = ((world.entities.stance[slot]??0)&3)<<3;
-  if ((world.match.movedThisTick[slot] ?? 0) !== 0) animBits |= 1;
-  if ((world.entities.cooldown[slot] ?? 0) > 0) animBits |= 2;
-  const hp = world.entities.hp[slot] ?? 0;
-  const hpMax = world.entities.hpMax[slot] ?? 0;
-  if (hpMax > 0 && hp < hpMax && (world.match.lastCombatTick[slot] ?? -1) === world.tick) {
-    animBits |= 4;
-  }
-  return (orderType & 0xff) | ((carryResource & 0xff) << 8) | ((carryAmount & 0xff) << 16) | ((animBits & 0xff) << 24);
 }
 
 export function encodeLmr1Snapshot(world: SimWorld): ArrayBuffer {
@@ -574,7 +580,7 @@ export function encodeLmr1Snapshot(world: SimWorld): ArrayBuffer {
     o += 4;
     view.setInt32(o, world.entities.hpMax[i] ?? 0, true);
     o += 4;
-    view.setInt32(o, packPresentationTrailer(world, i), true);
+    view.setInt32(o, packEntityAnimWord(world, i), true);
     o += 4;
   }
   for (const i of buildings) {
@@ -682,16 +688,30 @@ async function loadRegistryFromNetwork(baseUrl: string): Promise<DataRegistry> {
 export function saveHistory(runtime: DawnRuntime, observed?: ObservedTiles): MatchHistory {
   const lobby=getLobbyMatch(runtime.world);
   return {
+    ...(runtime.economy.prologue ? { prologue: copyPrologue(runtime.economy.prologue) } : {}),
     ...(lobby ? {rules:{
       holdTicks:Array.from(lobby.holdTicks),
       stances:lobby.config.slots.map(slot=>slot.stance),
       firedTriggers:[...lobby.firedTriggers],
     }}:{}),
     timeline: runtime.timeline.slice(),
+    ...(runtime.populationHistory.length?{populationHistory:runtime.populationHistory.map(row=>row.slice())}:{}),
     totals:ledgerFor(runtime.economy).players.map(row=>({...row,delivered:row.delivered.slice()})),
     deliveries: ledgerFor(runtime.economy).recent(runtime.world.tick),
     ...observed?.snapshot(),
   };
+}
+
+/** A malformed history must not fail midway through restoring the live simulation.
+ * Older saves can omit totals, rules, or the whole history. */
+function readableHistory(history: MatchHistory): boolean {
+  const numbers = (values: unknown) => Array.isArray(values) && values.every(Number.isFinite);
+  const strings = (values: unknown) => Array.isArray(values) && values.every(s => typeof s === "string");
+  const { timeline, deliveries, totals, rules } = history;
+  return numbers(timeline) && Array.isArray(deliveries) && deliveries.every(entry => entry &&
+    Number.isInteger(entry.tick) && Number.isInteger(entry.index) && Number.isFinite(entry.amount)) &&
+    (totals === undefined || (Array.isArray(totals) && totals.every(row => row && numbers(row.delivered)))) &&
+    (rules === undefined || (!!rules && numbers(rules.holdTicks) && strings(rules.stances) && strings(rules.firedTriggers)));
 }
 
 /** Load into a freshly initialized session using the saved map and lobby settings.
@@ -703,8 +723,23 @@ export function restoreDawnGame(runtime: DawnRuntime, save: ArrayBuffer, history
     header.getInt32(36, true)!==runtime.mapHeight || header.getInt32(28,true)!==world.players.count) {
     throw new Error("Save and map dimensions differ.");
   }
+  if (history && !readableHistory(history)) throw new Error("Invalid match history");
+  const watch = history?.prologue;
+  if (!!runtime.economy.prologue !== !!watch ||
+      (watch && !validPrologue(watch, header.getInt32(4, true), header.getInt32(16, true)))) {
+    throw new Error("Invalid First Watch history");
+  }
   loadWorldBinary(save,world);
+  if (watch) runtime.economy.prologue = copyPrologue(watch);
   restoreProduction(runtime.economy);
+  const rules = getLobbyMatch(world);
+  const opening = runtime.economy.generated?.map;
+  if (rules?.objective?.mode === "king_of_the_hill" && opening) {
+    // Older single-age saves could leave their hill under open water.
+    for (let i = 0; i < world.match.tiles.length; i++) {
+      if (opening.tiles[i] === Terrain.Ford && world.match.tiles[i] === Terrain.Water) world.match.tiles[i] = Terrain.Ford;
+    }
+  }
   session.grid.manualBlocked.fill(0);
   session.grid.gates.length=0;
   session.grid.gateOwner.fill(-1);
@@ -719,7 +754,14 @@ export function restoreDawnGame(runtime: DawnRuntime, save: ArrayBuffer, history
   runtime.lastHp.set(world.entities.hp);
   runtime.lastAge.set(world.players.age);
   runtime.timeline.length=0;
+  // Old saves only have the combined series. Keep that intact rather than
+  // drawing individual lines with the first half of the game missing.
+  const historyByPlayer=history?.populationHistory;
+  runtime.populationHistory=Array.isArray(historyByPlayer) && historyByPlayer.length===world.players.count &&
+    historyByPlayer.every(row=>Array.isArray(row)&&row.length===history?.timeline.length && row.every(Number.isFinite))
+    ? historyByPlayer.map(row=>row.slice()) : [];
   runtime.pendingEvents.length=0;
+  runtime.slingReleases.length=0;
   hashes.delete(runtime);
   const log=startLedger(runtime.economy);
   if (history) {
@@ -742,6 +784,7 @@ export function restoreDawnGame(runtime: DawnRuntime, save: ArrayBuffer, history
   }
   syncCombatContent(runtime);
   syncAiAdapters(runtime);
+  if (rules?.objective) updateHearthObjective(runtime.economy, rules.objective, rules.holdTicks, false);
   choosePlaceTile(runtime);
 }
 
@@ -749,6 +792,35 @@ export function restoreDawnGame(runtime: DawnRuntime, save: ArrayBuffer, history
  * A multi-opponent simulation may have no global victor for many more ticks. */
 export function localMatchEnded(world:SimWorld):boolean {
   return world.match.winner>=0 || world.players.defeated[0]===1;
+}
+
+export function finalReport(game: DawnRuntime, resigned = false) {
+  const log=ledgerFor(game.economy);
+  log.sample(game.world.players.pop);
+  const stats = statsScreenPayload(collectMatchStatistics(game.world,game.registry,
+    [...game.timeline,sampleTimelinePoint(game.world)],log.players,resigned),0);
+  const report={
+    ...stats,
+    elapsedSeconds:game.world.tick/SIM_TICK_HZ,
+    civilizationIds:stats.players.map((_,p)=>game.registry.civilizations[game.world.players.civIndex[p]??0]?.id??""),
+    ...(game.populationHistory.length?{populationHistory:game.populationHistory.map((row,p)=>[...row,game.world.players.pop[p]??0])}:{}),
+  };
+  const mode = getLobbyMatch(game.world)?.config.gameModeId;
+  const prologue = prologueStatus(game.economy, log.players[0]?.delivered[1] ?? 0);
+  if (prologue) {
+    if (resigned) return { ...report, prologue, title: "Resigned", conclusion: "Resigned" };
+    return { ...report, prologue, conclusion: prologue.hearthHp <= 0 ? "Your Hearth fell" :
+      prologue.remaining ? "The Hearth held for six minutes" : "Both raids repelled" };
+  }
+  if (resigned) return {...report, conclusion:"You surrendered"};
+  const survivors=game.world.players.defeated.subarray(0,game.world.players.count);
+  if(game.world.match.winner<0 && survivors.every(flag=>flag===1)) {
+    return {...report,outcome:"draw" as const,title:"Draw",conclusion:mode==="sovereign_hero"?"All sovereigns fell":"No forces remain"};
+  }
+  if (mode === "sovereign_hero") return {
+    ...report, conclusion:report.outcome==="victory" ? "The enemy sovereign fell" : "Your sovereign fell",
+  };
+  return report;
 }
 
 function runningAsSimWorker(): boolean {
@@ -763,32 +835,19 @@ function startWorkerLoop(): void {
   let paused = false;
   let finished = false;
   let practice = false;
+  let tape:DuelCapture | undefined;
+  const finishDuel=(game:DawnRuntime,surrender=false)=>tape?.serialize(game.world.tick,duelFingerprint(game.world),surrender);
   let tickInterval: number = SIM_TICK_MS;
   const scope = globalThis as unknown as {
     onmessage: ((event: MessageEvent<WorkerInbound>) => void) | null;
     postMessage: (message: unknown, transfer?: Transferable[]) => void;
   };
 
-  const finalReport = (game:DawnRuntime, resigned=false) => {
-    const log=ledgerFor(game.economy);
-    log.sample(game.world.players.pop);
-    const report = statsScreenPayload(collectMatchStatistics(game.world,game.registry,
-      [...game.timeline,sampleTimelinePoint(game.world)],log.players,resigned),0);
-    const mode = getLobbyMatch(game.world)?.config.gameModeId;
-    if (resigned) return {...report, conclusion:"You surrendered"};
-    const survivors=game.world.players.defeated.subarray(0,game.world.players.count);
-    if(game.world.match.winner<0 && survivors.every(flag=>flag===1)) {
-      return {...report,outcome:"draw" as const,title:"Draw",conclusion:mode==="sovereign_hero"?"All sovereigns fell":"No forces remain"};
-    }
-    if (mode === "sovereign_hero") return {
-      ...report, conclusion:report.outcome==="victory" ? "The enemy sovereign fell" : "Your sovereign fell",
-    };
-    return report;
-  };
   const postSnapshot = (): void => {
     if (runtime === undefined || paused || finished) return;
     try {
-      stepDawnRuntime(runtime, practice?"none":"opponent", runtime.difficulty);
+      stepDawnRuntime(runtime, practice?"none":"opponent", runtime.difficulty,tape?.capture);
+      if(tape && !tape.firstClash && runtime.pendingEvents.includes(AudioEventCode.AlertPing))tape.firstClash=runtime.world.tick;
       const packet = serializeSnapshot(runtime);
       finished = localMatchEnded(runtime.world);
       const events = packet.events.buffer.slice(
@@ -810,6 +869,7 @@ function startWorkerLoop(): void {
           slingReleases: runtime.slingReleases,
           tileChanges: packet.tick%4===0 ? observed?.changes(runtime.world.match,new Uint8Array(fog)) : undefined,
           stats: finished ? finalReport(runtime) : undefined,
+          duel: finished ? finishDuel(runtime) : undefined,
         },
         [packet.snapshot, events, fog],
       );
@@ -824,6 +884,9 @@ function startWorkerLoop(): void {
   scope.onmessage = (event: MessageEvent<WorkerInbound>) => {
     const message = event.data;
     if (message.type === "pause" || message.type === "resume") {
+      if(paused&&!finished&&runtime&&message.type==="resume"&&message.commands){
+        for(const command of message.commands)enqueueCommand(runtime.world,command);
+      }
       paused = message.type === "pause";
       scope.postMessage({type: "clock", paused, tick: runtime?.world.tick});
       return;
@@ -853,6 +916,8 @@ function startWorkerLoop(): void {
             restoreDawnGame(runtime, message.save, h);
           }
           practice=message.practice===true;
+          tape=practice||message.scenarioJson ? undefined :
+            DuelCapture.begin(getLobbyMatch(runtime.world)?.config,runtime.world.tick,h?.recording);
           finished = false;
           const {tiles,occupied}=observed.snapshot();
           const elevation = runtime.world.match.elevation;
@@ -895,7 +960,7 @@ function startWorkerLoop(): void {
     }
     if (message.type==="surrender" && runtime && !finished) {
       finished=true;
-      scope.postMessage({type:"resigned",stats:finalReport(runtime,true)});
+      scope.postMessage({type:"resigned",stats:finalReport(runtime,true),duel:finishDuel(runtime,true)});
       return;
     }
     if ((paused || finished) && message.type !== "save" && message.type !== "load") return;
@@ -903,6 +968,7 @@ function startWorkerLoop(): void {
       for (const command of message.commands) enqueueCommand(runtime.world, command);
     }
     if (message.type === "debugSpawn" && runtime !== undefined) {
+      tape=undefined;
       spawnDebugArmy(runtime, message.count ?? 40, message.unitId ?? "clubman");
     }
     if (message.type === "tribute" && runtime !== undefined && message.tribute !== undefined) {
@@ -921,11 +987,15 @@ function startWorkerLoop(): void {
       scope.postMessage({type:"stanceResult",playerId,stance,ok});
     }
     if (message.type === "save" && runtime !== undefined) {
-      const buffer = saveWorldBinary(runtime.world);
-      scope.postMessage({ type: "saved", recovery:message.recovery===true, save: buffer, tick: runtime.world.tick, history:saveHistory(runtime,observed) }, [buffer]);
+      const buffer = saveWithPlan(runtime.world,message.commands);
+      const history=saveHistory(runtime,observed);
+      const recording=tape?.serialize(runtime.world.tick);
+      if(recording)history.recording=recording;
+      scope.postMessage({ type: "saved", recovery:message.recovery===true, save: buffer, tick: runtime.world.tick, history }, [buffer]);
     }
     if (message.type === "load" && runtime !== undefined && message.save instanceof ArrayBuffer) {
-      restoreDawnGame(runtime, message.save);
+      tape=undefined;
+      restoreDawnGame(runtime, message.save, message.history);
       finished = false;
     }
   };

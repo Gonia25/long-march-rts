@@ -4,7 +4,8 @@
  */
 
 import type { DataRegistry } from "../data/registry";
-import { fxFromInt, type Fixed } from "../math/fixed";
+import { hearthBuildingStats, hearthCiv, hearthUnitStats } from "../data/hearthBonuses";
+import { fxFromInt, fxFromJsonNumber, type Fixed } from "../math/fixed";
 import {
   EntityFlag,
   SIM_WORLD_CAPACITY,
@@ -40,6 +41,32 @@ export const FOG_VISIBLE = 2;
 export const TARGET_NONE = 0;
 export const TARGET_UNIT = 1;
 export const TARGET_BUILDING = 2;
+
+/** Never mutate the shared catalogue. Movement, range checks, shaman
+ * healing and acquisition all use the same faction-specific reach.
+ * Attack is applied as a fixed multiplier at damage resolution. */
+const factionStats = new WeakMap<DataRegistry, Map<string, ContentCombatStats>[]>();
+
+function ownerStats(session: CombatPathingSession, owner: number, id: string): ContentCombatStats {
+  const { world, registry } = session;
+  const civ = hearthCiv(world, owner);
+  if (civ < 0) return lookupStats(registry, id);
+  let all = factionStats.get(registry);
+  if (!all) factionStats.set(registry, all = []);
+  const cache = all[civ] ??= new Map();
+  const hit = cache.get(id);
+  if (hit) return hit;
+  const base = lookupStats(registry, id);
+  const unit = registry.unitsById.get(id);
+  const building = registry.buildingsById.get(id);
+  let adjusted = base;
+  if (unit) {
+    const { hp, range } = hearthUnitStats(registry, civ, unit);
+    adjusted = { ...base, hp, rangeFx: fxFromJsonNumber(range) };
+  } else if (building) adjusted = { ...base, hp: hearthBuildingStats(registry, civ, building).hp };
+  cache.set(id, adjusted);
+  return adjusted;
+}
 
 export interface CombatPathingDocs {
   gameDesignDocument: string;
@@ -134,7 +161,7 @@ export class CombatPathingSession {
       if (id.length > 0) this.entityContentId[slot] = id;
     }
     if (id.length === 0) return undefined;
-    return lookupStats(this.registry, id);
+    return ownerStats(this, this.world.entities.owner[slot] ?? 0, id);
   }
 
   buildingStats(slot: number): ContentCombatStats | undefined {
@@ -145,7 +172,7 @@ export class CombatPathingSession {
       if (id.length > 0) this.buildingContentId[slot] = id;
     }
     if (id.length === 0) return undefined;
-    return lookupStats(this.registry, id);
+    return ownerStats(this, this.world.buildings.owner[slot] ?? 0, id);
   }
 }
 
@@ -190,7 +217,7 @@ export function spawnCatalogUnit(
   session: CombatPathingSession,
   params: { owner: number; contentId: string; x: Fixed; y: Fixed; facing?: Fixed },
 ): number {
-  const stats = lookupStats(session.registry, params.contentId);
+  const stats = ownerStats(session, params.owner, params.contentId);
   const slot = spawnEntity(session.world, {
     owner: params.owner,
     typeIndex: 0,
@@ -219,7 +246,7 @@ export function spawnCatalogBuilding(
   session: CombatPathingSession,
   params: { owner: number; contentId: string; tileX: number; tileY: number },
 ): number {
-  const stats = lookupStats(session.registry, params.contentId);
+  const stats = ownerStats(session, params.owner, params.contentId);
   const slot = spawnBuilding(session.world, {
     owner: params.owner,
     typeIndex: 0,

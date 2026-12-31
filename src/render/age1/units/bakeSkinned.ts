@@ -4,18 +4,13 @@
  */
 
 import * as THREE from "three";
-import { AGE1_CLIP_COUNT, AGE1_FRAMES_PER_CLIP, Age1Clip } from "./clips";
-import { vatLayout, type BakedVat } from "./bake";
+import { AGE1_FRAMES_PER_CLIP, Age1Clip } from "./clips";
+import { poseSampler, type Sample } from "./skin";
+import { normalByte, poseStart, poseStorage, settleAnimal, type BakedVat } from "./bake";
 
 export interface ClipSourceMap {
   readonly [clip: number]: readonly string[];
 }
-
-const _pos = new THREE.Vector3();
-const _nrm = new THREE.Vector3();
-const _tmp = new THREE.Vector3();
-const _origin = new THREE.Vector3();
-const _normalMatrix = new THREE.Matrix3();
 
 function findClip(animations: THREE.AnimationClip[], names: readonly string[]): THREE.AnimationClip | undefined {
   for (const want of names) {
@@ -25,103 +20,62 @@ function findClip(animations: THREE.AnimationClip[], names: readonly string[]): 
   return animations[0];
 }
 
-function collectMeshes(root: THREE.Object3D): THREE.Mesh[] {
-  const meshes: THREE.Mesh[] = [];
-  root.traverse((obj) => {
-    if ((obj as THREE.Mesh).isMesh === true) meshes.push(obj as THREE.Mesh);
+/**
+ * A deer can use the same point in six or more triangles. Store each active
+ * source vertex once instead of paying for every corner of every triangle in
+ * all poses. Do not merge different bones or cross material seams.
+ */
+function skinLayout(root: THREE.Object3D) {
+  const samples: Sample[] = [];
+  const indices: number[] = [];
+  root.traverse(part => {
+    if (!(part instanceof THREE.Mesh)) return;
+    const geo = part.geometry;
+    const count = geo.getAttribute("position").count;
+    const remap = new Int32Array(count).fill(-1);
+    const total = geo.index?.count ?? count;
+    for (let i = 0; i < total; i++) {
+      const index = geo.index ? geo.index.getX(i) : i;
+      if (remap[index] === -1) {
+        remap[index] = samples.length;
+        samples.push({part, index});
+      }
+      indices.push(remap[index]!);
+    }
   });
-  return meshes;
-}
-
-function vertexCountOf(mesh: THREE.Mesh): number {
-  const geo = mesh.geometry;
-  if (geo.index !== null) return geo.index.count;
-  return geo.getAttribute("position").count;
-}
-
-function readIndex(mesh: THREE.Mesh, i: number): number {
-  const index = mesh.geometry.index;
-  return index === null ? i : index.getX(i);
-}
-
-function skinPoint(mesh: THREE.Mesh, vertex: number, target: THREE.Vector3): void {
-  const pos = mesh.geometry.getAttribute("position");
-  target.fromBufferAttribute(pos, vertex);
-  const skinned = mesh as THREE.SkinnedMesh;
-  if (skinned.isSkinnedMesh === true) {
-    skinned.applyBoneTransform(vertex, target);
-  }
-  target.applyMatrix4(mesh.matrixWorld);
-}
-
-function skinNormal(mesh: THREE.Mesh, vertex: number, target: THREE.Vector3): void {
-  const nrm = mesh.geometry.getAttribute("normal");
-  if (nrm === undefined) {
-    target.set(0, 1, 0);
-    return;
-  }
-  target.fromBufferAttribute(nrm, vertex);
-  const skinned = mesh as THREE.SkinnedMesh;
-  if (skinned.isSkinnedMesh === true) {
-    _tmp.copy(target);
-    // applyBoneTransform treats the vector as a point; subtract origin transform.
-    const origin = _origin.set(0, 0, 0);
-    skinned.applyBoneTransform(vertex, target);
-    skinned.applyBoneTransform(vertex, origin);
-    target.sub(origin);
-    if (target.lengthSq() < 1e-8) target.copy(_tmp);
-  }
-  target.applyNormalMatrix(_normalMatrix.getNormalMatrix(mesh.matrixWorld));
+  return {samples,indices};
 }
 
 export function mergedVertexCount(root: THREE.Object3D): number {
-  let n = 0;
-  for (const mesh of collectMeshes(root)) n += vertexCountOf(mesh);
-  return n;
+  return skinLayout(root).samples.length;
 }
 
 export function buildVatGeometry(root: THREE.Object3D): THREE.BufferGeometry {
   root.updateMatrixWorld(true);
-  const meshes = collectMeshes(root);
-  let total = 0;
-  for (const mesh of meshes) total += vertexCountOf(mesh);
+  const {samples, indices} = skinLayout(root);
+  const sampler = poseSampler(samples);
+  const total = samples.length;
   const positions = new Float32Array(total * 3);
   const normals = new Float32Array(total * 3);
   const colors = new Float32Array(total * 3);
   const masks = new Float32Array(total);
   const ids = new Float32Array(total);
-  let offset = 0;
-  for (const mesh of meshes) {
-    const geo = mesh.geometry;
-    const colorAttr = geo.getAttribute("color");
-    const maskAttr = geo.getAttribute("teamMask");
-    const count = vertexCountOf(mesh);
-    for (let i = 0; i < count; i++) {
-      const src = readIndex(mesh, i);
-      skinPoint(mesh, src, _pos);
-      skinNormal(mesh, src, _nrm);
-      const v = offset + i;
-      positions[v * 3] = _pos.x;
-      positions[v * 3 + 1] = _pos.y;
-      positions[v * 3 + 2] = _pos.z;
-      normals[v * 3] = _nrm.x;
-      normals[v * 3 + 1] = _nrm.y;
-      normals[v * 3 + 2] = _nrm.z;
-      if (colorAttr !== undefined) {
-        colors[v * 3] = colorAttr.getX(src);
-        colors[v * 3 + 1] = colorAttr.getY(src);
-        colors[v * 3 + 2] = colorAttr.getZ(src);
-      } else {
-        colors[v * 3] = 0.55;
-        colors[v * 3 + 1] = 0.4;
-        colors[v * 3 + 2] = 0.28;
-      }
-      masks[v] = maskAttr !== undefined ? maskAttr.getX(src) : 0;
-      ids[v] = v;
-    }
-    offset += count;
+  const point = new THREE.Vector3(), normal = new THREE.Vector3();
+  sampler.update();
+  for (let i = 0; i < total; i++) {
+    const {part,index} = samples[i]!;
+    sampler.read(i,point,normal);
+    point.toArray(positions,i*3);
+    normal.toArray(normals,i*3);
+    const color = part.geometry.getAttribute("color");
+    colors[i*3] = color?.getX(index) ?? .55;
+    colors[i*3+1] = color?.getY(index) ?? .4;
+    colors[i*3+2] = color?.getZ(index) ?? .28;
+    masks[i] = part.geometry.getAttribute("teamMask")?.getX(index) ?? 0;
+    ids[i] = i;
   }
   const merged = new THREE.BufferGeometry();
+  merged.setIndex(indices);
   merged.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   merged.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
   merged.setAttribute("color", new THREE.BufferAttribute(colors, 3));
@@ -138,14 +92,12 @@ export function bakeSkinnedVat(
   clipMap: ClipSourceMap,
 ): BakedVat {
   const mixer = new THREE.AnimationMixer(root);
-  const meshes = collectMeshes(root);
-  let vertexCount = 0;
-  for (const mesh of meshes) vertexCount += vertexCountOf(mesh);
-  const { width, height, stride } = vatLayout(vertexCount);
-  const posData = new Uint16Array(width * height * 4);
-  const nrmData = new Uint16Array(width * height * 4);
-
-  for (let clip = 0; clip < AGE1_CLIP_COUNT; clip++) {
+  const {samples} = skinLayout(root);
+  const sampler = poseSampler(samples);
+  const vertexCount = samples.length;
+  const point = new THREE.Vector3(), normal = new THREE.Vector3();
+  const { clips, vat, stride, posData, nrmData } = poseStorage(vertexCount, clipMap === ANIMAL_CLIP_MAP);
+  for (const clip of clips) {
     const source = findClip(animations, clipMap[clip] ?? ["Idle"]);
     mixer.stopAllAction();
     let duration = 1;
@@ -159,43 +111,27 @@ export function bakeSkinnedVat(
       const t = (frame / Math.max(1, AGE1_FRAMES_PER_CLIP - 1)) * duration * 0.999;
       mixer.setTime(t);
       root.updateMatrixWorld(true);
-      const row = clip * AGE1_FRAMES_PER_CLIP + frame;
-      let offset = 0;
-      for (const mesh of meshes) {
-        const count = vertexCountOf(mesh);
-        for (let i = 0; i < count; i++) {
-          const src = readIndex(mesh, i);
-          skinPoint(mesh, src, _pos);
-          skinNormal(mesh, src, _nrm);
-          const v = offset + i;
-          const p = (row * stride + v) * 4;
-          posData[p] = THREE.DataUtils.toHalfFloat(_pos.x);
-          posData[p + 1] = THREE.DataUtils.toHalfFloat(_pos.y);
-          posData[p + 2] = THREE.DataUtils.toHalfFloat(_pos.z);
-          posData[p + 3] = THREE.DataUtils.toHalfFloat(1);
-          nrmData[p] = THREE.DataUtils.toHalfFloat(_nrm.x);
-          nrmData[p + 1] = THREE.DataUtils.toHalfFloat(_nrm.y);
-          nrmData[p + 2] = THREE.DataUtils.toHalfFloat(_nrm.z);
-          nrmData[p + 3] = THREE.DataUtils.toHalfFloat(1);
-        }
-        offset += count;
+      const row = poseStart(vat, clip) + frame;
+      sampler.update();
+      for (let v = 0; v < vertexCount; v++) {
+        sampler.read(v,point,normal);
+        const p = (row * stride + v) * 4;
+        posData[p] = THREE.DataUtils.toHalfFloat(point.x);
+        posData[p + 1] = THREE.DataUtils.toHalfFloat(point.y);
+        posData[p + 2] = THREE.DataUtils.toHalfFloat(point.z);
+        posData[p + 3] = 0x3c00;
+        nrmData[p] = normalByte(normal.x);
+        nrmData[p + 1] = normalByte(normal.y);
+        nrmData[p + 2] = normalByte(normal.z);
+        nrmData[p + 3] = 255;
       }
     }
   }
   mixer.stopAllAction();
   mixer.uncacheRoot(root);
 
-  const texture = new THREE.DataTexture(posData, width, height, THREE.RGBAFormat, THREE.HalfFloatType);
-  texture.magFilter = THREE.NearestFilter;
-  texture.minFilter = THREE.NearestFilter;
-  texture.needsUpdate = true;
-  texture.flipY = false;
-  const normalTexture = new THREE.DataTexture(nrmData, width, height, THREE.RGBAFormat, THREE.HalfFloatType);
-  normalTexture.magFilter = THREE.NearestFilter;
-  normalTexture.minFilter = THREE.NearestFilter;
-  normalTexture.needsUpdate = true;
-  normalTexture.flipY = false;
-  return { texture, normalTexture, width, height, vertexCount };
+  settleAnimal(vat);
+  return vat;
 }
 
 export const HUMAN_CLIP_MAP: ClipSourceMap = {

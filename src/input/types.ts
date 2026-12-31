@@ -100,6 +100,7 @@ export interface InputResourceView {
 
 export interface InputWorldView {
   playerCivs?: readonly number[];
+  gameModeId?: string;
   sovereign?:boolean;
   report?: import("../sim/world/playerLedger").PlayerReport;
   endAge?: number;
@@ -175,7 +176,7 @@ export type HudAction =
   | { type: "toggleMultiBuild" }
   | { type: "cancelDeselect" }
   | { type:"staff"; buildingSlot:number; entitySlot:number }
-  | { type:"assignIdle"; siteId:number }
+  | { type:"assignIdle"; siteId:number; workerSlot?:number }
   | { type:"populate" }
   | { type:"deliver" }
   | { type:"home" }
@@ -203,6 +204,7 @@ export type HudAction =
   | { type: "hold" }
   | { type: "stance"; stance:"aggressive"|"defensive" }
   | { type: "pauseMenu" }
+  | { type: "mapOrder"; order: "move" | "attackMove" | "rally"; nx:number; ny:number }
   | { type: "minimapTap"; nx: number; ny: number }
   | { type: "minimapDrag"; nx: number; ny: number };
 
@@ -243,6 +245,7 @@ export interface InputControllerOptions {
   camera: CameraAdapter;
   placement?: PlacementValidator;
   requestSettlement?:()=>void;
+  requestCommandSlot?:(index:number)=>void;
 }
 
 export function toFixed(n: number): Fixed {

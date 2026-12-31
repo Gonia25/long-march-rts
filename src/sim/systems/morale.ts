@@ -8,6 +8,7 @@
  */
 
 import type { DataRegistry } from "../data/registry";
+import { hearthCiv } from "../data/hearthBonuses";
 import {
   fxAdd,
   fxDistSq,
@@ -245,6 +246,9 @@ export function buildingCenterFx(
 }
 
 function withinRadius(ax: Fixed, ay: Fixed, bx: Fixed, by: Fixed, radiusFx: Fixed): boolean {
+  const dx = ax - bx, dy = ay - by;
+  // Position differences on 256-tile maps fit comfortably in 25 bits.
+  if (Math.abs(dx) <= 0x1ffffff && Math.abs(dy) <= 0x1ffffff) return dx * dx + dy * dy <= radiusFx * radiusFx;
   return fxDistSq(ax, ay, bx, by) <= BigInt(radiusFx) * BigInt(radiusFx);
 }
 
@@ -268,16 +272,6 @@ function dwellingMoraleForHome(
     }
   }
   return dwellings > rules.moraleMax ? rules.moraleMax : dwellings;
-}
-
-function ownerHasWonderMorale(world: SimWorld, session: CombatPathingSession, owner: number): boolean {
-  const b = world.buildings;
-  for (let slot = 0; slot < b.count; slot++) {
-    if (!buildingReady(world, slot)) continue;
-    if ((b.owner[slot] ?? 0) !== owner) continue;
-    if (buildingId(world, session, slot) === "wonder_iron_spire") return true;
-  }
-  return false;
 }
 
 /** Morale pips for a live unit, capped by dwelling data. */
@@ -354,7 +348,10 @@ function applyTemperedAndCivHp(world: SimWorld, session: CombatPathingSession, r
     if (!isHero && stats.attack > 0 && playerHasTech(world, owner, "tech_crucible_tempered_plate")) {
       pct += platePct;
     }
-    const bonuses = runtime.civBonusIds[owner] ?? [];
+    // Hearth recruits already have their class-specific HP on spawn.
+    // Reapplying a civilization through an editor or scenario must not
+    // stack it again or classify a slinger as a second infantry unit.
+    const bonuses = hearthCiv(world, owner) < 0 ? runtime.civBonusIds[owner] ?? [] : [];
     for (const bonusId of bonuses) {
       const bonus = runtime.registry.civBonusPool.bonuses.find((entry) => entry.id === bonusId);
       if (bonus === undefined) continue;
@@ -394,6 +391,19 @@ export function stepMorale(world: SimWorld): void {
   const runtime = attachAntiquity(world, session.registry);
   const e = world.entities;
   const b = world.buildings;
+  // Dwellings and wonders do not change between soldiers in one tick.
+  // Compute each aura once. Overlapping home circles still take the best.
+  const wonders = new Set<number>();
+  const homes: { owner: number; x: Fixed; y: Fixed; morale: number }[] = [];
+  for (let i = 0; i < b.count; i++) {
+    if (!buildingReady(world, i)) continue;
+    const owner = b.owner[i]!, id = buildingId(world, session, i);
+    if (id === "wonder_iron_spire") wonders.add(owner);
+    if (id === "home_base") {
+      const morale = dwellingMoraleForHome(world, session, i, owner, runtime.rules);
+      if (morale) homes.push({ ...buildingCenterFx(session, i), owner, morale });
+    }
+  }
   for (let slot = 0; slot < e.count; slot++) {
     runtime.morale[slot] = 0;
     runtime.lastHp[slot] = e.hp[slot] ?? 0;
@@ -401,20 +411,11 @@ export function stepMorale(world: SimWorld): void {
     if (e.alive[slot] !== 1) continue;
     const owner = e.owner[slot] ?? 0;
     let best = 0;
-    for (let home = 0; home < b.count; home++) {
-      if (!buildingReady(world, home)) continue;
-      if ((b.owner[home] ?? 0) !== owner) continue;
-      if (buildingId(world, session, home) !== "home_base") continue;
-      const center = buildingCenterFx(session, home);
-      if (!withinRadius(center.x, center.y, e.posX[slot] ?? 0, e.posY[slot] ?? 0, runtime.rules.auraRadiusFx)) {
-        continue;
-      }
-      const value = dwellingMoraleForHome(world, session, home, owner, runtime.rules);
-      if (value > best) best = value;
+    for (const home of homes) {
+      if (home.owner !== owner || home.morale <= best) continue;
+      if (withinRadius(home.x, home.y, e.posX[slot]!, e.posY[slot]!, runtime.rules.auraRadiusFx)) best = home.morale;
     }
-    if (ownerHasWonderMorale(world, session, owner)) {
-      best += runtime.rules.wonderGlobalMorale;
-    }
+    if (wonders.has(owner)) best += runtime.rules.wonderGlobalMorale;
     runtime.morale[slot] = best > runtime.rules.moraleMax ? runtime.rules.moraleMax : best;
   }
   applyClinicHealing(world, session, runtime);

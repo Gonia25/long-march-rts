@@ -15,6 +15,10 @@ const CONTACT = 0.5;
 const TICK_SEC = 1 / SIM_TICK_HZ;
 
 const STRIKERS = new Set(["clubman", "rock_slinger", "hero_a1", "trail_scout", "spiked_ram_cart"]);
+export function travelClip(unit: string): Age1Clip {
+  return unit === "trail_scout" || unit === "hero_a1" ? Age1Clip.Run : Age1Clip.Walk;
+}
+
 export function usesStrikeTiming(unit: string): boolean {
   return STRIKERS.has(unit);
 }
@@ -36,6 +40,9 @@ interface Motion {
   offsetZ: number;
   lastStepAt: number;
   gait: number;
+  hp: number;
+  flinchAt: number;
+  severity: number;
 }
 
 interface Offset {
@@ -47,12 +54,14 @@ interface Offset {
 export class ClubmanMotion {
   private readonly slots = new Map<number, Motion>();
 
+  clear(): void { this.slots.clear(); }
+
   forget(slot: number): void {
     this.slots.delete(slot);
   }
 
   private track(
-    entity: SnapshotEntity, tick: number, now: number, clip: Age1Clip, observedCooldown: number | undefined, offset?: Offset,
+    entity: SnapshotEntity, tick: number, now: number, clip: Age1Clip, observedCooldown: number | undefined, offset?: Offset, cycleTiles?: number,
   ): Motion {
     const cooldown = observedCooldown ?? 0;
     const x = entity.posX / SCALE, z = entity.posY / SCALE;
@@ -69,12 +78,20 @@ export class ClubmanMotion {
         cooldown, peak: 0, decay: 0, contactPending: false, contactAt: -Infinity,
         sampledAt: now, x, z, offsetX, offsetZ, lastStepAt: -Infinity,
         gait: (entity.slot & 1) === 0 ? 0.5 : 0,
+        hp: entity.hp, flinchAt: -Infinity, severity: 0,
       };
       this.slots.set(entity.slot, state);
       return state;
     }
 
     if (tick > state.tick) {
+      // The hit flag can also be present on an already-wounded attacker.
+      // Only a new loss of HP should make a character recoil.
+      if (entity.hp > 0 && entity.hp < state.hp) {
+        state.flinchAt = now;
+        state.severity = Math.min(1, .52 + 3 * (state.hp - entity.hp) / Math.max(1, entity.hpMax));
+      }
+      state.hp = entity.hp;
       if (cooldown > state.cooldown) {
         // The simulation applies damage and resets this counter on the same tick.
         state.peak = cooldown;
@@ -111,7 +128,7 @@ export class ClubmanMotion {
       if (distance > 1.5) {
         state.lastStepAt = -Infinity; // discontinuity, e.g. a teleport
       } else if (distance > 0.0001 && !planted && (observedCooldown === undefined || x !== state.x || z !== state.z)) {
-        state.gait = (state.gait + distance / (clip === Age1Clip.Run ? RUN_TILES : WALK_TILES)) % 1;
+        state.gait = (state.gait + distance / (cycleTiles ?? (clip === Age1Clip.Run ? RUN_TILES : WALK_TILES))) % 1;
         state.lastStepAt = now;
       }
       state.sampledAt = now;
@@ -123,17 +140,27 @@ export class ClubmanMotion {
     return state;
   }
 
+  /** Fast compression, then a slower return to the original pose. */
+  flinch(slot: number, now: number): number {
+    const state = this.slots.get(slot);
+    if (!state) return 0;
+    const age = now - state.flinchAt;
+    if (age < 0 || age > .26) return 0;
+    const u = age < .06 ? .36 + age * (.64 / .06) : (.26 - age) / .2;
+    return state.severity * u * u * (3 - 2 * u);
+  }
+
   /** Existing worker clip selection stays in charge of their actions. */
-  locomotion(entity: SnapshotEntity, tick: number, now: number, clip: Age1Clip, offset?: Offset): number | undefined {
-    const state = this.track(entity, tick, now, clip, undefined, offset);
+  locomotion(entity: SnapshotEntity, tick: number, now: number, clip: Age1Clip, offset?: Offset, cycleTiles?: number): number | undefined {
+    const state = this.track(entity, tick, now, clip, undefined, offset, cycleTiles);
     return clip === Age1Clip.Walk || clip === Age1Clip.Run || clip === Age1Clip.Carry ? state.gait : undefined;
   }
 
-  sample(entity: SnapshotEntity, tick: number, now: number, unitId = "clubman", offset?: Offset): { clip: Age1Clip; phase: number } {
-    const stride = unitId === "trail_scout" || unitId === "hero_a1" ? Age1Clip.Run : Age1Clip.Walk;
+  sample(entity: SnapshotEntity, tick: number, now: number, unitId = "clubman", offset?: Offset, cycleTiles?: number): { clip: Age1Clip; phase: number } {
+    const stride = travelClip(unitId);
     const attack = unitId === "rock_slinger" ? Age1Clip.AttackThrow : Age1Clip.AttackMelee;
     const contact = attack === Age1Clip.AttackThrow ? SLING_RELEASE : CONTACT;
-    const state = this.track(entity, tick, now, stride, entity.cooldownTicks ?? 0, offset);
+    const state = this.track(entity, tick, now, stride, entity.cooldownTicks ?? 0, offset, cycleTiles);
     if (entity.hp <= 0) return { clip: Age1Clip.Death, phase: 0 };
     if (now - state.lastStepAt <= TICK_SEC * 1.5) return { clip: stride, phase: state.gait };
 

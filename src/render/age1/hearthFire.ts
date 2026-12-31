@@ -1,19 +1,22 @@
 /** Lodge fire, rising embers and cooking smoke. Effects are anchored to
  * the actual pit and roof vent. The larger materials carry their own glow. */
 import * as THREE from "three";
-import type { GraphicsQualityPreset, RenderCatalog, RenderSnapshot } from "../types";
+import { isAge1BuildingId } from "./buildings";
+import { HOMELAND } from "./traditions";
+import type { ArchitectureSetId, GraphicsQualityPreset, RenderCatalog, RenderSnapshot } from "../types";
 import { box, cyl, merge, paint } from "./props/geom";
 import { hearthEffect } from "./combustion";
 import { SCALE } from "../../sim/math/fixed";
 
 const MAX_HEARTHS = 8;
+const MAX_FLAMES = MAX_HEARTHS + 80;
 const PIT_OFFSET = 2.179 / Math.SQRT2;
 
 function firePitGeometry(): THREE.BufferGeometry {
   const stones: THREE.BufferGeometry[] = [];
   for (let i=0;i<13;i++) {
     const a=i/13*Math.PI*2;
-    const g=new THREE.IcosahedronGeometry(.106,0);
+    const g=new THREE.IcosahedronGeometry(.119,0);
     g.scale(1.11,.75,.98).rotateY(a).translate(Math.cos(a)*.368,.095,Math.sin(a)*.368);
     stones.push(paint(g,[0x53463c,0x775743,0x60534b,0x9c7951][i%4]!));
   }
@@ -28,13 +31,15 @@ function firePitGeometry(): THREE.BufferGeometry {
 export class HearthFireLayer {
   readonly group = new THREE.Group();
   private readonly pits: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
-  private readonly flame = hearthEffect(false,MAX_HEARTHS);
-  private readonly smoke = hearthEffect(true,MAX_HEARTHS);
+  private readonly flame = hearthEffect(false,MAX_FLAMES);
+  private readonly smoke = hearthEffect(true,MAX_FLAMES);
   private readonly matrix = new THREE.Matrix4();
   private elapsed = 0;
+  private readonly low:boolean;
 
   constructor(quality: GraphicsQualityPreset) {
-    const pitMat = new THREE.MeshLambertMaterial({vertexColors:true,emissive:0x421604,emissiveIntensity:.75});
+    this.low=quality==="low";
+    const pitMat = new THREE.MeshLambertMaterial({vertexColors:true,emissive:0x260d00,emissiveIntensity:.75});
     this.pits = new THREE.InstancedMesh(firePitGeometry(), pitMat, MAX_HEARTHS);
     this.pits.receiveShadow=quality!=="low";
     this.pits.frustumCulled=false;
@@ -42,22 +47,58 @@ export class HearthFireLayer {
     this.group.add(this.pits,this.flame,this.smoke);
   }
 
-  applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog): void {
-    let count=0;
+  applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog, regions:readonly ArchitectureSetId[]=[]): void {
+    let pits=0,flames=0,smoke=0;
     for(const building of snapshot.buildings) {
-      if(count>=MAX_HEARTHS)break;
+      if(building.buildProgress<SCALE)continue;
       const id=catalog.buildingIdByTypeIndex[building.typeIndex]??catalog.buildings[building.typeIndex]?.id;
-      if(id!=="home_base" || building.buildProgress<SCALE)continue;
-      const def=catalog.buildings.find(b=>b.id===id);
-      const x=building.tileX+(def?.footprintW??4)/2,z=building.tileY+(def?.footprintH??4)/2;
-      this.pits.setMatrixAt(count,this.matrix.makeTranslation(x+PIT_OFFSET,.16,z+PIT_OFFSET));
-      this.flame.setMatrixAt(count,this.matrix.makeTranslation(x+PIT_OFFSET+.105,.455,z+PIT_OFFSET+.105));
-      this.smoke.setMatrixAt(count,this.matrix.makeTranslation(x,3.407,z));
-      count++;
+      if(!id || !isAge1BuildingId(id))continue;
+      const hp=building.hpMax>0?building.hp/building.hpMax:1;
+      if(id!=="home_base" && hp>.64)continue;
+      const def=catalog.buildings[building.typeIndex];
+      const w=def?.footprintW??4,d=def?.footprintH??4;
+      const x=building.tileX+w/2,z=building.tileY+d/2;
+      const hall=id==="home_base";
+      const region=HOMELAND[regions[building.owner]??"Hearth-Timber"];
+      if(hall && pits<MAX_HEARTHS) {
+        this.pits.setMatrixAt(pits++,this.matrix.makeTranslation(x+PIT_OFFSET,.16,z+PIT_OFFSET));
+        this.flame.setMatrixAt(flames++,this.matrix.makeTranslation(x+PIT_OFFSET+.053,.454,z+PIT_OFFSET+.053));
+        const vent=region.vent-.02;
+        this.matrix.makeTranslation(x,hp<.4?vent*.834:vent,z);
+        this.matrix.elements[5]=1+Math.max(0,1-1.6*hp)*.84;
+        this.smoke.setMatrixAt(smoke++,this.matrix);
+      }
+      // Scorch, smoulder and open flames share the two existing draw calls.
+      // No damage fire on unfinished sites or structures hidden by fog.
+      if(hp>.64 || smoke>=MAX_FLAMES-MAX_HEARTHS)continue;
+      const severe=hp<.4;
+      const strength=(.64-hp)/.64;
+      const radius=.34+strength*.67;
+      // The hall faces diagonally into the valley. Rotate the burst on the
+      // broken (-X) rafters into world space before placing the two flames.
+      // Keep the flame tips just above the roof at every level of damage.
+      const hut=id==="dwelling";
+      const height=hall ? region.vent : hut ? region.hut[2]![1]+.28 :
+        id==="farm_plot" ? .22 : w===1 ? 1.1 : id==="granary_silo" ? 1.8 : 1.43;
+      const sourceY=height*(severe?.68:.82);
+      const px=x-w*(hall?.14:.24),pz=z+d*(hall?.337:.22);
+      this.smoke.setMatrixAt(smoke++,this.matrix.makeScale(.48+strength*.75,1.74+.21*strength,1).setPosition(px,sourceY,pz));
+      if(hp<.50 && flames<MAX_FLAMES-MAX_HEARTHS) {
+        this.flame.setMatrixAt(flames++,this.matrix.makeScale(radius*1.52,2,1).setPosition(px,sourceY,pz));
+        if(severe && !this.low && w>1 && flames<MAX_FLAMES-MAX_HEARTHS) {
+          this.flame.setMatrixAt(flames++,this.matrix.makeScale(radius*1.28,2,1)
+            .setPosition(x+w*.377,height*.696,z+d*(hall?.04:.19)));
+        }
+      }
     }
+    this.pits.count=pits;
+    this.flame.count=flames;
+    this.smoke.count=smoke;
     for(const mesh of [this.pits,this.flame,this.smoke]){
-      mesh.count=count;
-      mesh.visible=count>0;
+      mesh.visible=mesh.count>0;
+      if(!mesh.count)continue;
+      mesh.instanceMatrix.clearUpdateRanges();
+      mesh.instanceMatrix.addUpdateRange(0,mesh.count*16);
       mesh.instanceMatrix.needsUpdate=true;
     }
   }
@@ -68,7 +109,7 @@ export class HearthFireLayer {
     this.flame.material.uniforms.uTime!.value=this.elapsed;
     this.pits.material.emissiveIntensity=1.1+.26*Math.sin(this.elapsed*11);
   }
-  drawCalls():number {return this.pits.count ? 3 : 0;}
+  drawCalls():number {return +!!this.pits.count + +!!this.flame.count + +!!this.smoke.count;}
   dispose():void{
     for(const mesh of [this.pits,this.flame,this.smoke]){
       mesh.geometry.dispose();mesh.material.dispose();mesh.dispose();

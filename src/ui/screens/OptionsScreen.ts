@@ -30,6 +30,7 @@ export class OptionsScreen implements ScreenMount {
       voiceVolume: mixer.voice,
       leftHandedHud: preferences.leftHanded,
       lassoDefault: preferences.lasso,
+      showPerformance: preferences.showPerformance,
     };
   }
 
@@ -97,6 +98,15 @@ export class OptionsScreen implements ScreenMount {
 
     const controls = this.doc.createElement("div");
     controls.className = "lm-toggles";
+    const perfNote = this.doc.createElement("p");
+    perfNote.id = "lm-performance-detail";
+    perfNote.textContent = "Shows frame rate, draw calls and triangles during play. A p95 of 17 ms means at least 95% of frames took 17 ms or less.";
+    perfNote.hidden = !this.values.showPerformance;
+    const performance = this.toggle("FPS & rendering stats", "options-performance", !!this.values.showPerformance, (on) => {
+      this.values.showPerformance = on;
+      perfNote.hidden = !on;
+    });
+    performance.setAttribute("aria-describedby", perfNote.id);
     controls.append(
       this.toggle("Left-handed HUD", "options-left-handed", this.values.leftHandedHud, (on) => {
         this.values.leftHandedHud = on;
@@ -104,10 +114,11 @@ export class OptionsScreen implements ScreenMount {
       this.toggle("Lasso default", "options-lasso", this.values.lassoDefault, (on) => {
         this.values.lassoDefault = on;
       }),
+      performance,
     );
     const touchNote = this.doc.createElement("p");
     touchNote.textContent = this.data.controls.touchSettings.join(" · ");
-    fields.append(controls, touchNote);
+    fields.append(controls, perfNote, touchNote);
     panel.append(fields);
     inner.append(panel);
 

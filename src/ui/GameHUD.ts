@@ -1,3 +1,6 @@
+import { watchBanner } from "./firstWatch";
+import { hearthTraining, hearthUnitStats, hearthBuildingStats } from "../sim/data/hearthBonuses";
+import { SIM_TICK_HZ } from "../sim/world/clock";
 /**
  * Age 1 carved-wood HUD: illustrated resource icons, Hearth Age emblem,
  * portrait + command grid, carved minimap, and notification toasts.
@@ -7,11 +10,14 @@
 import type { DataRegistry } from "../sim/data/registry";
 import type { InputController } from "../input/InputController";
 import { idleCivilians, powerUnlockAge, selectedCivilians } from "../input/classify";
-import { ageRequirement, blocked, clockText, costLine, orderName, shortName, siteName, siteStock } from "./hearth";
+import { ageRequirement, blocked, clockText, costLine, hearthOwner, shownStat, orderName, shortName, siteName, siteStock } from "./hearth";
 import type { InputHudState, InputWorldView, SelectionFilter } from "../input/types";
 import { manualEntries,paintEntry,type ManualSection } from "./hearthManual";
 import { HUD_CSS, HUD_STYLE_ID } from "./hudStyles";
 import { drawMinimap, minimapNormFromEvent } from "./minimap";
+import { openFieldMap, type FieldMap } from "./fieldMap";
+import { ObjectiveRibbon } from "./objectiveRibbon";
+import { fieldIcon } from "./hud/fieldIcons";
 import { openVillage } from "./village";
 import { applyTheme, setThemeEra, themeEraFromAge } from "./theme";
 const resourceCard=(id:string)=>import.meta.env.BASE_URL+"assets/age1/portraits/"+id+".webp";
@@ -21,6 +27,7 @@ import { ensureCarvedPanelStyles } from "./carvedPanel";
 export type HudLayoutKind = "ipad_landscape" | "phone_landscape";
 
 export interface GameHUDOptions {
+  onPlan?:()=>void;
   registry: DataRegistry;
   controller: InputController;
   getWorld: () => InputWorldView;
@@ -29,6 +36,7 @@ export interface GameHUDOptions {
 
 export class GameHUD {
   private readonly registry: DataRegistry;
+  private readonly onPlan:(()=>void)|undefined;
   private readonly controller: InputController;
   private readonly getWorld: () => InputWorldView;
   private readonly doc: Document;
@@ -40,6 +48,9 @@ export class GameHUD {
   private mapSurface?:HTMLCanvasElement;
   private mapRect:InputWorldView["viewport"];
   private mapTick=-1;
+  private fieldMap:FieldMap|undefined;
+  private watch:ReturnType<typeof watchBanner>|undefined;
+  private objective:ObjectiveRibbon|undefined;
   private village: ((world:InputWorldView)=>boolean)|undefined;
   private commandSignature = "";
   private topSignature = "";
@@ -62,12 +73,40 @@ export class GameHUD {
 
   constructor(options: GameHUDOptions) {
     this.registry = options.registry;
+    this.onPlan=options.onPlan;
     this.controller = options.controller;
     this.getWorld = options.getWorld;
     this.doc = options.document ?? document;
   }
 
   private readonly villageKeys=(event:KeyboardEvent):void=>{
+    if(this.onPlan&&event.key.toLowerCase()==="p"&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&
+       !event.repeat&&!this.fieldMap&&!this.village&&!event.isComposing&&!this.doc.querySelector("dialog[open],.lm-screen")&&
+       !(event.target instanceof HTMLElement&&event.target.closest("input,textarea,select,[contenteditable=true]"))){
+      event.preventDefault();event.stopPropagation();this.onPlan();return;
+    }
+    const mapOpen=this.root?.querySelector(".lm-survey");
+    const toggle=event.key.toLowerCase()==="m"&&!event.ctrlKey&&!event.altKey&&!event.metaKey;
+    if(mapOpen){
+      event.stopPropagation();
+      if(!event.repeat && (event.key==="Escape"||toggle)){
+        event.preventDefault();
+        this.fieldMap?.close();
+      }
+      if(event.key==="Tab"){
+        const available=Array.from(mapOpen.querySelectorAll<HTMLButtonElement>("button:not([disabled]):not([hidden])"));
+        const index=available.indexOf(this.doc.activeElement as HTMLButtonElement);
+        event.preventDefault();
+        available[(index+available.length+(event.shiftKey?-1:1))%available.length]?.focus();
+      }
+      return;
+    }
+    if(!this.village && toggle && !event.repeat && !this.controller.getState().pausedMenu
+        && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement)
+        && !this.doc.querySelector("dialog[open],.lm-screen")){
+      event.stopPropagation();
+      this.root?.querySelector<HTMLButtonElement>('[data-testid="map-expand"]')?.click();
+    }
     if(!this.village)return;
     const modal=this.root?.querySelector(".lm-village-shade");
     if(!modal)return;
@@ -105,6 +144,10 @@ export class GameHUD {
 
   unmount(): void {
     this.doc.defaultView?.removeEventListener("keydown",this.villageKeys,true);
+    this.fieldMap?.close();
+    this.fieldMap=undefined;
+    this.watch=undefined;
+    this.objective=undefined;
     this.village=undefined;
     this.clearPeek();
     if (this.raf !== 0) {
@@ -136,6 +179,7 @@ export class GameHUD {
   private tick = (): void => {
     const state=this.controller.getState();
     if (!state.pausedMenu) this.sync(state);
+    else if(this.fieldMap){this.fieldMap.close();this.fieldMap=undefined;}
     else if(this.village){
       this.root?.querySelector(".lm-village-shade")?.remove();
       this.village=undefined;
@@ -160,6 +204,10 @@ export class GameHUD {
     const phone = this.layout === "phone_landscape";
     root.className = phone ? "lm-hud lm-phone" : "lm-hud";
     const village=root.querySelector(".lm-village-shade");
+    this.fieldMap?.close();
+    this.fieldMap=undefined;
+    this.watch=undefined;
+    this.objective=undefined;
     root.replaceChildren();
 
     const top = this.doc.createElement("div");
@@ -188,7 +236,7 @@ export class GameHUD {
     canvas.width = Math.round(size * density);
     canvas.height = Math.round(size * density);
     canvas.setAttribute("aria-label", "Map · tap or drag to move the camera");
-    canvas.title = "Tap or drag to move the camera";
+    canvas.title = "Tap or drag to move the camera · right click to order · M for field map";
     canvas.style.width = `${size}px`;
     canvas.style.height = `${size}px`;
     wrap.append(canvas);
@@ -247,6 +295,20 @@ export class GameHUD {
       });
       groups.append(btn);
     }
+    const expand=this.doc.createElement("button");
+    expand.type="button";expand.dataset.testid="map-expand";
+    expand.title="Field map · M";
+    expand.className="lm-map-expand";
+    expand.setAttribute("aria-label","Open field map");
+    expand.setAttribute("aria-keyshortcuts","M");
+    expand.append(fieldIcon(this.doc,"expand"));
+    expand.addEventListener("click",()=>{
+      this.fieldMap?.close();
+      this.controller.cancelGesture();
+      this.fieldMap=openFieldMap(root,this.registry,this.controller,this.getWorld,text=>this.notice(text));
+      this.fieldMap.update(this.getWorld(),this.controller.getState());
+    });
+    groups.append(expand);
     center.append(groups);
     bl.append(center);
 
@@ -346,7 +408,10 @@ export class GameHUD {
       btn.type = "button";
       btn.className = "lm-border-btn";
       btn.dataset.testid = def.id;
-      btn.textContent = def.label;
+      const caption=this.doc.createElement("span");
+      caption.className="lm-order-label";
+      caption.textContent=def.id==="btn_idle_civ"?"Workers":def.id==="btn_idle_mil"?"Army":def.label;
+      btn.append(fieldIcon(this.doc,def.id),caption);
       btn.title = def.action;
       btn.style.left = "calc(100% + 6px)";
       btn.style.top = "calc(" + (100 * i / wanted.length) + "% + 1px)";
@@ -377,7 +442,17 @@ export class GameHUD {
       const n = minimapNormFromEvent(canvas, ev);
       this.controller.hudAction(drag ? { type: "minimapDrag", nx: n.x, ny: n.y } : { type: "minimapTap", nx: n.x, ny: n.y });
     };
+    canvas.addEventListener("contextmenu",ev=>ev.preventDefault());
     canvas.addEventListener("pointerdown", (ev) => {
+      if(ev.button===2 && this.minimapPointer===null){
+        ev.preventDefault();
+        const state=this.controller.getState();
+        if(state.placement || (!state.selectedBuildings.length&&!state.selectedUnits.length))return;
+        const p=minimapNormFromEvent(canvas,ev);
+        this.controller.hudAction({type:"mapOrder",order:state.selectedBuildings.length?"rally":
+          state.attackMoveArmed?"attackMove":"move",nx:p.x,ny:p.y});
+        return;
+      }
       if (this.minimapPointer !== null || ev.button !== 0) return;
       ev.preventDefault();
       this.minimapPointer = ev.pointerId;
@@ -402,6 +477,14 @@ export class GameHUD {
     const world = this.getWorld();
     setThemeEra(this.doc.documentElement, themeEraFromAge(world.age, this.registry.ages));
     this.syncTop(root, world);
+    if(world.report?.prologue)(this.watch??=watchBanner(root))(world.report.prologue,world.tick);
+    else if(this.objective)this.objective.update(world);
+    else if(world.endAge===1 && (world.report?.objective || world.gameModeId==="sovereign_hero" ||
+        world.gameModeId==="deathmatch")) this.objective=new ObjectiveRibbon(root,this.controller,this.getWorld);
+    if(this.fieldMap){
+      if(root.querySelector(".lm-survey"))this.fieldMap.update(world,state);
+      else this.fieldMap=undefined;
+    }
     if(this.village && !this.village(world)) this.village=undefined;
     this.syncFilter(root, state.filter);
     this.syncIdle(root, state.idleCivilianCount, state.idleMilitaryCount);
@@ -487,6 +570,7 @@ export class GameHUD {
       cell.type="button";
       cell.className = "lm-res";
       cell.dataset.testid = `res-${res.id}`;
+      cell.dataset.resource=res.id;
       cell.title = "Find "+res.name+" · tap again to cycle";
       cell.addEventListener("click",event=>{
         event.stopPropagation();
@@ -557,10 +641,16 @@ export class GameHUD {
       });
       top.append(ageUp);
     }
-    const timer=this.doc.createElement("time");
+    const timer=this.onPlan?this.doc.createElement("button"):this.doc.createElement("time");
+    if(this.onPlan){
+      timer.setAttribute("type","button");
+      timer.title="Pause to give orders · P";
+      timer.setAttribute("aria-label","Pause or resume tactical orders");
+      timer.addEventListener("click",ev=>{ev.stopPropagation();this.onPlan?.();});
+    }
     timer.className="lm-clock";
     timer.dataset.testid="match-clock";
-    timer.textContent=clockText(world.tick);
+    const stamp=this.doc.createElement("span");stamp.textContent=clockText(world.tick);timer.append(stamp);
     top.append(timer);
 
     if (world.age >= powerUnlockAge(this.registry)) {
@@ -671,6 +761,16 @@ export class GameHUD {
     return btn;
   }
 
+  /** Keyboard commands use the same live cost checks, confirmations and
+   * notices as taps. A group recall can precede this in the same frame. */
+  activateCommandSlot(index:number):void {
+    if(!this.root || this.village || this.fieldMap)return;
+    const state=this.controller.getState();
+    if(!state.commandPanelVisible || state.pausedMenu)return;
+    this.syncCommandPanel(this.root,this.getWorld(),state);
+    this.root.querySelectorAll<HTMLButtonElement>(".lm-cmd > button")[index]?.click();
+  }
+
   private syncCommandPanel(root:HTMLElement,world:InputWorldView,state:InputHudState):void {
     const visible=state.commandPanelVisible;
     const panel=root.querySelector<HTMLElement>("[data-testid='hud-command-panel']");
@@ -682,8 +782,9 @@ export class GameHUD {
     const home=world.buildings.find(b=>b.owner===world.playerId && b.alive && b.typeId==="home_base");
     const ids=new Set(state.selectedUnits);
     const defending=ids.size>0 && !world.entities.some(u=>ids.has(u.slot) && u.stance!==1);
+    const civIndex=hearthOwner(world);
     const signature=[
-      defending,home?.slot,visible,world.age,state.selectedUnits.join(","),state.selectedBuildings.join(","),
+      civIndex,defending,home?.slot,visible,world.age,state.selectedUnits.join(","),state.selectedBuildings.join(","),
       state.multiBuild,this.layout,workshop?.ready,world.report?.learned.join(","),
       workshop?.queue.map(q=>q.kind+":"+q.id).join(","),
     ].join("|");
@@ -712,7 +813,7 @@ export class GameHUD {
           const missing=blocked(now,undefined,b.cost);
           if(missing) return this.notice(missing);
           this.controller.hudAction({type:"beginPlace",buildingId:b.id});
-        },costLine(b.cost)+" · "+b.build_time_s+"s"));
+        },costLine(b.cost)+" · "+shownStat(hearthBuildingStats(this.registry,civIndex,b).seconds)+"s"));
       }
       const multi=this.iconButton("multi-build-toggle","multi","Multi-build",()=>this.controller.hudAction({type:"toggleMultiBuild"}),"Place several foundations, then confirm","Multi");
       multi.dataset.active=String(state.multiBuild);
@@ -732,11 +833,12 @@ export class GameHUD {
       grid.dataset.mode="produce";
       if(workshop?.ready!==false){
         for(const u of this.registry.units.filter(u=>u.building_id===building.typeId && u.age<=world.age && !(world.sovereign && u.upgrade_line==="hero_warrior"))){
+          const quote=hearthTraining(this.registry,civIndex,u);
           grid.append(this.iconButton("train-"+u.id,u.id,"Train "+u.name,()=>{
-            const warning=blocked(this.getWorld(),slot,u.cost,u.pop);
+            const warning=blocked(this.getWorld(),slot,quote.cost,u.pop);
             if(warning) return this.notice(warning);
             this.controller.hudAction({type:"train",unitId:u.id});
-          },costLine(u.cost)+" · "+u.train_time_s+"s",shortName(u.id,u.name)));
+          },costLine(quote.cost)+" · "+shownStat(quote.ticks/SIM_TICK_HZ)+"s",shortName(u.id,u.name)));
         }
         for(const t of this.registry.technologies.filter(t=>t.building_id===building.typeId && t.age<=world.age)){
           const known=world.report?.learned.includes(t.id);
@@ -752,7 +854,7 @@ export class GameHUD {
         }
         if(workshop?.capacity){
           const c=workshop.capacity;
-          const purpose=building.typeId==="home_base" ? "Each resident improves deliveries" :
+          const purpose=building.typeId==="home_base" ? "Deliveries from within 4 tiles gain a bonus rounded to whole supplies" :
             "Fill all "+c+" places to improve deliveries";
           grid.append(this.iconButton("staff-idle","civilian","Settle a worker",()=>{
             const world=this.getWorld();
@@ -773,11 +875,13 @@ export class GameHUD {
         }
         const tail=workshop?.queue.at(-1);
         if(workshop && tail && (tail.kind==="unit" || tail.kind==="tech")){
-          const order=tail.kind==="unit"?this.registry.unitsById.get(tail.id):this.registry.technologiesById.get(tail.id);
+          const unit=tail.kind==="unit"?this.registry.unitsById.get(tail.id):undefined;
+          const order=unit??this.registry.technologiesById.get(tail.id);
+          const refund=unit?hearthTraining(this.registry,civIndex,unit).cost:order?.cost;
           const expectedLength=workshop.queue.length;
-          if(order) grid.append(this.iconButton("queue-cancel","cancelLast","Cancel "+order.name,()=>{
+          if(order && refund) grid.append(this.iconButton("queue-cancel","cancelLast","Cancel "+order.name,()=>{
             this.controller.hudAction({type:"cancelLast",expectedLength});
-          },"Cancel "+order.name+" · Refund "+costLine(order.cost),"Refund"));
+          },"Cancel "+order.name+" · Refund "+costLine(refund),"Refund"));
         }
       }
       if (!grid.childElementCount) {
@@ -808,6 +912,12 @@ export class GameHUD {
         grid.append(guard);
       }
     }
+    grid.querySelectorAll<HTMLButtonElement>(":scope > button").forEach((button,index)=>{
+      const key=this.controller.config.commandGrid[index];
+      if(!key)return;
+      button.setAttribute("aria-keyshortcuts","Shift+"+key);
+      button.title+=" · Shift+"+key;
+    });
     const status=this.doc.createElement("div");
     status.className="lm-activity";
     status.dataset.testid="work-status";
@@ -817,7 +927,7 @@ export class GameHUD {
   private syncActivity(root:HTMLElement,world:InputWorldView,state:InputHudState):void {
     if (this.pendingClock !== Math.floor(world.tick/20)) {
       this.pendingClock=Math.floor(world.tick/20);
-      const clock=root.querySelector("[data-testid='match-clock']");
+      const clock=root.querySelector("[data-testid='match-clock'] span");
       if(clock) clock.textContent=clockText(world.tick);
     }
     const marker=state.observed;
@@ -837,8 +947,9 @@ export class GameHUD {
           card.prepend(createPortrait(this.doc,marker.typeId,label,marker.slot));
         }
         const status=card.querySelector<HTMLElement>("[data-testid='observed-details']")!;
+        const reach=unit?hearthUnitStats(this.registry,hearthOwner(world,marker.owner),unit).range:0;
         const text=civ+" · "+label+" · "+target.hp+" / "+target.hpMax+" HP"+
-          (unit && unit.range_tiles>1?" · Range "+unit.range_tiles:"");
+          (reach>1?" · Range "+shownStat(reach):"");
         if(status.textContent!==text)status.textContent=text;
       }
     }
@@ -1017,7 +1128,13 @@ export class GameHUD {
     }
     if (building !== undefined) {
       const def = this.registry.buildings.find((b) => b.id === building.typeId);
-      portrait.append(createPortrait(this.doc, building.typeId, def?.name ?? building.typeId));
+      const local=this.registry.civilizations[hearthOwner(world,building.owner)];
+      if(building.typeId==="home_base"&&local){
+        const art=this.doc.createElement("img");
+        art.src=import.meta.env.BASE_URL+"assets/age1/regions/"+local.id+".webp";
+        art.className="lm-home-likeness";art.alt=local.name;art.draggable=false;
+        portrait.append(art);
+      }else portrait.append(createPortrait(this.doc, building.typeId, def?.name ?? building.typeId));
       const name = this.doc.createElement("div");
       name.className = "lm-portrait-name";
       name.textContent = def?.name ?? building.typeId;

@@ -61,15 +61,17 @@ export class OrthoPickStub implements PickAdapter {
     return p.x >= 0 && p.y >= 0 && p.x <= this.viewportWidth && p.y <= this.viewportHeight;
   }
 
+  ground(screenX: number, screenY: number): Extract<PickHit, { kind: "ground" }> {
+    const x = this.lookAt.x + (screenX - this.viewportWidth / 2) / this.pixelsPerTile;
+    const y = this.lookAt.y + (screenY - this.viewportHeight / 2) / this.pixelsPerTile;
+    return { kind: "ground", x, y, tileX: Math.floor(x), tileY: Math.floor(y) };
+  }
+
   pick(screenX: number, screenY: number): PickHit {
     const world = this.world;
-    const worldX = this.lookAt.x + (screenX - this.viewportWidth / 2) / this.pixelsPerTile;
-    const worldY = this.lookAt.y + (screenY - this.viewportHeight / 2) / this.pixelsPerTile;
-    const tileX = Math.floor(worldX);
-    const tileY = Math.floor(worldY);
-    if (world === null) {
-      return { kind: "ground", x: worldX, y: worldY, tileX, tileY };
-    }
+    const ground = this.ground(screenX, screenY);
+    if (world === null) return ground;
+    const { x: worldX, y: worldY, tileX, tileY } = ground;
 
     const hitRadius = 0.6;
     let bestUnit: { slot: number; x: number; y: number; d: number } | null = null;
@@ -100,7 +102,7 @@ export class OrthoPickStub implements PickAdapter {
       }
     }
 
-    return { kind: "ground", x: worldX, y: worldY, tileX, tileY };
+    return ground;
   }
 }
 

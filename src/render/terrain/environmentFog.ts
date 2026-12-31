@@ -6,7 +6,9 @@
 export function environmentFog(shader: string): string {
   return shader.replace("#include <fog_fragment>", `
     #if defined(USE_FOG) && defined(FOG_EXP2)
-      float haze = fogDensity * clamp(vFogDepth, 79., 105.);
+      // A restrained aerial perspective. Keep the dark seams between
+      // leaves, stones and ground legible against the mid-tone meadow.
+      float haze = fogDensity * clamp(vFogDepth, 71., 92.);
       vec3 air = fogColor * vec3(.91,.83,1.19);
       gl_FragColor.rgb = mix(gl_FragColor.rgb, air, 1. - exp(-haze*haze));
     #else

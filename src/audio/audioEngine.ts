@@ -13,6 +13,7 @@ import { AudioOptionsPanel } from "./optionsPanel";
 import { VoiceBank } from "./voiceBank";
 import { EFFECTS, VOICES } from "./recordings";
 import { HearthMix, RecordingLibrary, type Playing } from "./mix";
+import { ElderCalls, regionOf, type VillageReport } from "./elders";
 import { HearthScore } from "./score";
 import { place, type Listener } from "./soundscape";
 
@@ -55,6 +56,10 @@ export class AudioEngine {
   private speech: Playing | undefined;
   private pending: { cue: AudioCue; expires: number } | undefined;
   private voices = new VoiceBank();
+  private elder: ElderCalls | undefined;
+  private elderPlayingUntil=-Infinity;
+  private regionLoaded=false;
+  private greet=false;
   private catalog: ObserverCatalog = { unitIdByTypeIndex: [], resourceIdByIndex: [] };
   private options: AudioOptionsPanel | undefined;
   lastCue = "";
@@ -116,6 +121,10 @@ export class AudioEngine {
     this.strides.clear();
     this.last.clear();
     this.voices = new VoiceBank();
+    this.elder=undefined;
+    this.greet=false;
+    this.elderPlayingUntil=-Infinity;
+    this.regionLoaded=false;
     this.score = new HearthScore();
   }
 
@@ -167,6 +176,9 @@ export class AudioEngine {
     const mix = this.ready();
     if (!mix || !this.levels.voice || !this.recordings.buffers.has("voices")) return;
     const now = mix.ctx.currentTime;
+    // The short village call takes precedence over a unit acknowledgement.
+    // Always retain the immediate click, command, and order marker.
+    if(now<this.elderPlayingUntil)return;
     const line = this.voices.pick(unitClass, kind, now * 1000, slot, action, this.civ);
     if (!line) return;
     if (this.speech && this.lastVoiceEnd > now) mix.stop(this.speech, .016);
@@ -227,14 +239,30 @@ export class AudioEngine {
     this.playVoice(cue.voiceClass, cue.voiceKind, cue.slot, cue.action);
   }
 
-  observeSnapshot(snapshot: RenderSnapshot, localPlayer = 0): void {
+  observeHearth(selected:boolean):void {
+    const mix=this.ready();
+    if(mix && this.elder)this.elder.visit(selected,mix.ctx.currentTime);
+  }
+
+  observeSnapshot(snapshot: RenderSnapshot, localPlayer = 0, report?:VillageReport): void {
     if (this.score.ended) return;
     if (this.lastSnapshot && snapshot.tick < this.lastSnapshot.tick) this.resetMatch();
     const previous = this.lastSnapshot;
     this.lastSnapshot = snapshot;
     this.time = snapshot.tick / SIM_TICK_HZ;
     this.civ = snapshot.playerCivIndex[localPlayer] ?? 0;
+    const id=this.catalog.hearthCivilizations?.[this.civ];
+    if(id!==this.elder?.civId) {
+      const region=id?regionOf(id):undefined;
+      this.elder=id&&region?new ElderCalls(id,region):undefined;
+      this.regionLoaded=false;
+      if(region)this.score.setRegion(region);
+    }
     const mix = this.ready();
+    if(mix && this.elder) {
+      const t=mix.ctx.currentTime;
+      if(report)this.elder.observe(report,t);
+    }
     if (!mix || !previous || previous.tick === snapshot.tick) return;
     const cues = cuesFromSnapshots(previous, snapshot, this.catalog, localPlayer, this.strides);
     let contacts = 0;
@@ -251,7 +279,13 @@ export class AudioEngine {
       if (pos.gain < .04 || (nearest.get(group)?.gain ?? 0) >= pos.gain) continue;
       nearest.set(group, { cue, ...pos });
     }
-    if (this.score.battle.observe(this.time, contacts, threat)) this.play("alertPing");
+    const horn=this.score.battle.observe(this.time, contacts, threat);
+    if (horn) this.play("alertPing");
+    if (this.elder && threat) {
+      const call=cues.find(c=>c.village)?.village;
+      if(call)this.elder.offer(call,mix.ctx.currentTime);
+      else if(horn)this.elder.offer("warning",mix.ctx.currentTime);
+    }
     for (const [group, { cue, gain, pan }] of nearest) {
       const volume = TIMING[group].gain * gain;
       if (group === "trained") {
@@ -282,6 +316,13 @@ export class AudioEngine {
     this.camera = { x: lookX, y: lookY, zoom: Math.min(78, Math.max(18, zoomTiles)), yaw };
     const mix = this.ready();
     if (mix && snapshot && this.started) this.score.updateLandscape(mix, this.camera, snapshot, this.catalog, this.time);
+  }
+
+  /** Start the line after the first frame. Shader compilation and asset
+   * decoding can keep a slower browser on its loading screen for seconds. */
+  villageReady(): void {
+    this.greet=true;
+    this.sync();
   }
 
   startMatchAudio(): void {
@@ -320,6 +361,26 @@ export class AudioEngine {
     if (this.score.ended) return this.score.playEnding(this.mix);
     if (this.paused || !this.started) return;
     this.score.sync(this.mix, this.time, this.civ);
+    const elder=this.elder;
+    if(elder && this.levels.voice>0) {
+      const now=this.mix.ctx.currentTime;
+      if(this.greet) {
+        this.greet=false;
+        if(this.time<8)elder.offer("opening",now);
+      }
+      if(!this.regionLoaded) {
+        this.regionLoaded=true;
+        void this.recordings.loadRegion(elder.region,this.mix.ctx,()=>this.sync());
+      }
+      if(!this.pending && this.recordings.buffers.has("elders")) {
+        const cue=elder.take(now,this.lastVoiceEnd);
+        if(cue && this.mix.start("elders","voice",{slice:cue.slice,gain:.81})) {
+          this.lastCue="elder:"+elder.civId+":"+cue.kind;
+          this.elderPlayingUntil=this.lastVoiceEnd=now+cue.slice[1];
+          this.mix.duckFor(cue.slice[1]*.83);
+        }
+      }
+    }
     if (this.pending && this.recordings.buffers.has("voices") && this.mix.ctx.currentTime - this.lastSelectionAt >= .25) {
       const { cue, expires } = this.pending;
       this.pending = undefined;

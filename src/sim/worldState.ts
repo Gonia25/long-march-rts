@@ -20,6 +20,7 @@ import {
   RESOURCE_SITE_CAPACITY,
   copyTileMapIntoMatch,
   createMatchTables,
+  resizeMatchMap,
   type MatchTables,
 } from "./world/matchState";
 import type { TileMap } from "./world/tileMap";
@@ -619,101 +620,111 @@ function readTyped(view: DataView, offset: number, dest: ArrayBufferView): numbe
   return offset + out.length;
 }
 
+const SAVE_HEADER_BYTES = 13 * 4; // Through the map type string length.
+
+function typedBytes(arrays: ArrayBufferView[]): number {
+  return arrays.reduce((sum, arr) => sum + arr.byteLength, 0);
+}
+
+/** LMS1 column order is part of the save format. Use this same list for
+ * sizing, writing, validating and reading, including resized maps. */
+function saveColumns(world: SimWorld, match: MatchTables): ArrayBufferView[] {
+  return [
+    world.entities.alive,
+    world.entities.owner,
+    world.entities.typeIndex,
+    world.entities.kind,
+    world.entities.posX,
+    world.entities.posY,
+    world.entities.facing,
+    world.entities.hp,
+    world.entities.hpMax,
+    world.entities.stateFlags,
+    world.entities.stance,
+    world.entities.cooldown,
+    world.entities.orderType,
+    world.entities.orderTarget,
+    world.entities.orderX,
+    world.entities.orderY,
+    world.buildings.alive,
+    world.buildings.owner,
+    world.buildings.typeIndex,
+    world.buildings.tileX,
+    world.buildings.tileY,
+    world.buildings.hp,
+    world.buildings.hpMax,
+    world.buildings.buildProgress,
+    world.buildings.stateFlags,
+    world.buildings.queueCount,
+    world.resourceSites.alive,
+    world.resourceSites.resourceIndex,
+    world.resourceSites.tileX,
+    world.resourceSites.tileY,
+    world.resourceSites.remaining,
+    world.resourceSites.gatherers,
+    world.players.civIndex,
+    world.players.age,
+    world.players.pop,
+    world.players.popCap,
+    world.players.stock,
+    world.players.defeated,
+    match.tiles,
+    match.elevation,
+    match.occupied,
+    match.woodRemaining,
+    match.carryAmount,
+    match.carryResource,
+    match.gatherProgressFx,
+    match.lastSiteX,
+    match.lastSiteY,
+    match.lastResource,
+    match.assignedSite,
+    match.dropoffSlot,
+    match.buildTarget,
+    match.populated,
+    match.buildingComplete,
+    match.farmSilo,
+    match.siteKind,
+    match.siteOwnerFarm,
+    match.ageUpBuilding,
+    match.queueKind,
+    match.queueIndex,
+    match.queueRemainingFx,
+    match.researchedBits,
+    match.lastCombatTick,
+    match.oocTicks,
+    match.escapeTicks,
+    match.stunTicks,
+    match.firstHitReady,
+    match.revealed,
+    match.engageX,
+    match.engageY,
+    match.corridorX,
+    match.corridorY,
+    match.lastTargetX,
+    match.lastTargetY,
+    match.targetKind,
+    match.persistHold,
+    match.movedThisTick,
+    match.twinStrike,
+    match.keenWatch,
+    match.fog,
+    match.detectors,
+    match.gateOpen,
+  ];
+}
+
 /** Binary snapshot of the full SoA world, including match tables. */
 export function serializeSimWorld(world: SimWorld): ArrayBuffer {
   const match = world.match;
   const commandJson = JSON.stringify(world.commandQueue.commands);
   const commandBytes = new TextEncoder().encode(commandJson);
   const typeBytes = new TextEncoder().encode(`${match.mapTypeId}\0${match.mapSizeId}`);
-  const typedBytes = (arrays: ArrayBufferView[]): number =>
-    arrays.reduce((sum, arr) => sum + arr.byteLength, 0);
-  const headerBytes = 13 * 4; // Through the map type string length.
+  const columns = saveColumns(world, match);
   const bytes =
-    headerBytes +
+    SAVE_HEADER_BYTES +
     typeBytes.byteLength +
-    typedBytes([
-      world.entities.alive,
-      world.entities.owner,
-      world.entities.typeIndex,
-      world.entities.kind,
-      world.entities.posX,
-      world.entities.posY,
-      world.entities.facing,
-      world.entities.hp,
-      world.entities.hpMax,
-      world.entities.stateFlags,
-      world.entities.stance,
-      world.entities.cooldown,
-      world.entities.orderType,
-      world.entities.orderTarget,
-      world.entities.orderX,
-      world.entities.orderY,
-      world.buildings.alive,
-      world.buildings.owner,
-      world.buildings.typeIndex,
-      world.buildings.tileX,
-      world.buildings.tileY,
-      world.buildings.hp,
-      world.buildings.hpMax,
-      world.buildings.buildProgress,
-      world.buildings.stateFlags,
-      world.buildings.queueCount,
-      world.resourceSites.alive,
-      world.resourceSites.resourceIndex,
-      world.resourceSites.tileX,
-      world.resourceSites.tileY,
-      world.resourceSites.remaining,
-      world.resourceSites.gatherers,
-      world.players.civIndex,
-      world.players.age,
-      world.players.pop,
-      world.players.popCap,
-      world.players.stock,
-      world.players.defeated,
-      match.tiles,
-      match.elevation,
-      match.occupied,
-      match.woodRemaining,
-      match.carryAmount,
-      match.carryResource,
-      match.gatherProgressFx,
-      match.lastSiteX,
-      match.lastSiteY,
-      match.lastResource,
-      match.assignedSite,
-      match.dropoffSlot,
-      match.buildTarget,
-      match.populated,
-      match.buildingComplete,
-      match.farmSilo,
-      match.siteKind,
-      match.siteOwnerFarm,
-      match.ageUpBuilding,
-      match.queueKind,
-      match.queueIndex,
-      match.queueRemainingFx,
-      match.researchedBits,
-      match.lastCombatTick,
-      match.oocTicks,
-      match.escapeTicks,
-      match.stunTicks,
-      match.firstHitReady,
-      match.revealed,
-      match.engageX,
-      match.engageY,
-      match.corridorX,
-      match.corridorY,
-      match.lastTargetX,
-      match.lastTargetY,
-      match.targetKind,
-      match.persistHold,
-      match.movedThisTick,
-      match.twinStrike,
-      match.keenWatch,
-      match.fog,
-      match.detectors,
-      match.gateOpen,
-    ]) +
+    typedBytes(columns) +
     4 +
     commandBytes.byteLength +
     typedBytes([match.rallyX, match.rallyY, match.formationCell, ...supportTables(match)]) +
@@ -748,102 +759,7 @@ export function serializeSimWorld(world: SimWorld): ArrayBuffer {
   view.setUint32(o, typeBytes.byteLength, true);
   o += 4;
   o = writeTyped(view, o, typeBytes);
-  const entityArrays: ArrayBufferView[] = [
-    world.entities.alive,
-    world.entities.owner,
-    world.entities.typeIndex,
-    world.entities.kind,
-    world.entities.posX,
-    world.entities.posY,
-    world.entities.facing,
-    world.entities.hp,
-    world.entities.hpMax,
-    world.entities.stateFlags,
-    world.entities.stance,
-    world.entities.cooldown,
-    world.entities.orderType,
-    world.entities.orderTarget,
-    world.entities.orderX,
-    world.entities.orderY,
-  ];
-  for (const arr of entityArrays) o = writeTyped(view, o, arr);
-  const buildingArrays: ArrayBufferView[] = [
-    world.buildings.alive,
-    world.buildings.owner,
-    world.buildings.typeIndex,
-    world.buildings.tileX,
-    world.buildings.tileY,
-    world.buildings.hp,
-    world.buildings.hpMax,
-    world.buildings.buildProgress,
-    world.buildings.stateFlags,
-    world.buildings.queueCount,
-  ];
-  for (const arr of buildingArrays) o = writeTyped(view, o, arr);
-  const siteArrays: ArrayBufferView[] = [
-    world.resourceSites.alive,
-    world.resourceSites.resourceIndex,
-    world.resourceSites.tileX,
-    world.resourceSites.tileY,
-    world.resourceSites.remaining,
-    world.resourceSites.gatherers,
-  ];
-  for (const arr of siteArrays) o = writeTyped(view, o, arr);
-  const playerArrays: ArrayBufferView[] = [
-    world.players.civIndex,
-    world.players.age,
-    world.players.pop,
-    world.players.popCap,
-    world.players.stock,
-    world.players.defeated,
-  ];
-  for (const arr of playerArrays) o = writeTyped(view, o, arr);
-  const matchArrays: ArrayBufferView[] = [
-    match.tiles,
-    match.elevation,
-    match.occupied,
-    match.woodRemaining,
-    match.carryAmount,
-    match.carryResource,
-    match.gatherProgressFx,
-    match.lastSiteX,
-    match.lastSiteY,
-    match.lastResource,
-    match.assignedSite,
-    match.dropoffSlot,
-    match.buildTarget,
-    match.populated,
-    match.buildingComplete,
-    match.farmSilo,
-    match.siteKind,
-    match.siteOwnerFarm,
-    match.ageUpBuilding,
-    match.queueKind,
-    match.queueIndex,
-    match.queueRemainingFx,
-    match.researchedBits,
-    match.lastCombatTick,
-    match.oocTicks,
-    match.escapeTicks,
-    match.stunTicks,
-    match.firstHitReady,
-    match.revealed,
-    match.engageX,
-    match.engageY,
-    match.corridorX,
-    match.corridorY,
-    match.lastTargetX,
-    match.lastTargetY,
-    match.targetKind,
-    match.persistHold,
-    match.movedThisTick,
-    match.twinStrike,
-    match.keenWatch,
-    match.fog,
-    match.detectors,
-    match.gateOpen,
-  ];
-  for (const arr of matchArrays) o = writeTyped(view, o, arr);
+  for (const column of columns) o = writeTyped(view, o, column);
   view.setUint32(o, commandBytes.byteLength, true);
   o += 4;
   o = writeTyped(view, o, commandBytes);
@@ -864,177 +780,136 @@ export function serializeSimWorld(world: SimWorld): ArrayBuffer {
   return buffer;
 }
 
+/** Queue entries are read as plain JSON. Reject malformed records here,
+ * before a later step can dereference a missing selection or content ID. */
+function validSavedCommand(value: unknown, players: number): boolean {
+  if (!value || typeof value !== "object") return false;
+  const c = value as Record<string, unknown>;
+  const slot = (v: unknown, upper: number) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v < upper;
+  if (!slot(c.playerId, players) || !slot(c.tick, 0x80000000)) return false;
+  const ids = () => Array.isArray(c.entityIds) && c.entityIds.every(id => slot(id, SIM_WORLD_CAPACITY));
+  const fixed = (v: unknown) => typeof v === "number" && (v | 0) === v;
+  const point = () => fixed(c.x) && fixed(c.y);
+  const building = () => slot(c.buildingSlot, SIM_WORLD_CAPACITY);
+  switch (c.type) {
+    case "attackMove":
+    case "move": return ids() && point();
+    case "attack": return ids() && slot(c.targetId, c.targetKind === "resourceSite" ? RESOURCE_SITE_CAPACITY : SIM_WORLD_CAPACITY) &&
+      (c.targetKind === "unit" || c.targetKind === "building" || c.targetKind === "resourceSite");
+    case "gather": return ids() && slot(c.siteId, RESOURCE_SITE_CAPACITY);
+    case "build": return ids() && point() && typeof c.buildingId === "string";
+    case "repair":
+    case "populate":
+    case "deliver": return ids() && building();
+    case "holdPosition":
+    case "stop": return ids();
+    case "stance": return ids() &&
+      (c.stance === "aggressive" || c.stance === "defensive" || c.stance === "standGround" || c.stance === "hold");
+    case "train": return building() && typeof c.unitId === "string";
+    case "research": return building() && typeof c.techId === "string";
+    case "ageUp": return building();
+    case "rally": return building() && point();
+    case "cancelLast": return building() && Number.isInteger(c.expectedLength);
+    case "tribute": return slot(c.targetPlayer, players) && slot(c.resourceIndex, RESOURCE_CHANNEL_COUNT) && Number.isInteger(c.amount);
+    default: return false;
+  }
+}
+
+/** Check all variable-sized sections before touching the live world. A
+ * failed load must leave its arrays, active orders and RNG usable. */
 export function deserializeSimWorld(buffer: ArrayBuffer, world: SimWorld): void {
   const view = new DataView(buffer);
-  let o = 0;
-  const magic = view.getUint32(o, true);
-  o += 4;
-  if (magic !== SAVE_MAGIC) throw new Error("Invalid SimWorld save magic");
-  world.tick = view.getInt32(o, true);
-  o += 4;
-  world.seed = view.getUint32(o, true);
-  o += 4;
-  world.rng.setState(view.getUint32(o, true));
-  o += 4;
-  world.entities.count = view.getInt32(o, true);
-  o += 4;
-  world.buildings.count = view.getInt32(o, true);
-  o += 4;
-  world.resourceSites.count = view.getInt32(o, true);
-  o += 4;
-  world.players.count = view.getInt32(o, true);
-  o += 4;
-  const mapWidth = view.getInt32(o, true);
-  o += 4;
-  const mapHeight = view.getInt32(o, true);
-  o += 4;
-  world.match.lobbyPopCap = view.getInt32(o, true);
-  o += 4;
-  world.match.winner = view.getInt32(o, true);
-  o += 4;
-  const typeLen = view.getUint32(o, true);
-  o += 4;
-  if (typeLen > view.byteLength - o) throw new Error("Truncated SimWorld map type");
-  const typeBytes = new Uint8Array(typeLen);
-  o = readTyped(view, o, typeBytes);
-  const typeText = new TextDecoder().decode(typeBytes);
-  const [mapTypeId, mapSizeId] = typeText.split("\0");
-  world.match.mapTypeId = mapTypeId ?? "river_valley";
-  world.match.mapSizeId = mapSizeId ?? "tiny";
-  if (world.match.mapWidth !== mapWidth || world.match.mapHeight !== mapHeight) {
-    copyTileMapIntoMatch(world.match, {
-      width: mapWidth,
-      height: mapHeight,
-      tiles: new Uint8Array(mapWidth * mapHeight),
-      elevation: new Uint8Array(mapWidth * mapHeight),
-      occupied: new Uint8Array(mapWidth * mapHeight),
-    });
+  if (view.byteLength < SAVE_HEADER_BYTES) throw new Error("Truncated SimWorld header");
+  if (view.getUint32(0, true) !== SAVE_MAGIC) throw new Error("Invalid SimWorld save magic");
+  const tick = view.getInt32(4, true);
+  const entities = view.getInt32(16, true), buildings = view.getInt32(20, true);
+  const sites = view.getInt32(24, true), players = view.getInt32(28, true);
+  const width = view.getInt32(32, true), height = view.getInt32(36, true);
+  const winner = view.getInt32(44, true);
+  if (tick < 0 || entities < 0 || entities > world.entities.capacity ||
+      buildings < 0 || buildings > world.buildings.capacity ||
+      sites < 0 || sites > world.resourceSites.capacity ||
+      players < 1 || players > world.players.capacity || winner < -1 || winner >= players) {
+    throw new Error("Invalid SimWorld slot counts or match state");
   }
-  const entityArrays: ArrayBufferView[] = [
-    world.entities.alive,
-    world.entities.owner,
-    world.entities.typeIndex,
-    world.entities.kind,
-    world.entities.posX,
-    world.entities.posY,
-    world.entities.facing,
-    world.entities.hp,
-    world.entities.hpMax,
-    world.entities.stateFlags,
-    world.entities.stance,
-    world.entities.cooldown,
-    world.entities.orderType,
-    world.entities.orderTarget,
-    world.entities.orderX,
-    world.entities.orderY,
-  ];
-  for (const arr of entityArrays) o = readTyped(view, o, arr);
-  const buildingArrays: ArrayBufferView[] = [
-    world.buildings.alive,
-    world.buildings.owner,
-    world.buildings.typeIndex,
-    world.buildings.tileX,
-    world.buildings.tileY,
-    world.buildings.hp,
-    world.buildings.hpMax,
-    world.buildings.buildProgress,
-    world.buildings.stateFlags,
-    world.buildings.queueCount,
-  ];
-  for (const arr of buildingArrays) o = readTyped(view, o, arr);
-  const siteArrays: ArrayBufferView[] = [
-    world.resourceSites.alive,
-    world.resourceSites.resourceIndex,
-    world.resourceSites.tileX,
-    world.resourceSites.tileY,
-    world.resourceSites.remaining,
-    world.resourceSites.gatherers,
-  ];
-  for (const arr of siteArrays) o = readTyped(view, o, arr);
-  const playerArrays: ArrayBufferView[] = [
-    world.players.civIndex,
-    world.players.age,
-    world.players.pop,
-    world.players.popCap,
-    world.players.stock,
-    world.players.defeated,
-  ];
-  for (const arr of playerArrays) o = readTyped(view, o, arr);
+  // Three terrain bytes, a wood count, and two visibility planes per
+  // player must all fit in the payload even before allocating a new map.
+  if (width <= 0 || height <= 0 || width * height * (5 + 2 * world.players.capacity) > view.byteLength) {
+    throw new Error("Invalid SimWorld map dimensions");
+  }
+  const typeLen = view.getUint32(48, true);
+  const dataStart = SAVE_HEADER_BYTES + typeLen;
+  if (dataStart > view.byteLength) throw new Error("Truncated SimWorld map type");
+  const decode = new TextDecoder("utf-8", { fatal: true });
+  const typeText = decode.decode(new Uint8Array(buffer, SAVE_HEADER_BYTES, typeLen));
+  const [mapTypeId, mapSizeId] = typeText.split("\0");
+
   const match = world.match;
-  const matchArrays: ArrayBufferView[] = [
-    match.tiles,
-    match.elevation,
-    match.occupied,
-    match.woodRemaining,
-    match.carryAmount,
-    match.carryResource,
-    match.gatherProgressFx,
-    match.lastSiteX,
-    match.lastSiteY,
-    match.lastResource,
-    match.assignedSite,
-    match.dropoffSlot,
-    match.buildTarget,
-    match.populated,
-    match.buildingComplete,
-    match.farmSilo,
-    match.siteKind,
-    match.siteOwnerFarm,
-    match.ageUpBuilding,
-    match.queueKind,
-    match.queueIndex,
-    match.queueRemainingFx,
-    match.researchedBits,
-    match.lastCombatTick,
-    match.oocTicks,
-    match.escapeTicks,
-    match.stunTicks,
-    match.firstHitReady,
-    match.revealed,
-    match.engageX,
-    match.engageY,
-    match.corridorX,
-    match.corridorY,
-    match.lastTargetX,
-    match.lastTargetY,
-    match.targetKind,
-    match.persistHold,
-    match.movedThisTick,
-    match.twinStrike,
-    match.keenWatch,
-    match.fog,
-    match.detectors,
-    match.gateOpen,
-  ];
-  for (const arr of matchArrays) o = readTyped(view, o, arr);
+  const tables = { ...match };
+  if (match.mapWidth !== width || match.mapHeight !== height) resizeMatchMap(tables, width, height);
+  const columns = saveColumns(world, tables);
+  let o = dataStart + typedBytes(columns);
+  if (o + 4 > view.byteLength) throw new Error("Truncated SimWorld tables");
   const commandLen = view.getUint32(o, true);
   o += 4;
   if (commandLen > view.byteLength - o) throw new Error("Truncated SimWorld command queue");
-  const commandBytes = new Uint8Array(commandLen);
-  o = readTyped(view, o, commandBytes);
-  world.commandQueue.commands = JSON.parse(new TextDecoder().decode(commandBytes)) as PlayerCommand[];
-  world.commandQueue.count = world.commandQueue.commands.length;
-  match.rallyX.fill(-1);
-  match.rallyY.fill(-1);
-  match.formationCell.fill(-1);
-  match.slingImpacts.length = 0;
-  if (o < view.byteLength) {
-    o = readTyped(view, o, match.rallyX);
-    o = readTyped(view, o, match.rallyY);
-    o = readTyped(view, o, match.formationCell);
+  const commands: unknown = JSON.parse(decode.decode(new Uint8Array(buffer, o, commandLen)));
+  if (!Array.isArray(commands) || commands.length > world.commandQueue.capacity ||
+      !commands.every(c => validSavedCommand(c, players))) throw new Error("Invalid SimWorld command queue");
+  o += commandLen;
+
+  const formation = [match.rallyX, match.rallyY, match.formationCell];
+  const support = supportTables(match);
+  const hasTrailer = o < view.byteLength;
+  const trailerStart = o;
+  const impacts: MatchTables["slingImpacts"] = [];
+  if (hasTrailer) {
+    o += typedBytes(formation);
+    if (o + 4 > view.byteLength) throw new Error("Truncated SimWorld formation");
     const count = view.getUint32(o, true);
     o += 4;
     if (count * 20 > view.byteLength - o) throw new Error("Truncated SimWorld projectiles");
     for (let i = 0; i < count; i++, o += 20) {
-      match.slingImpacts.push({
-        due: view.getInt32(o, true), owner: view.getInt32(o + 4, true),
-        target: view.getInt32(o + 8, true), building: view.getInt32(o + 12, true) !== 0,
-        damage: view.getInt32(o + 16, true),
-      });
+      const due = view.getInt32(o, true), owner = view.getInt32(o + 4, true);
+      const target = view.getInt32(o + 8, true), kind = view.getInt32(o + 12, true);
+      const damage = view.getInt32(o + 16, true);
+      // -1 marks a stone whose target died before it arrived.
+      if (due < 0 || owner < 0 || owner >= players || target < -1 || target >= (kind ? buildings : entities) ||
+          (kind !== 0 && kind !== 1) || damage < 0) throw new Error("Invalid SimWorld projectile");
+      impacts.push({ due, owner, target, building: kind === 1, damage });
     }
   }
-  for (const a of supportTables(match)) {
-    if (o < view.byteLength) o = readTyped(view, o, a);
-    else a.fill(0);
+  // Earlier LMS1 files end at the queue or after the last projectile.
+  const hasSupport = o < view.byteLength;
+  if (hasSupport && view.byteLength - o !== typedBytes(support)) throw new Error("Invalid SimWorld support tables");
+
+  // Commit only after the whole packet is readable. Retain all existing
+  // references on a same-size map, including the fog planes used by AI.
+  world.tick = tick;
+  world.seed = view.getUint32(8, true);
+  world.rng.setState(view.getUint32(12, true));
+  world.entities.count = entities;
+  world.buildings.count = buildings;
+  world.resourceSites.count = sites;
+  world.players.count = players;
+  world.commandQueue.commands = commands;
+  world.commandQueue.count = commands.length;
+  Object.assign(match, tables);
+  match.lobbyPopCap = view.getInt32(40, true);
+  match.winner = winner;
+  match.mapTypeId = mapTypeId ?? "river_valley";
+  match.mapSizeId = mapSizeId ?? "tiny";
+  let offset = dataStart;
+  for (const column of columns) offset = readTyped(view, offset, column);
+  offset = trailerStart;
+  for (const column of formation) {
+    if (hasTrailer) offset = readTyped(view, offset, column);
+    else column.fill(-1);
+  }
+  match.slingImpacts.length = 0;
+  for (const shot of impacts) match.slingImpacts.push(shot);
+  for (const column of support) {
+    if (hasSupport) o = readTyped(view, o, column);
+    else column.fill(0);
   }
 }

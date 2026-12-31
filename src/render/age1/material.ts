@@ -4,18 +4,24 @@
  */
 
 import * as THREE from "three";
+import { stitchedStandards } from "./emblems";
 import { AGE1_ATLAS_URL } from "./atlas";
 
 const VERT = /* glsl */ `
 #include <common>
 #include <uv_pars_vertex>
 #include <color_pars_vertex>
+#include <shadowmap_pars_vertex>
 uniform float uTime;
 attribute float teamMask;
-attribute vec3 instanceTeamColor;
+// RGB is the team dye. The optional fourth component indexes the banner
+// atlas (a normal vec3 attribute supplies w=1, the Riverfolk crest).
+attribute vec4 instanceTeamColor;
 varying vec3 vWorldNormal;
 varying vec3 vWorldPos;
 varying vec3 vTeamColor;
+varying float vEmblem;
+varying float vDamage;
 varying float vTeamMask;
 varying vec2 vAtlasUv;
 varying vec3 vLocal;
@@ -27,7 +33,9 @@ void main() {
     vGrain=.88+.16*fract(dot(instanceMatrix[3].xz, vec2(.352,.754)));
   #endif
   vTeamMask = teamMask;
-  vTeamColor = instanceTeamColor;
+  vTeamColor = instanceTeamColor.rgb;
+  vEmblem = clamp(floor(instanceTeamColor.w)-1.,0.,15.);
+  vDamage = min(1.,fract(instanceTeamColor.w)*2.);
   vAtlasUv = uv;
   #include <color_vertex>
   #include <beginnormal_vertex>
@@ -47,21 +55,32 @@ void main() {
   worldPos = modelMatrix * worldPos;
   vWorldPos = worldPos.xyz;
   vWorldNormal = normalize(mat3(modelMatrix) * worldN);
+  vec3 transformedNormal = (viewMatrix * vec4(vWorldNormal,0.)).xyz;
+  vec4 worldPosition = worldPos;
+  #include <shadowmap_vertex>
 }
 `;
 
 const FRAG = /* glsl */ `
 #include <common>
 #include <color_pars_fragment>
+uniform bool receiveShadow;
+#include <packing>
+#include <shadowmap_pars_fragment>
+#include <shadowmask_pars_fragment>
 uniform float uTime;
 uniform float uOpacity;
 uniform float uHasAtlas;
 uniform float uHasNatural;
 uniform sampler2D uAtlas;
 uniform sampler2D uNatural;
+uniform sampler2D uFlags;
+uniform float uHasFlags;
 varying vec3 vWorldNormal;
 varying vec3 vWorldPos;
 varying vec3 vTeamColor;
+varying float vEmblem;
+varying float vDamage;
 varying float vTeamMask;
 varying vec2 vAtlasUv;
 varying vec3 vLocal;
@@ -85,9 +104,15 @@ void main() {
     if(uHasAtlas>.5) albedo=texture2D(uAtlas, vAtlasUv).rgb;
     albedo=mix(albedo,dye,vTeamMask);
   } else if(id==0) {
-    albedo=craft(t,vec4(0.,0.,1024.,512.))*vec3(.90,.90,.94);
-    albedo*=mix(.39,1.,smoothstep(.02,.27,t.y));
-    albedo*=mix(1.,.45,smoothstep(.73,1.,t.y));
+    // Bleached reeds over the darker, humid lower courses. A second
+    // sampling frequency hides the seams without a second texture.
+    vec2 a = t;
+    a.x += t.x*(1.-t.x)*(.075*sin(4.*t.y+vGrain*31.)+.18*(vGrain-.94));
+    vec3 straw=craft(a,vec4(0.,0.,1024.,512.));
+    vec3 worn=craft(vec2(.26+a.x*.59+.10*t.y,.15+.81*t.y),vec4(0.,0.,1024.,512.));
+    albedo=mix(straw,worn,.19)*vec3(.98,.995,1.04);
+    albedo*=mix(.49,1.,smoothstep(.03,.24,t.y));
+    albedo*=mix(1.,.37,smoothstep(.68,1.,t.y));
   } else if(id==1 || id==13) {
     albedo=craft(t,vec4(512.,768.,256.,256.));
   } else if(id==2) {
@@ -106,7 +131,19 @@ void main() {
     albedo=craft(t,vec4(896.,768.,128.,128.));
   } else if(id==14) {
     vec3 icon=craft(t,vec4(768.,896.,128.,128.));
-    albedo=mix(icon,dye*(.37+icon.b*1.6),smoothstep(.04,.18,icon.b-icon.r));
+    if(uHasFlags>.5) {
+      float seal=floor(vEmblem+.5);
+      vec2 uv=vec2(t.x,(1.-t.y-.4)*1.61+.5);
+      float edge=min(t.x,1.-t.x);
+      float trim=1.-smoothstep(.008,.028,abs(edge-.06));
+      vec2 cell=vec2(mod(seal,4.),floor(seal*.25));
+      vec2 st=(cell+clamp(uv,.012,.988))*.25;
+      float motif=texture2D(uFlags,st,-.32).a;
+      float fold=.82+.17*cos(t.x*12.+t.y+uTime*1.48);
+      albedo=mix(dye*1.35,vec3(1.,.823,.457),max(trim,motif))*fold;
+    } else {
+      albedo=mix(icon,dye*(.37+icon.b*1.6),smoothstep(.04,.18,icon.b-icon.r));
+    }
   } else if(id==15) {
     albedo=craft(t,vec4(256.,768.,256.,256.));
   } else {
@@ -114,10 +151,17 @@ void main() {
   }
   if(id!=5 && id!=14) albedo=mix(albedo,dye*(.64+.50*albedo.g),vTeamMask);
   // Upper left light, cool skylight, ambient occlusion under every overhang.
-  float sun=max(dot(N,normalize(vec3(-.63,.8,.42))),0.);
+  float shadow=getShadowMask();
+  float sun=max(dot(N,normalize(vec3(-.74,.66,.38))),0.)*shadow;
   float hemi=clamp(N.y*.5+.5,0.,1.);
   float ao=mix(.47,1.,smoothstep(-.04,.52,vWorldPos.y));
-  vec3 light=mix(vec3(.25,.19,.15),vec3(.59,.62,.75),hemi)+vec3(1.29,1.14,.91)*sun;
+  vec3 light=mix(vec3(.22,.18,.135),vec3(.53,.58,.67),hemi)
+    *mix(.76,1.,shadow)+vec3(1.42,1.29,1.01)*sun;
+  if(id==0){
+    // Weathering varies with local exposure, without shimmer on camera pans.
+    float reed=sin(vLocal.z*7.7+vLocal.x*9.+vGrain*81.)*sin(vLocal.y*5.2+vLocal.z*.91);
+    albedo*=1.+.118*reed;
+  }
   if(id==1 || id==9 || id==5) {
     // Occlusion from the projecting eave and the raised sill.
     ao *= .28 + .72*smoothstep(.04,.40,t.y);
@@ -132,7 +176,12 @@ void main() {
   vec3 rgb=albedo*light*ao*vGrain;
   #ifdef USE_COLOR
     rgb *= vColor.rgb;
-    if(id==3 && vColor.r<.025 && vColor.b>.98) {
+    if(id==9 && vColor.r>.99 && vColor.g>.86) {
+      // Carved bone and shell catch the sky even under the gable.
+      rgb = vec3(.79,.655,.423)*(.49+.53*sun+.17*N.y);
+    } else if(id==9 && vColor.r>.99 && vColor.b<.36) {
+      rgb = vec3(.81,.344,.082)*(.52+.53*sun+.13*N.y);
+    } else if(id==3 && vColor.r<.025 && vColor.b>.98) {
       rgb = mix(vec3(.011,.074,.112),vec3(.093,.191,.21),smoothstep(.15,.43,length(t-.5)));
       float ripple=abs(sin(t.y*13.+t.x*3.+sin(t.x*7.+uTime*1.4)+uTime*1.6));
       rgb+=vec3(.37,.49,.5)*pow(ripple,36.)*(.51+.46*sin(t.x*12.));
@@ -146,9 +195,27 @@ void main() {
   vec3 rel = vLocal-vec3(0.,.49,2.14);
   float heat = max(0.,1.-length(rel*vec3(.83,.89,1.30)));
   float flicker = 1.+.11*sin(uTime*9.3)+.066*sin(uTime*16.1);
-  rgb += vec3(1.,.285,.035)*heat*heat*flicker*(.17+albedo.r*2.35);
+  float spill = max(0.,1.-length(rel*vec3(.66,.68,1.06)));
+  rgb += vec3(1.,.25,.025)*heat*heat*flicker*(.095+albedo.r*2.1);
+  rgb += vec3(1.,.26,.04)*spill*flicker*(.037+albedo.r*.91);
   if(id==6)rgb=vec3(1.,.20,.005)*flicker;
-  gl_FragColor = vec4(rgb+vec3(.033,.032,.030),uOpacity);
+  // A spreading char line and the glowing ridges underneath it. Lock the
+  // pattern to the mesh so a zoom, pan or repair never swims across the roof.
+  if(vDamage>.12 && vLocal.y>.08 && id!=6 && id!=14) {
+    vec3 lp=vLocal;
+    float grain=sin(9.7*lp.x-6.3*lp.z+lp.y*3.1)*sin(7.6*lp.y+2.7*lp.x+11.5*lp.z);
+    float warp=sin(2.4*lp.z+2.15*lp.x+.41*lp.y)+.4*sin(lp.z*5.-3.*lp.y);
+    float front=vDamage-.51+.07*grain+.18*warp-.078*lp.x;
+    float charring=smoothstep(-.16,.19,front);
+    float rough=clamp(dot(albedo,vec3(.43,.58,.21)),0.,1.);
+    rgb=mix(rgb,rgb*vec3(.19,.109,.081)+.007,charring);
+    float hot=(1.-smoothstep(.01,.11,abs(front)))*smoothstep(.45,.77,vDamage);
+    float glow=smoothstep(.57,.98,vDamage)*max(0.,grain-.42);
+    rgb+=vec3(.97,.172,.008)*flicker*(hot*.49+glow*.32)*(.25+.75*rough);
+  }
+  // The linear post-pass lifts the darkest values only slightly. Preserve
+  // detail in rope, stone and charcoal below a deep eave.
+  gl_FragColor = vec4(rgb+vec3(.036,.0345,.0315),uOpacity);
   #include <colorspace_fragment>
 }
 `;
@@ -156,6 +223,7 @@ void main() {
 export function createAge1BuildingMaterial(): THREE.ShaderMaterial {
   const material = new THREE.ShaderMaterial({
     uniforms: {
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
       uTime: {value: 0},
       uSunDir: { value: new THREE.Vector3(0.45, 0.82, 0.35).normalize() },
       uSunColor: { value: new THREE.Color(1.0, 0.96, 0.88) },
@@ -167,10 +235,12 @@ export function createAge1BuildingMaterial(): THREE.ShaderMaterial {
       uAtlas: { value: null },
       uNatural: { value: null },
       uHasNatural: { value: 0 },
+      uFlags: { value: null },
+      uHasFlags: { value: 0 },
     },
     vertexShader: VERT,
     fragmentShader: FRAG,
-    lights: false,
+    lights: true,
     fog: false,
     vertexColors: true,
   });
@@ -184,6 +254,14 @@ export function loadAge1BuildingAtlas(
   onLoaded?: (texture: THREE.Texture) => void,
 ): void {
   if (typeof document === "undefined") return;
+  const flags=stitchedStandards(document);
+  if(flags){
+    const sheet=new THREE.CanvasTexture(flags);
+    sheet.flipY=false;
+    material.uniforms.uFlags!.value=sheet;
+    material.uniforms.uHasFlags!.value=1;
+    material.addEventListener("dispose",()=>sheet.dispose());
+  }
   const url = `${baseUrl}${AGE1_ATLAS_URL}`;
   const loader = new THREE.TextureLoader();
   // The original atlas also covers materials outside the craft sheet.

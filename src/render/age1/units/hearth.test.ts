@@ -5,6 +5,8 @@ import * as THREE from "three";
 import { sampleVatPosition } from "./bake";
 import { Age1Clip } from "./clips";
 import { compileHearth, HEARTH_ASSETS, motionRows } from "./hearth";
+import { clothDyes, fastenPin } from "./costume";
+import { EMBLEM_IDS } from "../emblems";
 
 describe("Hearth character contract", () => {
   it("maps animation names explicitly, regardless of glTF ordering, and shares duplicate rows", () => {
@@ -73,12 +75,71 @@ describe("Hearth character contract", () => {
     expect(new Set(Object.values(HEARTH_ASSETS)).size).toBe(Object.keys(HEARTH_ASSETS).length);
   });
 
+  it("fits all council dyes in the reserved strip and attaches one clasp per torso", () => {
+    expect(EMBLEM_IDS).toHaveLength(15);
+    expect(clothDyes).toHaveLength((1 + EMBLEM_IDS.length) * 3);
+    const swatches = EMBLEM_IDS.map((_, i) => clothDyes.slice(i*3+3, i*3+6).join(","));
+    expect(new Set(swatches).size).toBe(EMBLEM_IDS.length);
+    expect(swatches).not.toContain("1,1,1");
+    for (const id of Object.keys(HEARTH_ASSETS)) {
+      const rig = new THREE.Group(), chest = new THREE.Bone();
+      chest.name = "Chest";
+      rig.add(chest);
+      fastenPin(rig,id);
+      fastenPin(rig,id);
+      expect(chest.children).toHaveLength(1);
+      const clasp = chest.children[0] as THREE.Mesh;
+      expect(clasp.geometry.index!.count / 3).toBe(8);
+      clasp.geometry.dispose();
+      (clasp.material as THREE.Material).dispose();
+    }
+  });
+
   const reader = new NodeIO();
+  it.each([
+    ["civilian", .192, .393], ["civilian_f", .192, .393],
+    ["clubman", 0, .746], ["trail_scout", 0, 1.236], ["hero_a1", 0, .737],
+  ] as const)("plants the lead foot and brings the %s weapon to center on the damage frame", async (id,x,y) => {
+    const root = (await reader.read("public/assets/age1/units/" + HEARTH_ASSETS[id])).getRoot();
+    const node = (name:string) => root.listNodes().find(n=>n.getName()===name)!;
+    const pivot = node(id === "clubman" ? "WarClub" : "ToolPivot");
+    const clip = root.listAnimations().find(c=>c.getName()==="attack")!;
+    let start: THREE.Vector3 | undefined, plant: THREE.Vector3 | undefined;
+    for (let frame=0; frame<=16; ++frame) {
+      for (const channel of clip.listChannels()) {
+        const part = channel.getTargetNode()!;
+        const sample = channel.getSampler()!.getOutput()!.getElement(frame,[] as number[]);
+        if (channel.getTargetPath()==="rotation") part.setRotation(sample as [number,number,number,number]);
+        if (channel.getTargetPath()==="translation") part.setTranslation(sample as [number,number,number]);
+      }
+      const matrix = new THREE.Matrix4().fromArray(pivot.getWorldMatrix());
+      const tip = new THREE.Vector3(x,y,0).applyMatrix4(matrix);
+      if (frame===0) start = tip;
+      if (frame===16) expect(tip.distanceTo(start!)).toBeLessThan(.001);
+      if (frame===8) {
+        expect(Math.abs(tip.x)).toBeLessThan(.11);
+        expect(tip.y).toBeGreaterThan(.86);
+        expect(tip.y).toBeLessThan(1.3);
+        expect(tip.z).toBeGreaterThan(1.2);
+      }
+      if (frame>=7 && frame<=10) {
+        const foot = new THREE.Vector3().fromArray(node("FootL").getWorldTranslation());
+        plant ??= foot;
+        expect(foot.z).toBeGreaterThan(.12);
+        expect(foot.distanceTo(plant)).toBeLessThan(.003);
+      }
+      if (id==="trail_scout") {
+        const palm = new THREE.Vector3(0,.05,0).applyMatrix4(new THREE.Matrix4().fromArray(node("HandL").getWorldMatrix()));
+        const shaft = new THREE.Line3(new THREE.Vector3().setFromMatrixPosition(matrix),tip);
+        expect(shaft.closestPointToPoint(palm,true,new THREE.Vector3()).distanceTo(palm)).toBeLessThan(.002);
+      }
+    }
+  });
   for (const [id, file] of Object.entries(HEARTH_ASSETS)) {
     it(id + " is self-contained with one compact rig and usable action clips", async () => {
       const buf = readFileSync("public/assets/age1/units/" + file);
       expect(buf.toString("ascii",0,4)).toBe("glTF");
-      expect(buf.length).toBeLessThan(1_000_000);
+      expect(buf.length).toBeLessThan(900_000);
       const glb = JSON.parse(buf.toString("utf8",20,20+buf.readUInt32LE(12)));
       expect(glb.extensionsRequired ?? []).not.toContain("KHR_draco_mesh_compression");
       expect(glb.skins.length).toBeGreaterThan(0);
@@ -87,7 +148,8 @@ describe("Hearth character contract", () => {
       expect(joints.size).toBe(19);
       const clips = glb.animations.map((a: {name: string}) => a.name);
       const expected = ["idle","walk","run","attack","hit","death"];
-      if (id.startsWith("civilian")) expected.push("carry","build","gather","mine","chop");
+      if (id.startsWith("civilian")) expected.push("carry","carry_idle","build","gather","mine","chop","water","hunt");
+      if (id === "hearth_shaman") expected.push("heal");
       if (id === "rock_slinger") expected.push("throw");
       expect(clips).toEqual(expect.arrayContaining(expected));
       let triangles = 0;
@@ -97,9 +159,38 @@ describe("Hearth character contract", () => {
       expect(triangles).toBeGreaterThan(1000);
       expect(triangles).toBeLessThanOrEqual(id === "clubman" ? 1760 : 2000);
       const root = (await reader.readBinary(buf)).getRoot();
+      const takes = root.listAnimations();
+      for (const clip of takes) {
+        if (!["walk", "run", "carry"].includes(clip.getName())) continue;
+        const distance = clip.getExtras().stride as number;
+        expect(distance).toBeGreaterThan(1.5);
+        expect(distance).toBeLessThan(2.5);
+        // Adding the distance traveled in the world should cancel the
+        // planted ankle's backward motion in the model's frame of reference.
+        const foot = root.listNodes().find(n=>n.getName()==="FootL")!;
+        let previous: THREE.Vector3 | undefined;
+        for (const frame of [3,4,5]) {
+          for (const channel of clip.listChannels()) {
+            const node=channel.getTargetNode()!;
+            const value=channel.getSampler()!.getOutput()!.getElement(frame,[] as number[]);
+            if(channel.getTargetPath()==="rotation") node.setRotation(value as [number,number,number,number]);
+            if(channel.getTargetPath()==="translation") node.setTranslation(value as [number,number,number]);
+          }
+          const current = new THREE.Vector3().fromArray(foot.getWorldTranslation());
+          current.z += distance * frame / 24;
+          if (previous) expect(current.distanceTo(previous)).toBeLessThan(.003);
+          previous = current;
+        }
+      }
       let skinnedVertices = 0;
+      let shaded = false;
       for (const mesh of root.listMeshes()) for (const part of mesh.listPrimitives()) {
         expect(part.listTargets()).toHaveLength(0);
+        const surface = part.getAttribute("_SURFACE")!;
+        expect(surface.getType()).toBe("VEC4");
+        expect(surface.getNormalized()).toBe(true);
+        expect(surface.getCount()).toBe(part.getAttribute("POSITION")!.getCount());
+        shaded ||= surface.getArray()!.some((x, i) => i % 4 === 0 && x < 198);
         const weights = part.getAttribute("WEIGHTS_0"), indices = part.getAttribute("JOINTS_0");
         expect(Boolean(weights)).toBe(Boolean(indices));
         if (!weights || !indices) continue;
@@ -115,6 +206,7 @@ describe("Hearth character contract", () => {
           ++skinnedVertices;
         }
       }
+      expect(shaded).toBe(true);
       expect(skinnedVertices).toBeGreaterThan(0);
       for (const image of glb.images) expect(image.uri).toBeUndefined();
     });

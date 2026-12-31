@@ -25,8 +25,9 @@ varying vec3 vTeamColor;
 void main() {
   if(vWorldPos.y<.14) discard;
   float rim=1.-abs(dot(normalize(vWorldNormal),normalize(cameraPosition-vWorldPos)));
-  vec3 c=mix(vTeamColor,vec3(.69,.85,1.),.13+.34*rim*rim);
-  gl_FragColor=vec4(c,.55);
+  vec3 dye=pow(vTeamColor,vec3(1.7));
+  vec3 c=mix(dye,vec3(1.,.83,.54),.08+.34*rim*rim);
+  gl_FragColor=vec4(c,.26+.36*rim*rim);
   #include <colorspace_fragment>
 }`;
 
@@ -69,12 +70,16 @@ export class ShelteredUnits {
     }
   }
 
-  begin(camera?:THREE.Camera):void {
+  clearDraws():void {
     this.calls=this.triangles=0;
     for(const mesh of this.copies.values()){
       mesh.count=0;
       mesh.visible=false;
     }
+  }
+
+  begin(camera?:THREE.Camera):void {
+    this.clearDraws();
     if(!camera) {this.eye.set(0,0,0);return;}
     this.eye.setFromMatrixColumn(camera.matrixWorld,2);
     this.slope=Math.hypot(this.eye.x,this.eye.z)/Math.max(.15,this.eye.y);
@@ -96,7 +101,11 @@ export class ShelteredUnits {
         dest=silhouette(source);
         this.copies.set(source,dest);
         source.parent.add(dest);
-        source.addEventListener("dispose",()=>this.release(source));
+        const release = () => {
+          source.removeEventListener("dispose", release);
+          this.release(source);
+        };
+        source.addEventListener("dispose", release);
       }
       if(dest.count>=capacity)break;
       if(!dest.count){

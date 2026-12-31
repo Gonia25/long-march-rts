@@ -1,0 +1,99 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { DATA_FILE_NAMES, DataRegistry, type DataBundleInput } from "../../src/sim/data/registry";
+import { createDawnRuntime, stepDawnRuntime, restoreDawnGame, saveHistory } from "../../src/sim/simWorker";
+import { computeSimStateHash64, enqueueCommand, serializeSimWorld } from "../../src/sim/worldState";
+import { compactLobby } from "../../src/sim/serialization/lobbySettings";
+import { DuelCapture, DuelReader, readDuel } from "../../src/sim/serialization/duelTape";
+import { hearthDuel } from "../../src/ui/screens/hearthDuel";
+import { getLobbyMatch } from "../../src/sim/serialization/matchRules";
+
+const registry=DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(name=>[
+  name.slice(0,-5),JSON.parse(readFileSync("data/"+name,"utf8")),
+])) as unknown as DataBundleInput);
+const lobby=compactLobby(hearthDuel(registry));
+function game(){
+  return createDawnRuntime(registry,lobby.seed,2,{lobby,mapSize:lobby.mapSizeId,mapType:lobby.mapTypeId});
+}
+
+describe("Local Hearth duel recordings",()=>{
+  it("preserves order latency, pending commands and a manual save boundary",()=>{
+    let live=game();
+    let tape=DuelCapture.begin(getLobbyMatch(live.world)?.config,0)!;
+    for(let i=0;i<190;i++){
+      if(i===41)enqueueCommand(live.world,{type:"move",tick:33,playerId:0,entityIds:[0],x:28*65536,y:44*65536});
+      if(i===55)enqueueCommand(live.world,{type:"holdPosition",tick:108,playerId:0,entityIds:[0]});
+      if(i===80){
+        const fresh=game();
+        restoreDawnGame(fresh,serializeSimWorld(live.world),saveHistory(live));
+        tape=DuelCapture.begin(lobby,i,tape.serialize(i))!;
+        live=fresh;
+      }
+      stepDawnRuntime(live,"opponent","normal",tape.capture);
+    }
+    const hash=computeSimStateHash64(live.world).toString();
+    const saved=tape.serialize(live.world.tick,hash)!;
+    const replay=readDuel(saved);
+    expect(replay.commands.filter(c=>c.playerId===0).map(c=>c.tick)).toEqual([41,108]);
+    expect(replay.commands.some(c=>c.playerId===1)).toBe(true);
+    const reader=new DuelReader(replay,saved.late);
+    const view=game();
+    for(let i=0;i<replay.header.durationTicks;i++){
+      reader.enqueue(view.world);
+      stepDawnRuntime(view,"none");
+    }
+    expect(computeSimStateHash64(view.world).toString()).toEqual(saved.finalState);
+  });
+  it("declines partial, unrelated and non-duel history without blocking a save",()=>{
+    const capture=DuelCapture.begin(lobby,0)!;
+    expect(DuelCapture.begin({...lobby,tribute:true},0)).toBeUndefined();
+    expect(DuelCapture.begin(lobby,12)).toBeUndefined();
+    const recording=capture.serialize(12)!;
+    expect(DuelCapture.begin(lobby,12,{...recording,late:[7,7]})).toBeUndefined();
+    expect(DuelCapture.begin({...lobby,seed:lobby.seed+1},12,recording)).toBeUndefined();
+    expect(DuelCapture.begin(lobby,13,recording)).toBeUndefined();
+  });
+});
+
+it("loads the packaged River Valley raid with nine troops and a playable prefix",async()=>{
+  const {fordCheckpoint,riverRecording}=await import("../../src/ui/riverBattle");
+  const recording=riverRecording();
+  const saved=await fordCheckpoint();
+  expect(saved.tick).toBe(5460);
+  expect(saved.groups?.[0]).toHaveLength(9);
+  const data=readDuel(recording);
+  const prefix=readDuel(saved.history!.recording!);
+  expect(prefix.header.durationTicks).toBe(saved.tick);
+  expect(prefix.commands).toEqual(data.commands.filter(o=>o.tick<saved.tick));
+  const resumed=createDawnRuntime(registry,saved.lobby.seed,2,
+    {lobby:saved.lobby,mapSize:saved.lobby.mapSizeId,mapType:saved.lobby.mapTypeId});
+  restoreDawnGame(resumed,saved.binary,saved.history);
+  expect(computeSimStateHash64(resumed.world).toString()).toBe("11729040168175928882");
+  expect(()=>readDuel({...recording,late:[data.commands.length+1,0]})).toThrow();
+});
+
+it("snapshots a planned order without touching play, and runs it once from the saved copy",async()=>{
+  const {PlanOrders}=await import("../../src/ui/battlePlan");
+  const {saveWithPlan}=await import("../../src/sim/simWorker");
+  const original=game(),fork=game();
+  for(let n=0;n<10;n++)stepDawnRuntime(original,"none");
+  const standing=computeSimStateHash64(original.world);
+  const batch=new PlanOrders();
+  batch.add([{type:"move",tick:10,playerId:0,entityIds:[3],x:20*65536,y:44*65536}]);
+  batch.add([{type:"holdPosition",tick:10,playerId:0,entityIds:[2]},{type:"stop",tick:10,playerId:0,entityIds:[4]}]);
+  expect(batch.reserved()).toEqual(new Set([2,3,4]));
+  batch.undo();
+  expect(batch.reserved()).toEqual(new Set([3]));
+  const save=saveWithPlan(original.world,batch.queue);
+  expect(computeSimStateHash64(original.world)).toBe(standing);
+  restoreDawnGame(fork,save,saveHistory(original));
+  expect(fork.world.commandQueue.commands).toEqual(batch.queue);
+  for(const order of batch.take())enqueueCommand(original.world,order);
+  expect(batch.count).toBe(0);
+  expect(batch.queue).toHaveLength(0);
+  for(let n=0;n<10;n++){
+    stepDawnRuntime(original,"none");
+    stepDawnRuntime(fork,"none");
+  }
+  expect(computeSimStateHash64(fork.world)).toBe(computeSimStateHash64(original.world));
+});

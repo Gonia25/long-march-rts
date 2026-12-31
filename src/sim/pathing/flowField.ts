@@ -38,6 +38,10 @@ class MinHeap {
     return this.keys.length;
   }
 
+  get firstCost(): number {
+    return this.keys[0] ?? UNREACHABLE;
+  }
+
   push(key: number, val: number): void {
     this.keys.push(key);
     this.vals.push(val);
@@ -125,11 +129,11 @@ class FlowSearch {
     this.heap.push(0, index);
   }
 
-  expandTo(origin = -1): FlowField {
+  expandTo(origin = -1, maxCost = UNREACHABLE): FlowField {
     const { grid, heap, field, settled } = this;
     const { integration, flowX, flowY, owner } = field;
     if (settled[origin]) return field;
-    while (heap.size > 0) {
+    while (heap.size > 0 && heap.firstCost <= maxCost) {
       const node = heap.pop();
       if (!node) break;
       const idx = node.val;
@@ -167,7 +171,7 @@ export class FlowFieldCache {
   private grid?: NavGrid;
   private version = -1;
 
-  get(grid: NavGrid, goalX: number, goalY: number, owner: number, origin = -1): FlowField {
+  private search(grid: NavGrid, goalX: number, goalY: number, owner: number): FlowSearch {
     if (grid !== this.grid || grid.costVersion !== this.version) {
       this.clear();
       this.grid = grid;
@@ -186,7 +190,20 @@ export class FlowFieldCache {
         if (first !== undefined) this.fields.delete(first);
       }
     }
-    return search.expandTo(origin);
+    return search;
+  }
+
+  get(grid: NavGrid, goalX: number, goalY: number, owner: number, origin = -1): FlowField {
+    return this.search(grid, goalX, goalY, owner).expandTo(origin);
+  }
+
+  /** Stop at the chase limit. A distant ford should never require a full
+   * map search just to decide whether to break off from a march. */
+  withinSteps(grid: NavGrid, goalX: number, goalY: number, owner: number, origin: number, steps: number): boolean {
+    if (!grid.isWalkable(goalX, goalY, owner)) return false;
+    const limit = steps * CARDINAL_COST;
+    const field = this.search(grid, goalX, goalY, owner).expandTo(origin, limit);
+    return field.integration[origin]! <= limit;
   }
 
   clear(): void {

@@ -3,11 +3,13 @@
  * corpse fade, wildlife, and far-zoom impostors.
  */
 
-import { ClubmanMotion, usesStrikeTiming } from "./clubmanMotion";
-import { merge, paint } from "../props/geom";
-import { PoseBlend, healingDirection, isWork, settleWeight, workDirection } from "./poseBlend";
+import { ClubmanMotion, travelClip, usesStrikeTiming } from "./clubmanMotion";
+import { LOADS, LoadMesh, type Load } from "./loads";
+import { PoseBlend, HearthTriage, WorkSites, isWork, settleWeight, workDirection } from "./poseBlend";
+import { EMBLEM_IDS } from "../emblems";
 import { displayAtlas, unitTextureBytes as footprint } from "./atlasBudget";
-import { Herds, Pasture, wildlifeBlend, type WildlifeActor } from "./wildlife";
+import { scoopAngle, WATER_FILLED } from "./grip";
+import { Herds, Pasture, wildlifeBlend, wildlifePhase, type WildlifeActor } from "./wildlife";
 import { GroundContacts } from "./contact";
 import { ShelteredUnits } from "./shelter";
 import * as THREE from "three";
@@ -15,16 +17,17 @@ import { EntityFlag } from "../../../sim/worldState";
 import { usesBillboardImpostors } from "../../lod";
 import { writeInstanceTeamColors } from "../../shaders";
 import { entityWorldPosition } from "../../snapshot";
-import type { GraphicsQualityPreset, LodConfig, LodTier, RenderCatalog, RenderSnapshot, SnapshotEntity } from "../../types";
-import { bakeVat, type BakedVat } from "./bake";
+import type { ArchitectureSetId, GraphicsQualityPreset, LodConfig, LodTier, RenderCatalog, RenderSnapshot, SnapshotEntity } from "../../types";
+import { bakeVat, poseStart, type BakedVat } from "./bake";
 import { AGE1_FRAMES_PER_CLIP, Age1Clip, clipInfo, clipRowStart } from "./clips";
 import { createAge1ImpostorMaterial, createAge1VatMaterial } from "./material";
 import { age1GltfVisualIds, loadAge1GltfKit } from "./gltfKits";
 import { buildAge1UnitKit, isAge1RenderedUnit, type Age1MeshKit } from "./meshes";
 import { selectAge1Clip } from "./selectAnim";
-import { age1IdleSpread, prepareAge1Spread } from "./spread";
+import { ANIM_BIT_HIT, ANIM_BIT_HUNT } from "./animState";
+import { age1IdleSpread, prepareAge1Spread, resetAge1Spread } from "./spread";
 
-const MAX_INSTANCES = 4096;
+import { INITIAL_INSTANCES, MAX_INSTANCES, instanceAnim, instanceData, instanceGeometry, reserveInstance } from "./instanceBuffers";
 
 type UnitDetail="close"|"combat"|"strategic";
 
@@ -37,6 +40,36 @@ export function unitDetail(current: UnitDetail, count:number, quality:GraphicsQu
   if(count>52*scale || (current!=="close" && count>43*scale)) return "combat";
   return "close";
 }
+/** Beyond a normal skirmish, leave about half of the 180k mobile triangle
+ * budget for scenery. Hysteresis prevents popping when a patrol comes into
+ * view. The extra tiers cost only index data and keep the full animations. */
+export function formationTier(previous: number, count: number, quality: GraphicsQualityPreset): number {
+  const scale = quality === "high" ? 2.7 : quality === "low" ? .82 : 1;
+  const n = count / scale;
+  if (n > (previous >= 3 ? 650 : 730)) return 3;
+  if (n > (previous >= 2 ? 342 : 390)) return 2;
+  if (n > (previous >= 1 ? 171 : 194)) return 1;
+  return 0;
+}
+
+// Fabric pigments. Team bands and individual complexion remain independent.
+const dyes: Record<ArchitectureSetId, number> = {
+  "Hearth-Timber": 0, "Ashlar-Imperial": 1, "Steppe-Nomad": 2,
+  "Maritime-Brass": 3, "Obsidian-Industrial": 4, "Luminous-Cyber": 5,
+};
+
+// A stable seed follows a unit through group reordering and into its final
+// pose. Both sexes use the same distribution, independent of civilization.
+function variation(id: string, slot: number): number {
+  return id === "hero_a1" || id === "spiked_ram_cart" ? .5 : (Math.imul(slot + 1, 0x9e3779b9) >>> 0) / 4294967296;
+}
+
+function applyBuild(scale: THREE.Vector3, size: number, seed: number): void {
+  const height = 1 + .064 * (seed - .5);
+  const width = 1 + .105 * (((seed * 7) % 1) - .5);
+  scale.set(size * width, size * height, size * width);
+}
+
 const CORPSE_FADE_SEC = 2.35;
 
 function releaseBatch(batch: VatBatch): void {
@@ -45,17 +78,24 @@ function releaseBatch(batch: VatBatch): void {
     mesh.geometry.dispose();
     mesh.dispose();
   }
-  for (const geo of new Set([batch.kit.close, batch.kit.combat, batch.kit.strategic])) geo.dispose();
+  for (const geo of new Set([batch.kit.close, batch.kit.combat, batch.kit.strategic, ...batch.kit.formations ?? []])) geo.dispose();
   batch.vat.texture.dispose();
   batch.vat.normalTexture.dispose();
   batch.vat.hearth?.atlas.dispose();
   batch.vatMaterial.dispose();
   batch.vatStealth.dispose();
-  if (!batch.vat.hearth) batch.impostorMaterial.dispose();
-  if (!batch.vat.hearth) batch.impostorStealthMat.dispose();
+  if (batch.impostorMaterial !== batch.vatMaterial) batch.impostorMaterial.dispose();
+  if (batch.impostorStealthMat !== batch.vatStealth) batch.impostorStealthMat.dispose();
 }
 
 interface LivePose {
+  entity: SnapshotEntity;
+  seen: number;
+  movingHint: boolean;
+  gameMeat: boolean;
+  spread: { dx: number; dz: number };
+  rawX: number;
+  rawZ: number;
   x: number;
   z: number;
   unitId: string;
@@ -65,6 +105,7 @@ interface LivePose {
 }
 
 interface Corpse {
+  slot: number;
   visualId: string;
   owner: number;
   x: number;
@@ -72,32 +113,25 @@ interface Corpse {
   facing: number;
   age: number;
   fromRow: number;
+  turn: number;
+  duration: number;
 }
 
 interface VatBatch {
   visualId: string;
+  opaqueOwners: number[];
+  stealthOwners: number[];
   kit: Age1MeshKit;
   vat: BakedVat;
   opaque: THREE.InstancedMesh;
   stealth: THREE.InstancedMesh;
   impostorOpaque: THREE.InstancedMesh;
   impostorStealth: THREE.InstancedMesh;
-  opaqueTeam: THREE.InstancedBufferAttribute;
-  stealthTeam: THREE.InstancedBufferAttribute;
-  opaqueAnim: THREE.InstancedBufferAttribute;
-  stealthAnim: THREE.InstancedBufferAttribute;
-  impOpaqueTeam: THREE.InstancedBufferAttribute;
-  impStealthTeam: THREE.InstancedBufferAttribute;
-  impOpaqueAnim: THREE.InstancedBufferAttribute;
-  impStealthAnim: THREE.InstancedBufferAttribute;
   vatMaterial: THREE.ShaderMaterial;
   vatStealth: THREE.ShaderMaterial;
   impostorMaterial: THREE.ShaderMaterial;
   impostorStealthMat: THREE.ShaderMaterial;
 }
-
-const LOADS = ["food", "water", "log", "stone", "gold", "copper"] as const;
-type Load = typeof LOADS[number];
 
 function visualIdFor(unitId: string, slot: number): string {
   if (unitId === "civilian" && (slot & 1) === 1) return "civilian_f";
@@ -107,13 +141,11 @@ function visualIdFor(unitId: string, slot: number): string {
 function makeInstanced(
   geometry: THREE.BufferGeometry,
   material: THREE.Material,
-  team: THREE.InstancedBufferAttribute,
-  anim: THREE.InstancedBufferAttribute,
 ): THREE.InstancedMesh {
-  const geo = geometry.clone();
-  geo.setAttribute("instanceTeamColor", team);
-  geo.setAttribute("instanceAnim", anim);
-  const mesh = new THREE.InstancedMesh(geo, material, MAX_INSTANCES);
+  const geo = instanceGeometry(geometry);
+  geo.setAttribute("instanceTeamColor", instanceData(3));
+  geo.setAttribute("instanceAnim", instanceData(4));
+  const mesh = new THREE.InstancedMesh(geo, material, INITIAL_INSTANCES);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.count = 0;
   mesh.frustumCulled = false;
@@ -123,54 +155,36 @@ function makeInstanced(
   return mesh;
 }
 
-function carryGeometry(kind: Load): THREE.BufferGeometry {
-  const horizontal = (r: number, length: number, x: number, y: number, z: number, color: number) => {
-    const geo = new THREE.CylinderGeometry(r * .96, r, length, 6);
-    geo.rotateZ(Math.PI / 2);
-    geo.translate(x, y, z);
-    return paint(geo, color);
-  };
-  if (kind === "log") {
-    // Bark, pale cut ends and a second log lashed to the first.
-    return merge([
-      horizontal(.069, .81, 0, .799, .27, 0x895025),
-      horizontal(.061, .69, .03, .905, .255, 0x603417),
-      ...[-1, 1].flatMap(side => [
-        horizontal(.055, .007, side * .406, .799, .27, 0xedb979),
-        horizontal(.12, .024, side * .158, .85, .266, 0xcc9554),
-      ]),
-    ]);
-  }
-  const parts = [
-    paint(new THREE.CylinderGeometry(.221, .158, .18, 8).translate(0, .775, .295), 0x976138),
-    paint(new THREE.CylinderGeometry(.233, .23, .024, 8, 1, true).translate(0, .861, .295), 0xdda05c),
-    paint(new THREE.CylinderGeometry(.191, .188, .019, 8, 1, true).translate(0, .762, .295), 0x59351d),
-  ];
-  if (kind === "water") {
-    const surface = new THREE.CircleGeometry(.207, 8).rotateX(-Math.PI / 2).translate(0, .868, .295);
-    parts.push(paint(surface, 0x529cbb));
-    return merge(parts);
-  }
-  const colors = {
-    food: [0xb62f1b, 0xeaa83d], stone: [0x80776d, 0xb9b0a1],
-    gold: [0xb57820, 0xf6ca4b], copper: [0x8e421f, 0xdb7c43],
-  }[kind];
-  for (let i = 0; i < 4; i++) {
-    const lump = new THREE.IcosahedronGeometry(kind === "food" ? .078 : .092, 0);
-    lump.translate(Math.cos(i * 1.57) * .112, .871 + (i % 2) * .024, .297 + Math.sin(i * 1.57) * .092);
-    parts.push(paint(lump, colors[i % 2]!));
-  }
-  return merge(parts);
-}
-
 export class Age1UnitLayer {
   private readonly scene: THREE.Scene;
   private readonly dummy = new THREE.Object3D();
   private readonly batches = new Map<string, VatBatch>();
-  private readonly carry = new Map<Load, THREE.InstancedMesh>();
+  private readonly carry = new Map<Load, LoadMesh>();
   private readonly live = new Map<number, LivePose>();
   private readonly corpses: Corpse[] = [];
-  private readonly lastPos = new Map<number, { x: number; z: number }>();
+  private regions: number[] = [];
+  private readonly civilizations: (string | undefined)[] = [];
+  private readonly stitching: number[] = [];
+  private readonly triage = new HearthTriage();
+  private readonly workSites = new WorkSites();
+
+  setCivilization(owner: number, id: string | undefined): void {
+    if (this.civilizations[owner] === id) return;
+    this.civilizations[owner] = id;
+    // Pack the embroidery index after the dye family in the existing
+    // instance attribute. Sixteen values fit exactly in half of a unit.
+    this.stitching[owner] = (1 + EMBLEM_IDS.indexOf(id ?? "")) / 32;
+  }
+
+  private costume(owner: number): number {
+    return (this.regions[owner] ?? 0) + (this.stitching[owner] ?? 0);
+  }
+
+  setArchitecture(sets: readonly ArchitectureSetId[]): void {
+    this.regions = sets.map(set => dyes[set]);
+  }
+  private readonly drawn: LivePose[] = [];
+  private serial = 0;
   readonly pasture = new Pasture();
   readonly shelter = new ShelteredUnits();
   private readonly herds = new Herds();
@@ -179,8 +193,15 @@ export class Age1UnitLayer {
   private lod: LodConfig | null = null;
   private zoomTiles = 36;
   private detail: UnitDetail="close";
+  private formation = 0;
   private yawDeg = 45;
   private readonly contacts = new GroundContacts(MAX_INSTANCES);
+  private signs=true;
+
+  showSigns(on:boolean):void{
+    this.signs=on;
+    this.contacts.mesh.material.uniforms.uShowTeam!.value=on?1:0;
+  }
   private readonly motion = new ClubmanMotion();
   private readonly blend = new PoseBlend();
   private readonly frustum = new THREE.Frustum();
@@ -200,22 +221,14 @@ export class Age1UnitLayer {
   ) {
     this.scene = scene;
     scene.add(this.contacts.mesh);
-    const ids = [
-      "civilian",
-      "civilian_f",
-      "clubman",
-      "rock_slinger",
-      "trail_scout",
-      "hearth_shaman",
-      "hero_a1",
-      "spiked_ram_cart",
-      "deer",
-      "sheep",
-      "boar",
-      "wolf",
-    ];
-    for (const id of ids) this.batches.set(id, this.createBatch(id));
-    for (const kind of LOADS) this.carry.set(kind, this.createCarry(kind));
+    // Sheep are sculpted here. For everyone else defer the temporary rig
+    // until the first time we draw them ahead of a download or after an error.
+    this.batchFor("sheep");
+    for (const kind of [...LOADS, "emptyPail", "meat"] as const) {
+      const mesh = new LoadMesh(kind);
+      this.carry.set(kind, mesh);
+      scene.add(mesh);
+    }
     this.loaded=this.startGltfLoad();
   }
 
@@ -240,12 +253,13 @@ export class Age1UnitLayer {
             loaded.kit.close.dispose();
             if(loaded.kit.combat!==loaded.kit.close) loaded.kit.combat.dispose();
             loaded.kit.strategic.dispose();
+            for (const g of loaded.kit.formations ?? []) g.dispose();
             return;
           }
           displayAtlas(loaded.vat,this.quality);
           this.replaceBatch(id, loaded.kit, loaded.vat);
         } catch (error) {
-          console.warn(`Age 1 glTF kit ${id} failed; keeping procedural fallback`, error);
+          console.warn(`Age 1 glTF kit ${id} failed; using procedural fallback`, error);
         }
       }
     };
@@ -287,41 +301,80 @@ export class Age1UnitLayer {
     }
   }
 
-  applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog): void {
+  /** A replay seek can jump forward, backward or to an earlier presentation
+   * of the same tick. Keep the camera, styles and loaded meshes in place. */
+  resetPlayback(): void {
+    this.elapsed = this.tickId = this.serial = 0;
+    this.detail = "close";
+    this.formation = 0;
+    this.live.clear();
+    this.drawn.length = this.corpses.length = this.animalTargets.length = 0;
+    this.motion.clear();
+    this.blend.clear();
+    this.triage.clear();
+    this.workSites.begin();
+    this.herds.clear();
+    resetAge1Spread();
+    this.shelter.clearDraws();
     this.contacts.mesh.count = 0;
-    this.tickId = snapshot.tick;
-    prepareAge1Spread(snapshot.entities, catalog);
-    let count=0;
-    for(const entity of snapshot.entities){
-      const p=entityWorldPosition(entity);
-      if(this.inView(p.x,p.z)) count++;
-    }
-    for (const body of this.corpses) if(this.inView(body.x,body.z)) count++;
-    this.detail=unitDetail(this.detail,count,this.quality);
     for (const batch of this.batches.values()) this.resetBatch(batch);
     for (const mesh of this.carry.values()) {
       mesh.count = 0;
       mesh.visible = false;
     }
+  }
 
-    const seen = new Set<number>();
-    const owners = new Map<string, { opaque: number[]; stealth: number[] }>();
-
+  applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog): void {
+    if (snapshot.tick < this.tickId) this.resetPlayback();
+    this.contacts.mesh.count = 0;
+    this.tickId = snapshot.tick;
+    prepareAge1Spread(snapshot.entities, catalog);
+    this.triage.prepare(snapshot, catalog, this.civilizations);
+    this.workSites.begin();
+    // Refresh render positions once. Keep the off-camera entries to
+    // distinguish movement and disappearances from a camera pan.
+    const serial = ++this.serial;
+    this.drawn.length = 0;
     for (const entity of snapshot.entities) {
       const unitId = catalog.unitIdByTypeIndex[entity.typeIndex] ?? catalog.units[entity.typeIndex]?.id;
       if (unitId === undefined || !isAge1RenderedUnit(unitId)) continue;
-      seen.add(entity.slot);
-      this.pushEntity(entity, unitId, catalog, owners, snapshot);
+      const { slot, owner } = entity;
+      const p = entityWorldPosition(entity);
+      const spread = age1IdleSpread(unitId, slot, entity.orderType ?? 0, entity.animBits ?? 0);
+      let pose = this.live.get(slot);
+      if (!pose || pose.unitId !== unitId || pose.owner !== owner) {
+        this.blend.forget(slot);
+        this.motion.forget(slot);
+        pose = { entity, owner, unitId, visualId: visualIdFor(unitId, slot), spread,
+          seen: serial, movingHint: false, gameMeat: false, facing: p.facingRad, x: 0, z: 0, rawX: p.x, rawZ: p.z };
+        this.live.set(slot, pose);
+      }
+      pose.seen = serial;
+      pose.entity = entity;
+      pose.spread = spread;
+      // The last cut can deplete the site and clear its assignment before
+      // the return walk. Retain the kind of food until the load is delivered.
+      pose.gameMeat = entity.carryResource === 0 && (((entity.animBits ?? 0) & ANIM_BIT_HUNT) !== 0 ||
+        (pose.gameMeat && (entity.carryAmount ?? 0) > 0));
+      pose.movingHint = (p.x - pose.rawX) ** 2 + (p.z - pose.rawZ) ** 2 > .0001;
+      pose.rawX = p.x;
+      pose.rawZ = p.z;
+      pose.x = p.x + spread.dx;
+      pose.z = p.z + spread.dz;
+      pose.facing = p.facingRad;
+      if (this.inView(pose.x, pose.z)) this.drawn.push(pose);
     }
-
     for (const [slot, pose] of this.live) {
-      if (seen.has(slot)) continue;
+      if (pose.seen === serial) continue;
+      this.live.delete(slot);
       const lastPose = this.blend.get(slot);
       this.blend.forget(slot);
       this.motion.forget(slot);
-      this.lastPos.delete(slot);
       if (snapshot.confirmedDeaths && !snapshot.confirmedDeaths.has(slot)) continue;
+      const cart = pose.visualId === "spiked_ram_cart";
+      const fall = (Math.imul(slot + 1, 0x85ebca6b) >>> 0) / 4294967296;
       this.corpses.push({
+        slot,
         visualId: pose.visualId,
         owner: pose.owner,
         x: pose.x,
@@ -329,48 +382,40 @@ export class Age1UnitLayer {
         facing: lastPose?.facing ?? pose.facing,
         age: 0,
         fromRow: lastPose?.row ?? -1,
+        turn: cart ? 0 : 1.04 * (fall - .5),
+        duration: cart ? 1.5 : 1.19 + .27 * ((fall * 5) % 1),
       });
     }
-    this.live.clear();
-    for (const entity of snapshot.entities) {
-      const unitId = catalog.unitIdByTypeIndex[entity.typeIndex] ?? catalog.units[entity.typeIndex]?.id;
-      if (unitId === undefined || !isAge1RenderedUnit(unitId)) continue;
-      const pose = entityWorldPosition(entity);
-      const offset = age1IdleSpread(unitId, entity.slot, entity.orderType ?? 0, entity.animBits ?? 0);
-      this.live.set(entity.slot, {
-        x: pose.x + offset.dx,
-        z: pose.z + offset.dz,
-        unitId,
-        visualId: visualIdFor(unitId, entity.slot),
-        owner: entity.owner,
-        facing: pose.facingRad,
-      });
-      this.lastPos.set(entity.slot, { x: pose.x, z: pose.z });
+    let count = this.drawn.length;
+    for (const body of this.corpses) if (this.inView(body.x, body.z)) count++;
+    this.detail = unitDetail(this.detail, count, this.quality);
+    this.formation = formationTier(this.formation, count, this.quality);
+    for (const batch of this.batches.values()) this.resetBatch(batch);
+    for (const mesh of this.carry.values()) {
+      mesh.count = 0;
+      mesh.visible = false;
     }
-
-    for (const corpse of this.corpses) {
-      this.pushCorpse(corpse, owners);
-    }
-
+    for (const pose of this.drawn) this.pushEntity(pose, catalog, snapshot);
+    for (const corpse of this.corpses) this.pushCorpse(corpse);
     this.pasture.update(snapshot, catalog);
-    this.spawnWildlife(snapshot, owners);
+    this.spawnWildlife(snapshot);
 
     for (const site of snapshot.resources) {
       const id=catalog.resources[site.resourceIndex]?.id;
-      if (id==="gold" || id==="stone" || id==="copper") {
+      if ((id==="gold" || id==="stone" || id==="copper") && this.inView(site.tileX+.5, site.tileY+.5)) {
         this.contacts.addOutcrop(site.tileX+.5, site.tileY+.5);
       }
     }
     this.contacts.flush();
-    this.flushOwners(owners);
+    this.flushOwners();
     for(const batch of this.batches.values()){
-      if(batch.vat.hearth) this.shelter.add(this.impostors(batch)?batch.impostorOpaque:batch.opaque);
+      if(this.signs && batch.vat.hearth) this.shelter.add(this.impostors(batch)?batch.impostorOpaque:batch.opaque);
     }
     this.flushCarry();
   }
 
   *visibleActors(): IterableIterator<{x: number; z: number}> {
-    for (const pose of this.live.values()) if (this.inView(pose.x, pose.z)) yield pose;
+    yield* this.drawn;
   }
 
   instanceCount(): number {
@@ -413,48 +458,46 @@ export class Age1UnitLayer {
     this.contacts.dispose();
     for (const batch of this.batches.values()) releaseBatch(batch);
     this.batches.clear();
+    this.live.clear();
+    this.drawn.length = this.corpses.length = 0;
     this.textureBytes = 0;
-    for (const mesh of this.carry.values()) {
-      mesh.removeFromParent();
-      mesh.dispose();
-      mesh.geometry.dispose();
-      (mesh.material as THREE.Material).dispose();
-    }
+    for (const mesh of this.carry.values()) mesh.release();
+    this.carry.clear();
   }
 
-  private createBatch(visualId: string): VatBatch {
+  private batchFor(visualId: string): VatBatch {
+    const ready = this.batches.get(visualId);
+    if (ready) return ready;
     const kit = buildAge1UnitKit(visualId);
     const vat = bakeVat(kit.close, kit.rig);
-    return this.createBatchFrom(visualId, kit, vat);
+    const fallback = this.createBatchFrom(visualId, kit, vat);
+    this.batches.set(visualId, fallback);
+    return fallback;
   }
 
   private createBatchFrom(visualId: string, kit: Age1MeshKit, vat: BakedVat): VatBatch {
     this.textureBytes += footprint(vat);
     const layers = Math.ceil(vat.vertexCount / vat.width);
     const wildlife = kit.rig === "quadruped";
-    const vatMaterial = createAge1VatMaterial(vat.texture, vat.normalTexture, vat.width, vat.height, false, vat.hearth?.atlas, layers, wildlife);
-    const vatStealth = createAge1VatMaterial(vat.texture, vat.normalTexture, vat.width, vat.height, true, vat.hearth?.atlas, layers, wildlife);
-    const impostorMaterial = vat.hearth ? vatMaterial : createAge1ImpostorMaterial(false, wildlife);
-    const impostorStealthMat = vat.hearth ? vatStealth : createAge1ImpostorMaterial(true, wildlife);
-    const opaqueTeam = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 3), 3);
-    const stealthTeam = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 3), 3);
-    const opaqueAnim = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 4), 4);
-    const stealthAnim = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 4), 4);
-    const impOpaqueTeam = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 3), 3);
-    const impStealthTeam = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 3), 3);
-    const impOpaqueAnim = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 4), 4);
-    const impStealthAnim = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 4), 4);
-    const opaque = makeInstanced(kit.close, vatMaterial, opaqueTeam, opaqueAnim);
-    const stealth = makeInstanced(kit.close, vatStealth, stealthTeam, stealthAnim);
-    const impostorOpaque = makeInstanced(kit.strategic, impostorMaterial, impOpaqueTeam, impOpaqueAnim);
-    const impostorStealth = makeInstanced(kit.strategic, impostorStealthMat, impStealthTeam, impStealthAnim);
+    const graded = this.quality !== "low";
+    const vatMaterial = createAge1VatMaterial(vat.texture, vat.normalTexture, vat.width, vat.height, false, vat.hearth?.atlas, layers, wildlife, graded);
+    const vatStealth = createAge1VatMaterial(vat.texture, vat.normalTexture, vat.width, vat.height, true, vat.hearth?.atlas, layers, wildlife, graded);
+    if(visualId==="sheep"){
+      vatMaterial.defines.FLEECE=vatStealth.defines.FLEECE=1;
+    }
+    const posedFar = !!vat.hearth || kit.animatedDistance;
+    const impostorMaterial = posedFar ? vatMaterial : createAge1ImpostorMaterial(false, wildlife, graded);
+    const impostorStealthMat = posedFar ? vatStealth : createAge1ImpostorMaterial(true, wildlife, graded);
+    const opaque = makeInstanced(kit.close, vatMaterial);
+    const stealth = makeInstanced(kit.close, vatStealth);
+    const impostorOpaque = makeInstanced(kit.strategic, impostorMaterial);
+    const impostorStealth = makeInstanced(kit.strategic, impostorStealthMat);
     opaque.name = "Age1/" + visualId + (vat.hearth ? "/authored" : "/legacy");
     if (vat.hearth || wildlife) {
-      // Far wildlife uses a static impostor. Only the near rig needs pose data.
-      const posed = vat.hearth ? [opaque, stealth, impostorOpaque, impostorStealth] : [opaque, stealth];
+      // Only a legacy unrigged billboard skips the far pose.
+      const posed = posedFar ? [opaque, stealth, impostorOpaque, impostorStealth] : [opaque, stealth];
       for (const mesh of posed) {
-        mesh.geometry.setAttribute("instancePoseMix",
-          new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 2), 2).setUsage(THREE.DynamicDrawUsage));
+        mesh.geometry.setAttribute("instancePoseMix", instanceData(vat.hearth ? 4 : 2));
       }
       // Animated meshes use oriented contact patches, since their vertex
       // texture is unavailable to the default depth-only material.
@@ -467,20 +510,13 @@ export class Age1UnitLayer {
     this.scene.add(opaque, stealth, impostorOpaque, impostorStealth);
     return {
       visualId,
+      opaqueOwners: [], stealthOwners: [],
       kit,
       vat,
       opaque,
       stealth,
       impostorOpaque,
       impostorStealth,
-      opaqueTeam,
-      stealthTeam,
-      opaqueAnim,
-      stealthAnim,
-      impOpaqueTeam,
-      impStealthTeam,
-      impOpaqueAnim,
-      impStealthAnim,
       vatMaterial,
       vatStealth,
       impostorMaterial,
@@ -488,21 +524,8 @@ export class Age1UnitLayer {
     };
   }
 
-  private createCarry(kind: Load): THREE.InstancedMesh {
-    const geo = carryGeometry(kind);
-    const material = new THREE.MeshLambertMaterial({ vertexColors: true });
-    const mesh = new THREE.InstancedMesh(geo, material, MAX_INSTANCES);
-    mesh.name = "Age1/Load/" + kind;
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mesh.count = 0;
-    mesh.frustumCulled = false;
-    mesh.castShadow = true;
-    mesh.visible = false;
-    this.scene.add(mesh);
-    return mesh;
-  }
-
   private resetBatch(batch: VatBatch): void {
+    batch.opaqueOwners.length = batch.stealthOwners.length = 0;
     batch.opaque.count = 0;
     batch.stealth.count = 0;
     batch.impostorOpaque.count = 0;
@@ -514,7 +537,7 @@ export class Age1UnitLayer {
   }
 
   private impostors(batch?:VatBatch): boolean {
-    if(batch?.vat.hearth && this.detail!=="close") return true;
+    if ((batch?.vat.hearth || batch?.kit.animatedDistance) && this.detail !== "close") return true;
     return this.lod !== null && usesBillboardImpostors(this.zoomTiles, this.lod);
   }
 
@@ -537,53 +560,50 @@ export class Age1UnitLayer {
     attr.setXYZW(index, range.start, THREE.MathUtils.clamp(phase, 0, 1) * (range.frames - 1), opacity, range.frames - 1);
   }
 
-  private pushEntity(
-    entity: SnapshotEntity,
-    unitId: string,
-    catalog: RenderCatalog,
-    owners: Map<string, { opaque: number[]; stealth: number[] }>,
-    snapshot: RenderSnapshot,
-  ): void {
-    const visualId = visualIdFor(unitId, entity.slot);
-    const batch = this.batches.get(visualId);
-    if (batch === undefined) return;
-    const pose = entityWorldPosition(entity);
-    const prev = this.lastPos.get(entity.slot);
-    const movingHint = prev !== undefined && Math.hypot(pose.x - prev.x, pose.z - prev.z) > 0.01;
+  private pushEntity(pose: LivePose, catalog: RenderCatalog, snapshot: RenderSnapshot): void {
+    const { entity, unitId, visualId, movingHint, spread } = pose;
+    const batch = this.batchFor(visualId);
     let clip = selectAge1Clip({
       unitId,
       orderType: entity.orderType ?? 0,
       carryResource: entity.carryResource ?? -1,
       carryAmount: entity.carryAmount ?? 0,
-      animBits: entity.animBits ?? 0,
+      animBits: (entity.animBits ?? 0) & (batch.vat.hearth ? ~ANIM_BIT_HIT : ~0),
       hp: entity.hp,
       movingHint,
     });
     const stealthed = (entity.flags & EntityFlag.Stealthed) !== 0;
-    const spread = age1IdleSpread(unitId, entity.slot, entity.orderType ?? 0, entity.animBits ?? 0);
-    if (!this.inView(pose.x + spread.dx, pose.z + spread.dz)) return;
+    const seed = batch.vat.hearth ? variation(unitId, entity.slot) : .5;
+    const scale = unitId === "spiked_ram_cart" ? 1.05 : batch.vat.hearth || this.gltfReady ? 1.22 : 1.20;
+    applyBuild(this.dummy.scale, scale, seed);
+    const combat = usesStrikeTiming(unitId) || (unitId === "civilian" && clip === Age1Clip.AttackMelee);
+    const gait = combat ? travelClip(unitId) : clip;
+    const stride = batch.vat.hearth?.clips[gait]?.stride;
+    const cycleTiles = stride ? stride * this.dummy.scale.z : undefined;
     let normalized: number | undefined;
-    if (usesStrikeTiming(unitId)) {
-      const sample = this.motion.sample(entity, this.tickId, this.elapsed, unitId, spread);
+    if (combat) {
+      const sample = this.motion.sample(entity, this.tickId, this.elapsed, unitId, spread, cycleTiles);
       clip = sample.clip;
       normalized = sample.phase;
     } else if (batch.vat.hearth) {
-      normalized = this.motion.locomotion(entity, this.tickId, this.elapsed, clip, spread);
+      normalized = this.motion.locomotion(entity, this.tickId, this.elapsed, clip, spread, cycleTiles);
     }
-    let facing = pose.facingRad;
+    let facing = pose.facing;
     let from = -1, weight = 0;
+    let recoil = 0;
     if (batch.vat.hearth) {
+      if (clip === Age1Clip.Idle) normalized = undefined;
       const last = this.blend.get(entity.slot);
       if (last?.at === this.elapsed) {
         facing = last.facing;
       } else if (isWork(clip)) {
-        facing = workDirection(snapshot, catalog, entity, clip) ?? facing;
+        facing = workDirection(snapshot, catalog, entity, clip, this.workSites) ?? facing;
       } else if (unitId === "hearth_shaman" && clip === Age1Clip.Idle) {
-        const direction = healingDirection(snapshot, catalog, entity);
+        const direction = this.triage.direction(entity.slot);
         if (direction !== undefined) {
           facing = direction;
-          clip = Age1Clip.AttackMelee;
-          normalized = ((this.elapsed + entity.slot * .17) / 1.5) % 1;
+          clip = Age1Clip.Heal;
+          normalized = undefined;
         }
       }
       const result = this.blend.sample(entity.slot, this.elapsed, clip, normalized, facing, batch.vat.hearth);
@@ -592,149 +612,165 @@ export class Age1UnitLayer {
       normalized = result.phase;
       from = result.from;
       weight = result.weight;
-      // The baked axes touch the site 9/16 of the way through a stroke.
-      if (last && last.clip === clip && isWork(clip) && last.phase < 9 / 16 && normalized >= 9 / 16 &&
-          !stealthed && !this.impostors()) {
+      const flinch = this.motion.flinch(entity.slot, this.elapsed);
+      if (flinch > 0 && clip !== Age1Clip.Death) {
+        // Use the peak of the authored stagger while resting. Keep both
+        // hands on a load and both feet in phase while moving. Never soften
+        // the moment of a club strike or a sling release.
+        if (clip === Age1Clip.Idle && weight < flinch) {
+          const hit = batch.vat.hearth.clips[Age1Clip.Hit]!;
+          from = hit.start + Math.round((hit.frames - 1) * .25);
+          weight = flinch;
+        } else if (clip === Age1Clip.AttackMelee || clip === Age1Clip.AttackThrow) {
+          const contact = clip === Age1Clip.AttackMelee ? .5 : 9/16;
+          recoil = .071 * flinch * THREE.MathUtils.smoothstep(Math.abs(normalized - contact), 0, .13);
+        } else if (clip !== Age1Clip.Idle) recoil = .078 * flinch;
+      }
+      // Work tools touch on sample 9 of 16. Use the actual baked contact point,
+      // including the pail at full reach, not a constant distance ahead.
+      if (last && last.clip === clip && isWork(clip) && clip !== Age1Clip.Gather &&
+          last.phase < 9 / 16 && normalized >= 9 / 16 && !stealthed && !this.impostors(batch)) {
+        const { grip, clips } = batch.vat.hearth;
+        const range = clips[clip]!;
+        const tip = grip?.contact(clip, range.start + (range.frames - 1) * 9 / 16);
+        const forward = tip ? tip.z * this.dummy.scale.z : .815, left = tip ? tip.x * this.dummy.scale.x : -.25;
         const c = Math.cos(facing), s = Math.sin(facing);
-        this.workImpact?.(clip, pose.x + spread.dx + .815 * c - .25 * s, pose.z + spread.dz + .815 * s + .25 * c);
+        this.workImpact?.(clip, pose.x + forward*c + left*s, pose.z + forward*s - left*c);
       }
     }
-    this.dummy.position.set(pose.x + spread.dx, batch.vat.hearth ? .065 : 0, pose.z + spread.dz);
+    this.dummy.position.set(pose.x, batch.vat.hearth ? .065 : 0, pose.z);
     const impostor = this.impostors(batch);
-    this.dummy.rotation.set(0, batch.vat.hearth ? Math.PI / 2 - facing : impostor ? THREE.MathUtils.degToRad(this.yawDeg) : pose.facingRad, 0);
-    const scale = unitId === "spiked_ram_cart" ? 1.05 : batch.vat.hearth || this.gltfReady ? 1.22 : 1.20;
-    this.dummy.scale.set(scale, scale, scale);
+    this.dummy.rotation.set(0, batch.vat.hearth ? Math.PI / 2 - facing : impostor ? THREE.MathUtils.degToRad(this.yawDeg) : pose.facing, 0);
+    if (recoil) this.dummy.rotateX(-recoil);
     this.dummy.updateMatrix();
     const mesh = impostor ? (stealthed ? batch.impostorStealth : batch.impostorOpaque) : stealthed ? batch.stealth : batch.opaque;
-    const anim = impostor
-      ? stealthed
-        ? batch.impStealthAnim
-        : batch.impOpaqueAnim
-      : stealthed
-        ? batch.stealthAnim
-        : batch.opaqueAnim;
-    if (mesh.count >= MAX_INSTANCES) return;
+    if (!reserveInstance(mesh)) return;
+    const anim = instanceAnim(mesh);
     if (!stealthed && (batch.vat.hearth || (!impostor && unitId === "civilian" && entity.owner === 0))) {
       const stride = clip === Age1Clip.Walk || clip === Age1Clip.Run || clip === Age1Clip.Carry
         ? .22 * Math.cos((normalized ?? 0) * 2 * Math.PI) : 0;
-      this.contacts.add(pose.x + spread.dx, pose.z + spread.dz, entity.owner,
+      this.contacts.add(pose.x, pose.z, entity.owner,
         facing, stride, unitId === "spiked_ram_cart");
     }
     mesh.setMatrixAt(mesh.count, this.dummy.matrix);
-    if (batch.vat.hearth) mesh.geometry.getAttribute("instancePoseMix").setXY(mesh.count, from, weight);
+    if (batch.vat.hearth) mesh.geometry.getAttribute("instancePoseMix").setXYZW(mesh.count, from, weight, seed,
+      this.costume(entity.owner));
     this.writePose(batch, anim, mesh.count, clip, 1, entity.slot * 0.17, normalized);
     mesh.count += 1;
-    const bucket = owners.get(visualId) ?? { opaque: [], stealth: [] };
-    if (stealthed) bucket.stealth.push(entity.owner);
-    else bucket.opaque.push(entity.owner);
-    owners.set(visualId, bucket);
+    (stealthed ? batch.stealthOwners : batch.opaqueOwners).push(entity.owner);
 
-    if ((entity.carryAmount ?? 0) > 0 && !impostor && clip === Age1Clip.Carry) {
+    const carrying = (clip === Age1Clip.Carry || clip === Age1Clip.CarryIdle) && (entity.carryAmount ?? 0) > 0;
+    const scooping = clip === Age1Clip.Water && batch.vat.hearth?.grip &&
+      batch.vat.hearth.clips[Age1Clip.Water] !== batch.vat.hearth.clips[Age1Clip.Gather];
+    if ((carrying || scooping) && !stealthed && (!impostor || batch.vat.hearth?.grip)) {
       const res = entity.carryResource ?? 0;
-      const carry = this.carry.get(LOADS[res] ?? "stone");
-      if (carry !== undefined && carry.count < MAX_INSTANCES) {
-        // The basket travels between the palms, with the same roll as the carry stride.
-        const sway = Math.sin((normalized ?? 0) * 2 * Math.PI);
-        this.dummy.rotateZ(-.08 * sway);
-        this.dummy.translateX(-.065 * sway);
-        this.dummy.updateMatrix();
+      const load = scooping ? ((normalized ?? 0) < WATER_FILLED ? "emptyPail" : "water")
+        : pose.gameMeat ? "meat" : LOADS[res] ?? "stone";
+      const carry = this.carry.get(load);
+      if (carry !== undefined && reserveInstance(carry)) {
+        const grip = batch.vat.hearth?.grip;
+        if (grip) {
+          const range = batch.vat.hearth!.clips[clip]!;
+          const row = range.start + (normalized ?? 0) * (range.frames - 1);
+          this.dummy.matrix.multiply(grip.carry(row, from, weight, scooping ? scoopAngle(normalized ?? 0) : 0));
+        } else {
+          this.dummy.translateY(.79);
+          this.dummy.translateZ(.296);
+          this.dummy.updateMatrix();
+        }
         carry.setMatrixAt(carry.count, this.dummy.matrix);
         carry.count += 1;
       }
     }
   }
 
-  private pushCorpse(corpse: Corpse, owners: Map<string, { opaque: number[]; stealth: number[] }>): void {
-    const batch = this.batches.get(corpse.visualId);
-    if (batch === undefined) return;
+  private pushCorpse(corpse: Corpse): void {
     if (!this.inView(corpse.x, corpse.z)) return;
-    const deathT = Math.min(1, corpse.age / (batch.vat.hearth ? 1.5 : clipInfo(Age1Clip.Death).durationSec));
+    const batch = this.batchFor(corpse.visualId);
+    const deathT = Math.min(1, corpse.age / (batch.vat.hearth ? corpse.duration : clipInfo(Age1Clip.Death).durationSec));
+    const facing = corpse.facing + corpse.turn * THREE.MathUtils.smoothstep(deathT,.08,.61);
     const fade = Math.max(0, 1 - Math.max(0, corpse.age - 1.55) / (CORPSE_FADE_SEC - 1.55));
     const impostor = this.impostors(batch);
     this.dummy.position.set(corpse.x, batch.vat.hearth ? .065 : 0, corpse.z);
-    this.dummy.rotation.set(0, batch.vat.hearth ? Math.PI / 2 - corpse.facing : impostor ? THREE.MathUtils.degToRad(this.yawDeg) : corpse.facing, 0);
-    this.dummy.scale.setScalar(corpse.visualId === "spiked_ram_cart" ? 1.05 : 1.22);
+    this.dummy.rotation.set(0, batch.vat.hearth ? Math.PI / 2 - facing : impostor ? THREE.MathUtils.degToRad(this.yawDeg) : corpse.facing, 0);
+    const seed = batch.vat.hearth ? variation(corpse.visualId, corpse.slot) : .5;
+    applyBuild(this.dummy.scale, corpse.visualId === "spiked_ram_cart" ? 1.05 : 1.22, seed);
     this.dummy.updateMatrix();
     const mesh = impostor ? batch.impostorOpaque : batch.opaque;
-    const anim = impostor ? batch.impOpaqueAnim : batch.opaqueAnim;
-    if (mesh.count >= MAX_INSTANCES) return;
+    if (!reserveInstance(mesh)) return;
+    const anim = instanceAnim(mesh);
     mesh.setMatrixAt(mesh.count, this.dummy.matrix);
-    if (batch.vat.hearth) mesh.geometry.getAttribute("instancePoseMix").setXY(mesh.count, corpse.fromRow,
-      corpse.fromRow < 0 ? 0 : settleWeight(corpse.age));
+    if (batch.vat.hearth) mesh.geometry.getAttribute("instancePoseMix").setXYZW(mesh.count, corpse.fromRow,
+      corpse.fromRow < 0 ? 0 : settleWeight(corpse.age), seed, this.costume(corpse.owner));
     this.writePose(batch, anim, mesh.count, Age1Clip.Death, fade, deathT, deathT);
+    if (batch.vat.hearth) this.contacts.addFallen(corpse.x, corpse.z, facing, deathT, fade,
+      corpse.visualId === "spiked_ram_cart");
     mesh.count += 1;
-    const bucket = owners.get(corpse.visualId) ?? { opaque: [], stealth: [] };
-    bucket.opaque.push(corpse.owner);
-    owners.set(corpse.visualId, bucket);
+    batch.opaqueOwners.push(corpse.owner);
   }
 
   animalPositions(): readonly {slot: number; x: number; z: number}[] {
     return this.animalTargets;
   }
 
-  private spawnWildlife(
-    snapshot: RenderSnapshot,
-    owners: Map<string, { opaque: number[]; stealth: number[] }>,
-  ): void {
+  private spawnWildlife(snapshot: RenderSnapshot): void {
     this.animalTargets.length = 0;
     for (const actor of this.herds.update(snapshot, this.pasture, this.live, this.elapsed)) {
       if (!this.inView(actor.x, actor.z)) continue;
-      const batch = this.batches.get(actor.kind);
-      if (!batch) continue;
+      const batch = this.batchFor(actor.kind);
       const impostor = this.impostors(batch);
       const mesh = impostor ? batch.impostorOpaque : batch.opaque;
-      const anim = impostor ? batch.impOpaqueAnim : batch.opaqueAnim;
-      if (mesh.count >= MAX_INSTANCES) continue;
+      if (!reserveInstance(mesh)) continue;
+      const anim = instanceAnim(mesh);
       if (actor.slot >= 0) this.animalTargets.push(actor);
       this.dummy.position.set(actor.x, 0, actor.z);
       // The procedural rig faces +X and the authored deer faces +Z.
       const yaw = actor.facing - (actor.kind === "sheep" ? Math.PI / 2 : 0);
-      this.dummy.rotation.set(0, impostor ? THREE.MathUtils.degToRad(this.yawDeg) : yaw, 0);
+      this.dummy.rotation.set(0, impostor && !batch.kit.animatedDistance ? THREE.MathUtils.degToRad(this.yawDeg) : yaw, 0);
       this.dummy.scale.setScalar(actor.scale);
       this.dummy.updateMatrix();
       mesh.setMatrixAt(mesh.count, this.dummy.matrix);
-      // Give grazing a slow uneven rhythm independent of the worker clips.
-      const phase = actor.fall >= 0 ? actor.fall : actor.phase -
-        (actor.clip === Age1Clip.Gather ? this.elapsed * (.52 + .08 * Math.sin(actor.phase)) : 0);
-      this.writeAnim(anim, mesh.count, actor.clip, 1, phase);
-      if (!impostor) {
-        const row = anim.getX(mesh.count) + Math.min(AGE1_FRAMES_PER_CLIP - 1, Math.round(anim.getY(mesh.count)));
+      const end = AGE1_FRAMES_PER_CLIP - 1;
+      anim.setXYZW(mesh.count, poseStart(batch.vat, actor.clip), wildlifePhase(actor, this.elapsed) * end, 1, end);
+      if (!impostor || batch.kit.animatedDistance) {
+        const row = anim.getX(mesh.count) + anim.getY(mesh.count);
         const weight = wildlifeBlend(actor, this.elapsed, row);
         mesh.geometry.getAttribute("instancePoseMix").setXY(mesh.count, actor.fromRow, weight);
       }
       mesh.count += 1;
-      const bucket = owners.get(actor.kind) ?? { opaque: [], stealth: [] };
       const neutral = 7;
-      this.contacts.add(actor.x, actor.z, neutral, Math.PI / 2 - actor.facing, 0, false, true);
-      bucket.opaque.push(neutral);
-      owners.set(actor.kind, bucket);
+      this.contacts.add(actor.x, actor.z, neutral, Math.PI / 2 - actor.facing, Math.max(0, actor.fall), false, true);
+      batch.opaqueOwners.push(neutral);
     }
   }
 
-  private flushOwners(owners: Map<string, { opaque: number[]; stealth: number[] }>): void {
-    for (const [visualId, bucket] of owners) {
-      const batch = this.batches.get(visualId);
-      if (batch === undefined) continue;
+  private flushOwners(): void {
+    for (const batch of this.batches.values()) {
+      if (!batch.opaqueOwners.length && !batch.stealthOwners.length) continue;
       if (this.impostors(batch)) {
         if(batch.vat.hearth){
-          const index=(this.detail==="combat" && !this.impostors()?batch.kit.combat:batch.kit.strategic).index;
+          const smaller = batch.kit.formations?.[this.formation - 1];
+          const index = (smaller ?? (this.detail==="combat" && !this.impostors()
+            ? batch.kit.combat : batch.kit.strategic)).index;
           batch.impostorOpaque.geometry.setIndex(index);
           batch.impostorStealth.geometry.setIndex(index);
         }
-        this.upload(batch.impostorOpaque, batch.impOpaqueTeam, bucket.opaque, batch.impOpaqueAnim);
-        this.upload(batch.impostorStealth, batch.impStealthTeam, bucket.stealth, batch.impStealthAnim);
+        this.upload(batch.impostorOpaque, batch.opaqueOwners);
+        this.upload(batch.impostorStealth, batch.stealthOwners);
       } else {
-        this.upload(batch.opaque, batch.opaqueTeam, bucket.opaque, batch.opaqueAnim);
-        this.upload(batch.stealth, batch.stealthTeam, bucket.stealth, batch.stealthAnim);
+        this.upload(batch.opaque, batch.opaqueOwners);
+        this.upload(batch.stealth, batch.stealthOwners);
       }
     }
   }
 
   // Visible instances are packed contiguously every frame. Avoid resending
-  // the unused capacity of each 4,096-instance buffer to the mobile GPU.
-  private upload(mesh: THREE.InstancedMesh, team: THREE.InstancedBufferAttribute, owners: number[], anim?: THREE.InstancedBufferAttribute): void {
+  // the unused capacity of each buffer to the mobile GPU.
+  private upload(mesh: THREE.InstancedMesh, owners: number[]): void {
     mesh.visible = mesh.count > 0;
     if (!mesh.visible) return;
+    const team = mesh.geometry.getAttribute("instanceTeamColor") as THREE.InstancedBufferAttribute;
+    const anim = instanceAnim(mesh);
     writeInstanceTeamColors(team, owners);
     const blend = mesh.geometry.getAttribute("instancePoseMix") as THREE.InstancedBufferAttribute | undefined;
     for (const attr of [mesh.instanceMatrix, team, anim, blend]) {
@@ -746,13 +782,7 @@ export class Age1UnitLayer {
   }
 
   private flushCarry(): void {
-    if (this.impostors()) return;
-    for (const mesh of this.carry.values()) {
-      if (!mesh.count) continue;
-      mesh.visible = true;
-      mesh.instanceMatrix.clearUpdateRanges();
-      mesh.instanceMatrix.addUpdateRange(0, mesh.count * 16);
-      mesh.instanceMatrix.needsUpdate = true;
-    }
+    const reduced = this.detail !== "close" || this.impostors();
+    for (const mesh of this.carry.values()) if (mesh.count) mesh.show(reduced);
   }
 }
