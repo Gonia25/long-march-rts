@@ -308,7 +308,10 @@ export function runEconomyDirector(ctx: DirectorContext): void {
     // Six workers were assigned to the first deficient channel forever.
     // A fresh late start also has no army to seed a proportional worker
     // target. Reuse the actual (fog-aware) opening jobs and terrain pads.
-    const workforceFloor = ctx.difficulty==="easy"?14:ctx.difficulty==="normal"?18:22;
+    // Brutal's larger real workforce only applies after early advancement.
+    // The Age 4 opener is unchanged; growing too aggressively there lost duels.
+    const workforceFloor = ctx.difficulty==="easy" ? 14 : ctx.difficulty==="normal" ? 18 :
+      ctx.difficulty==="hard" || ctx.perception.age<7 ? 22 : 26;
     if(civCount<Math.max(workforceFloor,band.min))trainCivilian(ctx);
     buildHearth(ctx);
     staffHearth(ctx);

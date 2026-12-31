@@ -59,17 +59,22 @@ class NearbyUnits {
 }
 
 const buckets = new WeakMap<SimWorld, NearbyUnits>();
+const groundBuckets = new WeakMap<SimWorld, NearbyUnits>();
 
-export function indexUnits(world: SimWorld): NearbyUnits | undefined {
+export function indexUnits(world: SimWorld, collisionBody?: (id:number)=>boolean): NearbyUnits | undefined {
   const { entities: e, match } = world;
   if (e.count < 64) return;
-  let index = buckets.get(world);
+  // Ground collision and general combat target indexes are intentionally
+  // separate: an overhead actor cannot steer a marching ground rank,
+  // but must remain visible to combat and support scans.
+  const indexes=collisionBody?groundBuckets:buckets;
+  let index = indexes.get(world);
   if (!index || index.width !== match.mapWidth || index.height !== match.mapHeight) {
     index = new NearbyUnits(match.mapWidth, match.mapHeight, e.capacity);
-    buckets.set(world, index);
+    indexes.set(world, index);
   } else index.heads.fill(0);
   for (let i = 0; i < e.count; i++) {
-    if (e.alive[i]) index.add(i, tileOf(e.posY[i] ?? 0) * match.mapWidth + tileOf(e.posX[i] ?? 0));
+    if (e.alive[i] && (!collisionBody || collisionBody(i))) index.add(i, tileOf(e.posY[i] ?? 0) * match.mapWidth + tileOf(e.posX[i] ?? 0));
   }
   return index;
 }
@@ -82,7 +87,7 @@ const COS_30 = 56756; // sqrt(3)/2 in 16.16
 function steerBattle(
   world: SimWorld, slot: number, vx: Fixed, vy: Fixed, body: Fixed, nearby?: NearbyUnits,
   heading?: { dx: number; dy: number }, marching = false,
-  allowStep?: (x:Fixed,y:Fixed)=>boolean,
+  allowStep?: (x:Fixed,y:Fixed)=>boolean, collisionBody?: (id:number)=>boolean,
 ): { x: Fixed; y: Fixed } {
   const e = world.entities;
   const x = e.posX[slot] ?? 0, y = e.posY[slot] ?? 0;
@@ -92,7 +97,7 @@ function steerBattle(
   let front = false;
   for (let i = 0; i < count; i++) {
     const other = nearby?.candidates[i] ?? i;
-    if (other === slot || !e.alive[other]) continue;
+    if (other === slot || !e.alive[other] || (!nearby && collisionBody && !collisionBody(other))) continue;
     const dx = (e.posX[other] ?? 0) - x, dy = (e.posY[other] ?? 0) - y;
     if (dx * dx + dy * dy >= radius * radius) continue;
     offsets.push(dx, dy);
@@ -159,7 +164,7 @@ function steerBattle(
 
 export function applyLocalAvoidance(
   world: SimWorld, slot: number, desiredX: Fixed, desiredY: Fixed, nearby?: NearbyUnits, reach?: Fixed,
-  heading?: { dx: number; dy: number }, allowStep?: (x:Fixed,y:Fixed)=>boolean,
+  heading?: { dx: number; dy: number }, allowStep?: (x:Fixed,y:Fixed)=>boolean, collisionBody?: (id:number)=>boolean,
 ): {
   x: Fixed;
   y: Fixed;
@@ -169,12 +174,12 @@ export function applyLocalAvoidance(
       (e.orderTarget[slot] ?? -1) >= 0) {
     // Even the short reach of an armed worker must remain attainable.
     const body = reach ? Math.min(BODY, reach - (fxFromInt(1) >> 4)) : BODY;
-    return steerBattle(world, slot, desiredX, desiredY, body, nearby, heading,false,allowStep);
+    return steerBattle(world, slot, desiredX, desiredY, body, nearby, heading,false,allowStep,collisionBody);
   }
   const order = e.orderType[slot];
   if ((order === ORDER_MOVE || order === ORDER_ATTACK_MOVE || order === ORDER_PERSIST_MOVE) &&
       (world.match.formationCell[slot] ?? -1) >= 0) {
-    return steerBattle(world, slot, desiredX, desiredY, BODY, nearby, heading, true);
+    return steerBattle(world, slot, desiredX, desiredY, BODY, nearby, heading, true, undefined, collisionBody);
   }
   let pushX = 0;
   let pushY = 0;
@@ -185,7 +190,7 @@ export function applyLocalAvoidance(
   const count = nearby?.collect(ax, ay) ?? e.count;
   for (let i = 0; i < count; i++) {
     const other = nearby?.candidates[i] ?? i;
-    if (other === slot || e.alive[other] !== 1) continue;
+    if (other === slot || e.alive[other] !== 1 || (!nearby && collisionBody && !collisionBody(other))) continue;
     const bx = e.posX[other] ?? 0;
     const by = e.posY[other] ?? 0;
     const dx = ax - bx;
@@ -235,7 +240,7 @@ export function tileCenter(tile: number): Fixed {
  * constrain every edge; the route never pushes through a stopped rank. */
 export function cornerDetour(world:SimWorld, slot:number, step:Fixed,
   goalX:Fixed, goalY:Fixed, walkEdge:(x:Fixed,y:Fixed,nx:Fixed,ny:Fixed)=>boolean,
-  nearby?:NearbyUnits):{x:Fixed;y:Fixed}|undefined {
+  nearby?:NearbyUnits,collisionBody?: (id:number)=>boolean):{x:Fixed;y:Fixed}|undefined {
   const e=world.entities, x=e.posX[slot]!,y=e.posY[slot]!;
   const resolution=Math.max(1,step>>1),depth=8,radius=depth*resolution+BODY;
   const count=nearby?.collect(x,y,radius)??e.count;
@@ -243,7 +248,7 @@ export function cornerDetour(world:SimWorld, slot:number, step:Fixed,
   const core=BODY*BODY*9/16;
   for(let i=0;i<count;i++){
     const id=nearby?.candidates[i]??i;
-    if(id===slot||!e.alive[id])continue;
+    if(id===slot||!e.alive[id]||(!nearby && collisionBody && !collisionBody(id)))continue;
     const tx=e.posX[id]!,ty=e.posY[id]!;
     const d=(tx-x)**2+(ty-y)**2;
     if(d>radius*radius)continue;

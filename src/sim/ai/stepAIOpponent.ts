@@ -93,6 +93,18 @@ export function stepAISeat(
   // Runs every AI tick so Low Power recovery is not delayed by director stagger.
   runModernTacticsDirector(ctx);
 
+  // The engine executes production and research before age advancement.
+  // Reserve the selected age-up's exact budget across every director, not
+  // merely the one that proposed it. Defensive orders remain available.
+  if (commands.some(order => order.type === "ageUp")) {
+    let kept = 0;
+    for (const order of commands) {
+      if (order.type === "train" || order.type === "research" || order.type === "build") continue;
+      commands[kept++] = order;
+    }
+    commands.length = kept;
+  }
+
   // Later directors could issue conflicting construction every tick,
   // pulling the same worker off incomplete foundations indefinitely.
   // In a skirmish, accept just one real task per free construction crew.

@@ -4,6 +4,8 @@
  */
 
 import { reserveForAge, needsAccessibleAirGroup } from "./lateStrategy";
+import { endAgeReached } from "../serialization/matchRules";
+import { QUEUE_SLOT_CAP } from "../world/matchState";
 import { ageBuildingPrerequisiteAge } from "../data/agePrerequisite";
 import { canAfford } from "./content";
 import { cmdTick, pushCommand } from "./commands";
@@ -72,7 +74,7 @@ function queueEcoTechs(ctx: DirectorContext): void {
 
 function tryAgeUp(ctx: DirectorContext): void {
   const registry = ctx.runtime.registry;
-  if ((ctx.runtime.ageUpInProgress[ctx.playerId] ?? 0) !== 0) return;
+  if (endAgeReached(ctx.world, ctx.playerId) || (ctx.runtime.ageUpInProgress[ctx.playerId] ?? 0) !== 0) return;
   const next = registry.agesById.get(ctx.perception.age + 1);
   if (next === undefined) return;
   if (completedAgeBuildings(ctx, ageBuildingPrerequisiteAge(registry, ctx.perception.age)) < next.req_buildings) return;
@@ -87,7 +89,9 @@ function tryAgeUp(ctx: DirectorContext): void {
     }
   }
   if (home === undefined) return;
-  if ((ctx.world.buildings.queueCount[home] ?? 0) > 0) return;
+  // The real engine inserts age advancement before existing civilian jobs.
+  // Waiting for an empty queue can starve advancement indefinitely.
+  if ((ctx.world.buildings.queueCount[home] ?? 0) >= QUEUE_SLOT_CAP) return;
   pushCommand(ctx, {
     type: "ageUp",
     tick: cmdTick(ctx),
@@ -98,5 +102,7 @@ function tryAgeUp(ctx: DirectorContext): void {
 
 export function runTechAgeDirector(ctx: DirectorContext): void {
   tryAgeUp(ctx);
-  queueEcoTechs(ctx);
+  // Research commands are applied before advancement by stepMatch; do not
+  // let a same-tick upgrade consume the resources the age-up needs.
+  if (!ctx.commands.some(command => command.type === "ageUp")) queueEcoTechs(ctx);
 }

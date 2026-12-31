@@ -28,6 +28,7 @@ import {
   type MatchTables,
 } from "./world/matchState";
 import { fortTarget, loadingPlan, NavalOrder, seatCost } from "./world/navalOrders";
+import { OrderKind } from "./world/economyOrders";
 import { resetEraSlot } from "./world/eraColumns";
 import type { TileMap } from "./world/tileMap";
 import { MAX_PLAYERS, SIM_WORLD_CAPACITY, unitCapacity } from "./world/capacity";
@@ -353,12 +354,37 @@ export interface SpawnResourceSiteParams {
   remaining: number;
 }
 
+/** A dead resource remains an identity while workers return its cargo,
+ * reach the last known location, or a queued command still references it.
+ * The old coordinates/kind must survive until those real orders finish.
+ * This is derived from existing save columns, not persistent allocator state. */
+export function freeResourceSiteSlot(world:SimWorld):number {
+  const {resourceSites:s,entities:e,match:m,commandQueue:q}=world;
+  const first=findFreeSlot(s.alive,s.count,s.capacity);
+  if(first<0)return -1;
+  if(first>=s.count && !q.count)return first;
+  const held=new Set<number>();
+  const reserve=(site:number)=>{
+    if(site>=0 && site<s.capacity && !s.alive[site])held.add(site);
+  };
+  for(let i=0;i<e.count;i++){
+    if(!e.alive[i])continue;
+    const order=e.orderType[i]!;
+    if(order===OrderKind.Gather || order===OrderKind.Dropoff || order===OrderKind.SeekLast){
+      reserve(m.assignedSite[i]!);
+      reserve(e.orderTarget[i]!);
+    }
+  }
+  for(const command of q.commands){
+    if(command.type==="gather")reserve(command.siteId);
+    else if(command.type==="attack" && command.targetKind==="resourceSite")reserve(command.targetId);
+  }
+  for(let i=first;i<s.capacity;i++)if(!s.alive[i] && !held.has(i))return i;
+  return -1;
+}
+
 export function spawnResourceSite(world: SimWorld, params: SpawnResourceSiteParams): number {
-  const slot = findFreeSlot(
-    world.resourceSites.alive,
-    world.resourceSites.count,
-    world.resourceSites.capacity,
-  );
+  const slot = freeResourceSiteSlot(world);
   if (slot < 0) return -1;
   const s = world.resourceSites;
   s.alive[slot] = 1;
@@ -367,6 +393,8 @@ export function spawnResourceSite(world: SimWorld, params: SpawnResourceSitePara
   s.tileY[slot] = params.tileY | 0;
   s.remaining[slot] = params.remaining | 0;
   s.gatherers[slot] = 0;
+  world.match.siteKind[slot]=0; // Generic; actual producer sets its kind.
+  world.match.siteOwnerFarm[slot]=-1;
   if (slot + 1 > s.count) s.count = slot + 1;
   return slot;
 }

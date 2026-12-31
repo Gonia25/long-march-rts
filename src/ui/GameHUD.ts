@@ -816,9 +816,30 @@ export class GameHUD {
     const section:ManualSection|undefined=testId.startsWith("train-")?"Units":
       testId.startsWith("build-")?"Buildings":testId.startsWith("research-")?"Research":undefined;
     let inspected=false;
+    let pointerCommandConsumed=false;
     if(section){
-      let origin:{x:number;y:number;id:number}|undefined;
+      const inspectMs=390;
+      let origin:{x:number;y:number;id:number;timeMs:number}|undefined;
       const cancel=()=>{origin=undefined;this.clearPeek();clear();};
+      const release=(event:PointerEvent)=>{
+        if(origin?.id===event.pointerId){
+          // Event time reflects the physical gesture, unlike a timer which
+          // can fire before an already-queued release on a busy renderer.
+          const elapsed=event.timeStamp-origin.timeMs;
+          if(elapsed>=0 && elapsed<inspectMs){
+            // Some touch browsers suppress the click after a visually long
+            // hold, although its delayed release timestamp proves it was a
+            // short tap. Recover only this unmoved, primary trusted release.
+            const rect=btn.getBoundingClientRect();
+            const recover=inspected && btn.isConnected && event.isTrusted && event.isPrimary && event.pointerType==="touch" &&
+              event.clientX>=rect.left && event.clientX<=rect.right && event.clientY>=rect.top && event.clientY<=rect.bottom;
+            inspected=false;
+            if(recover){pointerCommandConsumed=true;onClick();}
+          }else if(elapsed>=inspectMs && !inspected)
+            inspected=manualEntries(this.registry,section,this.getWorld()).some(r=>r.icon===iconId);
+        }
+        cancel();
+      };
       btn.addEventListener("pointermove",event=>{
         if(origin && event.pointerId===origin.id && Math.hypot(event.clientX-origin.x,event.clientY-origin.y)>10) {
           inspected=true;
@@ -830,7 +851,8 @@ export class GameHUD {
         if(event.button!==0) return;
         this.clearPeek();
         inspected=false;
-        origin={x:event.clientX,y:event.clientY,id:event.pointerId};
+        pointerCommandConsumed=false;
+        origin={x:event.clientX,y:event.clientY,id:event.pointerId,timeMs:event.timeStamp};
         this.peekTimer=window.setTimeout(()=>{
           if(!btn.isConnected || !this.root) return;
           const entry=manualEntries(this.registry,section,this.getWorld()).find(r=>r.icon===iconId);
@@ -843,16 +865,19 @@ export class GameHUD {
           if(dock) this.peek.style.bottom=(window.innerHeight-dock.getBoundingClientRect().top+9)+"px";
           paintEntry(this.peek,entry);
           this.root.append(this.peek);
-        },390);
+        },inspectMs);
       });
       btn.addEventListener("pointercancel",cancel);
       btn.addEventListener("pointerleave",cancel);
-      btn.addEventListener("pointerup",cancel);
+      btn.addEventListener("pointerup",release);
       btn.addEventListener("lostpointercapture",cancel);
     }
     btn.addEventListener("click",event=>{
       this.clearPeek();
       clear();
+      if(pointerCommandConsumed && (event.detail!==0 || (event instanceof PointerEvent && event.pointerType==="touch"))){
+        pointerCommandConsumed=false;return;
+      }
       if(inspected && event.detail!==0){inspected=false;return;}
       onClick();
     });
@@ -1316,6 +1341,19 @@ export class GameHUD {
     }
   }
 
+  private updatePortraitHealth(health: HTMLElement, hp:number, hpMax:number, label:string): void {
+    const ratio=hpMax<=0?0:Math.max(0,Math.min(1,hp/hpMax));
+    const fill=health.querySelector("span");
+    const width=`${ratio*100}%`;
+    if(fill && fill.style.width!==width)fill.style.width=width;
+    const description=label+" · "+hp+" / "+hpMax+" HP";
+    if(health.getAttribute("aria-label")!==description){
+      health.setAttribute("role","img");
+      health.setAttribute("aria-label",description);
+      health.title=description;
+    }
+  }
+
   private syncPortrait(root: HTMLElement, world: InputWorldView,state:InputHudState): void {
     const portrait = root.querySelector<HTMLElement>("[data-testid='hud-portrait']");
     if (portrait === null) return;
@@ -1325,8 +1363,19 @@ export class GameHUD {
     const canDeliver = units.length===1 && units[0]?.typeId==="civilian" &&
       (units[0]?.carryAmount??0)>0 && units[0]?.orderType!==12;
     const signature=units.length>1 ? units.map(u=>u.slot+":"+u.typeId).join(",")
-      : [canDeliver,units[0]?.slot,units[0]?.typeId,units[0]?.hp,units[0]?.hpMax,building?.slot,building?.typeId,building?.hp,building?.hpMax,state.selectedBuildings.join(",")].join("|");
-    if (signature === this.portraitSignature && portrait.childElementCount > 0) return;
+      : [canDeliver,units[0]?.slot,units[0]?.typeId,building?.slot,building?.typeId,state.selectedBuildings.join(",")].join("|");
+    if (signature === this.portraitSignature && portrait.childElementCount > 0) {
+      const health=portrait.querySelector<HTMLElement>(".lm-hp");
+      const unit=units.length===1?units[0]:undefined;
+      if(health && unit){
+        const name=this.registry.unitsById.get(unit.typeId)?.name??this.registry.mercenariesById.get(unit.typeId)?.name??unit.typeId;
+        this.updatePortraitHealth(health,unit.hp,unit.hpMax,name);
+      }else if(health && building){
+        const name=this.registry.buildingsById.get(building.typeId)?.name??building.typeId;
+        this.updatePortraitHealth(health,building.hp,building.hpMax,(state.selectedBuildings.length>1?"Primary building: ":"")+name);
+      }
+      return;
+    }
     this.portraitSignature = signature;
     portrait.replaceChildren();
     if (units.length > 1) {
@@ -1371,10 +1420,8 @@ export class GameHUD {
       const hp = this.doc.createElement("div");
       hp.className = "lm-hp";
       hp.dataset.testid = "hud-portrait-hp";
-      const fill = this.doc.createElement("span");
-      const ratio = unit.hpMax <= 0 ? 0 : Math.max(0, Math.min(1, unit.hp / unit.hpMax));
-      fill.style.width = `${ratio * 100}%`;
-      hp.append(fill);
+      hp.append(this.doc.createElement("span"));
+      this.updatePortraitHealth(hp,unit.hp,unit.hpMax,def?.name??unit.typeId);
       if(canDeliver) {
         const deliver=this.doc.createElement("button");
         deliver.type="button";
@@ -1406,13 +1453,8 @@ export class GameHUD {
       if(count>1)name.title="Primary building: "+buildingName;
       const hp = this.doc.createElement("div");
       hp.className = "lm-hp";
-      hp.setAttribute("role","img");
-      hp.setAttribute("aria-label",(count>1?"Primary building: ":"")+buildingName+" · "+building.hp+" / "+building.hpMax+" HP");
-      hp.title=hp.getAttribute("aria-label")!;
-      const fill = this.doc.createElement("span");
-      const ratio = building.hpMax <= 0 ? 0 : Math.max(0, Math.min(1, building.hp / building.hpMax));
-      fill.style.width = `${ratio * 100}%`;
-      hp.append(fill);
+      hp.append(this.doc.createElement("span"));
+      this.updatePortraitHealth(hp,building.hp,building.hpMax,(count>1?"Primary building: ":"")+buildingName);
       portrait.append(name, hp);
     }
   }

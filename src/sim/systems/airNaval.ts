@@ -17,7 +17,7 @@ import { SIM_TICK_HZ } from "../world/clock";
 import type { MercenaryDef, UnitDef } from "../data/schema";
 import { airRoutes, moveTowardPoint, waterRoutes } from "../pathing/domainRoutes";
 import type { NavGrid } from "../pathing/navgrid";
-import { buildingBox, nearestWall } from "../pathing/perimeter";
+import { buildingBox, nearestWall, navigableWater } from "../pathing/perimeter";
 import {
   markCombat, ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_HOLD, ORDER_MOVE, ORDER_NONE,
   ORDER_PERSIST_MOVE, STANCE_HOLD, STANCE_STAND_GROUND, TARGET_BUILDING, TARGET_NONE,
@@ -29,6 +29,7 @@ import { concealedFrom } from "../world/visibility";
 import { NavalOrder } from "../world/navalOrders";
 import { Terrain } from "../world/tileMap";
 import { resolveLoss } from "./casualties";
+import { refreshFishingRoute } from "./ferries";
 import { applyHeroShield, commanderContact, commandMultiplier } from "./commanders";
 import { damageAfterDome } from "./shieldAnchor";
 import { heroSpeedFactorFx } from "./heroes";
@@ -170,13 +171,21 @@ function followOrder(
   const order = e.orderType[slot]!;
   if (order === ORDER_HOLD || e.stance[slot] === STANCE_HOLD || e.stance[slot] === STANCE_STAND_GROUND) return;
   const working = order === NavalOrder.Land || order === NavalOrder.Fishing || order === NavalOrder.FishDropoff;
-  if (working && e.posX[slot] === e.orderX[slot] && e.posY[slot] === e.orderY[slot]) return;
+  if (working && e.posX[slot] === e.orderX[slot] && e.posY[slot] === e.orderY[slot]) {
+    // A foundation may have covered a formerly valid exact destination.
+    // Avoid rebuilding water routes for stationary boats unless blocked.
+    if(navigableWater(world,(e.posY[slot]!>>16)*m.mapWidth+(e.posX[slot]!>>16)))return;
+  }
   if (target ? inRange(world, slot, target, tryGetCombatPathing(world)?.statsForSlot(slot)?.rangeFx ?? unit.rangeTilesFx) :
       !working && order !== ORDER_MOVE && order !== ORDER_ATTACK_MOVE && order !== ORDER_PERSIST_MOVE) return;
   const speed = movementSpeed(world, slot, unit);
   const arrived = moveTowardPoint(world, slot, target?.x ?? e.orderX[slot]!, target?.y ?? e.orderY[slot]!, speed, grid());
   if (!arrived || target) return;
-  if (working && e.posX[slot] === e.orderX[slot] && e.posY[slot] === e.orderY[slot]) return;
+  if (working && e.posX[slot] === e.orderX[slot] && e.posY[slot] === e.orderY[slot]) {
+    // A foundation may have covered a formerly valid exact destination.
+    // Avoid rebuilding water routes for stationary boats unless blocked.
+    if(navigableWater(world,(e.posY[slot]!>>16)*m.mapWidth+(e.posX[slot]!>>16)))return;
+  }
   m.formationCell[slot] = -1;
   e.orderTarget[slot] = -1;
   m.targetKind[slot] = TARGET_NONE;
@@ -366,7 +375,14 @@ export function stepNavalUnits(session: EconomySession): void {
     const unit = unitDefAtSlot(session, slot);
     if (unit?.armor_class !== "naval_hull") continue;
     if (m.stunTicks[slot]! > 0) m.stunTicks[slot] = m.stunTicks[slot]! - 1;
-    else followOrder(world, slot, unit, targetFor(session, slot), routes);
+    else {
+      const order=e.orderType[slot]!;
+      const stationaryFishing=order===NavalOrder.Fishing && e.posX[slot]===e.orderX[slot] && e.posY[slot]===e.orderY[slot] &&
+        m.tiles[(e.posY[slot]!>>16)*m.mapWidth+(e.posX[slot]!>>16)]===Terrain.Water &&
+        !m.occupied[(e.posY[slot]!>>16)*m.mapWidth+(e.posX[slot]!>>16)];
+      if(order===NavalOrder.FishDropoff || (order===NavalOrder.Fishing && !stationaryFishing))refreshFishingRoute(session,slot,routes());
+      followOrder(world, slot, unit, targetFor(session, slot), routes);
+    }
     if (unit.upgrade_line !== "naval_submarine") continue;
     sonar ??= detectors(session);
     let revealed = !!e.cooldown[slot];

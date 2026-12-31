@@ -111,11 +111,26 @@ export function killBuilding(session: CombatPathingSession, slot: number): void 
       m.siteOwnerFarm[i] = -1;
     }
   }
-  // A replacement in the same slot cannot claim an earlier delivery.
-  for (let i = 0; i < world.entities.count; i++) {
+  // A replacement in the same slot cannot claim an earlier delivery,
+  // construction, or Populate order intended for the destroyed building.
+  const e=world.entities;
+  for (let i = 0; i < e.count; i++) {
     if (m.dropoffSlot[i] === slot) m.dropoffSlot[i] = -1;
-    if (world.entities.orderType[i] === NavalOrder.FishDropoff && world.entities.orderTarget[i] === slot) {
-      world.entities.orderTarget[i] = -1;
+    if (e.orderType[i] === NavalOrder.FishDropoff && e.orderTarget[i] === slot) {
+      e.orderTarget[i] = -1;
+    }
+    if(m.buildTarget[i]===slot){
+      m.buildTarget[i]=-1;
+      // Preserve Build state so normal nearest-reachable auto-continue
+      // can find an actual nearby unfinished foundation on the next tick.
+      if(e.orderType[i]===OrderKind.Build && e.orderTarget[i]===slot)e.orderTarget[i]=-1;
+    }
+    if(e.alive[i] && e.orderType[i]===OrderKind.Populate && e.orderTarget[i]===slot){
+      e.orderType[i]=OrderKind.None;
+      e.orderTarget[i]=-1;
+      e.orderX[i]=e.posX[i]!;
+      e.orderY[i]=e.posY[i]!;
+      e.stateFlags[i]=e.stateFlags[i]! | EntityFlag.Idle;
     }
   }
   refreshHutBlockers(world, registry);

@@ -451,6 +451,27 @@ export function applyRevealMap(world: SimWorld): void {
   }
 }
 
+/** Byte-wise unsigned max, without allocating per-tile objects. The
+ * high bits of the original lanes decide their order first; subtraction
+ * of low seven bits is independent inside each lane (1..255). This also
+ * preserves exact behavior for unexpected byte values in older saves. */
+export function mergeFogPlane(dest: Uint8Array, src: Uint8Array, tiles: number): void {
+  if ((dest.byteOffset | src.byteOffset | tiles) & 3 || dest.length < tiles || src.length < tiles) {
+    for (let i = 0; i < tiles; i++) if ((src[i] ?? 0) > (dest[i] ?? 0)) dest[i] = src[i] ?? 0;
+    return;
+  }
+  const a = new Uint32Array(dest.buffer, dest.byteOffset, tiles >>> 2);
+  const b = new Uint32Array(src.buffer, src.byteOffset, tiles >>> 2);
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!, y = b[i]!;
+    const differingHigh = (x ^ y) & 0x80808080;
+    const lowCompare = (x & 0x7f7f7f7f) + 0x80808080 - (y & 0x7f7f7f7f);
+    const chooseX = ((lowCompare & ~differingHigh) | (x & differingHigh)) & 0x80808080;
+    const mask = (chooseX >>> 7) * 255;
+    a[i] = (x & mask) | (y & ~mask);
+  }
+}
+
 export function applySharedVision(world: SimWorld): void {
   const state = states.get(world);
   if (state === undefined || state.config.sharedVision !== true) return;
@@ -461,6 +482,26 @@ export function applySharedVision(world: SimWorld): void {
     return;
   }
   const tiles = session.grid.width * session.grid.height;
+  if (state.config.lockTeams && state.config.slots.length >= world.players.count) {
+    // Locked-team alliance is an equivalence relation. Union a team's
+    // planes once then copy that exact maximum to each teammate instead
+    // of repeatedly visiting every ordered same-team pair.
+    const groups = new Map<number, Uint8Array[]>();
+    for (let p = 0; p < world.players.count; p++) {
+      const fog = session.fog[p];
+      const team = state.config.slots[p]?.team;
+      if (!fog || team === undefined) continue;
+      const group = groups.get(team);
+      if (group) group.push(fog); else groups.set(team, [fog]);
+    }
+    for (const group of groups.values()) {
+      const union = group[0]!;
+      for (let i = 1; i < group.length; i++) mergeFogPlane(union, group[i]!, tiles);
+      for (let i = 1; i < group.length; i++) group[i]!.set(union);
+    }
+    return;
+  }
+  // Retain original pair order for unlocked or custom diplomacy.
   for (let a = 0; a < world.players.count; a++) {
     const fogA = session.fog[a];
     if (fogA === undefined) continue;
@@ -468,9 +509,7 @@ export function applySharedVision(world: SimWorld): void {
       if (a === b || !arePlayersAllied(world, a, b)) continue;
       const fogB = session.fog[b];
       if (fogB === undefined) continue;
-      for (let i = 0; i < tiles; i++) {
-        if ((fogB[i] ?? 0) > (fogA[i] ?? 0)) fogA[i] = fogB[i] ?? 0;
-      }
+      mergeFogPlane(fogA, fogB, tiles);
     }
   }
 }

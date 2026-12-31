@@ -8,15 +8,16 @@ import { attachCombatPathing, spawnCatalogBuilding, spawnCatalogUnit } from "../
 import { decodeReplay, encodeReplay } from "../../src/sim/serialization/replay";
 import { encodeLmr1Snapshot } from "../../src/sim/serialization/renderSnapshot";
 import { stepMatch } from "../../src/sim/step";
-import { killUnit } from "../../src/sim/systems/casualties";
+import { killUnit, killBuilding } from "../../src/sim/systems/casualties";
 import { localAbilityResult } from "../../src/sim/systems/eraActions";
 import { cargoCount, transportCapacity } from "../../src/sim/systems/ferries";
 import type { EmbarkCommand, LandCommand } from "../../src/sim/types";
 import { NavalOrder } from "../../src/sim/world/navalOrders";
 import { resourceIndex, wrapEconomySession } from "../../src/sim/world/session";
 import { Terrain } from "../../src/sim/world/tileMap";
+import { placeBuildingFoundation, completeBuilding } from "../../src/sim/world/placement";
 import {
-  computeSimStateHash64, createSimWorld, deserializeSimWorld, enqueueCommand, getPlayerStock, serializeSimWorld,
+  computeSimStateHash64, createSimWorld, deserializeSimWorld, enqueueCommand, getPlayerStock, serializeSimWorld, setPlayerStock,
 } from "../../src/sim/worldState";
 
 const registry = DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(name => [
@@ -270,6 +271,113 @@ describe("naval logistics in a combined 20 Hz match", () => {
     board(ship, tanks);
     ticks(150);
     expect(cargoCount(economy, ship)).toBe(6);
+  });
+
+  function fishingHaul() {
+    const f = channel(2), { world, economy, m, e, unit, ticks } = f;
+    // A three-tile river supports real opposing-dock foundations that can
+    // block an earlier landing slip without deleting the first building.
+    for(let y=0;y<40;y++)for(let x=15;x<20;x++)m.tiles[40*y+x]=Terrain.Grass;
+    for(let i=0;i<6;i++)setPlayerStock(world,0,i,1000);
+    const dock = placeBuildingFoundation(economy, 0, "dockyard", 10, 8).slot!;
+    const alternative = placeBuildingFoundation(economy, 0, "dockyard", 10, 19).slot!;
+    expect(dock).toBeGreaterThanOrEqual(0);
+    expect(alternative).toBeGreaterThanOrEqual(0);
+    completeBuilding(economy,dock);
+    completeBuilding(economy,alternative);
+    const boat = unit("fishing_raft",13,14);
+    const food = resourceIndex(economy, "food");
+    const start = getPlayerStock(world,0,food), load = registry.resources.carry_load_base;
+    m.carryResource[boat]=food;m.carryAmount[boat]=load;
+    enqueueCommand(world,{type:"move",playerId:0,tick:world.tick,entityIds:[boat],x:e.posX[boat]!,y:e.posY[boat]!});
+    ticks(1);
+    expect(e.orderType[boat]).toBe(NavalOrder.FishDropoff);
+    expect(e.orderTarget[boat]).toBe(dock);
+    return {...f,dock,alternative,boat,food,start,load};
+  }
+
+  it("retargets a destroyed fishing dock immediately instead of sailing to its former slip",()=>{
+    const {world,session,e,m,dock,alternative,boat,food,start,load,ticks}=fishingHaul();
+    killBuilding(session,dock);
+    ticks(1);
+    expect(e.orderType[boat]).toBe(NavalOrder.FishDropoff);
+    expect(e.orderTarget[boat]).toBe(alternative);
+    expect(m.carryAmount[boat]).toBe(load);
+    ticks(180);
+    expect(getPlayerStock(world,0,food)).toBe(start+load);
+    expect(e.orderType[boat]).not.toBe(0);
+  });
+
+  it("recovers a fishing haul when a legal opposing dock foundation blocks its reserved slip",()=>{
+    const {world,economy,e,m,boat,food,load,ticks}=fishingHaul();
+    const oldX=e.orderX[boat]!,oldY=e.orderY[boat]!;
+    expect(oldX>>16).toBe(13);
+    const obstruction=placeBuildingFoundation(economy,0,"dockyard",13,(oldY>>16)-1);
+    expect(obstruction.ok).toBe(true);
+    expect(m.occupied[(oldY>>16)*40+(oldX>>16)]).toBe(1);
+    const afterConstruction=getPlayerStock(world,0,food);
+    ticks(1);
+    expect(e.orderType[boat]).toBe(NavalOrder.FishDropoff);
+    expect([e.orderX[boat],e.orderY[boat]]).not.toEqual([oldX,oldY]);
+    expect(m.carryAmount[boat]).toBe(load);
+    const restored=channel(2);
+    deserializeSimWorld(serializeSimWorld(world),restored.world,registry);
+    ticks(200);
+    restored.ticks(200);
+    expect(computeSimStateHash64(restored.world)).toBe(computeSimStateHash64(world));
+    expect(getPlayerStock(world,0,food)).toBe(afterConstruction+load);
+    expect(e.orderType[boat]).not.toBe(0);
+  });
+
+  it("continues an automatic fishing job when construction closes its former fishing tile",()=>{
+    const {world,economy,e,m,boat,food,load,ticks}=fishingHaul();
+    const oldX=m.lastSiteX[boat]!,oldY=m.lastSiteY[boat]!;
+    for(let i=0;i<100 && (e.posY[boat]!>>16)>=13;i++)ticks(1);
+    expect(e.orderType[boat]).toBe(NavalOrder.FishDropoff);
+    expect(e.posY[boat]!>>16).toBeLessThan(13);
+    const obstruction=placeBuildingFoundation(economy,0,"dockyard",13,13);
+    expect(obstruction.ok).toBe(true);
+    expect(m.occupied[(oldY>>16)*40+(oldX>>16)]).toBe(1);
+    const start=getPlayerStock(world,0,food);
+    ticks(750);
+    expect(getPlayerStock(world,0,food)).toBeGreaterThan(start+load);
+    expect([m.lastSiteX[boat],m.lastSiteY[boat]]).not.toEqual([oldX,oldY]);
+    expect(e.orderType[boat]).not.toBe(0);
+  });
+
+  it("moves a working fishing boat out of a fresh dock footprint without losing its load",()=>{
+    const {world,economy,e,m,boat,food,ticks}=fishingHaul();
+    for(let i=0;i<650 && !(e.orderType[boat]===NavalOrder.Fishing &&
+        e.posX[boat]===e.orderX[boat] && e.posY[boat]===e.orderY[boat] && m.carryAmount[boat]!>0);i++)ticks(1);
+    expect(e.orderType[boat]).toBe(NavalOrder.Fishing);
+    const prior=m.carryAmount[boat]!,oldX=m.lastSiteX[boat]!,oldY=m.lastSiteY[boat]!;
+    expect(prior).toBeGreaterThan(0);
+    expect(e.posX[boat]).toBe(oldX);
+    expect(e.posY[boat]).toBe(oldY);
+    const obstruction=placeBuildingFoundation(economy,0,"dockyard",13,13);
+    expect(obstruction.ok).toBe(true);
+    expect(m.occupied[(oldY>>16)*40+(oldX>>16)]).toBe(1);
+    ticks(2);
+    expect(m.carryAmount[boat]).toBe(prior);
+    expect(e.orderType[boat]).toBe(NavalOrder.Fishing);
+    const i=(e.posY[boat]!>>16)*40+(e.posX[boat]!>>16);
+    expect(m.tiles[i]).toBe(Terrain.Water);
+    expect(m.occupied[i]).toBe(0);
+    const start=getPlayerStock(world,0,food);
+    ticks(550);
+    expect(getPlayerStock(world,0,food)).toBeGreaterThan(start);
+  });
+
+  it("keeps a stranded fishing load when all reachable docks are lost",()=>{
+    const {world,session,e,m,dock,alternative,boat,food,start,load,ticks}=fishingHaul();
+    killBuilding(session,dock);
+    killBuilding(session,alternative);
+    ticks(1);
+    expect(e.orderType[boat]).toBe(0);
+    expect(m.carryAmount[boat]).toBe(load);
+    ticks(100);
+    expect(getPlayerStock(world,0,food)).toBe(start);
+    expect(m.carryAmount[boat]).toBe(load);
   });
 
   it("fishes only on open water, delivers to a real dock, then stops without free stock", () => {

@@ -20,7 +20,7 @@ function run(age:number,map:string,seed:number,seconds:number, endAge=18, both=f
  const make=scenario(age,endAge,map,seed);let rt=make();
  const initial=Array.from({length:6},(_,r)=>getPlayerStock(rt.world,1,r));
  expect(initial).toEqual([400,300,400,300,150,150]);
- const seen=new Set<string>();let tactical=0,dockRequests=0,illegalDocks=0,contact=false,maxAge=age,embarkOrders=0,landOrders=0,landed=0,maxCargo=0;
+ const seen=new Set<string>();let tactical=0,dockRequests=0,illegalDocks=0,contact=false,maxAge=age,embarkOrders=0,landOrders=0,landed=0,maxCargo=0,firstCargoTick=-1;
  const passengers=new Set<number>();
  const peakArmy=[0,0],homeDamage=[0,0],casualties=[0,0];
  const previouslyAlive=new Map<number,number>();
@@ -46,6 +46,7 @@ function run(age:number,map:string,seed:number,seconds:number, endAge=18, both=f
        else if(w.entities.alive[i]&&passengers.delete(i))landed++;
      }
      maxCargo=Math.max(maxCargo,cargo);
+     if(cargo>=3 && firstCargoTick<0)firstCargoTick=w.tick;
      const p=perceiveWorld(w,1);contact ||= p.scoutedEnemies.length+p.visibleEnemyBuildings.length>0;
      maxAge=Math.max(maxAge,p.age);
      for(const i of p.ownBuildings){if(eco.buildingComplete[i])seen.add(registry.buildings[w.buildings.typeIndex[i]!]!.id);}
@@ -66,7 +67,7 @@ function run(age:number,map:string,seed:number,seconds:number, endAge=18, both=f
    }
    stepDawnRuntime(rt,"none");
  }
- return {maxCargo,landed,landOrders,embarkOrders,peakArmy,homeDamage,casualties,seen,tactical,dockRequests,illegalDocks,contact,maxAge,winner:rt.economy.winner,tick:rt.world.tick,hash:computeSimStateHash64(rt.world).toString()};
+ return {maxCargo,firstCargoTick,landed,landOrders,embarkOrders,peakArmy,homeDamage,casualties,seen,tactical,dockRequests,illegalDocks,contact,maxAge,winner:rt.economy.winner,tick:rt.world.tick,hash:computeSimStateHash64(rt.world).toString()};
 }
 
 it("keeps Hearth duels genuinely active after movement improvements, and later attacks free of command churn",()=>{
@@ -105,6 +106,9 @@ it.skipIf(process.env.AI_LONG_CHECKS!=="1")("uses paid pre-air transport, embark
  expect(result.embarkOrders).toBeGreaterThan(0);expect(result.landOrders).toBeGreaterThan(0);
  expect(result.maxCargo).toBeGreaterThanOrEqual(3);expect(result.landed).toBeGreaterThanOrEqual(3);
  expect(result.winner).toBe(1);expect(result.illegalDocks).toBe(0);
- const resumed=run(4,"archipelago",2,1500,18,false,13400,true);
+ // Construction and path improvements can change the departure tick.
+ // Keep this a real loaded-ferry restore, not an arbitrary timestamp.
+ expect(result.firstCargoTick).toBeGreaterThan(0);
+ const resumed=run(4,"archipelago",2,1500,18,false,result.firstCargoTick,true);
  expect(resumed.winner).toBe(result.winner);expect(resumed.tick).toBe(result.tick);expect(resumed.hash).toBe(result.hash);
 },120_000);

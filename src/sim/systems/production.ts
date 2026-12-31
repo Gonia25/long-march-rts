@@ -134,7 +134,9 @@ function findNearestUnfinished(
     const nearest = nearestFootprintTile(session, i, fxFloorToInt(x), fxFloorToInt(y));
     const dist = fxDistSq(x, y, fxFromInt(nearest.x), fxFromInt(nearest.y));
     if (!fxDistSqLessOrEqual(dist, radius)) continue;
-    if (best < 0 || dist < bestDist) {
+    if ((best < 0 || dist < bestDist) && workPoint(session.world,entitySlot,footprint(session,i),false)) {
+      // Auto-continue selects the nearest reachable foundation. An
+      // unreachable wall/river pocket must not hide a second local job.
       best = i;
       bestDist = dist;
     }
