@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DataRegistry, DATA_FILE_NAMES, type DataBundleInput } from "../../src/sim/data/registry";
 import { fxFromInt, fxFromJsonNumber } from "../../src/sim/math/fixed";
-import { createSimWorld, enqueueCommand, EntityFlag } from "../../src/sim/worldState";
+import { createSimWorld, enqueueCommand, EntityFlag, serializeSimWorld, computeSimStateHash64 } from "../../src/sim/worldState";
 import { stepPathing } from "../../src/sim/pathing/index";
 import {
   attachCombatPathing,
@@ -15,6 +15,11 @@ import { stepAttackMove } from "../../src/sim/systems/attackMove";
 import { stepCombat } from "../../src/sim/systems/combat";
 import { isTileVisible, stepStealthAndFog } from "../../src/sim/systems/stealth";
 import { FOG_SHROUD, FOG_VISIBLE, isStealthed } from "../../src/sim/pathing/session";
+import { bindLobbyMatch, setPlayerStance } from "../../src/sim/serialization/matchRules";
+import { defaultSkirmishLobbyConfig } from "../../src/sim/serialization/lobbySettings";
+import { workPoint } from "../../src/sim/systems/workPositions";
+import { createDawnRuntime, restoreDawnGame, saveHistory, stepDawnRuntime } from "../../src/sim/simWorker";
+import { Terrain } from "../../src/sim/world/tileMap";
 
 const ROOT = process.cwd();
 const DATA_DIR = path.resolve(ROOT, "data");
@@ -430,6 +435,94 @@ describe("pathing, gates, fog, persistent orders", () => {
     for (let i = 0; i < 80; i++) step(world);
     expect(world.entities.posY[friend] ?? 0).toBeGreaterThan(fxFromInt(30));
     expect(world.entities.posY[enemy] ?? 0).toBeLessThan(fxFromInt(30));
+  });
+
+  it("lets locked teammates use one another’s gates without admitting an enemy", () => {
+    const registry = DataRegistry.fromBundle(loadBundleFromDisk());
+    const world = createSimWorld({ registry, seed: 181, playerCount: 3 });
+    const session = attachCombatPathing(world, registry, { width: 96, height: 96, docs: loadDocs() });
+    const lobby = defaultSkirmishLobbyConfig(registry, 181);
+    lobby.lockTeams = true;
+    lobby.slots[0]!.team = lobby.slots[1]!.team = 1;
+    lobby.slots[2]!.team = 2;
+    bindLobbyMatch(world, lobby);
+    for (let x = 0; x < session.grid.width; x++) {
+      if (x < 20 || x > 22) session.grid.blockRect(x, 30, 1, 1);
+    }
+    spawnCatalogBuilding(session, { owner: 0, contentId: "wall_gate", tileX: 20, tileY: 30 });
+    const allied = spawnCatalogUnit(session, { owner: 1, contentId: "clubman", x: fxFromInt(21), y: fxFromInt(28) });
+    const enemy = spawnCatalogUnit(session, { owner: 2, contentId: "clubman", x: fxFromInt(21), y: fxFromInt(25) });
+    for (const [owner,id] of [[1, allied], [2,enemy]] as const) enqueueCommand(world, {
+      type: "move", tick: 0, playerId: owner, entityIds: [id], x: fxFromInt(21), y: fxFromInt(34),
+    });
+    for (let i = 0; i < 100; i++) step(world);
+    expect(world.entities.posY[allied]).toBeGreaterThan(fxFromInt(30));
+    expect(world.entities.posY[enemy]).toBeLessThan(fxFromInt(30));
+  });
+
+  it("invalidates an ally’s cached route when a formerly friendly gate turns hostile", () => {
+    const { registry, world, session } = makeWorld(182);
+    const lobby = defaultSkirmishLobbyConfig(registry, 182);
+    lobby.lockTeams = false;
+    lobby.diplomacy = true;
+    lobby.slots[0]!.team = lobby.slots[1]!.team = 1;
+    lobby.slots[0]!.stance = lobby.slots[1]!.stance = "Ally";
+    bindLobbyMatch(world, lobby);
+    const gate = spawnCatalogBuilding(session, { owner: 0, contentId: "wall_gate", tileX: 20, tileY: 30 });
+    expect(session.grid.isWalkable(21, 30, 1)).toBe(true);
+    const version = session.grid.costVersion;
+    session.grid.setGateOpen(gate, true);
+    expect(session.grid.costVersion).toBe(version); // Presentation alone must not flush navigation caches.
+    expect(setPlayerStance(world, 1, "Enemy")).toBe(true);
+    expect(session.grid.costVersion).toBeGreaterThan(version);
+    expect(session.grid.isWalkable(21, 30, 1)).toBe(false);
+    expect(session.grid.isWalkable(21, 30, 0)).toBe(true);
+  });
+
+  it.each([2, 260])("allows worker work positions through allied gates after %s workers are present", (count) => {
+    const { registry, world, session }=makeWorld(183);
+    const lobby=defaultSkirmishLobbyConfig(registry,183);
+    lobby.lockTeams=false;lobby.diplomacy=true;
+    lobby.slots[0]!.team=lobby.slots[1]!.team=1;
+    lobby.slots[0]!.stance=lobby.slots[1]!.stance="Ally";
+    bindLobbyMatch(world,lobby);
+    // Occupied tiles, not manual blockers, are the real worker connectivity input.
+    for(let x=0;x<96;x++)world.match.occupied[30*96+x]=1;
+    spawnCatalogBuilding(session,{owner:0,contentId:"wall_gate",tileX:20,tileY:30});
+    const worker=spawnCatalogUnit(session,{owner:1,contentId:"civilian",x:fxFromInt(21),y:fxFromInt(28)});
+    for(let i=1;i<count;i++)spawnCatalogUnit(session,{owner:1,contentId:"civilian",x:fxFromInt(1+i%18),y:fxFromInt(1+Math.floor(i/18))});
+    const box={x:21,y:34,w:1,h:1};
+    expect(workPoint(world,worker,box,false)).toBeDefined();
+    expect(setPlayerStance(world,1,"Enemy")).toBe(true);
+    expect(workPoint(world,worker,box,false)).toBeUndefined();
+    expect(setPlayerStance(world,1,"Ally")).toBe(true);
+    expect(workPoint(world,worker,box,false)).toBeDefined();
+  });
+
+  it("restores a saved diplomacy change before the first move through a reconstructed gate",()=>{
+    const registry=DataRegistry.fromBundle(loadBundleFromDisk());
+    const game=()=>{
+      const lobby=defaultSkirmishLobbyConfig(registry,184);
+      Object.assign(lobby,{mapSizeId:"tiny",mapTypeId:"great_plains",startAge:2,endAge:18,lockTeams:false,diplomacy:true});
+      lobby.slots[0]!.team=lobby.slots[1]!.team=1;
+      lobby.slots[0]!.stance=lobby.slots[1]!.stance="Ally";
+      return createDawnRuntime(registry,184,2,{lobby});
+    };
+    const live=game();const {world,session}=live;
+    for(let x=20;x<23;x++){world.match.occupied[30*96+x]=0;world.match.tiles[30*96+x]=Terrain.Grass;}
+    const gate=spawnCatalogBuilding(session,{owner:0,contentId:"wall_gate",tileX:20,tileY:30});
+    world.match.buildingComplete[gate]=1;
+    world.buildings.buildProgress[gate]=fxFromInt(1);
+    expect(session.grid.isWalkable(21,30,1)).toBe(true);
+    expect(setPlayerStance(world,1,"Enemy")).toBe(true);
+    // Ensure the save carries the changed stance, not the original lobby option.
+    const saved=serializeSimWorld(world),history=saveHistory(live);
+    const resumed=game();restoreDawnGame(resumed,saved,history);
+    expect(resumed.session.grid.isWalkable(21,30,1)).toBe(false);
+    expect(resumed.session.grid.isWalkable(21,30,0)).toBe(true);
+    expect(computeSimStateHash64(resumed.world)).toBe(computeSimStateHash64(world));
+    for(let t=0;t<10;t++){stepDawnRuntime(live,"none");stepDawnRuntime(resumed,"none");}
+    expect(computeSimStateHash64(resumed.world)).toBe(computeSimStateHash64(world));
   });
 
   it("fog goes Unexplored -> Visible -> Shroud and Watchtower detects stealth", () => {

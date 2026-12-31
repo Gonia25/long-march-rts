@@ -93,17 +93,42 @@ function crossing(session: EconomySession, ship: number, x: number, y: number, l
   return best && { ...best, dry };
 }
 
+/** A second boarding order must use the still-valid rendezvous of a
+ * party already walking to this ferry. Changing shores would otherwise
+ * silently cancel those passengers in tryBoard(). This needs no extra
+ * queue or save field: the pending passenger and ship orders are enough. */
+function pendingCrossing(session: EconomySession, ship: number, passenger: number): ReturnType<typeof crossing> {
+  const { world } = session;
+  const e = world.entities, owner = e.owner[ship]!;
+  const shoreX = tileOf(e.orderX[passenger]!), shoreY = tileOf(e.orderY[passenger]!);
+  const waterX = tileOf(e.orderX[ship]!), waterY = tileOf(e.orderY[ship]!);
+  if ((e.orderType[ship] !== ORDER_MOVE && (e.orderType[ship] !== ORDER_NONE ||
+      e.posX[ship] !== e.orderX[ship] || e.posY[ship] !== e.orderY[ship])) ||
+      Math.abs(waterX - shoreX) + Math.abs(waterY - shoreY) !== 1 ||
+      !openTile(world, shoreX, shoreY)) return;
+  const grid = getCombatPathing(world).grid;
+  grid.syncFromTileMap(session.map);
+  const dry = regionAt(grid, owner, shoreX, shoreY);
+  const water = waterRoutes(world);
+  const wet = regionAt(water, owner, tileOf(e.posX[ship]!), tileOf(e.posY[ship]!));
+  if (!dry || !wet || !water.inBounds(waterX, waterY) || wet.labels[water.index(waterX, waterY)] !== wet.tag) return;
+  return { shoreX, shoreY, waterX, waterY, dry };
+}
+
 function embark(session: EconomySession, cmd: EmbarkCommand, plan: LoadingPlan): void {
   const { world } = session;
   const { entities: e, match: m } = world;
   const { transport, playerId } = cmd;
   let remaining = plan.credits;
+  let pending = -1;
   for (let i = 0; i < e.count; i++) {
     if (e.orderTarget[i] === transport && (embarked(e, i) || (e.alive[i] && e.orderType[i] === NavalOrder.Embark))) {
       remaining -= seatCost(plan, troopAt(session, i));
+      if (pending < 0 && e.alive[i] && e.owner[i] === playerId && e.orderType[i] === NavalOrder.Embark) pending = i;
     }
   }
-  let spot: ReturnType<typeof crossing>;
+  let spot = pending < 0 ? undefined : pendingCrossing(session, transport, pending);
+  const reservedRendezvous = spot !== undefined;
   let rejected: Set<number> | undefined;
   let assigned = 0;
   for (const id of new Set(cmd.entityIds)) {
@@ -132,10 +157,11 @@ function embark(session: EconomySession, cmd: EmbarkCommand, plan: LoadingPlan):
     remaining -= seats;
   }
   if (!spot || !assigned) {
-    notice(world, playerId, remaining < plan.tankLimit ? "Transport full" : "Choose ground units on a reachable shore");
+    notice(world, playerId, remaining < plan.tankLimit ? "Transport full" : reservedRendezvous ?
+      "Ferry already boarding on another shore" : "Choose ground units on a reachable shore");
     return;
   }
-  order(world, transport, ORDER_MOVE, tileCenter(spot.waterX), tileCenter(spot.waterY));
+  if (!reservedRendezvous) order(world, transport, ORDER_MOVE, tileCenter(spot.waterX), tileCenter(spot.waterY));
   notice(world, playerId, "Boarding " + assigned + (assigned === 1 ? " unit" : " units"));
 }
 

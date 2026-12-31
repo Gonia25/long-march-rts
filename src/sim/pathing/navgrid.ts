@@ -25,6 +25,8 @@ export class NavGrid {
   readonly manualBlocked: Uint8Array;
   readonly gates: GateRecord[] = [];
   costVersion = 1;
+  gateAccessVersion = 1;
+  private readonly gateAccess = Uint8Array.from({ length: 8 }, (_, owner) => 1 << owner);
 
   constructor(width: number, height: number) {
     if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
@@ -93,12 +95,32 @@ export class NavGrid {
   setGateOpen(slot: number, open: boolean): void {
     const gate = this.gates.find((g) => g.slot === slot);
     if (gate === undefined || gate.open === open) return;
+    // The animation state does not change passage: friendly units can
+    // always use it, hostile ones cannot. Keep the route cache warm.
     gate.open = open;
-    this.costVersion += 1;
+  }
+
+  /** Alliance permissions apply to physical gates, not separate aircraft
+   * or water grids. Standalone grids default to owner-only passage. */
+  setGateAlliances(playerCount: number, allied: (a:number,b:number)=>boolean): void {
+    let changed = false;
+    for (let owner=0;owner<this.gateAccess.length;owner++) {
+      let mask=1<<owner;
+      if(owner<playerCount)for(let gateOwner=0;gateOwner<Math.min(playerCount,8);gateOwner++) {
+        if(allied(owner,gateOwner))mask|=1<<gateOwner;
+      }
+      if(this.gateAccess[owner]!==mask){this.gateAccess[owner]=mask;changed=true;}
+    }
+    if(changed){this.gateAccessVersion++;if(this.gates.length)this.costVersion++;}
+  }
+
+  canPassGate(owner: number, gateOwner: number): boolean {
+    return owner>=0 && gateOwner>=0 && (owner===gateOwner ||
+      (gateOwner<8 && !!((this.gateAccess[owner]??0)&(1<<gateOwner))));
   }
 
   /**
-   * Walkable for `owner`. Friendly gates auto-open; closed enemy gates stay blocked.
+   * Walkable for `owner`. Friendly gates auto-open; hostile and neutral gates stay blocked.
    * `owner < 0` treats every gate as closed.
    */
   isWalkable(tx: number, ty: number, owner: number): boolean {
@@ -107,10 +129,7 @@ export class NavGrid {
     const kind = this.walk[idx] ?? TILE_BLOCKED;
     if (kind === TILE_OPEN) return true;
     if (kind === TILE_BLOCKED) return false;
-    const gateOwner = this.gateOwner[idx] ?? -1;
-    if (owner >= 0 && gateOwner === owner) return true;
-    const gate = this.gates.find((g) => g.tiles.includes(idx));
-    return gate?.open === true && owner >= 0 && gate.owner === owner;
+    return this.canPassGate(owner, this.gateOwner[idx] ?? -1);
   }
 
   /** Rebuild walk/elevation from the match tile map, keeping gate records. */

@@ -192,6 +192,50 @@ describe("naval logistics in a combined 20 Hz match", () => {
     invalid();
   });
 
+  it("does not abandon a pending boarding party when another group orders the same ferry", () => {
+    const { unit, board, ticks, e, economy } = channel(2);
+    const ship = unit("log_ferry", 16, 10);
+    const first = unit("civilian", 8, 10);
+    const second = unit("civilian", 21, 10);
+    board(ship, [first]);
+    ticks(3);
+    expect(e.orderType[first]).toBe(NavalOrder.Embark);
+    const rendezvous = { x: e.orderX[ship]!, y: e.orderY[ship]! };
+    board(ship, [second]);
+    ticks(1);
+    expect(e.orderX[ship]).toBe(rendezvous.x);
+    expect(e.orderY[ship]).toBe(rendezvous.y);
+    expect(e.orderType[first]).toBe(NavalOrder.Embark);
+    expect(e.orderType[second]).toBe(0);
+    ticks(100);
+    expect(cargoCount(economy, ship)).toBe(1);
+    expect(e.alive[first]).toBe(0);
+    // Once boarding is finished the very same ferry can collect the next
+    // party normally. No assertion relies on a hidden queued order.
+    board(ship, [second]);
+    ticks(140);
+    expect(cargoCount(economy, ship)).toBe(2);
+    expect(e.alive[second]).toBe(0);
+  });
+
+  it("adds a second reachable boarding group without abandoning the first", () => {
+    const { unit, board, ticks, e, economy } = channel(2);
+    const ship = unit("log_ferry", 16, 10);
+    const first = unit("civilian", 8, 10);
+    const second = unit("civilian", 5, 14);
+    board(ship, [first]);
+    ticks(3);
+    const rendezvous = { x: e.orderX[ship]!, y: e.orderY[ship]! };
+    board(ship, [second, first]);
+    ticks(1);
+    expect(e.orderX[ship]).toBe(rendezvous.x);
+    expect(e.orderY[ship]).toBe(rendezvous.y);
+    expect(e.orderType[first]).toBe(NavalOrder.Embark);
+    expect(e.orderType[second]).toBe(NavalOrder.Embark);
+    ticks(180);
+    expect(cargoCount(economy, ship)).toBe(2);
+  });
+
   it("preserves cargo through hostile conversion attempts and transfers only an empty vessel", () => {
     const { unit, board, land, ticks, e, economy, world } = channel(4);
     const ship = unit("log_ferry", 12, 10, 1);

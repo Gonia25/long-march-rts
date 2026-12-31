@@ -18,6 +18,7 @@ interface Connectivity {
   terrain:Uint8Array;
   occupancy:Uint8Array;
   owners:Int16Array;
+  gateAccessVersion:number;
   width:number;
   labels:Map<number,Int32Array>;
   queue:Int32Array;
@@ -42,13 +43,14 @@ function denseReachable(world:SimWorld,slot:number,source:number,choices:Candida
   const width=m.mapWidth, length=m.tiles.length, owner=e.owner[slot]!;
   let cache=connectivity.get(world);
   if(!cache || cache.width!==width || cache.terrain.length!==length ||
+     cache.gateAccessVersion!==session.grid.gateAccessVersion ||
      !sameBytes(cache.terrain,m.tiles) || !sameBytes(cache.occupancy,m.occupied) || !sameBytes(cache.owners,session.grid.gateOwner)){
-    cache={terrain:m.tiles.slice(),occupancy:m.occupied.slice(),owners:session.grid.gateOwner.slice(),
+    cache={terrain:m.tiles.slice(),occupancy:m.occupied.slice(),owners:session.grid.gateOwner.slice(),gateAccessVersion:session.grid.gateAccessVersion,
       width,labels:new Map(),queue:new Int32Array(length)};
     connectivity.set(world,cache);
   }
   let labels=cache.labels.get(owner);
-  const pass=(idx:number)=>m.tiles[idx]!==Terrain.Water && (!m.occupied[idx] || session.grid.gateOwner[idx]===owner);
+  const pass=(idx:number)=>m.tiles[idx]!==Terrain.Water && (!m.occupied[idx] || session.grid.canPassGate(owner,session.grid.gateOwner[idx]!));
   const offsets=[1,-1,width,-width];
   if(!labels){
     labels=new Int32Array(length);
@@ -110,7 +112,7 @@ function reachable(world: SimWorld, slot: number, choices: Candidate[]): Candida
     for (const offset of offsets) {
       const j = i + offset;
       if (j < 0 || j >= seen.length || seen[j] === generation || Math.abs(j % width - i % width) > 1) continue;
-      if (m.tiles[j] === Terrain.Water || (m.occupied[j] && session.grid.gateOwner[j] !== owner)) continue;
+      if (m.tiles[j] === Terrain.Water || (m.occupied[j] && !session.grid.canPassGate(owner,session.grid.gateOwner[j]!))) continue;
       if (j === best.index) return best;
       seen[j] = generation;
       queue[end++] = j;

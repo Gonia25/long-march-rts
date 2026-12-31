@@ -216,3 +216,21 @@ test("mixed building selections identify the actual group and primary health wit
  await expect(page.getByTestId("hud-portrait").locator(".lm-hp")).toHaveAttribute("aria-label",/Grand Academy.*HP/);
  assertNoBrowserErrors(sink);
 });
+
+test("mixed building selection exposes actual production from completed secondary buildings",async({page})=>{
+ const sink=attachConsoleGuards(page);const f=await boot(page);
+ // The research hall is the primary building, but it does not train this infantry.
+ // Adding a completed fort must expose its legal production without losing academy research.
+ await selectBuilding(page,f.academy);
+ await page.keyboard.down("Shift");
+ await selectBuilding(page,f.fort);
+ await page.keyboard.up("Shift");
+ await expect(page.getByTestId("work-status")).toContainText("2 buildings");
+ await expect(page.getByTestId("research-tech_a17_eco")).toHaveCount(1);
+ const train=page.getByTestId("train-singularity_vanguard");
+ await expect(train).toHaveCount(1);
+ await train.click();
+ await expect.poll(async()=>page.evaluate(s=>window.__LONG_MARCH__!.inspect!().report?.workshops[s]?.queue.some(q=>q.id==="singularity_vanguard"),f.fort)).toBe(true);
+ expect(await page.evaluate(s=>window.__LONG_MARCH__!.inspect!().report?.workshops[s]?.queue.some(q=>q.id==="singularity_vanguard"),f.academy)).not.toBe(true);
+ assertNoBrowserErrors(sink);
+});

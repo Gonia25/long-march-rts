@@ -896,6 +896,15 @@ export class GameHUD {
     const slot=state.selectedBuildings[0];
     const building=world.buildings.find(b=>b.slot===slot);
     const workshop=slot===undefined?undefined:world.report?.workshops[slot];
+    // Training already distributes an order to every eligible selected building.
+    // Show the union of their completed production rosters so the primary
+    // portrait (a research hall, dwelling, or a foundation) cannot hide a
+    // legal recruit at another selected building. Research, refunds and
+    // strategic abilities deliberately retain their primary-building scope.
+    const selectedBuildingIds=new Set(state.selectedBuildings);
+    const productionTypes=selectedBuildingIds.size?[...new Set(world.buildings.filter(b=>selectedBuildingIds.has(b.slot) &&
+      b.alive && b.owner===world.playerId && world.report?.workshops[b.slot]?.ready!==false)
+      .map(b=>b.typeId))].sort():[];
     const home=world.buildings.find(b=>b.owner===world.playerId && b.alive && b.typeId==="home_base");
     const ids=new Set(state.selectedUnits);
     const defending=ids.size>0 && !world.entities.some(u=>ids.has(u.slot) && u.stance!==1);
@@ -921,7 +930,7 @@ export class GameHUD {
     const selection=!civilians.length && ids.size ? "army" : state.selectedUnits.join(",");
     const signature=[
       civIndex,defending,home?.slot,visible,world.age,world.era?.tether,selection,state.selectedBuildings.join(","),
-      this.layout,discounts,workshop?.ready,building?.typeId,actions && caster?.slot,actions && caster?.typeId,sheltered,fort?.typeId,aboard,transport?.typeId,aboard && caster?.slot,
+      this.layout,discounts,workshop?.ready,building?.typeId,productionTypes.join(","),actions && caster?.slot,actions && caster?.typeId,sheltered,fort?.typeId,aboard,transport?.typeId,aboard && caster?.slot,
     ].join("|");
     dock?.classList.toggle("lm-hidden",!visible);
     if(signature===this.commandSignature) {
@@ -992,36 +1001,39 @@ export class GameHUD {
           this.controller.hudAction({type:"sortie",slot});
         },"Release the garrison onto free ground","Deploy · "+sheltered));
         if(building.typeId==="strategic_silo") grid.append(this.abilityButton("launch",slot,building.typeId));
-        for(const u of this.registry.units.filter(u=>trainsHere(this.registry,building.typeId,u,world.age) && !(world.sovereign && u.upgrade_line==="hero_warrior"))){
-          const quote=trainingQuote(this.registry,civIndex,u,discounts);
-          const train=this.iconButton("train-"+u.id,u.id,"Train "+u.name,()=>{
-            const now=this.getWorld();
-            const selected=this.controller.getState().selectedBuildings;
-            const candidates=now.buildings.filter(b=>selected.includes(b.slot) && b.owner===now.playerId &&
-              b.alive && trainsHere(this.registry,b.typeId,u,now.age));
-            const warnings=candidates.map(b=>blocked(now,b.slot,quote.cost,u.pop));
-            if(!warnings.includes("")) return this.notice(warnings[0]??"Select a production building");
-            this.controller.hudAction({type:"train",unitId:u.id});
-          },costLine(quote.cost)+" · "+shownStat(quote.ticks*tetherTime(this.registry,u,!!world.era?.tether)/SIM_TICK_HZ)+"s"+
-            (state.selectedBuildings.length>1?" · One per eligible selected building":" · Double-tap building to select matching production"),shortName(u.id,u.name));
-          train.dataset.contentAge=String(u.age);
-          grid.append(train);
-        }
-        for(const merc of availableMercenaries(this.registry,building.typeId,world.age)){
-          const quote=trainingQuote(this.registry,civIndex,merc,discounts);
-          const recruit=this.iconButton("train-"+merc.id,merc.id,"Recruit "+merc.name,()=>{
-            const now=this.getWorld();
-            const selected=this.controller.getState().selectedBuildings;
-            const candidates=now.buildings.filter(b=>selected.includes(b.slot) && b.owner===now.playerId &&
-              b.alive && availableMercenaries(this.registry,b.typeId,now.age).some(m=>m.id===merc.id));
-            const warnings=candidates.map(b=>blocked(now,b.slot,quote.cost,merc.pop));
-            if(!warnings.includes("")) return this.notice(warnings[0]??"Select a production building");
-            this.controller.hudAction({type:"train",unitId:merc.id});
-          },costLine(quote.cost)+" · "+shownStat(quote.ticks/SIM_TICK_HZ)+"s"+
-            (state.selectedBuildings.length>1?" · One per eligible selected building":" · Double-tap building to select matching production"),shortName(merc.id,merc.name));
-          recruit.dataset.contentAge=String(merc.unlock_age);
-          grid.append(recruit);
-        }
+      }
+      for(const u of this.registry.units.filter(u=>productionTypes.some(type=>trainsHere(this.registry,type,u,world.age)) && !(world.sovereign && u.upgrade_line==="hero_warrior"))){
+        const quote=trainingQuote(this.registry,civIndex,u,discounts);
+        const train=this.iconButton("train-"+u.id,u.id,"Train "+u.name,()=>{
+          const now=this.getWorld();
+          const selected=this.controller.getState().selectedBuildings;
+          const candidates=now.buildings.filter(b=>selected.includes(b.slot) && b.owner===now.playerId &&
+            b.alive && trainsHere(this.registry,b.typeId,u,now.age));
+          const warnings=candidates.map(b=>blocked(now,b.slot,quote.cost,u.pop));
+          if(!warnings.includes("")) return this.notice(warnings[0]??"Select a production building");
+          this.controller.hudAction({type:"train",unitId:u.id});
+        },costLine(quote.cost)+" · "+shownStat(quote.ticks*tetherTime(this.registry,u,!!world.era?.tether)/SIM_TICK_HZ)+"s"+
+          (state.selectedBuildings.length>1?" · One per eligible selected building":" · Double-tap building to select matching production"),shortName(u.id,u.name));
+        train.dataset.contentAge=String(u.age);
+        grid.append(train);
+      }
+      const mercenaries=new Map(productionTypes.flatMap(type=>availableMercenaries(this.registry,type,world.age)).map(merc=>[merc.id,merc]));
+      for(const merc of mercenaries.values()){
+        const quote=trainingQuote(this.registry,civIndex,merc,discounts);
+        const recruit=this.iconButton("train-"+merc.id,merc.id,"Recruit "+merc.name,()=>{
+          const now=this.getWorld();
+          const selected=this.controller.getState().selectedBuildings;
+          const candidates=now.buildings.filter(b=>selected.includes(b.slot) && b.owner===now.playerId &&
+            b.alive && availableMercenaries(this.registry,b.typeId,now.age).some(m=>m.id===merc.id));
+          const warnings=candidates.map(b=>blocked(now,b.slot,quote.cost,merc.pop));
+          if(!warnings.includes("")) return this.notice(warnings[0]??"Select a production building");
+          this.controller.hudAction({type:"train",unitId:merc.id});
+        },costLine(quote.cost)+" · "+shownStat(quote.ticks/SIM_TICK_HZ)+"s"+
+          (state.selectedBuildings.length>1?" · One per eligible selected building":" · Double-tap building to select matching production"),shortName(merc.id,merc.name));
+        recruit.dataset.contentAge=String(merc.unlock_age);
+        grid.append(recruit);
+      }
+      if(workshop?.ready!==false){
         for(const t of this.registry.technologies.filter(t=>t.building_id===building.typeId && t.age<=world.age)){
           const btn=this.iconButton("research-"+t.id,t.id,"Research "+t.name,()=>{
             const warning=blocked(this.getWorld(),slot,t.cost,0,t.id);

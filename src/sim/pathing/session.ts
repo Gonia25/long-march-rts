@@ -14,6 +14,7 @@ import {
 } from "../worldState";
 import { FlowFieldCache } from "./flowField";
 import { NavGrid } from "./navgrid";
+import { arePlayersAllied } from "../serialization/matchRules";
 import {
   loadCombatPathingRules,
   lookupStats,
@@ -117,6 +118,7 @@ export class CombatPathingSession {
     this.registry = registry;
     this.rules = loadCombatPathingRules(registry, options.docs);
     this.grid = new NavGrid(options.width, options.height);
+    this.grid.setGateAlliances(world.players.count,(a,b)=>arePlayersAllied(world,a,b));
     this.entityContentId = new Array<string>(world.entities.capacity).fill("");
     this.buildingContentId = new Array<string>(world.buildings.capacity).fill("");
     const match = world.match;

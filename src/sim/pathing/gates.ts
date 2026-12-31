@@ -14,7 +14,7 @@ export function stepGates(session: CombatPathingSession): void {
     let open = false;
     for (let slot = 0; slot < e.count; slot++) {
       if (e.alive[slot] !== 1) continue;
-      if ((e.owner[slot] ?? 0) !== gate.owner) continue;
+      if (!session.grid.canPassGate(e.owner[slot] ?? 0,gate.owner)) continue;
       const tx = fxFloorToInt(e.posX[slot] ?? 0);
       const ty = fxFloorToInt(e.posY[slot] ?? 0);
       for (const idx of gate.tiles) {

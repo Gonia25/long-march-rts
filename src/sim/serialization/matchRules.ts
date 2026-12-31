@@ -31,7 +31,7 @@ import {
   type SimWorld,
 } from "../worldState";
 import type { EconomySession } from "../world/session";
-import { FOG_SHROUD, FOG_UNEXPLORED, FOG_VISIBLE, getCombatPathing } from "../pathing/session";
+import { FOG_SHROUD, FOG_UNEXPLORED, FOG_VISIBLE, getCombatPathing, tryGetCombatPathing } from "../pathing/session";
 import {
   defaultSkirmishLobbyConfig,
   occupiedPlayerCount,
@@ -65,6 +65,7 @@ export function bindLobbyMatch(world: SimWorld, config: SkirmishLobbyConfig): Lo
     firedTriggers: new Set<string>(),
   };
   states.set(world, state);
+  refreshFriendlyGates(world);
   return state;
 }
 
@@ -92,6 +93,12 @@ export function arePlayersHostile(world: SimWorld, a: number, b: number): boolea
 export function arePlayersAllied(world: SimWorld, a: number, b: number): boolean {
   if (a === b) return true;
   return stanceBetween(world, a, b) === "Ally";
+}
+
+/** Refresh derived land navigation permissions whenever match diplomacy
+ * is bound or changed, including a restored save. */
+export function refreshFriendlyGates(world: SimWorld): void {
+  tryGetCombatPathing(world)?.grid.setGateAlliances(world.players.count,(a,b)=>arePlayersAllied(world,a,b));
 }
 
 function minutesInText(text: string): number {
@@ -278,6 +285,7 @@ export function setPlayerStance(world: SimWorld, playerId: number, stance: strin
     return false;
   }
   slot.stance = stance;
+  refreshFriendlyGates(world);
   return true;
 }
 

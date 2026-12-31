@@ -1,6 +1,7 @@
 /** Deterministic landing places and march lanes for group orders. */
 import { fxFromInt, type Fixed } from "../math/fixed";
 import { tileCenter, tileOf } from "./avoidance";
+import { arePlayersAllied } from "../serialization/matchRules";
 import { landingCell, regionAt } from "./regions";
 import { clearRoute } from "./route";
 import { ORDER_NONE, ORDER_HOLD, STANCE_HOLD, STANCE_STAND_GROUND, type CombatPathingSession } from "./session";
@@ -29,17 +30,18 @@ export function formRanks(
   // assigning a landing point that is permanently occupied. The selected
   // group itself is excluded, so regrouping remains possible in place.
   const selected=new Set(ids), reserved=new Set<number>();
+  const allies=Array.from({length:world.players.count},(_,player)=>arePlayersAllied(world,owner,player));
   // Commands scheduled for this exact tick are applied sequentially. A
   // second troop group already ordered away is not an immobile obstacle
   // merely because its command has not yet been consumed.
   for(const command of world.commandQueue.commands){
-    if(command.tick<=world.tick&&command.playerId===owner&&(command.type==="move"||command.type==="attackMove")){
+    if(command.tick<=world.tick&&allies[command.playerId]&&(command.type==="move"||command.type==="attackMove")){
       for(const id of command.entityIds)selected.add(id);
     }
   }
   const radius=fxFromInt(1)*.76, radiusSq=radius*radius;
   for(let id=0;id<e.count;id++){
-    if(!e.alive[id]||e.owner[id]!==owner||selected.has(id))continue;
+    if(!e.alive[id]||!allies[e.owner[id]!]||selected.has(id))continue;
     if(e.orderType[id]!==ORDER_NONE&&e.orderType[id]!==ORDER_HOLD&&e.stance[id]!==STANCE_HOLD&&e.stance[id]!==STANCE_STAND_GROUND)continue;
     const armor=session.statsForSlot(id)?.armorClass;
     if(armor==="air_unit"||armor==="naval_hull")continue;
