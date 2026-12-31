@@ -5,7 +5,6 @@ import { MAX_UNIT_SLOTS, SIM_WORLD_CAPACITY, MAX_PLAYERS } from "../sim/world/ca
 import {
   NO_OWNER, writeConcealedMarker, SNAPSHOT_MAGIC, SNAPSHOT_VERSION, HEADER_BYTES, ENTITY_BYTES, BUILDING_BYTES, RESOURCE_BYTES,
 } from "../sim/serialization/renderSnapshot";
-import { unpackEntityAnimWord } from "./age1/units/animState";
 import type { RenderSnapshot, SnapshotBuilding, SnapshotEntity, SnapshotResource } from "./types";
 
 export {
@@ -158,25 +157,32 @@ export function decodeRenderSnapshot(buf: ArrayBuffer): DecodedSnapshot {
   let concealedSlots: Set<number> | undefined;
   let live = 0;
   for (let i = 0; i < entityCount; i++) {
-    const { orderType, carryResource, carryAmount, animBits } = unpackEntityAnimWord(view.getInt32(o + 28, true));
-    const owner = view.getUint8(o + 2);
+    const header = view.getUint32(o, true);
+    const slot = header & 0xffff;
+    const owner = (header >>> 16) & 0xff;
     if (owner === NO_OWNER) {
-      (concealedSlots ??= new Set()).add(view.getUint16(o, true));
+      (concealedSlots ??= new Set()).add(slot);
       o += ENTITY_BYTES;
       continue;
     }
+    const typeFlags = view.getUint32(o + 4, true);
+    const packed = view.getUint32(o + 28, true);
+    const carry = (packed >>> 8) & 0xff;
     entities[live++] = {
-      slot: view.getUint16(o, true),
+      slot,
       owner,
-      cooldownTicks: view.getUint8(o + 3),
-      typeIndex: view.getUint16(o + 4, true),
-      flags: view.getUint16(o + 6, true),
+      cooldownTicks: header >>> 24,
+      typeIndex: typeFlags & 0xffff,
+      flags: typeFlags >>> 16,
       posX: view.getInt32(o + 8, true),
       posY: view.getInt32(o + 12, true),
       facing: view.getInt32(o + 16, true),
       hp: view.getInt32(o + 20, true),
       hpMax: view.getInt32(o + 24, true),
-      orderType, carryResource, carryAmount, animBits,
+      orderType: packed & 0xff,
+      carryResource: carry === 255 ? -1 : carry,
+      carryAmount: (packed >>> 16) & 0xff,
+      animBits: packed >>> 24,
     };
     o += ENTITY_BYTES;
   }

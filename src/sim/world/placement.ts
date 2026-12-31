@@ -7,7 +7,7 @@ import { buildingHealthPct } from "../data/advances";
 import { refreshHutBlockers } from "./hutBlockers";
 import { hearthBuildingStats, hearthCiv } from "../data/hearthBonuses";
 import { fxFromInt } from "../math/fixed";
-import { spawnBuilding, spawnResourceSite } from "../worldState";
+import { freeResourceSiteSlot, spawnBuilding, spawnResourceSite } from "../worldState";
 import {
   buildingTypeIndex,
   farmsPerGranary,
@@ -151,9 +151,8 @@ export function validateBuildingPlacement(
   // Farm and well foundations also need a free site slot for real output.
   const buildings=session.world.buildings;
   if (buildings.count>=buildings.capacity && !buildings.alive.includes(0)) return {ok:false,reason:"world full"};
-  const sites=session.world.resourceSites;
   if ((buildingId==="farm_plot"||buildingId==="water_well") &&
-      sites.count>=sites.capacity && !sites.alive.includes(0)) return {ok:false,reason:"resource sites full"};
+      freeResourceSiteSlot(session.world)<0) return {ok:false,reason:"resource sites full"};
   if (!canAfford(session, playerId, def.cost)) {
     return { ok: false, reason: "cannot afford" };
   }

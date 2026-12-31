@@ -208,11 +208,17 @@ export class HearthTriage {
   private readonly wounded: SnapshotEntity[] = [];
   private readonly claimed = new Set<number>();
   private readonly headings = new Map<number, number>();
+  private readonly patientCells = new Map<number, SnapshotEntity[]>();
+  private readonly nearPatients: SnapshotEntity[] = [];
+  private readonly patientOrder = new Map<SnapshotEntity, number>();
 
   clear(): void {
     this.healers.length = this.wounded.length = 0;
     this.claimed.clear();
     this.headings.clear();
+    this.patientCells.clear();
+    this.nearPatients.length = 0;
+    this.patientOrder.clear();
   }
 
   prepare(snapshot: RenderSnapshot, catalog: RenderCatalog, civilizations: readonly (string | undefined)[]): void {
@@ -224,8 +230,45 @@ export class HearthTriage {
     }
     if (!this.healers.length || !this.wounded.length) return;
     this.healers.sort((a, b) => a.slot - b.slot);
+    // Dense armies can have hundreds of healers and thousands of casualties.
+    // Buckets only limit candidates; the existing nearest-patient/slot order
+    // and claimed patient rule still decide every heading.
+    const indexed = this.healers.length >= 8 && this.wounded.length >= 64 &&
+      this.healers.length * this.wounded.length >= 20000;
+    const cell = 8 * SCALE;
+    const key = (owner:number, x:number, y:number) => owner * 4294967296 + (x + 32768) * 65536 + (y + 32768);
+    let ordered = true;
+    if (indexed) {
+      for (let i=1; i<this.wounded.length; ++i) {
+        if (!(this.wounded[i]!.slot > this.wounded[i-1]!.slot)) { ordered=false; break; }
+      }
+      for (let i=0; i<this.wounded.length; ++i) {
+        const patient=this.wounded[i]!;
+        if (!PATIENTS.has(catalog.unitIdByTypeIndex[patient.typeIndex] ?? "")) continue;
+        if (!ordered) this.patientOrder.set(patient,i);
+        const k=key(patient.owner,Math.floor(patient.posX/cell),Math.floor(patient.posY/cell));
+        const bucket=this.patientCells.get(k);
+        if (bucket) bucket.push(patient);
+        else this.patientCells.set(k,[patient]);
+      }
+    }
     for (const e of this.healers) {
-      const heading = healingDirection(snapshot, catalog, e, shamanRange(civilizations[e.owner]), this.claimed, this.wounded);
+      const reach=shamanRange(civilizations[e.owner]);
+      let candidates=this.wounded;
+      if (indexed) {
+        candidates=this.nearPatients;
+        candidates.length=0;
+        const x0=Math.floor((e.posX-reach*SCALE)/cell), x1=Math.floor((e.posX+reach*SCALE)/cell);
+        const y0=Math.floor((e.posY-reach*SCALE)/cell), y1=Math.floor((e.posY+reach*SCALE)/cell);
+        for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++) {
+          const bucket=this.patientCells.get(key(e.owner,x,y));
+          if(bucket)for(const patient of bucket)candidates.push(patient);
+        }
+        // Real snapshots have unique slots. Stable source row order also
+        // preserves legacy semantics for hand-built frames with repeated IDs.
+        if (!ordered) candidates.sort((a,b)=>this.patientOrder.get(a)!-this.patientOrder.get(b)!);
+      }
+      const heading = healingDirection(snapshot, catalog, e, reach, this.claimed, candidates);
       if (heading !== undefined) this.headings.set(e.slot, heading);
     }
   }

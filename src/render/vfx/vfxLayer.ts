@@ -346,7 +346,7 @@ export class VfxLayer {
         if (snapshot.tick >= flight.due) {
           this.arrivals.set(flight.building ? -1 - flight.target : flight.target, { x: shot.fromX, z: shot.fromZ });
           shot.alive = false;
-        } else if (!(flight.building ? snapshot.buildings : snapshot.entities).some(t => t.slot === flight.target)) {
+        } else if (!(flight.building ? snapshot.buildings.some(t => t.slot === flight.target) : this.living.has(flight.target))) {
           shot.alive = false;
         }
       }
@@ -602,13 +602,18 @@ export class VfxLayer {
     for (const entity of snapshot.entities) {
       const selected = selectedUnits.size!==0 && selectedUnits.has(entity.slot);
       const healed = this.healed.size!==0 ? this.healed.get(entity.slot) : undefined;
-      if(!selected && healed===undefined && entity.hp>=entity.hpMax)continue;
+      const wantsRing = selected && ringN < MAX_RINGS;
+      const wantsBar = barN < MAX_BARS && (selected || healed!==undefined || entity.hp<entity.hpMax);
+      // Once the fixed instance budgets are full, later rows could not
+      // write a sign anyway. Avoid camera/pose work without changing which
+      // rows receive overlays or their ordering.
+      if(!wantsRing && !wantsBar)continue;
       const pose = entityTile(entity);
       // Preserve the finite sign budget for units in the current lens.
       if(this.era && !this.era.nearby(pose.x,pose.z,4))continue;
       const unitId = catalog?.unitIdByTypeIndex[entity.typeIndex] ?? catalog?.units[entity.typeIndex]?.id ?? "";
       const spread = age1IdleSpread(unitId, entity.slot, entity.orderType ?? 0, entity.animBits ?? 0);
-      if (selected && ringN < MAX_RINGS) {
+      if (wantsRing) {
         this.dummy.position.set(pose.x + spread.dx, 0.04, pose.z + spread.dz);
         this.dummy.rotation.set(0, 0, 0);
         const span=unitId==="spiked_ram_cart"?1.8:1;
@@ -620,7 +625,7 @@ export class VfxLayer {
         this.rings.setColorAt(ringN, this.color);
         ringN += 1;
       }
-      if ((selected || entity.hp < entity.hpMax || healed!==undefined) && barN < MAX_BARS) {
+      if (wantsBar) {
         if(healed!==undefined)this.healBars.set(barN,Math.max(0,snapshot.tick-healed));
         const height = unitId === "spiked_ram_cart" ? 1.5 : isAge1RenderedUnit(unitId) ? 1.96 : this.era?.units[entity.typeIndex]?.top ?? 1.15;
         this.writeBar(barN, pose.x + spread.dx, height, pose.z + spread.dz, entity.hp, entity.hpMax);
@@ -631,14 +636,17 @@ export class VfxLayer {
     let scaffoldN = 0;
     for (const building of snapshot.buildings) {
       const selected = selectedBuildings.size!==0 && selectedBuildings.has(building.slot);
-      if(!selected && building.hp>=building.hpMax && !isConstructing(building))continue;
+      const wantsRing = selected && ringN < MAX_RINGS;
+      const wantsBar = barN < MAX_BARS && (selected || building.hp<building.hpMax);
+      const wantsScaffold = scaffoldN + 4 <= MAX_SCAFFOLD && isConstructing(building);
+      if(!wantsRing && !wantsBar && !wantsScaffold)continue;
       const id = catalog?.buildingIdByTypeIndex[building.typeIndex] ?? catalog?.buildings[building.typeIndex]?.id;
       const def = catalog?.buildings[building.typeIndex];
       const fw = def?.footprintW ?? 2;
       const fh = def?.footprintH ?? 2;
       const pose = buildingCenter(building, fw, fh);
       if(this.era && !this.era.nearby(pose.x,pose.z,7))continue;
-      if (selected && ringN < MAX_RINGS) {
+      if (wantsRing) {
         this.dummy.position.set(pose.x, 0.05, pose.z);
         this.dummy.scale.set(Math.max(fw, fh) * 0.85, 1, Math.max(fw, fh) * 0.85);
         this.dummy.rotation.set(0, 0, 0);
@@ -649,7 +657,7 @@ export class VfxLayer {
         this.rings.setColorAt(ringN, this.color);
         ringN += 1;
       }
-      if ((selected || building.hp < building.hpMax) && barN < MAX_BARS) {
+      if (wantsBar) {
         // Keep the meter just clear of the roof as the structure rises.
         const height=id==="home_base"?4.4:id==="farm_plot"?.9:Math.min(3.55,1.05+Math.max(fw,fh)*.5);
         const roof=id && !isConstructing(building)
@@ -658,7 +666,7 @@ export class VfxLayer {
         this.writeBar(barN,pose.x,roof??(.46+height*Math.min(1,building.buildProgress/SCALE)),pose.z,building.hp,building.hpMax);
         barN += 1;
       }
-      if (isConstructing(building) && scaffoldN + 4 <= MAX_SCAFFOLD) {
+      if (wantsScaffold) {
         const posts = [
           [building.tileX + 0.15, building.tileY + 0.15],
           [building.tileX + fw - 0.15, building.tileY + 0.15],

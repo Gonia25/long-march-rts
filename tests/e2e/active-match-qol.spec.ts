@@ -9,12 +9,12 @@ import {syncSessionQueuesToMatch} from "../../src/sim/world/session";
 import {spawnCatalogUnit} from "../../src/sim/pathing";
 import {fxFromJsonNumber,SCALE} from "../../src/sim/math/fixed";
 import type {PlayerCommand,RallyCommand} from "../../src/sim/types";
-import {serializeSimWorld} from "../../src/sim/worldState";
+import {enqueueCommand,serializeSimWorld} from "../../src/sim/worldState";
 import {assertNoBrowserErrors,attachConsoleGuards} from "./helpers";
 
 const registry=DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(name=>[
  name.slice(0,-5),JSON.parse(readFileSync("data/"+name,"utf8"))])) as unknown as DataBundleInput);
-function fixture(){
+function fixture(repairFort=false){
  const lobby=defaultSkirmishLobbyConfig(registry,13579);
  lobby.mapTypeId="great_plains";lobby.mapSizeId="tiny";lobby.gameModeId="deathmatch";lobby.startAge=lobby.endAge=18;
  const rt=createDawnRuntime(registry,lobby.seed,2,{lobby});
@@ -32,11 +32,18 @@ function fixture(){
  const units=["phase_sniper","bio_restorer","singularity_avatar"].map((id,i)=>
   spawnCatalogUnit(rt.session,{contentId:id,owner:0,x:fxFromJsonNumber(x0+3+i*1.6),y:fxFromJsonNumber(y0+4)}));
  expect(units.every(u=>u>=0)).toBe(true);
+ if(repairFort){
+  const b=rt.world.buildings;
+  b.hp[fort]=Math.floor(b.hpMax[fort]!/3);
+  const repairer=spawnCatalogUnit(rt.session,{contentId:"civilian",owner:0,x:fxFromJsonNumber(b.tileX[fort]!-.9),y:fxFromJsonNumber(b.tileY[fort]!+.5)});
+  expect(repairer).toBeGreaterThanOrEqual(0);
+  expect(enqueueCommand(rt.world,{type:"repair",tick:20,playerId:0,entityIds:[repairer],buildingSlot:fort}).ok).toBe(true);
+ }
  return {academy:b,fort,units,save:{version:1,run:"active-match-qol",savedAt:1,lobby,tick:rt.world.tick,age:18,
   camera:{x:x0,z:y0,yaw:45,zoom:25},deposits:[],binary:Array.from(new Uint8Array(serializeSimWorld(rt.world))),history:saveHistory(rt)}};
 }
-async function boot(page:Page){
- const f=fixture();
+async function boot(page:Page,repairFort=false){
+ const f=fixture(repairFort);
  await page.goto("./");
  await page.evaluate(async data=>{
   const db=await new Promise<IDBDatabase>((resolve,reject)=>{
@@ -233,4 +240,29 @@ test("mixed building selection exposes actual production from completed secondar
  await expect.poll(async()=>page.evaluate(s=>window.__LONG_MARCH__!.inspect!().report?.workshops[s]?.queue.some(q=>q.id==="singularity_vanguard"),f.fort)).toBe(true);
  expect(await page.evaluate(s=>window.__LONG_MARCH__!.inspect!().report?.workshops[s]?.queue.some(q=>q.id==="singularity_vanguard"),f.academy)).not.toBe(true);
  assertNoBrowserErrors(sink);
+});
+
+
+test.describe("touch portrait health",()=>{
+ test.use({viewport:{width:1024,height:740},hasTouch:true,isMobile:true});
+ test("real building repairs update health without replacing the selected portrait",async({page})=>{
+  const sink=attachConsoleGuards(page);const f=await boot(page,true);
+  await selectBuilding(page,f.fort,true);
+  const portrait=page.getByTestId("hud-portrait");
+  const hp=portrait.locator(".lm-hp");
+  const name=portrait.locator(".lm-portrait-name");
+  const before=await hp.getAttribute("aria-label");
+  expect(before).toMatch(/HP/);
+  const samePortrait=await name.elementHandle();
+  const sameHealth=await hp.elementHandle();
+  await expect.poll(()=>hp.getAttribute("aria-label"),{timeout:25000}).not.toEqual(before);
+  const after=await hp.getAttribute("aria-label");
+  expect(Number(/(\d+) \/ /.exec(after!)?.[1])).toBeGreaterThan(Number(/(\d+) \/ /.exec(before!)?.[1]));
+  // The actual simulation is changing HP. A fresh DOM node would reset
+  // focus, image state, and any in-flight pointer interaction each tick.
+  expect(await samePortrait!.evaluate(el=>el.isConnected)).toBe(true);
+  expect(await sameHealth!.evaluate(el=>el.isConnected)).toBe(true);
+  console.log("native repair HP with stable nodes "+JSON.stringify({before,after}));
+  assertNoBrowserErrors(sink);
+ });
 });

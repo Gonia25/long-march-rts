@@ -8,7 +8,7 @@ import { hearthCiv, hearthTraining } from "../data/hearthBonuses";
 import { openTile } from "../pathing/perimeter";
 import { endAgeReached } from "../serialization/matchRules";
 import { SIM_TICK_HZ } from "../world/clock";
-import { farmsPerGranary, farmWorkersPerPlot, parseFootprint } from "../world/dataAccess";
+import { farmsPerGranary, farmWorkersPerPlot, parseFootprint, wellCivilianCap } from "../world/dataAccess";
 import { OrderKind, SiteKind } from "../world/session";
 import { Terrain } from "../world/tileMap";
 import { getPlayerStock } from "../worldState";
@@ -49,6 +49,10 @@ function unsafe(ctx: DirectorContext, x: number, y: number, radius: number): boo
 function siteLimit(ctx: DirectorContext, site: number): number {
   const kind = ctx.world.match.siteKind[site];
   if (kind === SiteKind.Farm) return farmWorkersPerPlot(ctx.runtime.registry);
+  if (kind === SiteKind.Well) {
+    const steamPumps = ctx.runtime.researchedTechs[ctx.playerId]?.has("tech_a9_eco") ?? false;
+    return wellCivilianCap(ctx.runtime.registry, steamPumps);
+  }
   if (kind === SiteKind.Sheep || kind === SiteKind.Deer || kind === SiteKind.FlushedDeer) return 3;
   const type = ctx.world.resourceSites.resourceIndex[site] ?? 0;
   return ctx.runtime.registry.resources.types[type]?.max_civilians_per_site || Infinity;
@@ -139,6 +143,11 @@ export function staffHearth(ctx: DirectorContext): void {
     if (fog.cells[sy * fog.width + sx] !== 2) continue;
     const kind = m.siteKind[site];
     if (kind === SiteKind.Aquifer) continue;
+    // Wells are private buildings. Match the gather system's ownership and
+    // construction checks before reserving a worker for one.
+    if (kind === SiteKind.Well && !perception.ownBuildings.some(i =>
+      m.buildingComplete[i] && buildingName(ctx, i) === "water_well" &&
+      b.tileX[i] === sx && b.tileY[i] === sy)) continue;
     if (kind === SiteKind.Farm) {
       const farm = m.siteOwnerFarm[site] ?? -1;
       if (b.owner[farm] !== playerId || !m.buildingComplete[farm]) continue;
@@ -375,9 +384,14 @@ export function buildHearth(ctx: DirectorContext): void {
       const required=runtime.registry.agesById.get(perception.age+1)?.req_buildings??0;
       const built=slots.filter(i=>runtime.registry.buildings[b.typeIndex[i]!]!.age===tier).length;
       if(built<required){
-        const candidates=runtime.registry.buildings.filter(d=>d.age===tier && d.category!=="wonder");
-        const next=candidates.find(d=>!count(d.id))??candidates[0];
-        if(next)plans.push(next.id);
+        // Preserve the usual first-choice building, but don't deadlock the
+        // age on an unaffordable or unplaceable type when another qualifying
+        // building can legally satisfy the same requirement.
+        const candidates=runtime.registry.buildings.filter(d=>d.age===tier && d.category!=="wonder" &&
+          (d.max_per_player===0 || count(d.id)<d.max_per_player));
+        const first=candidates.filter(d=>!count(d.id));
+        const repetitions=candidates.filter(d=>count(d.id)>0);
+        plans.push(...first.map(d=>d.id),...repetitions.map(d=>d.id));
       }
     }
     const expansionLimit = opening === "settlers" ? 2 : 1;

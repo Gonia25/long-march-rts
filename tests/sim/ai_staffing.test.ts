@@ -2,7 +2,7 @@ import { createDawnRuntime } from "../../src/sim/simWorker";
 import { scoreUnitAgainstScouted } from "../../src/sim/ai/counterCompDirector";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { createHeadlessMatch, spawnFriendlyUnit } from "../../src/sim/ai/headlessSim";
+import { completeBuildingNearHome, createHeadlessMatch, spawnFriendlyUnit } from "../../src/sim/ai/headlessSim";
 import { staffHearth } from "../../src/sim/ai/hearthEconomy";
 import { perceiveSeat, perceiveWorld } from "../../src/sim/ai/perception";
 import type { DirectorContext, ScoutedEnemy } from "../../src/sim/ai/types";
@@ -41,7 +41,7 @@ function village(count: number) {
     staffHearth(ctx);
     return ctx.commands.map(c => c.type === "gather" ? [c.entityIds[0],c.siteId] : null);
   };
-  return {site,staff,civilians,perception,fog,world,sites,home};
+  return {site,staff,civilians,perception,fog,world,sites,home,game,runtime};
 }
 
 describe("Director staffing batches", () => {
@@ -63,6 +63,24 @@ describe("Director staffing batches", () => {
     world.entities.orderType[civilians[3]!] = OrderKind.Move;
     expect(staff()).toEqual([[civilians[0],food],[civilians[2],wood],[civilians[4],food],
       [civilians[5],water],[civilians[6],food]]);
+  });
+
+  it("only assigns water to a completed owned well, honoring actual Steam Pumps capacity", () => {
+    const {site,staff,civilians,perception,fog,world,sites,game,runtime} = village(8);
+    const well = completeBuildingNearHome(game, "water_well", 17, 16);
+    perception.ownBuildings.push(well);
+    fog.cells.fill(2);
+    const water = site(17,16,1,SiteKind.Well);
+    expect(staff()).toEqual(civilians.slice(0,4).map(id => [id,water]));
+    runtime.researchedTechs[0]!.add("tech_a9_eco");
+    expect(staff()).toEqual(civilians.slice(0,6).map(id => [id,water]));
+    world.match.buildingComplete[well] = 0;
+    expect(staff()).toEqual([]);
+    world.match.buildingComplete[well] = 1;
+    world.buildings.owner[well] = 1;
+    perception.ownBuildings = perception.ownBuildings.filter(i => i !== well);
+    expect(staff()).toEqual([]);
+    expect(sites.gatherers[water]).toBe(0);
   });
 
   it("refreshes visibility, exact threat thresholds, farm eligibility and depletion every call", () => {

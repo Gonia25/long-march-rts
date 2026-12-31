@@ -90,3 +90,43 @@ for(const mode of ["mouse","touch"] as const){
     });
   });
 }
+
+test("Hearth mixed home and war camp selections train each unit only at matching producers",async({page})=>{
+  const errors=attachConsoleGuards(page);
+  const {slots,save}=saveFixture();
+  await page.goto("./");
+  await page.evaluate(async data=>{
+    const db=await new Promise<IDBDatabase>((resolve,reject)=>{
+      const req=indexedDB.open("long-march-games",1);
+      req.onupgradeneeded=()=>req.result.createObjectStore("matches");
+      req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+    });
+    await new Promise<void>((resolve,reject)=>{
+      const tx=db.transaction("matches","readwrite");
+      tx.objectStore("matches").put({...data,binary:Uint8Array.from(data.binary).buffer},"manual");
+      tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error);
+    });db.close();
+  },save);
+  await page.reload();
+  await page.getByTestId("menu-continue").click();
+  await page.waitForFunction(()=>window.__LONG_MARCH__?.bootReady===true);
+  const inspect=()=>page.evaluate(()=>window.__LONG_MARCH__!.inspect!());
+  await page.waitForFunction(()=>!!window.__LONG_MARCH__?.inspect?.()?.report);
+  const home=(await inspect()).buildings.find(b=>b.owner===0 && b.type==="home_base")!;
+  expect(home).toBeTruthy();
+  // Use native HUD to select the home, then the existing Shift select to
+  // add the camp. The combined panel must expose both production rosters.
+  await page.getByTestId("hud-age").click();
+  const camp=(await inspect()).buildings.find(b=>b.slot===slots[0])!;
+  expect(camp).toBeTruthy();
+  await page.keyboard.down("Shift");
+  await page.mouse.click(camp.x,camp.y);
+  await page.keyboard.up("Shift");
+  await expect(page.getByTestId("work-status")).toContainText("2 buildings");
+  await expect(page.getByTestId("train-civilian")).toBeVisible();
+  await expect(page.getByTestId("train-clubman")).toBeVisible();
+  await page.getByTestId("train-civilian").click();
+  await page.getByTestId("train-clubman").click();
+  await expect.poll(async()=>{const r=(await inspect()).report!.workshops;return [home.slot,camp.slot].map(s=>r[s]?.queue.map(q=>q.id));}).toEqual([["civilian"],["clubman"]]);
+  assertNoBrowserErrors(errors);
+});

@@ -8,24 +8,73 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+function ascending(rows: readonly {slot:number}[]): boolean {
+  for (let i=1;i<rows.length;i++) if (!(rows[i]!.slot > rows[i-1]!.slot)) return false;
+  return true;
+}
+
+/** Preserve old row order and exclude the complete live/concealed roster.
+ * Simulation packets arrive sorted, so only missing IDs need allocation. */
+function missingSlots(previous: readonly {slot:number}[] | undefined,
+  current: readonly {slot:number}[], concealed?: ReadonlySet<number>): Set<number> {
+  const missing = new Set<number>();
+  if (!previous?.length) return missing;
+  if (ascending(previous) && ascending(current)) {
+    let cursor = 0;
+    for (const row of previous) {
+      while (cursor < current.length && current[cursor]!.slot < row.slot) cursor++;
+      if (current[cursor]?.slot !== row.slot && !concealed?.has(row.slot)) missing.add(row.slot);
+    }
+  } else {
+    for (const row of previous) missing.add(row.slot);
+    for (const row of current) missing.delete(row.slot);
+    if (concealed) for(const slot of concealed) missing.delete(slot);
+  }
+  return missing;
+}
+
 export function interpolateSnapshots(prev: RenderSnapshot | undefined, curr: RenderSnapshot, alpha: number): RenderSnapshot {
   if (prev === undefined || alpha >= 1) return curr;
-  const prevBySlot = new Map<number, SnapshotEntity>();
-  for (const entity of prev.entities) prevBySlot.set(entity.slot, entity);
+  // Binary-decoded simulation snapshots arrive in ascending slot order.
+  // Merge those streams directly; hand-built or unsorted replay rows keep
+  // the general lookup path (including last-wins duplicate prior slots).
+  const sorted = ascending(prev.entities) && ascending(curr.entities);
+  let prevBySlot: Map<number, SnapshotEntity> | undefined;
+  if (!sorted) {
+    prevBySlot = new Map<number, SnapshotEntity>();
+    for (const entity of prev.entities) prevBySlot.set(entity.slot, entity);
+  }
+  let cursor = 0;
   const entities = curr.entities.map((entity) => {
-    const before = prevBySlot.get(entity.slot);
+    let before: SnapshotEntity | undefined;
+    if (prevBySlot) before = prevBySlot.get(entity.slot);
+    else {
+      while (cursor < prev.entities.length && prev.entities[cursor]!.slot < entity.slot) cursor++;
+      const candidate = prev.entities[cursor];
+      if (candidate?.slot === entity.slot) before = candidate;
+    }
     if (before === undefined || before.typeIndex !== entity.typeIndex || before.owner !== entity.owner) return entity;
     // The impact pose is shown on the cooldown reset. Turn with it, even
     // when the next target was behind the attacker on the previous tick.
     const impact = (entity.cooldownTicks ?? 0) > (before.cooldownTicks ?? 0);
-    const turn = (entity.facing - before.facing) / SCALE;
-    const shortest = Math.atan2(Math.sin(turn), Math.cos(turn));
-    return {
-      ...entity,
-      posX: Math.round(lerp(before.posX, entity.posX, alpha)),
-      posY: Math.round(lerp(before.posY, entity.posY, alpha)),
-      facing: impact ? entity.facing : Math.round(before.facing + shortest * SCALE * alpha),
-    };
+    const posX = Math.round(lerp(before.posX, entity.posX, alpha));
+    const posY = Math.round(lerp(before.posY, entity.posY, alpha));
+    let facing = entity.facing;
+    if (!impact) {
+      // Fixed-point headings usually remain unchanged across ticks. Avoid the
+      // trigonometry for steady movement, idle actors, and impact poses.
+      if (before.facing === entity.facing && Number.isFinite(alpha)) {
+        facing = Math.round(before.facing);
+      } else {
+        const turn = (entity.facing - before.facing) / SCALE;
+        const shortest = Math.atan2(Math.sin(turn), Math.cos(turn));
+        facing = Math.round(before.facing + shortest * SCALE * alpha);
+      }
+    }
+    // Snapshot rows are read-only presentation values. The no-op case needs
+    // neither an extra actor object nor a different position/pose.
+    if (Object.is(posX, entity.posX) && Object.is(posY, entity.posY) && Object.is(facing, entity.facing)) return entity;
+    return { ...entity, posX, posY, facing };
   });
   return { ...curr, entities, displayTick: lerp(prev.tick, curr.tick, alpha) };
 }
@@ -47,11 +96,8 @@ export function applyFogToSnapshot(
   // A slot that was visible can die or simply leave sight. Subtract every
   // living slot before filtering. Only deaths of previously visible units
   // cross this boundary, never hidden positions or a list of hidden units.
-  const confirmedDeaths = new Set(previousVisible?.entities.map(entity => entity.slot));
-  for (const entity of snapshot.entities) confirmedDeaths.delete(entity.slot);
-  if (snapshot.concealedSlots) for (const slot of snapshot.concealedSlots) confirmedDeaths.delete(slot);
-  const destroyedBuildings=new Set(previousVisible?.buildings.map(b=>b.slot));
-  for(const b of snapshot.buildings) destroyedBuildings.delete(b.slot);
+  const confirmedDeaths = missingSlots(previousVisible?.entities,snapshot.entities,snapshot.concealedSlots);
+  const destroyedBuildings=missingSlots(previousVisible?.buildings,snapshot.buildings);
   for (const b of previousVisible?.buildings??[]) {
     if (b.owner!==localPlayer && fogAt(fog,mapWidth,b.tileX,b.tileY)!==FOG_VISIBLE) destroyedBuildings.delete(b.slot);
   }

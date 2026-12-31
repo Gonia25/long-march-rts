@@ -110,3 +110,38 @@ describe("fog-filtered snapshot playback", () => {
     }
   });
 });
+
+describe("exact dense interpolation", () => {
+  it("preserves the original formula across stationary, turning, impact, recycled and unseen rows", () => {
+    const prev: RenderSnapshot = { tick: 20, entities: Array.from({length: 1200}, (_, slot) => ({
+      ...visible, slot, owner: slot % 8, typeIndex: slot % 5,
+      posX: (slot % 33) * SCALE, posY: (slot % 47) * SCALE,
+      facing: Math.round((slot % 628) / 100 * SCALE - Math.PI * SCALE),
+      cooldownTicks: slot % 29,
+    })), buildings: [], resources: [], playerCivIndex: [] };
+    const bySlot = new Map(prev.entities.map(e => [e.slot, e]));
+    const curr: RenderSnapshot = { ...prev, tick: 21, entities: prev.entities.filter(e => e.slot % 11 !== 0).reverse().map(e => ({
+      ...e, typeIndex: e.slot % 17 === 0 ? e.typeIndex + 1 : e.typeIndex,
+      owner: e.slot % 19 === 0 ? e.owner + 1 : e.owner,
+      posX: e.posX + (e.slot % 3 ? 0 : 2952), posY: e.posY - (e.slot % 3 ? 0 : 2952),
+      facing: e.slot % 7 ? e.facing : -e.facing,
+      cooldownTicks: (e.cooldownTicks ?? 0) + Number(e.slot % 13 === 0),
+    })).concat({...visible, slot: 1600, cooldownTicks: 0}) };
+    for (const alpha of [0, .05, .25, .5, .95, 1]) {
+      const expected = alpha === 1 ? curr.entities : curr.entities.map(e => {
+        const old = bySlot.get(e.slot);
+        if (!old || old.owner !== e.owner || old.typeIndex !== e.typeIndex) return e;
+        const turn = (e.facing - old.facing) / SCALE;
+        const shortest = Math.atan2(Math.sin(turn), Math.cos(turn));
+        return {...e,
+          posX: Math.round(old.posX + (e.posX - old.posX) * alpha),
+          posY: Math.round(old.posY + (e.posY - old.posY) * alpha),
+          facing: (e.cooldownTicks ?? 0) > (old.cooldownTicks ?? 0) ? e.facing : Math.round(old.facing + shortest * SCALE * alpha)
+        };
+      });
+      expect(interpolateSnapshots(prev,curr,alpha).entities).toEqual(expected);
+      const sorted = { ...curr, entities: curr.entities.slice().sort((a,b) => a.slot-b.slot) };
+      expect(interpolateSnapshots(prev,sorted,alpha).entities).toEqual(expected.slice().sort((a,b) => a.slot-b.slot));
+    }
+  });
+});

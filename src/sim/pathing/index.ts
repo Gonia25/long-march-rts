@@ -16,6 +16,7 @@ import {
   fxSub,
   type Fixed,
 } from "../math/fixed";
+import type { DataRegistry } from "../data/registry";
 import type { SimWorld } from "../worldState";
 import { applyLocalAvoidance, clampToSpeed, cornerDetour, indexUnits, tileOf } from "./avoidance";
 import { ContactPoints } from "./contact";
@@ -241,13 +242,35 @@ function tryStep(
   return { x: curX, y: curY };
 }
 
+// Ground ranks and workers ignore overhead aircraft, not naval hulls
+// sharing a ford. Cache immutable catalog classifications by registry.
+const airTypes=new WeakMap<DataRegistry,Uint8Array>();
+function collisionBodyTypes(registry:DataRegistry):Uint8Array{
+  let types=airTypes.get(registry);
+  if(!types){
+    types=Uint8Array.from([...registry.units,...registry.mercenaries],u=>u.armor_class==="air_unit"?0:1);
+    airTypes.set(registry,types);
+  }
+  return types;
+}
+
 /** Advance every live unit one deterministic pathing tick. */
 export function stepPathing(world: SimWorld, terrainReady = false): void {
   const session = getCombatPathing(world);
   if (!terrainReady) session.grid.syncFromTileMap(worldTileMap(world));
   stepGates(session);
   const e = world.entities;
-  const nearby = indexUnits(world);
+  const bodyTypes=collisionBodyTypes(session.registry);
+  // Pure ground matches keep the original spatial index and avoid extra
+  // per-neighbour checks. Allocate the separate filter only when needed.
+  let collisionBody:((id:number)=>boolean)|undefined;
+  for(let id=0;id<e.count;id++){
+    if(e.alive[id] && bodyTypes[e.typeIndex[id]!]===0){
+      collisionBody=(other:number)=>bodyTypes[e.typeIndex[other]!]!==0;
+      break;
+    }
+  }
+  const nearby = indexUnits(world,collisionBody);
   const contacts = ContactPoints.begin(session);
 
   for (let slot = 0; slot < e.count; slot++) {
@@ -318,11 +341,11 @@ export function stepPathing(world: SimWorld, terrainReady = false): void {
       const nx=px+sx,ny=py+sy;
       return clearRoute(grid,owner,px,py,nx,ny) && clearRoute(grid,owner,nx,ny,waypoint.x,waypoint.y);
     }:undefined;
-    let avoided = applyLocalAvoidance(world, slot, vx, vy, nearby, stats.rangeFx, heading);
+    let avoided = applyLocalAvoidance(world, slot, vx, vy, nearby, stats.rangeFx, heading,undefined,collisionBody);
     if(allowStep && (!allowStep(avoided.x,avoided.y)||avoided.x*vx+avoided.y*vy < (vx*vx+vy*vy)/3)){
-      avoided=applyLocalAvoidance(world,slot,vx,vy,nearby,stats.rangeFx,undefined,allowStep);
+      avoided=applyLocalAvoidance(world,slot,vx,vy,nearby,stats.rangeFx,undefined,allowStep,collisionBody);
       if(avoided.x*vx+avoided.y*vy < (vx*vx+vy*vy)/3){
-        avoided=cornerDetour(world,slot,step,goal.x,goal.y,(x,y,nx,ny)=>clearRoute(grid,owner,x,y,nx,ny),nearby)??avoided;
+        avoided=cornerDetour(world,slot,step,goal.x,goal.y,(x,y,nx,ny)=>clearRoute(grid,owner,x,y,nx,ny),nearby,collisionBody)??avoided;
       }
     }
     const clamped = clampToSpeed(avoided.x, avoided.y, step);

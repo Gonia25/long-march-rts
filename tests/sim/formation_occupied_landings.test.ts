@@ -59,6 +59,25 @@ describe("crowded formation landing allocation",()=>{
   for(let t=0;t<600&&!([...r.ids,...r.other].every(id=>r.world.entities.orderType[id]===ORDER_NONE));t++)tick(r.world);
   expect([...r.ids,...r.other].every(id=>r.world.entities.orderType[id]===ORDER_NONE)).toBe(true);
  });
+ it.each([6,20])("does not make marching ground ranks avoid %i overhead aircraft",count=>{
+  function field(overhead:boolean){
+   const r=stage(48,0);
+   r.world.players.age[0]=18;
+   for(let i=0;i<count;i++)spawnCatalogUnit(r.session,{owner:0,contentId:"obs_balloon",
+      x:fx((overhead?53:12)+Math.floor(i/6)+.5),y:fx((overhead?45:12)+i%6+.5)});
+   return r;
+  }
+  const expected=field(false),actual=field(true);
+  for(let t=0;t<500&&!expected.ids.every(id=>expected.world.entities.orderType[id]===ORDER_NONE);t++){
+   tick(expected.world);tick(actual.world);
+   for(const [i,id] of actual.ids.entries()){
+    const control=expected.ids[i]!;
+    expect([actual.world.entities.posX[id],actual.world.entities.posY[id]],"ground path changed at tick "+t+" slot "+id)
+      .toEqual([expected.world.entities.posX[control],expected.world.entities.posY[control]]);
+   }
+  }
+  expect(actual.ids.every(id=>actual.world.entities.orderType[id]===ORDER_NONE)).toBe(true);
+ });
  it("keeps the assigned landing cells and movement deterministic on cold restore",()=>{
   const live=stage(48,48);for(let t=0;t<70;t++)tick(live.world);
   const restored=blank();deserializeSimWorld(serializeSimWorld(live.world),restored.world,registry);

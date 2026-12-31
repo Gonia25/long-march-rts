@@ -36,16 +36,7 @@ import { openingWorkers } from "./maps/approaches";
 import type { GeneratedRiverValleyMap } from "./riverValley";
 import { markOccupiedRect, type TileMap } from "./tileMap";
 
-export const enum OrderKind {
-  None = 0,
-  Move = 1,
-  /** Economy orders start after Wave 1B combat/pathing order ids (0–5). */
-  Gather = 10,
-  Build = 11,
-  Dropoff = 12,
-  Populate = 13,
-  SeekLast = 14,
-}
+export { OrderKind } from "./economyOrders";
 
 export const enum SiteKind {
   Generic = 0,

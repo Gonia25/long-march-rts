@@ -5,7 +5,7 @@ import { recruitFerry } from "./amphibious";
  */
 
 import { fxFromInt, fxMul, fxToInt, type Fixed } from "../math/fixed";
-import { preferAccessibleArmy, reserveForAge, reserveForConstruction, navalOrAir, needsAccessibleAirGroup } from "./lateStrategy";
+import { preferAccessibleArmy, reserveForAge, reserveForConstruction, navalOrAir, needsAccessibleAirGroup, localDanger } from "./lateStrategy";
 import { waterFocusedMap } from "./strategicMap";
 import { getLobbyMatch } from "../serialization/matchRules";
 import type { UnitDef } from "../data/schema";
@@ -67,7 +67,7 @@ function scoreWithNames(
   return fxToInt(scoreFx) * 1000 + unit.attack;
 }
 
-export function chooseCounterUnit(ctx: DirectorContext): UnitDef | undefined {
+export function chooseCounterUnit(ctx: DirectorContext, eligible?: (unit: UnitDef) => boolean): UnitDef | undefined {
   const registry = ctx.runtime.registry;
   const armorWeights = scoutedArmorWeights(ctx);
   const lines = new Set<string>();
@@ -84,7 +84,7 @@ export function chooseCounterUnit(ctx: DirectorContext): UnitDef | undefined {
   let bestScore = -1;
   for (const line of lines) {
     const unit = latestLineUnit(registry, ctx.perception.age, line);
-    if (unit === undefined) continue;
+    if (unit === undefined || (eligible && !eligible(unit))) continue;
     const buildingReady = ctx.perception.ownBuildings.some((slot) => {
       if ((ctx.runtime.completedBuildings[slot] ?? 0) !== 1) return false;
       const def = registry.buildings[ctx.world.buildings.typeIndex[slot] ?? 0];
@@ -149,17 +149,36 @@ export function runCounterCompDirector(ctx: DirectorContext): void {
       return;
     }
   }
-  let unit = chooseCounterUnit(ctx);
+  // Hard and Brutal used to make identical late-game choices. Brutal is
+  // now a stronger fair-resource planner once its economy can support it.
+  const advancedBrutal = ctx.difficulty === "brutal" && !!getLobbyMatch(ctx.world) && ctx.perception.age >= 7;
+  const remainingPop = (ctx.world.players.popCap[ctx.playerId] ?? 0) - (ctx.world.players.pop[ctx.playerId] ?? 0);
+  // Four defenders are enough to bank the next civilian when the town
+  // is safe, but a visible local threat takes priority over that reserve.
+  const workerReserve = advancedBrutal && ctx.perception.civilians.length < 20 && ctx.perception.military.length >= 4 && !localDanger(ctx);
+  const worker = ctx.runtime.registry.unitsById.get("civilian")!;
+  const canKeepWorkerBudget = (candidate: UnitDef) => !workerReserve || canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, {
+    food: candidate.cost.food + worker.cost.food, water: candidate.cost.water + worker.cost.water,
+    wood: candidate.cost.wood + worker.cost.wood, stone: candidate.cost.stone + worker.cost.stone,
+    gold: candidate.cost.gold + worker.cost.gold, copper: candidate.cost.copper + worker.cost.copper,
+  });
+  // Rank only counters that can be recruited now, without adding stock
+  // or reading the unseen opponent. Keep other difficulty behavior intact.
+  const availableCounter = (unit: UnitDef) => unit.attack > 0 && unit.pop <= remainingPop &&
+    productionSlot(ctx, unit.building_id) !== undefined && reserveForAge(ctx, unit.cost) &&
+    canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, unit.cost) && canKeepWorkerBudget(unit);
+  let unit = advancedBrutal ? chooseCounterUnit(ctx, availableCounter) : chooseCounterUnit(ctx);
   // At a late start the top counter can cost more copper than the
   // starting reserve. Do not deadlock the opening on that single pick.
-  if (unit && ctx.perception.age >= 4 && ctx.perception.military.length < 5 &&
-      !canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, unit.cost)) {
+  if (ctx.perception.age >= 4 && ctx.perception.military.length < 5 &&
+      ((!unit && advancedBrutal) || (unit && !canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, unit.cost)))) {
     let affordable: UnitDef | undefined;
     for (const candidate of ctx.runtime.registry.units) {
       if (candidate.age > ctx.perception.age || !candidate.attack || candidate.building_id === "home_base" ||
           candidate.upgrade_line === "hero_warrior" || candidate.armor_class === "air_unit" ||
           candidate.armor_class === "naval_hull" ||
           !canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, candidate.cost) ||
+          (advancedBrutal && (!canKeepWorkerBudget(candidate) || !reserveForAge(ctx, candidate.cost))) ||
           productionSlot(ctx, candidate.building_id) === undefined) continue;
       if (!affordable || candidate.age > affordable.age ||
           (candidate.age === affordable.age && candidate.attack > affordable.attack)) affordable = candidate;

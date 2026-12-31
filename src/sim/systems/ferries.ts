@@ -303,6 +303,50 @@ function returnToDock(session: EconomySession, boat: number, water: NavGrid): vo
   order(world, boat, NavalOrder.FishDropoff, tileCenter(x), tileCenter(y), nearest);
 }
 
+/** A delivery's target is an exact dock slip, not a projected shoreline.
+ * A new foundation can close that slip (or cut its water component).
+ * Replan before domain movement can silently finish at the nearest tile.
+ * If a vessel itself has been covered, normal domain recovery runs first. */
+export function refreshFishingRoute(session: EconomySession, boat: number, water: NavGrid): void {
+  const { world, registry } = session;
+  const { entities: e, buildings: b, match:m } = world;
+  const kind=e.orderType[boat]!;
+  if (kind!==NavalOrder.FishDropoff && kind!==NavalOrder.Fishing) return;
+  const owner=e.owner[boat]!, dock=e.orderTarget[boat]!;
+  const region=regionAt(water,owner,tileOf(e.posX[boat]!),tileOf(e.posY[boat]!));
+  if (!region) return;
+  const x=tileOf(e.orderX[boat]!),y=tileOf(e.orderY[boat]!);
+  if(kind===NavalOrder.Fishing){
+    if(water.inBounds(x,y)){
+      const cell=water.index(x,y);
+      if(region.labels[cell]===region.tag && m.tiles[cell]===Terrain.Water)return;
+    }
+    // A routine's old fishing spot may have been covered while the boat
+    // was delivering. Keep the existing job on the nearest reachable
+    // open water, never across an impassable channel or on a dry shore.
+    let nearest=-1,distance=Infinity;
+    for(let i=0;i<region.labels.length;i++){
+      if(region.labels[i]!==region.tag || m.tiles[i]!==Terrain.Water)continue;
+      const d=(i%water.width-x)**2+(Math.floor(i/water.width)-y)**2;
+      if(d<distance){nearest=i;distance=d;}
+    }
+    if(nearest<0){
+      stop(world,boat);
+      notice(world,owner,"Fishing needs reachable open water");
+      return;
+    }
+    const nx=tileCenter(nearest%water.width),ny=tileCenter(Math.floor(nearest/water.width));
+    order(world,boat,NavalOrder.Fishing,nx,ny);
+    m.lastSiteX[boat]=nx;m.lastSiteY[boat]=ny;
+    return;
+  }
+  if (!b.alive[dock] || b.owner[dock]!==owner || !session.buildingComplete[dock] ||
+      registry.buildings[b.typeIndex[dock]!]?.id!=="dockyard" ||
+      !water.inBounds(x,y) || region.labels[water.index(x,y)]!==region.tag) {
+    returnToDock(session,boat,water);
+  }
+}
+
 const fishingBonuses = new WeakMap<UnitDef, Fixed>();
 function fishingBonus(session: EconomySession, unit: UnitDef): Fixed {
   const previous = fishingBonuses.get(unit);
