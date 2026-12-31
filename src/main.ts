@@ -757,6 +757,7 @@ async function boot(): Promise<void> {
 
   const healer=registry.unitsById.get("hearth_shaman");
   audio.setCatalog({
+    buildings:catalog.buildings,
     buildingIdByTypeIndex:catalog.buildingIdByTypeIndex,
     ...(options.lobby.endAge===1 ? {
       hearthCivilizations:registry.civilizations.map(c=>c.id),

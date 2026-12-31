@@ -2,7 +2,11 @@
 import type { EFFECTS, LANDSCAPE, VOICES } from "./recordings";
 
 export const AGE1_AUDIO_ROOT = "assets/age1/audio/hearth";
-export const BANKS = ["effects", "voices", "river", "landscape", "war", "signals", "woods", "journey"] as const;
+/** Match the new voice markers even on the page load still served by the old worker. */
+export function audioCachePath(path: string): string {
+  return path === `${AGE1_AUDIO_ROOT}/voices.mp3` ? path + "?v=2" : path;
+}
+export const BANKS = ["effects", "voices", "river", "landscape", "war", "contact", "signals", "woods", "journey"] as const;
 export type BankId = (typeof BANKS)[number];
 export type SfxId = keyof typeof EFFECTS;
 export type AmbienceId = keyof typeof LANDSCAPE;

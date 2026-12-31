@@ -4,6 +4,7 @@ import { SCALE } from "../sim/math/fixed";
 import type { RenderSnapshot, SnapshotBuilding, SnapshotEntity, SnapshotResource } from "../render/types";
 import { AGE1_AUDIO_ROOT, BANKS, identity, type VoiceAction, type VoiceClass } from "./catalog";
 import { VOICES, EFFECTS, SIGNALS, LANDSCAPE } from "./recordings";
+import { CONTACT } from "./contact";
 import { VoiceBank } from "./voiceBank";
 import { HearthScore } from "./score";
 import type { HearthMix } from "./mix";
@@ -43,7 +44,7 @@ describe("Hearth media contracts", () => {
   });
 
   it("separates all atlas markers by silence, with usable head and tail room", () => {
-    for (const atlas of [VOICES, EFFECTS, SIGNALS, LANDSCAPE]) {
+    for (const atlas of [VOICES, EFFECTS, SIGNALS, LANDSCAPE, CONTACT]) {
       let end = 0;
       for (const [offset, duration] of Object.values(atlas)) {
         expect(duration).toBeGreaterThan(.1);

@@ -20,11 +20,11 @@ function candidates(role: VoiceClass, action: VoiceAction): number[] {
     if (task !== undefined) return [task];
     return action === "hold" ? [4, 6] : [4, 5, 6];
   }
-  // Existing trail scout and ram recordings each have four orders.
-  if (role === "scout") return action === "hold" ? [0, 3] : [4, 5, 6, 7];
-  if (role === "ram") return action === "attack" ? [6, 7] : action === "hold" ? [2] : [4, 5, 7];
+  // The scout and crew each have two travel takes, a hold and a strike.
+  if (role === "scout" || role === "ram") return action === "hold" ? [6] : action === "attack" ? [7] : [4, 5];
   if (action === "hold") return [6];
-  if (role === "shaman") return action === "heal" || action === "attack" ? [7, 8, 9] : [4, 5];
+  // Shamans escort an attack move. Reserve the healing words for actual recovery.
+  if (role === "shaman") return action === "heal" ? [7, 8, 9] : [4, 5];
   return action === "attack" ? [7, 8, 9] : [4, 5];
 }
 
@@ -51,15 +51,18 @@ export class VoiceBank {
     const previous = this.lastLine.get(classKey);
     if (previous !== undefined) {
       // A repeated berry/tree/build order gets a short grunt or assent instead of parroting the task.
-      if (worker && options.length === 1 && options[0] === previous) options = [4, 6];
+      if (options.length === 1 && options[0] === previous) {
+        if (worker) options = [4, 6];
+        else if (unitClass === "scout") options = [0];
+        else if (unitClass === "ram") options = [2];
+      }
       if (options.length > 1) options = options.filter(line => line !== previous);
     }
     const index = pick(options);
     this.lastLine.set(classKey, index);
     this.lastClassMs.set(classKey, nowMs);
     this.lastGlobalMs = nowMs;
-    const brisk = unitClass === "scout" || unitClass === "ram" ? 1.065 : 1;
-    const rate = brisk * identity(civ).rate * (1 + (((slot * 7) % 9) - 4) * .007);
+    const rate = identity(civ).rate * (1 + (((slot * 7) % 9) - 4) * .007);
     return { unitClass, kind, line: index + 1, id: `${actor}_${index}` as VoiceId, rate };
   }
 }

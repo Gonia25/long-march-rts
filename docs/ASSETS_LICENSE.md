@@ -104,14 +104,16 @@ Do not import textures whose license is unknown, NC, or ripped from commercial g
 
 ## Audio
 
-The current Age 1 mix loads eight self-hosted MP3 files in `public/assets/age1/audio/hearth/`. Long March generated the new material with OpenAI Sound, then edited, trimmed, leveled and encoded it locally. No commercial game recordings, third-party songs or external playback services are used.
+The current Age 1 mix loads nine self-hosted MP3 files in `public/assets/age1/audio/hearth/`. Long March generated the new material with OpenAI Sound, then edited, trimmed, leveled and encoded it locally. No commercial game recordings, third-party songs or external playback services are used.
 
 | Files | Content and origin |
 |---|---|
-| `river.mp3`, `journey.mp3`, `woods.mp3`, `war.mp3`, `signals.mp3` | Original generated instrumental score, combat loop, victory and defeat cues |
-| `voices.mp3` | Original English lines. Six generated performances cover two civilians, clubman, slinger, shaman and hero. Scout and ram crew use edits of the existing project recordings listed below. |
+| `river.mp3`, `journey.mp3`, `woods.mp3`, `war.mp3`, `signals.mp3` | Original generated instrumental score, combat loop, victory and defeat cues. The dynamic battle layer reuses the Journey and River recordings an octave lower |
+| `voices.mp3` | Original Sound performances for two civilians, clubman, slinger, shaman, hero, trail scout and ram crew. The 16 new scout and ram responses replace the synthetic voices in the active mix. The first 70 takes retain their original compressed audio. The old synthetic clips remain in `audio/voice/`. |
 | `audio/elders/*.mp3` | Original dialogue recorded with Sound for the six regional Hearth traditions. Each of the 15 civilizations has its own opening call. |
 | `effects.mp3` | Original generated movement, work, animal, structure and combat sounds, plus fifteen civilization signals. Also includes the project’s existing procedural interface clicks and a short impact. |
+| `contact.mp3` | 20 original OpenAI Sound effects. Individual and group calls, effort and pain, hide impacts, swings, passing projectiles, rolling carts and timber strikes. Takes were selected, layered, filtered, faded, levelled and encoded locally as mono 24 kHz MP3. |
+| `src/audio/combat.ts` | Original procedural log resonance, generated as a short Web Audio buffer at runtime. |
 | `landscape.mp3` | Generated wind, forest birds, running water and fire loops |
 
 The pre-existing folders remain in `public/assets/age1/audio/`. The project created `sfx/`, `ambience/` and `music/` with `scripts/generate_age1_audio.py` and rendered original `voice/` lines using eSpeak NG 1.51 and SoX. The GPL-3.0-or-later eSpeak NG executable is not redistributed. The original project recordings retain their existing project license. For mixer behavior and asset maintenance, see [Hearth audio](HEARTH_AUDIO.md).
