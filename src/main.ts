@@ -16,7 +16,8 @@ import { AudioEngine } from "./audio/index";
 import { Exploration } from "./input/exploration";
 import { InputController } from "./input/InputController";
 import { MapPlacementValidator, type MapPlacementView } from "./input/placement";
-import type { CameraAdapter, InputWorldView, PickAdapter, PickHit } from "./input/types";
+import { groundProjection, unitPickScore } from "./input/targeting";
+import type { CameraAdapter, InputWorldView, PickAdapter, PickHit, PointerKind, SelectionFrame, InputEntityView } from "./input/types";
 import { catalogFromRegistry, IsometricRenderer } from "./render/index";
 import { age1IdleSpread, resetAge1Spread, tickAge1Spread } from "./render/age1/units/spread";
 import { registerLockstepNet } from "./sim/net/index";
@@ -58,7 +59,6 @@ import type { ThemeEraId } from "./ui/theme/types";
 import * as THREE from "three";
 
 const TITLE = "LONG MARCH";
-const UNIT_PICK_PX = 22;
 
 interface GameApi {
   bootReady: boolean;
@@ -172,7 +172,7 @@ class RendererPickAdapter implements PickAdapter {
     return {kind:"ground", x:p?.x??-1, y:p?.z??-1, tileX:p?.tileX??-1, tileY:p?.tileY??-1};
   }
 
-  pick(screenX: number, screenY: number): PickHit {
+  pick(screenX: number, screenY: number, pointer:PointerKind="touch"): PickHit {
     const snapshot = this.getSnapshot();
     const hit = this.renderer.cameraController.pickWorld(this.toNdc(screenX,screenY));
     if (snapshot !== undefined) {
@@ -184,13 +184,14 @@ class RendererPickAdapter implements PickAdapter {
       const px=rect.width / camera.getZoomTiles();
       const anchor=camera.worldToScreen(0,0,0), up=camera.worldToScreen(0,1,0);
       const vertical=(anchor.y-up.y)*rect.height/view.height;
+      const projection=groundProjection(anchor,camera.worldToScreen(1,0,0),camera.worldToScreen(0,0,1),
+        rect.width/view.width,rect.height/view.height,rect.left-screenX,rect.top-screenY);
       let best: { hit:PickHit; score:number } | undefined;
-      const consider=(kind:"unit"|"building"|"resource",slot:number,x:number,y:number,
+      const consider=(kind:"building"|"resource",slot:number,x:number,y:number,
         height:number,radius:number,priority:number):void=>{
-        const pt=camera.worldToScreen(x,0,y);
-        const dx=pt.x*rect.width/view.width+rect.left-screenX;
+        const dx=projection.x(x,y);
         if(Math.abs(dx)>radius) return;
-        const dy=pt.y*rect.height/view.height+rect.top-screenY;
+        const dy=projection.y(x,y);
         const dist=Math.hypot(dx,Math.max(-dy,dy-height*vertical,0));
         const score=priority + dist/radius + .045*Math.abs(dy-height*vertical*.37)/Math.max(1,px);
         if(dist<=radius && (!best || score<best.score)) best={hit:{kind,slot,x,y},score};
@@ -199,10 +200,13 @@ class RendererPickAdapter implements PickAdapter {
         const unitId = this.catalog.unitIdByTypeIndex[entity.typeIndex] ?? "";
         const spread = age1IdleSpread(unitId, entity.slot, entity.orderType ?? 0, entity.animBits ?? 0);
         const x=fxToTiles(entity.posX)+spread.dx, y=fxToTiles(entity.posY)+spread.dz;
-        consider("unit",entity.slot,x,y,1.08,Math.max(UNIT_PICK_PX,px*.4),-.22);
+        const score=unitPickScore(projection.x(x,y),projection.y(x,y),px,vertical,pointer,unitId==="spiked_ram_cart");
+        if(score<(best?.score??Infinity))best={hit:{kind:"unit",slot:entity.slot,x,y,owner:entity.owner,typeId:unitId},score};
       }
+      // No non-unit has a priority below -.03.
+      if(best && best.score<-.03)return best.hit;
       const map=this.getTerrain();
-      const animals=this.renderer.animalPositions();
+      const animals=new Map(this.renderer.animalPositions().map(a=>[a.slot,a]));
       for (const site of snapshot.resources) {
         if (site.remaining<=0 || site.siteKind===8 || site.siteKind===9) continue;
         const key=this.catalog.resources[site.resourceIndex]?.id;
@@ -217,7 +221,7 @@ class RendererPickAdapter implements PickAdapter {
           continue;
         }
         const herd=isHerdSite(site.siteKind);
-        const animal=herd ? animals.find(a=>a.slot===site.slot) : undefined;
+        const animal=herd ? animals.get(site.slot) : undefined;
         consider("resource",site.slot,animal?.x??site.tileX+.5,animal?.z??site.tileY+.5,
           herd?.74:.53,Math.max(20,px*(herd?.49:key==="food"?1.05:.79)),herd?-.03:.08);
       }
@@ -237,12 +241,40 @@ class RendererPickAdapter implements PickAdapter {
         if(home && home.owner===0) consider("building",home.slot,hut.tileX+1,hut.tileY+1,
           1.21*hut.scale,Math.max(16,px*.77*hut.scale),.5);
       }
-      if(best) return best.hit;
+      if(best?.hit.kind==="building"){
+        const chosen=best.hit;
+        const b=snapshot.buildings.find(b=>b.slot===chosen.slot);
+        if(b)return {...chosen,owner:b.owner,typeId:this.catalog.buildingIdByTypeIndex[b.typeIndex]??"",
+          tileX:b.tileX,tileY:b.tileY};
+      }
+      if(best)return best.hit;
     }
     if (hit === null) {
       return { kind: "ground", x: 0, y: 0, tileX: 0, tileY: 0 };
     }
     return { kind: "ground", x: hit.x, y: hit.z, tileX: hit.tileX, tileY: hit.tileY };
+  }
+
+  /** Batch-project the last drawn poses with a single layout read, even
+   * when a lasso encloses an entire army at the strategic zoom limit. */
+  selectionFrame():SelectionFrame {
+    const camera=this.renderer.cameraController;
+    const rect=this.canvas.getBoundingClientRect();
+    const view=camera.getViewSize();
+    const projection=groundProjection(camera.worldToScreen(0,0,0),camera.worldToScreen(1,0,0),
+      camera.worldToScreen(0,0,1),rect.width/view.width,rect.height/view.height,rect.left,rect.top);
+    const poses=new Map(this.getSnapshot()?.entities.map(e=>[e.slot,e]));
+    const point=(unit:InputEntityView)=>{
+      const pose=poses.get(unit.slot);
+      if(!pose || pose.owner!==unit.owner || this.catalog.unitIdByTypeIndex[pose.typeIndex]!==unit.typeId)return;
+      const offset=age1IdleSpread(unit.typeId,unit.slot,pose.orderType??0,pose.animBits??0);
+      const x=fxToTiles(pose.posX)+offset.dx,z=fxToTiles(pose.posY)+offset.dz;
+      return {x:projection.x(x,z),y:projection.y(x,z)};
+    };
+    return {point,visible:unit=>{
+      const p=point(unit);
+      return !!p && p.x>=rect.left && p.y>=rect.top && p.x<=rect.right && p.y<=rect.bottom;
+    }};
   }
 
   project(worldX: number, worldY: number): { x: number; y: number } {
@@ -769,6 +801,9 @@ async function boot(): Promise<void> {
   let pauseScreen: PauseMenuScreen | undefined;
   let optionsScreen: OptionsScreen | undefined;
   let snapshot: RenderSnapshot | undefined;
+  // A worker packet can arrive between two paints. Hit-test the picture
+  // under the finger, then let InputController validate against live sight.
+  let presented: RenderSnapshot | undefined;
   let hud: HudPayload | undefined;
   let mapWidth = sizeDef.width_tiles;
   let mapHeight = sizeDef.height_tiles;
@@ -798,7 +833,7 @@ async function boot(): Promise<void> {
     return cachedWorld;
   };
 
-  const pick = new RendererPickAdapter(canvas, renderer, () => snapshot, catalog, () => mapView);
+  const pick = new RendererPickAdapter(canvas, renderer, () => presented ?? snapshot, catalog, () => mapView);
   const camera = new RendererCameraAdapter(renderer, renderScale);
   const input = new InputController({
     registry,
@@ -809,6 +844,7 @@ async function boot(): Promise<void> {
     placement: new MapPlacementValidator(registry, () => mapView),
     requestSettlement:()=>hudHost.querySelector<HTMLButtonElement>("[data-testid='cmd-populate']")?.click(),
     requestCommandSlot:index=>gameHud.activateCommandSlot(index),
+    onOrders:submitOrders,
   });
   const positionHud=():void=>{
     const settings=playerSettings();
@@ -823,13 +859,16 @@ async function boot(): Promise<void> {
   const firstWatch=options.lobby.gameModeId===HEARTH_PROLOGUE;
   const fieldCues = new FieldCues(hudHost,registry,pick);
   const planning=options.lobby.endAge===1&&!options.training&&!options.scenarioJson
-    ?battlePlan(hudHost,slots=>input.reservePlannedWorkers(slots)):undefined;
+    ?battlePlan(hudHost,slots=>input.reservePlannedWorkers(slots),active=>{
+      input.cancelGesture();
+      // The HUD button, Execute and keyboard shortcut all commit at the
+      // gesture boundary, even when Plan reopens before the next paint.
+      if(active)syncClock(true);
+      else if(clockPaused && !input.menuOpen && !briefing && !ended)resumeOrders();
+    }):undefined;
   const togglePlanning=()=>{
     if(!planning||!api.bootReady||ended||input.getState().pausedMenu||document.querySelector("dialog[open]"))return;
-    input.cancelGesture();
     planning.toggle();
-    // Release and orders travel to the worker in the same message.
-    if(planning.active)syncClock(true);
   };
   const gameHud = new GameHUD({
     ...(planning?{onPlan:togglePlanning}:{}),
@@ -898,6 +937,25 @@ async function boot(): Promise<void> {
       renderer.render(0);
     }
   });
+  // Simulation delivery is independent of WebGL. Retain only the feedback
+  // for the next paint. Planned commands ride the resume packet exactly once.
+  let feedback:PlayerCommand[]=[];
+  function submitOrders(orders:PlayerCommand[]):void {
+    if(ended || !api.bootReady || briefing || input.menuOpen)return;
+    if(planning?.active) {
+      planning.add(orders);
+      return;
+    }
+    if(clockPaused)resumeOrders();
+    worker.postMessage({type:"commands",commands:orders});
+    feedback.push(...orders);
+  }
+  function resumeOrders():void {
+    const plan=planning?.queue.length ? planning.take() : undefined;
+    syncClock(false,plan);
+    if(plan)feedback.push(...plan);
+  }
+
   const endMatch = (winner:number,stats?:StatsScreenData,duel?:DuelTape):void=>{
     if (ended) return;
     ended=true;
@@ -1073,7 +1131,7 @@ async function boot(): Promise<void> {
   // Projecting every friendly unit requires a canvas bounds read and a
   // matrix transform. Only pay for the inspection API when it is queried.
   Object.defineProperties(api,{
-    friendlyScreens:{enumerable:true,get:()=>(snapshot?.entities ?? [])
+    friendlyScreens:{enumerable:true,get:()=>((presented??snapshot)?.entities ?? [])
       .filter((entity) => entity.owner === 0)
       .map((entity) => {
         const unitId = catalog.unitIdByTypeIndex[entity.typeIndex] ?? "";
@@ -1182,6 +1240,7 @@ async function boot(): Promise<void> {
   if(curr) {
     renderer.applySnapshot(curr,true);
     renderer.render(0);
+    presented=curr;
   }
   progress.value=4;
   await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
@@ -1210,8 +1269,8 @@ async function boot(): Promise<void> {
     const planningNow=!!planning?.active;
     planning?.hide(liveState.pausedMenu);
     const stopClock=briefing||liveState.pausedMenu||planningNow;
-    const planned=!stopClock&&planning?.queue.length?planning.take():undefined;
-    syncClock(stopClock,planned);
+    if(stopClock)syncClock(true);
+    else if(clockPaused)resumeOrders();
     const frameMs = clockPaused ? 0 : Math.min(125,now-lastFrame);
     input.advanceTime(now,planningNow&&!liveState.pausedMenu?Math.min(125,now-lastFrame):frameMs);
     tickAge1Spread(frameMs / 1000);
@@ -1221,7 +1280,7 @@ async function boot(): Promise<void> {
     // Keep an already painted paused scene still. The menu remains interactive,
     // and rotating the tablet still recomputes the viewport behind it.
     if (clockPaused && ((liveState.pausedMenu && pauseScreen) || (briefing && briefingPainted)) && nextWidth===lastWidth && nextHeight===lastHeight) {
-      input.drainCommands();
+      feedback.length=0;
       input.drainCameraIntents();
       requestAnimationFrame(loop);
       return;
@@ -1237,21 +1296,17 @@ async function boot(): Promise<void> {
 
     const alpha = Math.max(0, Math.min(1, (now - snapshotAt) / tickInterval));
     const observed=liveState.observed;
+    const preview=input.previewSelection();
     renderer.setSelection({
-      units:observed?.kind==="unit"?[observed.slot]:liveState.selectedUnits,
-      buildings:observed?.kind==="building"?[observed.slot]:liveState.selectedBuildings,
+      units:preview ?? (observed?.kind==="unit"?[observed.slot]:liveState.selectedUnits),
+      buildings:preview ? [] : observed?.kind==="building"?[observed.slot]:liveState.selectedBuildings,
     });
     if (curr !== undefined) {
       snapshot = interpolateSnapshots(prev, curr, alpha);
       renderer.applySnapshot(snapshot,true);
     }
-    renderer.render(frameMs);
-    briefingPainted=briefing;
-
-    const issued=input.drainCommands();
-    if(planningNow&&issued.length)planning?.add(issued);
-    const commands=clockPaused?[]:planned?[...planned,...issued]:issued;
-    fieldCues.draw(frameMs/1000,worldView(),liveState,commands,renderer.animalPositions(),planning?.queue);
+    const commands=feedback;
+    if(commands.length)feedback=[];
     if (!clockPaused && commands.length > 0) {
       const last = commands[commands.length - 1];
       api.lastCommandType = last?.type ?? api.lastCommandType;
@@ -1267,8 +1322,11 @@ async function boot(): Promise<void> {
         unitTypeBySlot.set(entity.slot, catalog.unitIdByTypeIndex[entity.typeIndex] ?? "civilian");
       }
       audio.observeCommands(commands, unitTypeBySlot);
-      if(issued.length)worker.postMessage({ type: "commands", commands:issued });
     }
+    renderer.render(frameMs);
+    presented=snapshot;
+    briefingPainted=briefing;
+    fieldCues.draw(frameMs/1000,worldView(),liveState,commands,renderer.animalPositions(),planning?.queue);
     // InputController has applied each gesture immediately, including pinch pans.
     // These records are for observers only.
     input.drainCameraIntents();

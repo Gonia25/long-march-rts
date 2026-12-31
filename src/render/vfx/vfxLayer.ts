@@ -15,6 +15,11 @@ import {
   detectHits,
   detectSlingShots,
   slingOrigin,
+  slingPose,
+  swings,
+  swingAt,
+  wallPoint,
+  type Swing,
   detectWalkDust,
   entityTile,
   isConstructing,
@@ -23,6 +28,7 @@ import {
 import { isAge1BuildingId } from "../age1/buildings";
 import { Age1Clip } from "../age1/units/clips";
 import { BuildingDebris } from "./debris";
+import { ContactEffects, contactRadius } from "./contact";
 import { ParticlePool } from "./particles";
 import { isAge1RenderedUnit } from "../age1/units/meshes";
 import { age1IdleSpread } from "../age1/units/spread";
@@ -79,6 +85,8 @@ export class VfxLayer {
   readonly group = new THREE.Group();
   private readonly particles: ParticlePool;
   private readonly debris: BuildingDebris;
+  private readonly contacts: ContactEffects;
+  private readonly arrivals = new Map<number, { x: number; z: number }>();
   private readonly rings: THREE.InstancedMesh;
   private readonly bars: THREE.InstancedMesh;
   private readonly barFill: THREE.InstancedMesh;
@@ -110,6 +118,7 @@ export class VfxLayer {
     this.lowQuality = qualityLow;
     this.particles = new ParticlePool(qualityLow ? 384 : 1024);
     this.debris=new BuildingDebris(qualityLow?64:160);
+    this.contacts = new ContactEffects(this.particles, this.debris, qualityLow);
     this.group.add(this.particles.mesh,this.debris.mesh);
 
     this.rings = new THREE.InstancedMesh(
@@ -256,6 +265,8 @@ export class VfxLayer {
   /** A time jump is not a simultaneous death or impact for every missing unit. */
   resetPlayback():void {
     this.prev=this.previousTick=null;
+    this.contacts.clear();
+    this.arrivals.clear();
     this.strides.clear();this.healed.clear();this.healBars.clear();
     this.pendingMarkers.length=this.liveMarkers.length=0;
     for(const shot of this.shotPool)shot.alive=false;
@@ -274,9 +285,24 @@ export class VfxLayer {
           ? []
           : catalog.units.map((unit) => (/sling|bow|shaman|caller|galley/i.test(unit.id) ? 5.5 : 1));
 
+    if (this.previousTick && snapshot.tick < this.previousTick.tick) this.resetPlayback();
     const tickChanged = this.prev === null || this.prev.tick !== snapshot.tick;
     if (tickChanged) {
-      if (this.previousTick && snapshot.tick>this.previousTick.tick) this.buildingWork(this.previousTick,snapshot);
+      // Retire stones at the authoritative tick, before processing damage.
+      // The target might have died early or disappeared into fog.
+      this.arrivals.clear();
+      for (const shot of this.shotPool) {
+        const flight = shot.flight;
+        if (!shot.alive || !flight) continue;
+        if (snapshot.tick >= flight.due) {
+          this.arrivals.set(flight.building ? -1 - flight.target : flight.target, { x: shot.fromX, z: shot.fromZ });
+          shot.alive = false;
+        } else if (!(flight.building ? snapshot.buildings : snapshot.entities).some(t => t.slot === flight.target)) {
+          shot.alive = false;
+        }
+      }
+      const strikes = swings(this.previousTick, snapshot, ranges, this.slingerIndex);
+      if (this.previousTick) this.buildingWork(this.previousTick, snapshot, strikes);
       const slingTargets = new Set<number>();
       const offset = (e: SnapshotEntity) => age1IdleSpread(catalog?.unitIdByTypeIndex[e.typeIndex] ?? "",
         e.slot, e.orderType ?? 0, e.animBits ?? 0);
@@ -288,24 +314,38 @@ export class VfxLayer {
         this.spawnShot(origin.x, origin.z, shot.x + (destination?.dx ?? 0), shot.z + (destination?.dz ?? 0), true, shot.from.slot,shot.flight);
         if (!shot.flight && shot.victim) slingTargets.add(shot.victim.slot);
       }
-      for (const hit of detectHits(this.previousTick, snapshot, ranges)) {
+      for (const hit of detectHits(this.previousTick, snapshot, ranges, strikes)) {
         if (slingTargets.has(hit.target.slot)) continue;
         const shift = offset(hit.target);
         const x = hit.x + shift.dx, z = hit.z + shift.dz;
-        this.particles.spawn("spark", x, 0.7, z, this.lowQuality ? 2 : 4, 0.3);
-        this.particles.spawn("blood", x, 0.55, z, this.lowQuality ? 1 : 2, 0.22);
-        this.particles.spawn("dust", x, 0.1, z, 1, 0.35);
+        const stone = this.arrivals.get(hit.target.slot);
+        const source = catalog?.unitIdByTypeIndex[hit.sourceType];
+        const cart = catalog?.unitIdByTypeIndex[hit.target.typeIndex] === "spiked_ram_cart";
+        this.contacts.strike(x, z, hit.x - (stone?.x ?? hit.fromX), hit.z - (stone?.z ?? hit.fromZ),
+          snapshot.tick + hit.target.slot * 37, cart, !!stone, source === "spiked_ram_cart" || source === "hero_a1");
         // Keep the generic ranged fallback for later ages. A nearby shaman
         // or unfired sling is not evidence that a stone was launched.
-        if (hit.ranged && hit.sourceType !== this.slingerIndex &&
+        if (!stone && hit.ranged && hit.sourceType !== this.slingerIndex &&
           catalog?.unitIdByTypeIndex[hit.sourceType] !== "hearth_shaman") this.spawnShot(hit.fromX, hit.fromZ, x, z, true);
       }
-      for (const death of detectDeaths(this.prev, snapshot)) {
-        this.particles.spawn("dust", death.x, 0.15, death.z, 3, 0.45);
-        this.particles.spawn("blood", death.x, 0.4, death.z, 2, 0.3);
-        // The animated unit layer already plays death and fades the body.
+      for (const death of detectDeaths(this.previousTick, snapshot)) {
         const id = catalog?.unitIdByTypeIndex[death.typeIndex] ?? catalog?.units[death.typeIndex]?.id;
-        if (!id || !isAge1RenderedUnit(id)) this.spawnGhost(death.x, death.z, death.owner);
+        if (!id || !isAge1RenderedUnit(id)) {
+          this.particles.spawn("dust", death.x, .15, death.z, 3, .45);
+          this.spawnGhost(death.x, death.z, death.owner);
+          continue;
+        }
+        const shift = offset(death.entity);
+        const x = death.x + shift.dx, z = death.z + shift.dz;
+        const cart = id === "spiked_ram_cart";
+        const seed = snapshot.tick + death.entity.slot * 37;
+        const stone = this.arrivals.get(death.entity.slot);
+        const source = stone ?? swingAt(strikes, death.owner, death.x, death.z);
+        if (!slingTargets.has(death.entity.slot)) {
+          this.contacts.strike(x, z, death.x - (source?.x ?? death.x), death.z - (source?.z ?? death.z),
+            seed, cart, !!stone, true);
+        }
+        this.contacts.fall(death.entity, x, z, cart, seed);
       }
       // Compare worker poses only, never the interpolated subframes between them.
       const dust = detectWalkDust(this.previousTick, snapshot, this.strides, this.lowQuality ? 1.55 : 0.775);
@@ -331,6 +371,7 @@ export class VfxLayer {
       this.fireAcc = 0;
       this.emitAmbient(snap);
     }
+    this.contacts.step(dt);
     this.stepShots(dt);
     this.particles.step(dt);
     this.debris.step(dt);
@@ -353,7 +394,7 @@ export class VfxLayer {
     return this.particles.liveCount();
   }
 
-  private buildingWork(before:RenderSnapshot,now:RenderSnapshot):void{
+  private buildingWork(before: RenderSnapshot, now: RenderSnapshot, strikes: readonly Swing[]):void{
     const catalog=this.catalog;
     if(!catalog) return;
     const buildings=new Map(now.buildings.map(b=>[b.slot,b]));
@@ -378,9 +419,24 @@ export class VfxLayer {
       } else if(current) {
         const a=old.slot*.8+now.tick*1.41;
         const px=x+Math.sin(a)*width*.46,pz=z+Math.cos(a)*depth*.46;
-        if(current.hp<old.hp) {
-          this.particles.spawn("splinter",px,.72,pz,4,.34);
-          this.particles.spawn("dust",px,.18,pz,2,.48);
+        if (current.hp < old.hp && current.hpMax === old.hpMax && current.owner === old.owner && current.typeIndex === old.typeIndex) {
+          const stone = this.arrivals.get(-1 - old.slot);
+          const swing = swingAt(strikes, old.owner, old.tileX, old.tileY, width, depth);
+          const ram = swing && catalog.unitIdByTypeIndex[swing.source.typeIndex] === "spiked_ram_cart";
+          const seed = now.tick + old.slot * 37;
+          if (ram && swing) {
+            // The collision box starts under the cart's hood. The authored
+            // spike extends to 1.84 tiles at contact, its collar to 1.45.
+            const e = swing.source;
+            const shift = age1IdleSpread("spiked_ram_cart", e.slot, e.orderType ?? 0, e.animBits ?? 0);
+            this.contacts.timber(swing.x + shift.dx + 1.52 * swing.dx, swing.z + shift.dz + 1.52 * swing.dz,
+              -swing.dx, -swing.dz, seed, true, false);
+          } else {
+            const source = stone ?? swing;
+            const wall = source ? wallPoint(source.x, source.z, old, width, depth) : { x: px, z: pz };
+            this.contacts.timber(wall.x, wall.z, source ? source.x - wall.x : px - x,
+              source ? source.z - wall.z : pz - z, seed, false, !!stone);
+          }
         }
         if(isConstructing(old) && current.buildProgress>old.buildProgress) {
           if(!isConstructing(current)) {
@@ -641,22 +697,31 @@ export class VfxLayer {
         shot.t=Math.max(age/ticks,Math.min(shot.t,(age+.999)/ticks));
         const victim=!flight.building && this.prev.entities.find(e=>e.slot===flight.target);
         if(victim) {
-          const shift=age1IdleSpread(this.catalog?.unitIdByTypeIndex[victim.typeIndex]??"",victim.slot,
-             victim.orderType??0,victim.animBits??0);
-          shot.toX=victim.posX/SCALE+shift.dx;
-          shot.toZ=victim.posY/SCALE+shift.dz;
+          const id = this.catalog?.unitIdByTypeIndex[victim.typeIndex] ?? "";
+          const shift = age1IdleSpread(id, victim.slot, victim.orderType ?? 0, victim.animBits ?? 0);
+          const dx = victim.posX / SCALE - shot.fromX, dz = victim.posY / SCALE - shot.fromZ;
+          // Aim at the tunic or shield where the confirmed burst appears.
+          const fraction = Math.min(.8, contactRadius(id === "spiked_ram_cart") / (Math.hypot(dx, dz) || 1));
+          shot.toX = victim.posX / SCALE + shift.dx - dx * fraction;
+          shot.toZ = victim.posY / SCALE + shift.dz - dz * fraction;
         }
       }
       if (shot.t >= 1) {
         shot.alive = false;
-        this.particles.spawn("dust", shot.toX, 0.2, shot.toZ, 3, 0.25);
-        if (shot.sling && (!flight || flight.building)) this.particles.spawn("spark", shot.toX, .75, shot.toZ, this.lowQuality ? 2 : 4, .18);
+        // Unannotated recordings inferred this cast from an earlier HP loss.
+        if (!flight && shot.sling) this.contacts.strike(shot.toX, shot.toZ, shot.toX - shot.fromX,
+          shot.toZ - shot.fromZ, this.prev?.tick ?? 0, false, true, false);
+        else if (!flight) this.particles.spawn("dust", shot.toX, 0.2, shot.toZ, 3, 0.25);
         continue;
       }
-      const pose = projectileArc(shot.t, shot.fromX, shot.fromZ, shot.toX, shot.toZ, shot.sling ? .33 : shot.stone ? 1.4 : 0.9);
-      if (shot.sling) pose.y += .93 - .78 * shot.t;
+      const pose = shot.sling ? slingPose(shot.t, shot.fromX, shot.fromZ, shot.toX, shot.toZ, .88)
+        : projectileArc(shot.t, shot.fromX, shot.fromZ, shot.toX, shot.toZ, shot.stone ? 1.4 : .9);
+      if (shot.sling && shot.t > 0) {
+        const tail = slingPose(shot.t - .12, shot.fromX, shot.fromZ, shot.toX, shot.toZ, .88);
+        this.particles.trace(pose, tail);
+      }
       this.dummy.position.set(pose.x, pose.y, pose.z);
-      if (shot.sling) this.dummy.scale.set(.64, .54, .58);
+      if (shot.sling) this.dummy.scale.set(.75, .65, .69);
       else this.dummy.scale.setScalar(shot.stone ? 0.7 : 1.1);
       this.dummy.rotation.set(shot.t * 6, shot.t * 4, 0);
       this.dummy.updateMatrix();

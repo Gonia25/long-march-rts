@@ -4,6 +4,7 @@
  */
 
 import { SCALE } from "../../sim/math/fixed";
+import { OrderKind } from "../../sim/world/session";
 import type { RenderSnapshot, SnapshotBuilding, SnapshotEntity } from "../types";
 
 export interface HitEvent {
@@ -17,6 +18,7 @@ export interface HitEvent {
 }
 
 export interface DeathEvent {
+  entity: SnapshotEntity;
   typeIndex: number;
   x: number;
   z: number;
@@ -48,37 +50,79 @@ export function isConstructing(building: SnapshotBuilding): boolean {
   return building.buildProgress < SCALE;
 }
 
+export interface Swing {
+  source: SnapshotEntity;
+  x: number;
+  z: number;
+  dx: number;
+  dz: number;
+  reach: number;
+}
+
+/** A neighbouring warrior is not evidence of a strike. Only a fresh recovery
+ * timer on the same visible unit can supply a direction. Sling shots have
+ * their own target and impact tick and must never stand in for melee. */
+export function swings(prev: RenderSnapshot | null, curr: RenderSnapshot, ranges: readonly number[], slinger = -1): Swing[] {
+  if (!prev) return [];
+  const before = new Map(prev.entities.map(e => [e.slot, e]));
+  const out: Swing[] = [];
+  for (const source of curr.entities) {
+    if (source.typeIndex === slinger || !source.cooldownTicks) continue;
+    const old = before.get(source.slot);
+    if (!old || old.typeIndex !== source.typeIndex || old.owner !== source.owner ||
+        source.cooldownTicks <= (old.cooldownTicks ?? 0)) continue;
+    const angle = source.facing / SCALE;
+    out.push({ source, ...entityTile(source), dx: Math.cos(angle), dz: Math.sin(angle),
+      reach: ranges[source.typeIndex] ?? 1 });
+  }
+  return out;
+}
+
+/** Use the same nearest face as the attacker's simulation heading. */
+export function wallPoint(x: number, z: number, b: SnapshotBuilding, w: number, h: number): { x: number; z: number } {
+  return {
+    x: Math.max(b.tileX, Math.min(x, b.tileX + w)),
+    z: Math.max(b.tileY, Math.min(z, b.tileY + h)),
+  };
+}
+
+export function swingAt(swings: readonly Swing[], owner: number, x: number, z: number, w = 0, h = 0): Swing | undefined {
+  let best: Swing | undefined;
+  let score = Infinity;
+  for (const swing of swings) {
+    if (swing.source.owner === owner) continue;
+    const dx = Math.max(x, Math.min(x + w, swing.x)) - swing.x;
+    const dz = Math.max(z, Math.min(z + h, swing.z)) - swing.z;
+    const along = dx * swing.dx + dz * swing.dz;
+    const across = Math.abs(dx * swing.dz - dz * swing.dx);
+    if (along < -.04 || along > swing.reach + .4 || across > .44) continue;
+    const cost = across + along * .12;
+    if (cost < score) { best = swing; score = cost; }
+  }
+  return best;
+}
+
 export function detectHits(
   prev: RenderSnapshot | null,
   curr: RenderSnapshot,
   rangeByTypeIndex: readonly number[],
+  strikes = swings(prev, curr, rangeByTypeIndex),
 ): HitEvent[] {
   if (prev === null) return [];
-  const prevHp = new Map<number, number>();
-  for (const entity of prev.entities) prevHp.set(entity.slot, entity.hp);
+  const before = new Map(prev.entities.map(e => [e.slot, e]));
   const hits: HitEvent[] = [];
   for (const entity of curr.entities) {
-    const before = prevHp.get(entity.slot);
-    if (before === undefined || entity.hp >= before) continue;
-    const victim = entityTile(entity);
-    let best: { typeIndex: number; dist: number; x: number; z: number; range: number } | undefined;
-    for (const attacker of curr.entities) {
-      if (attacker.owner === entity.owner) continue;
-      const pose = entityTile(attacker);
-      const dist = Math.hypot(pose.x - victim.x, pose.z - victim.z);
-      const range = rangeByTypeIndex[attacker.typeIndex] ?? 1;
-      if (dist > range + 1.4) continue;
-      if (best === undefined || dist < best.dist) {
-        best = { typeIndex: attacker.typeIndex, dist, x: pose.x, z: pose.z, range };
-      }
-    }
+    const old = before.get(entity.slot);
+    if (!old || old.owner !== entity.owner || old.typeIndex !== entity.typeIndex ||
+        entity.hpMax !== old.hpMax || entity.hp >= old.hp) continue;
+    // Strike before knockback, at the position the rendered body recoils from.
+    const pushed = (old.posX - entity.posX) ** 2 + (old.posY - entity.posY) ** 2 > (.5 * SCALE) ** 2;
+    const victim = entityTile(pushed ? old : entity);
+    const best = swingAt(strikes, entity.owner, victim.x, victim.z);
     hits.push({
-      target: entity, sourceType: best?.typeIndex ?? -1,
-      x: victim.x,
-      z: victim.z,
-      ranged: (best?.range ?? 1) > 1.4,
-      fromX: best?.x ?? victim.x,
-      fromZ: best?.z ?? victim.z,
+      target: entity, sourceType: best?.source.typeIndex ?? -1,
+      ...victim, ranged: (best?.reach ?? 1) > 1.4,
+      fromX: best?.x ?? victim.x, fromZ: best?.z ?? victim.z,
     });
   }
   return hits;
@@ -89,9 +133,9 @@ export function detectDeaths(prev: RenderSnapshot | null, curr: RenderSnapshot):
   const live = new Set(curr.entities.map((entity) => entity.slot));
   const deaths: DeathEvent[] = [];
   for (const entity of prev.entities) {
-    if (live.has(entity.slot) || (curr.confirmedDeaths && !curr.confirmedDeaths.has(entity.slot))) continue;
+    if (entity.orderType === OrderKind.Populate || live.has(entity.slot) || (curr.confirmedDeaths && !curr.confirmedDeaths.has(entity.slot))) continue;
     const pose = entityTile(entity);
-    deaths.push({ x: pose.x, z: pose.z, owner: entity.owner, typeIndex: entity.typeIndex });
+    deaths.push({ entity, x: pose.x, z: pose.z, owner: entity.owner, typeIndex: entity.typeIndex });
   }
   return deaths;
 }
@@ -164,14 +208,15 @@ export function detectSlingShots(
   if (curr.slingReleases) {
     const result:SlingShot[]=[];
     for (const flight of curr.slingReleases) {
-      if(flight.tick!==curr.tick || flight.due<=flight.tick) continue;
+      if (flight.tick > curr.tick || flight.tick <= (prev?.tick ?? curr.tick - 1) || flight.due <= curr.tick) continue;
       const from=curr.entities.find(e=>e.slot===flight.from && e.typeIndex===slingerIndex);
       if(!from) continue;
       if(flight.building) {
         const b=curr.buildings.find(b=>b.slot===flight.target && b.owner!==from.owner);
         if(b){
           const def=definitions?.[b.typeIndex];
-          result.push({flight,from,victim:undefined,x:b.tileX+(def?.footprintW??1)/2,z:b.tileY+(def?.footprintH??1)/2});
+          const wall = wallPoint(from.posX / SCALE, from.posY / SCALE, b, def?.footprintW ?? 1, def?.footprintH ?? 1);
+          result.push({flight,from,victim:undefined,...wall});
         }
       } else {
         const victim=curr.entities.find(e=>e.slot===flight.target && e.owner!==from.owner);
@@ -227,4 +272,16 @@ export function detectSlingShots(
 export function slingOrigin(x: number, z: number, heading: number): { x: number; z: number } {
   const c = Math.cos(heading), s = Math.sin(heading);
   return { x: x + .75 * c - .43 * s, z: z + .75 * s + .43 * c };
+}
+
+/** Parabolic drop between the pouch and the struck surface. Short casts
+ * stay flatter than across a ford. Release and arrival are exact anchors. */
+export function slingPose(t: number, fromX: number, fromZ: number, toX: number, toZ: number, height: number) {
+  const u = Math.max(0, Math.min(1, t));
+  const dx = toX - fromX, dz = toZ - fromZ;
+  const rise = Math.min(.50, .085 + .079 * Math.hypot(dx, dz));
+  return {
+    x: fromX + dx * u, z: fromZ + dz * u,
+    y: 1.53 + (height - 1.53) * u + 4 * rise * u * (1 - u),
+  };
 }

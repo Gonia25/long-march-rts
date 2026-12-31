@@ -50,6 +50,26 @@ export class BuildingDebris {
     }
   }
 
+  /** A ram tears short strips off the struck face. Share the rubble batch
+   * and leave existing collapse pieces in place when the pool is full. */
+  chips(x: number, y: number, z: number, dx: number, dz: number, count: number, seed: number): void {
+    let state = (seed ^ 0x76d2beab) >>> 0;
+    const random = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296);
+    const normal = Math.atan2(dz, dx);
+    for (let i = 0; i < count && this.pool.length < this.cap; ++i) {
+      const side = i % 2 ? 1 : -1;
+      const angle = normal + (dx || dz ? side * (.54 + .98 * random()) : random() * Math.PI * 2);
+      const speed = 1.1 + random() * 2.1;
+      this.pool.push({
+        x: x - side * dz * .16, z: z + side * dx * .16, y: y + .16 * random(),
+        vx: Math.cos(angle) * speed, vz: Math.sin(angle) * speed, vy: 1.22 + 2.71 * random(),
+        length: .17 + .28 * random(), width: .037 + .046 * random(),
+        yaw: -angle, tilt: random() * 2.9 - 1.45, spin: random() * 15 - 7.5,
+        age: 0, life: 1.4 + random() * 1.55, tint: i % 2 ? 0xa16739 : 0xe7b469,
+      });
+    }
+  }
+
   step(dt:number):void{
     if(!this.pool.length) return;
     const model=this.model;

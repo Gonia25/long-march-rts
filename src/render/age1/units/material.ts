@@ -83,7 +83,7 @@ void main() {
   vec3 transformed = mix(p0, p1, blend);
   vec3 n = mix(n0, n1, blend);
   #if defined(HEARTH) || defined(FAUNA)
-    if (instancePoseMix.y > .001) {
+    if (abs(instancePoseMix.y) > .001) {
       // Start from the exact fractional pose that was on screen. Rounding
       // it to a keyframe makes a hoof or a bucket jump on the first frame.
       float previous = instancePoseMix.x;
@@ -95,8 +95,14 @@ void main() {
         oldPos = mix(oldPos, texture2D(uVat, oldUv).xyz, fract(previous));
         oldN = mix(oldN, texture2D(uVatNrm, oldUv).xyz, fract(previous));
       }
-      transformed = mix(transformed, oldPos, instancePoseMix.y);
-      n = mix(n, oldN, instancePoseMix.y);
+      // Negative weights borrow just the upper-body guard pose. Fade
+      // across the waist so the lower body still follows measured travel.
+      float w = instancePoseMix.y;
+      #ifdef HEARTH
+        if (w < 0.) w = -w * smoothstep(.30, .68, transformed.y);
+      #endif
+      transformed = mix(transformed, oldPos, w);
+      n = mix(n, oldN, w);
     }
   #endif
   vec3 objectNormal = normalize(n * 2.0 - 1.0);

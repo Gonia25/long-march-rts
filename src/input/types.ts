@@ -55,8 +55,8 @@ export interface TilePoint {
 
 export type PickHit =
   | { kind: "ground"; x: number; y: number; tileX: number; tileY: number }
-  | { kind: "unit"; slot: number; x: number; y: number }
-  | { kind: "building"; slot: number; x: number; y: number }
+  | { kind: "unit"; slot: number; x: number; y: number; owner?:number; typeId?:string }
+  | { kind: "building"; slot: number; x: number; y: number; owner?:number; typeId?:string; tileX?:number; tileY?:number }
   | { kind: "resource"; slot: number; x: number; y: number };
 
 export interface InputEntityView {
@@ -123,9 +123,15 @@ export interface InputWorldView {
   lastAlert: WorldPoint | null;
 }
 
+export interface SelectionFrame {
+  point(unit:InputEntityView):ScreenPoint|undefined;
+  visible(unit:InputEntityView):boolean;
+}
+
 export interface PickAdapter {
+  selectionFrame?():SelectionFrame;
   ground?(screenX:number,screenY:number): PickHit;
-  pick(screenX: number, screenY: number): PickHit;
+  pick(screenX: number, screenY: number, pointer?:PointerKind): PickHit;
   project(worldX: number, worldY: number): ScreenPoint;
   isOnScreen(worldX: number, worldY: number): boolean;
   viewport(): { width: number; height: number };
@@ -189,7 +195,7 @@ export type HudAction =
   | { type: "alert" }
   | { type: "selectType"; typeId:string }
   | { type: "cancelGroupPress" }
-  | { type: "groupDown"; slot: number; timeMs: number }
+  | { type: "groupDown"; slot: number; timeMs: number; receivedMs?: number }
   | { type: "groupUp"; slot: number; timeMs: number }
   | { type: "beginPlace"; buildingId: string }
   | { type: "rotatePlacement" }
@@ -215,6 +221,7 @@ export interface QueuedFoundation {
 }
 
 export interface InputHudState {
+  pressedUnit?:number|null;
   selectedSite?: number | null;
   observed?: {kind:"unit"|"building";slot:number;owner:number;typeId:string} | null;
   dragPath?: readonly ScreenPoint[];
@@ -244,6 +251,8 @@ export interface InputControllerOptions {
   pick: PickAdapter;
   camera: CameraAdapter;
   placement?: PlacementValidator;
+  /** Optional live sink. One action, including a wall or crew, posts as a batch. */
+  onOrders?:(orders:PlayerCommand[])=>void;
   requestSettlement?:()=>void;
   requestCommandSlot?:(index:number)=>void;
 }

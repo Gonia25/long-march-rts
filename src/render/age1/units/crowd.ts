@@ -17,6 +17,8 @@ interface Body {
   goalX: number;
   goalZ: number;
   extra: number;
+  forwardX: number;
+  forwardZ: number;
   next: Body | undefined;
 }
 
@@ -31,10 +33,19 @@ function clampShift(b: Body): void {
 function separate(a: Body, b: Body): boolean {
   let x = a.x - b.x + (a.goalX - b.goalX);
   let z = a.z - b.z + (a.goalZ - b.goalZ);
-  const gap = (a.owner === b.owner ? .96 : .84) + a.extra + b.extra;
+  let gap = (a.owner === b.owner ? .96 : .84) + a.extra + b.extra;
   const squared = x * x + z * z;
-  if (squared >= gap * gap) return false;
+  const crew = !!(a.extra || b.extra);
+  const reach = crew ? gap + .59 : gap;
+  if (squared >= reach * reach) return false;
   const d = Math.sqrt(squared);
+  if (crew && d > .0001) {
+    // The two pushers extend behind the rear axle. Keep room for them
+    // without opening a gap between the ram's point and its target.
+    const rear = Math.max(0, a.forwardX*x + a.forwardZ*z, -b.forwardX*x - b.forwardZ*z) / d;
+    gap += .59 * rear * rear;
+    if (d >= gap) return false;
+  }
   if (d < .0001) {
     // Exact overlap has no usable normal. Stable slot IDs break the tie.
     const angle = (a.slot + b.slot * 17) * 2.39996323;
@@ -94,8 +105,12 @@ export class CrowdSpacing {
       const b = old && old.owner === e.owner && old.unit === unit && (x - old.x) ** 2 + (z - old.z) ** 2 < 4
         ? old
         : { slot: e.slot, owner: e.owner, unit, x, z, dx: 0, dz: 0, goalX: 0, goalZ: 0,
-          extra: unit === "spiked_ram_cart" ? .3 : 0, next: undefined };
-      if (b.extra) cellSize = 1.6;
+          extra: unit === "spiked_ram_cart" ? .3 : 0, forwardX: 0, forwardZ: 0, next: undefined };
+      if (b.extra) {
+        cellSize = 2.16;
+        b.forwardX = Math.cos(e.facing / SCALE);
+        b.forwardZ = Math.sin(e.facing / SCALE);
+      }
       b.x = x;
       b.z = z;
       // Preserve the sides two fighters chose in the last frame. Ease back

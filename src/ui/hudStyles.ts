@@ -336,6 +336,19 @@ export const HUD_CSS = `
 .lm-hud .lm-portrait svg { width:75px; height:75px; }
 .lm-hud .lm-groups button { position:relative; touch-action:none; -webkit-touch-callout:none; }
 .lm-hud .lm-groups button[data-active="true"]::after { position:absolute; top:-5px; right:-3px; content:attr(data-count); background:#34250f; color:#ffe6b4; font:600 10px/15px system-ui; border:1px solid #e6ba73; border-radius:10px; min-width:16px; }
+.lm-hud .lm-groups button[data-recalled="true"] {
+  box-shadow:inset 0 0 0 2px #ffe6a1,0 0 5px #efba5a88;
+}
+.lm-hud .lm-groups button[data-holding]::before {
+  position:absolute; content:""; pointer-events:none; left:3px; right:3px; bottom:3px;
+  height:3px; border-radius:3px; background:#fff3ab; box-shadow:0 0 3px #451e08;
+  transform-origin:left; animation:lm-group-hold var(--hold-ms) linear both;
+}
+@keyframes lm-group-hold { from {transform:scaleX(0)} to {transform:scaleX(1)} }
+.lm-hud .lm-border-btn[data-armed="true"], .lm-hud .lm-cmd button[data-armed="true"] {
+  box-shadow:inset 0 0 0 2px #ffcb7a, 0 0 6px #eb7e48;
+}
+.lm-hud .lm-multi-portraits button { touch-action:pan-y; }
 .lm-hud .lm-multi-portraits { grid-template-columns:repeat(2,42px); display:grid; gap:3px; max-height:96px; overflow:auto; touch-action:pan-y; }
 .lm-hud .lm-multi-portraits button { position:relative; background:#22150b; border:1px solid #a68b60; border-radius:3px; padding:0; cursor:pointer; color:#ffeac3; }
 .lm-hud .lm-multi-portraits button span { position:absolute; bottom:0; right:0; padding:1px 4px; background:#130b06e5; border-radius:4px 0 0 0; font:600 12px system-ui; }
@@ -346,7 +359,7 @@ export const HUD_CSS = `
 .lm-hud .lm-cmd {
   flex:1 1 auto; min-height:0; display:grid; grid-template-columns:repeat(4,86px) !important;
   gap:4px; padding:4px; border:1px solid #785530; align-content:start; justify-content:start;
-  overflow:auto; max-height:136px; scrollbar-color:#a7804d #22150d; scrollbar-width:thin;
+  overflow:auto; overscroll-behavior:contain; touch-action:pan-y; max-height:136px; scrollbar-color:#a7804d #22150d; scrollbar-width:thin;
 }
 .lm-hud .lm-cmd[data-mode="build"] { grid-template-columns: repeat(6,72px) !important; }
 .lm-hud .lm-cmd button {
