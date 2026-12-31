@@ -48,6 +48,15 @@ export function poseSampler(samples: Sample[]) {
         normal.copy(entry.normal).transformDirection(entry.world);
         return false;
       }
+      if (entry.links.length === 1 && entry.links[0]!.weight === 1) {
+        // Rigid binding on fingers, ankles, headwear and most torso
+        // points. Use the prepared joint matrix directly, retaining
+        // weighted blending around moving joints.
+        const transform = entry.links[0]!.transform;
+        position.copy(entry.position).applyMatrix4(transform);
+        normal.copy(entry.normal).transformDirection(transform);
+        return true;
+      }
       position.set(0, 0, 0);
       normal.set(0, 0, 0);
       for (const { transform, weight } of entry.links) {

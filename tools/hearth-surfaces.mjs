@@ -7,10 +7,11 @@
 import { NodeIO } from "@gltf-transform/core";
 import { Matrix4, Ray, Triangle, Vector3 } from "three";
 import { Octree } from "three/addons/math/Octree.js";
+import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
 
-const source = process.argv[2] ?? "public/assets/age1/units";
+const source = process.argv[2] ?? "tools/hearth-masters";
 const output = process.argv[3] ?? source;
 const io = new NodeIO();
 const v = () => new Vector3();
@@ -65,9 +66,8 @@ function masks(role, name, p, [r,g,b], [u,v]) {
   return [0,0,0];
 }
 
-async function bake(role) {
-  const file = 'hearth_' + role + '.glb';
-  const doc = await io.read(join(source,file));
+/** Shade the assembled bind pose, preserving hand-painted material masks. */
+export function shade(doc, role) {
   const tree = new Octree(), surfaces = [];
   for (const node of doc.getRoot().listNodes()) {
     const mesh = node.getMesh();
@@ -86,11 +86,18 @@ async function bake(role) {
   tree.build();
   const cache = new Map();
   for (const {name, prim, points, normals, transform} of surfaces) {
+    const fitted = prim.getAttribute("_DYE") && prim.getAttribute("_SURFACE");
+    if (!fitted && !role) continue;
     const values = new Uint8Array(points.length * 4);
     for (let i=0; i<points.length; i++) {
       const p = points[i], n = point(normals,i).transformDirection(transform);
       const key = [...p, ...n].map(f=>Math.round(f*1e4)).join(",");
       if (!cache.has(key)) cache.set(key, visibility(tree,p,n));
+      if (fitted) {
+        const [ambient,skin,hair,cloth] = fitted.getElement(i, []);
+        values.set([ambient*cache.get(key),skin,hair,cloth].map(n=>Math.round(n*255)), i*4);
+        continue;
+      }
       const rgb = prim.getAttribute("COLOR_0").getElement(i, []);
       const uv = prim.getAttribute("TEXCOORD_0")?.getElement(i, []) ?? [0,0];
       const data = [cache.get(key), ...masks(role,name,p,rgb,uv)];
@@ -99,10 +106,19 @@ async function bake(role) {
     const attr = prim.getAttribute("_SURFACE") ?? doc.createAccessor().setBuffer(doc.getRoot().listBuffers()[0]);
     prim.setAttribute("_SURFACE", attr.setType("VEC4").setArray(values).setNormalized(true));
   }
-  const bytes = await io.writeBinary(doc);
-  await writeFile(join(output,file),bytes);
-  console.log(file,cache.size,"surface points,",bytes.byteLength,"bytes");
+  return cache.size;
 }
 
-await mkdir(output,{recursive:true});
-for (const role of ["civilian","civilian_f","clubman","slinger","scout","shaman","scorpion"]) await bake(role);
+async function bake(role) {
+  const file = 'hearth_' + role + '.glb';
+  const doc = await io.read(join(source,file));
+  const count = shade(doc,role);
+  const bytes = await io.writeBinary(doc);
+  await writeFile(join(output,file),bytes);
+  console.log(file,count,"surface points,",bytes.byteLength,"bytes");
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await mkdir(output,{recursive:true});
+  for (const role of ["civilian","civilian_f","clubman","slinger","scout","shaman","scorpion"]) await bake(role);
+}

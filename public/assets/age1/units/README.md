@@ -15,17 +15,18 @@ The seven human models are self-contained game rigs from the project's character
 
 The spiked ram cart and sheep are generated in `src/render/age1/units/`. The remaining human and prop GLBs here are legacy assets.
 
-## Rebuild character motion and surface masks
+## Rebuild the playable figures
 
-With dependencies installed, run these commands from the repository root.
+From the repository root, with Node 22.18+ and the dependencies installed by `npm ci`, run
 
 ```sh
-node tools/hearth-actions.mjs
-node tools/hearth-surfaces.mjs
+node tools/hearth-figures.mjs
 ```
 
-These passes update the seven existing `hearth_*.glb` files in place. Each accepts optional source and output directories as the first and second arguments. To test a rebuild in a scratch directory, pass the output of the action pass as the source for the surface pass.
+The input is the seven original `tools/hearth-masters/hearth_*.glb` files. Keep them outside the web build. The output goes to `public/assets/age1/units`. To compare a fresh bake without changing these files, run `node tools/hearth-figures.mjs tools/hearth-masters /tmp/hearth-check`.
 
-The first pass authors joint transforms, grip paths and stride lengths. The second bakes ambient visibility and masks for skin, hair and cloth into a normalized four-byte vertex attribute. The game bakes pose textures once per loaded rig, adds civilization emblems, and shares animation data across detail levels. A missing download falls back to procedural geometry.
+The builder retains each rig, motion take, grip and prop. It binds the new body and costume from `figure.ts`, attaches the head from `portrait.ts`, bakes ambient visibility and material masks and builds three distance index lists with `tools/hearth-cuts.mjs`. Keep the section names and loop order in the body recipe and the cut tables in sync. Each head variant must share its original topology. The game adds the civilization clasps, forms the fighting stances and bakes the pose textures once per loaded rig. A missing download falls back to procedural geometry.
+
+For edits to the source animations only, `tools/hearth-actions.mjs` authors joint transforms, grip paths and stride lengths. `tools/hearth-surfaces.mjs` updates the original surface masks. Each defaults to editing the masters in place and accepts separate input and output directories. Use the resulting masters as input to the figure builder. The packaged figures already contain the baked contact shade.
 
 Run `npx vitest run src/render/age1/units` to check the 900,000-byte budget per character, planted steps, strike timing, herd behavior, carrying and formation detail levels.

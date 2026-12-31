@@ -12,7 +12,7 @@ import { Euler, Matrix4, Object3D, Quaternion, Vector3 } from "three";
 import { join } from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
 
-const source = process.argv[2] ?? "public/assets/age1/units";
+const source = process.argv[2] ?? "tools/hearth-masters";
 const output = process.argv[3] ?? source;
 const io = new NodeIO();
 const v = (...a) => new Vector3(...a);

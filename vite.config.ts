@@ -67,7 +67,7 @@ function serveDataFiles(): Plugin {
         if(!/^(assets\/|data\/|fonts\/|index\.html$|sw\.js$)/.test(key))continue;
         hash.update(key).update(readFileSync(path.join(out,file)));
         if(/^(fonts\/.*\.woff2|assets\/age1\/(regions\/.*\.webp|portraits\/.*\.webp|rail\.webp|valley\.webp|buildings\/(craft\.webp|atlas\.png)|env\/.*\.(jpg|webp)|audio\/hearth\/.*\.mp3|units\/(hearth_.*|deer|boar|wolf)\.glb))$/.test(key)){
-          precache.push(audioCachePath(key)+(/\/(units|env)\/hearth_/.test(key) || key.endsWith("/valley.webp")?"?v=5":""));
+          precache.push(audioCachePath(key)+(/\/units\/hearth_/.test(key)?"?v=6":/\/env\/hearth_/.test(key) || key.endsWith("/valley.webp")?"?v=5":""));
         }
       }
       const sw=path.join(out,"sw.js");

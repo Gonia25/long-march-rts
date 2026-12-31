@@ -156,6 +156,10 @@ The UI kit in `src/ui/theme/` and `src/ui/screens/` uses original CSS/SVG/canvas
 | Distance paint, ram bindings and roof details | `src/render/age1/units/distancePaint.ts`, `ramFinish.ts`, `src/render/age1/atlas.ts`, `stockade.ts` | Original in-engine patterns and geometry. Underlying character and atlas rights remain as above. |
 | Animal refinements | `src/render/age1/units/fauna.ts` | Runtime changes to the existing project wildlife assets described above. |
 
+## Fitted Hearth figures
+
+The seven `tools/hearth-masters/hearth_*.glb` files preserve the project's workshop originals from revision `7c673601`. The smaller playable files at `public/assets/age1/units/hearth_*.glb` retain those skeletons, animation takes, equipment and selected prop textures under the same underlying terms. The new bodies, heads, garments, material swatches, stance adjustments and ram operators are original procedural work for this project. The visual reference supplied for art direction contributes no pixels, meshes or textures to the game. See the [figure build instructions](../public/assets/age1/units/README.md).
+
 ## Hearth Age interface and wildlife
 
 | Asset | Origin |

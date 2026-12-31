@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { STEALTH_ALPHA } from "../../teamColors";
 import { hearthSun } from "../../lighting/lightingRig";
+import { sunFilter } from "../../lighting/sunFilter";
 import { clothDyes } from "./costume";
 
 const VERT = /* glsl */ `
@@ -21,13 +22,18 @@ const VERT = /* glsl */ `
   varying float vHeat;
 #endif
 attribute float teamMask;
-attribute float vertexIndex;
+#ifdef HEARTH
+  attribute vec2 vertexIndex;
+#else
+  attribute float vertexIndex;
+#endif
 attribute vec3 instanceTeamColor;
 attribute vec4 instanceAnim;
 uniform sampler2D uVat;
 uniform sampler2D uVatNrm;
 uniform vec2 uVatSize;
 uniform float uRowsPerFrame;
+uniform float uOpacity;
 #ifdef HEARTH
   attribute vec4 instancePoseMix;
   attribute vec4 surface;
@@ -38,8 +44,6 @@ uniform float uRowsPerFrame;
 #ifdef HEARTH
   varying vec2 vHearthUv;
   varying vec4 vSurface;
-  varying vec3 vDye;
-  varying float vSeed;
 #endif
 #ifdef FAUNA
   varying vec3 vCoat;
@@ -51,21 +55,32 @@ varying vec3 vTeamColor;
 varying float vTeamMask;
 varying float vOpacity;
 void main() {
+  // Full-instance fade. Cull before sampling the animation or shading
+  // fragments, leaving early depth testing available on opaque skin.
+  #ifdef CAST_SHADOW
+    if (instanceAnim.z < .42) { gl_Position = vec4(2.,2.,2.,1.); return; }
+  #elif defined(HEARTH)
+    if (instanceAnim.z * uOpacity < .04) { gl_Position = vec4(2.,2.,2.,1.); return; }
+  #endif
   #ifdef HEARTH
     vHearthUv = uv;
     vSurface = surface;
-    vSeed = instancePoseMix.z;
+    float seed = instancePoseMix.z;
+    // Select a persistent cut before sampling, also in the shadow pass.
+    float columnId = fract(seed*2.7) < .46 ? vertexIndex.y : vertexIndex.x;
     // Subtle ochre, russet, sage and woad washes on natural fibers.
     float region = floor(instancePoseMix.w);
     float badge = fract(instancePoseMix.w) * 32.;
     if (teamMask > 1.5) vHearthUv.x += badge * .0625;
-    vDye = region < .5 ? vec3(1.,.98,.91)
+    vec3 dye = region < .5 ? vec3(1.,.98,.91)
          : region < 1.5 ? vec3(1.24,.81,.76)
          : region < 2.5 ? vec3(1.24,1.08,.72)
          : region < 3.5 ? vec3(.71,1.06,1.20)
          : region < 4.5 ? vec3(.72,.74,.92)
          : vec3(.80,1.18,.92);
-    vDye *= uClothDyes[int(badge)];
+    dye *= uClothDyes[int(badge)];
+  #else
+    float columnId = vertexIndex;
   #endif
   #ifdef FAUNA
     vCoat = position;
@@ -75,11 +90,25 @@ void main() {
   vTeamColor = instanceTeamColor;
   vOpacity = instanceAnim.z;
   #include <color_vertex>
+  #if defined(HEARTH) && defined(USE_COLOR)
+    // Paint variation belongs to the figure, so interpolate the result
+    // along its edges. Only weave, shadowing and glints need a pixel sample.
+    float ash = fract(seed * 3.);
+    vec3 dark = mix(vec3(.47,.46,.53), vec3(3.4,2.59,1.86), ash*ash);
+    vec3 silver = mix(vec3(.68,.67,.66),vec3(1.13,1.10,1.12),smoothstep(.45,.91,ash));
+    vec3 fibers = mix(dark,silver,smoothstep(.57,.91,surface.b));
+    vColor.rgb *= mix(vec3(1.),fibers,min(1.,surface.b*2.));
+    vColor.rgb *= 1. + surface.g * (seed-.5) * vec3(.64,.77,.94);
+    vColor.rgb *= mix(vec3(1.),dye*(1.+(fract(seed*5.)-.5)*.44),surface.a);
+    // Sunlit indigo catches a little more sky on the green channel.
+    vTeamColor = instanceTeamColor * instanceTeamColor * vec3(1.,1.34,.82);
+    vSurface.a = smoothstep(.15,.83,teamMask);
+  #endif
   #ifdef FILTER_POSE
   // In a one-row clip, neighbouring texels down the page are the
   // same joint sample on consecutive frames. Address the column centre
   // exactly and let the half-float and UNORM samplers do the interpolation.
-  vec2 texel = vec2(vertexIndex, instanceAnim.x + min(instanceAnim.y,instanceAnim.w)) + .5;
+  vec2 texel = vec2(columnId, instanceAnim.x + min(instanceAnim.y,instanceAnim.w)) + .5;
   vec2 now = texel / uVatSize;
   vec3 transformed = texture2D(uVat, now).xyz;
   vec3 n = texture2D(uVatNrm, now).xyz;
@@ -90,8 +119,8 @@ void main() {
   float row0 = instanceAnim.x + floor(frame);
   float row1 = instanceAnim.x + min(floor(frame) + 1.0, instanceAnim.w);
   float blend = fract(frame);
-  float bandRow = floor(vertexIndex / uVatSize.x);
-  float column = vertexIndex - bandRow * uVatSize.x;
+  float bandRow = floor(columnId / uVatSize.x);
+  float column = columnId - bandRow * uVatSize.x;
   vec2 texel = vec2(column, bandRow) + 0.5;
   vec2 uv0 = (texel + vec2(0.0, row0 * uRowsPerFrame)) / uVatSize;
   vec2 uv1 = (texel + vec2(0.0, row1 * uRowsPerFrame)) / uVatSize;
@@ -169,7 +198,11 @@ const FRAG = /* glsl */ `
 #ifdef DAYLIGHT
   uniform bool receiveShadow;
   #include <packing>
-  #include <shadowmap_pars_fragment>
+  #ifdef HEARTH
+    ${sunFilter}
+  #else
+    #include <shadowmap_pars_fragment>
+  #endif
   #include <shadowmask_pars_fragment>
 #endif
 #ifdef HEARTH_LIGHTS
@@ -181,8 +214,6 @@ uniform vec3 uAmbient;
 #ifdef HEARTH
   varying vec2 vHearthUv;
   varying vec4 vSurface;
-  varying vec3 vDye;
-  varying float vSeed;
   uniform sampler2D uHearthAtlas;
 #endif
 uniform float uOpacity;
@@ -215,29 +246,19 @@ void main() {
   #endif
   #ifdef HEARTH
     vec3 dyed = texture2D(uHearthAtlas, vHearthUv, -.22).rgb * albedo;
-    float strap = max(smoothstep(.15,.83, vTeamMask), step(-.5,vTeamMask)*smoothstep(.024,.116, dyed.b - max(dyed.r,dyed.g)));
-    float skin = vSurface.g, hair = min(1., vSurface.b*2.), cloth = vSurface.a;
-    vec3 base = dyed * mix(vec3(1.), vDye, cloth);
+    float strap = vSurface.a;
+    float skin = vSurface.g, hair = min(1., vSurface.b*2.);
+    vec3 base = dyed;
     #ifdef RAM
       // Weather the hide and oak without staining the crew or crest.
       float frame=step(.99,vSurface.r)*step(-1.5,vTeamMask)*(1.-strap);
       vec3 oak=mix(base,vec3(dot(base,vec3(.28,.54,.18))),.26);
       base=mix(base,oak*vec3(.589,.579,.528),frame);
     #endif
-    float tone = vSeed - .5;
-    base *= 1. + skin * tone * vec3(.64,.77,.94);
-    // Independent of skin and allegiance. Retain the painted highlights
-    // on silver hair as the shade moves from chestnut to silver.
-    float ash = fract(vSeed * 3.);
-    vec3 dark = mix(vec3(.39,.45,.58),vec3(3.31,2.68,1.98),ash*ash);
-    vec3 silver = mix(vec3(.079,.042,.026),vec3(.98,.95,.93),smoothstep(.45,.91,ash));
-    base *= mix(vec3(1.), mix(dark,silver,smoothstep(.57,.91,vSurface.b)), hair);
-    base *= 1. + cloth * (fract(vSeed * 5.) - .5) * .44;
-
     // Lift the value of indigo and madder where a sash catches sunlight.
     // Retain creases and wear in the cloth when it is overdyed.
-    float tint = min(.52, .281 + dot(dyed, vec3(.151,.16,.342)));
-    vec3 bandDye = vTeamColor * vTeamColor * tint;
+    float tint = min(.355, .070 + dot(dyed, vec3(.319,.36,.205)));
+    vec3 bandDye = vTeamColor * tint;
     base = mix(base, bandDye + vec3(.002,.002,.006), strap);
     if (vTeamMask > 1.5) {
       base = mix(bandDye * .51, vec3(.82,.46,.16), smoothstep(.035,.80,dyed.r));
@@ -247,13 +268,13 @@ void main() {
     float facing = min(1.,abs(dot(N,V)));
     float edge = 1. - facing;
     edge = edge*edge*edge;
-    vec3 sky = mix(vec3(.305,.258,.239), vec3(.92,1.012,1.126), up);
-    vec3 lit = max(base, vec3(0.)) * (sky + vec3(1.982,1.65,1.27) * sun);
+    vec3 sky = mix(vec3(.17,.124,.115), vec3(.71,.786,.919), up);
+    vec3 lit = max(base, vec3(0.)) * (sky + vec3(2.04,1.643,1.35) * sun);
     // Grazing light describes the shoulder and weapon on the sunward
     // side. Keep a weaker blue reflection on the silhouette in shade.
     float edgeSun = visibility * smoothstep(-.19,.54,incidence);
-    lit *= .49 + .51*smoothstep(.01,.37,facing);
-    lit += mix(vec3(.044,.062,.102),vec3(.72,.537,.26),edgeSun) * edge * up;
+    lit *= .30 + .70*smoothstep(.026,.48,facing);
+    lit += mix(vec3(.04,.054,.082),vec3(.97,.72,.385),edgeSun) * edge * up;
     vec3 H = normalize(V+uSunDir);
     float gloss = max(0.,dot(N,H));
     gloss *= gloss;
@@ -261,14 +282,14 @@ void main() {
     gloss *= gloss;
     float sheen = gloss*gloss * visibility;
     float flint = smoothstep(1.3,1.95,-vTeamMask);
-    lit += vec3(1.,.83,.63) * sheen * (.06 + .102*skin + .049*hair + .51*flint);
+    lit += vec3(1.,.83,.63) * sheen * (.019 + .088*skin + .042*hair + .55*flint);
     lit += vec3(.72,.77,.82)*flint*edgeSun*(.093+.61*edge);
     // Warm transmission through thin exposed skin along the lit edge.
     float wrap=max(.0,(.48+incidence)*.68);
-    lit+=vec3(.155,.066,.041)*skin*visibility*wrap*(.28+edge+up*.46);
+    lit+=vec3(.128,.043,.025)*skin*visibility*wrap*(.072+edge+up*.108);
     // Reflected daylight keeps the clan dye distinct inside tree and
     // wall shadows. Preserve the shaded folds and coloured warps.
-    lit += bandDye*strap*(.13+.37*(1.-sun))*up;
+    lit += bandDye*strap*(.19+.48*(1.-sun))*up;
     lit *= mix(vec3(.842,.897,.995),vec3(1.),visibility);
     lit *= mix(.48,1.,vSurface.r) * mix(.54,1.,smoothstep(.06,.68,vWorldPos.y));
     #ifdef HEARTH_LIGHTS
@@ -276,8 +297,7 @@ void main() {
     #endif
     lit /= 1. + .57 * max(lit.r - .59, 0.);
     float alpha = uOpacity * vOpacity;
-    if (alpha < .04) discard;
-    gl_FragColor = vec4(lit + uShadowLift, alpha);
+    gl_FragColor = vec4(lit + uShadowLift * .704, alpha);
     #include <colorspace_fragment>
   #elif defined(FAUNA)
     // Keep fine coat markings attached to the skin during animation.
@@ -444,15 +464,14 @@ export function posedShadow(source: THREE.ShaderMaterial): THREE.ShaderMaterial 
   const { uVat, uVatSize, uRowsPerFrame } = source.uniforms;
   const shadow = new THREE.ShaderMaterial({
     defines: {
+      CAST_SHADOW: 1,
       ...(source.defines.HEARTH ? { HEARTH: 1 } : { FAUNA: 1 }),
       ...(source.defines.FILTER_POSE ? { FILTER_POSE: 1 } : {}),
     },
     uniforms: { uVat: uVat!, uVatSize: uVatSize!, uRowsPerFrame: uRowsPerFrame! },
     vertexShader: VERT,
     fragmentShader: `
-      varying float vOpacity;
       void main(){
-        if(vOpacity < .42) discard;
         gl_FragColor = vec4(0.);
       }`,
     colorWrite: false,
