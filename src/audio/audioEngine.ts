@@ -7,9 +7,9 @@ import type { PlayerCommand } from "../sim/types";
 import { SIM_TICK_HZ } from "../sim/world/clock";
 import type { RenderSnapshot } from "../render/types";
 import type { SfxId, VoiceAction, VoiceClass, VoiceKind } from "./catalog";
-import { playFoley, type FoleyId } from "./foley";
+import { playFoley, uiTapBuffer, type FoleyId, type UiTapKind } from "./foley";
 import { loadMixerLevels, sanitizeLevels, saveMixerLevels, type MixerLevels } from "./mixerSettings";
-import { cueFromSelection, cuesFromCommands, cuesFromSnapshots, type AudioCue, type ObserverCatalog } from "./observer";
+import { cueFromSelection, cuesFromCommands, cuesFromSnapshots, LocalArrivals, type AudioCue, type ObserverCatalog } from "./observer";
 import { AudioOptionsPanel } from "./optionsPanel";
 import { VoiceBank } from "./voiceBank";
 import { EFFECTS, VOICES } from "./recordings";
@@ -42,6 +42,8 @@ export class AudioEngine {
   private lastSnapshot: RenderSnapshot | undefined;
   private lastSelectionKey = "";
   private readonly strides = new Map<number, number>();
+  private arrivals = new LocalArrivals();
+  private readonly uiTaps = new Map<UiTapKind, AudioBuffer>();
   private readonly last = new Map<keyof typeof TIMING, number>();
   private lastUiTime = -Infinity;
   private lastSelectionAt = -Infinity;
@@ -77,6 +79,7 @@ export class AudioEngine {
     this.levels = sanitizeLevels(levels);
     saveMixerLevels(this.levels);
     this.mix?.applyLevels(this.levels);
+    if (!this.levels.voice || !this.levels.master) this.pending = undefined;
   }
 
   setCatalog(catalog: ObserverCatalog): void {
@@ -112,6 +115,7 @@ export class AudioEngine {
     this.civ = 0;
     this.camera = undefined;
     this.strides.clear();
+    this.arrivals = new LocalArrivals();
     this.last.clear();
     this.voices = new VoiceBank();
     this.elder=undefined;
@@ -126,7 +130,7 @@ export class AudioEngine {
 
   play(id: FoleyId): void {
     const mix = this.ready();
-    if (!mix || this.levels.sfx === 0) return;
+    if (!mix || this.levels.sfx === 0 || !this.levels.master) return;
     const sample: Record<FoleyId, SfxId> = {
       ageUpChime: "age_up_fanfare", alertPing: "under_attack_horn", ramCrunch: "ram_1",
       clubThud: "club_thud_1", slingSnap: "sling_snap_1",
@@ -154,23 +158,28 @@ export class AudioEngine {
 
   playSfx(id: SfxId, gain = 1): void {
     const mix = this.ready();
-    if (mix?.start("effects", "sfx", { slice: EFFECTS[id], gain })) this.lastCue = id;
+    if (this.levels.master && this.levels.sfx && mix?.start("effects", "sfx", { slice: EFFECTS[id], gain })) this.lastCue = id;
   }
 
-  playUi(kind: "click" | "hover" | "confirm" | "cancel"): void {
-    if (!this.isUnlocked || !this.mix || this.levels.sfx === 0) return;
+  playUi(kind: UiTapKind): void {
+    if (!this.isUnlocked || !this.mix || this.levels.sfx === 0 || !this.levels.master) return;
     const now = this.mix.ctx.currentTime;
     if (now - this.lastUiTime < (kind === "hover" ? .12 : .035)) return;
     const id = `ui_${kind}` as const;
-    if (this.mix.start("effects", "ui", { slice: EFFECTS[id], gain: kind === "hover" ? .13 : .34 })) {
-      this.lastCue = id;
-      this.lastUiTime = now;
+    if (!this.mix.start("effects", "ui", { slice: EFFECTS[id], gain: kind === "hover" ? .13 : .34 })) {
+      // Preserve feedback even on a slow first load or if the effects bank
+      // could not be decoded. Cache just four short original tap textures.
+      let buffer = this.uiTaps.get(kind);
+      if (!buffer) this.uiTaps.set(kind, buffer = uiTapBuffer(this.mix.ctx, kind));
+      this.mix.playBuffer(buffer, "ui", { gain: kind === "hover" ? .12 : .26 });
     }
+    this.lastCue = id;
+    this.lastUiTime = now;
   }
 
   playVoice(unitClass: VoiceClass, kind: VoiceKind, slot = 0, action: VoiceAction = "move", gain = 1, pan = 0): void {
     const mix = this.ready();
-    if (!mix || !this.levels.voice || !this.recordings.buffers.has("voices")) return;
+    if (!mix || !this.levels.master || !this.levels.voice || !this.recordings.buffers.has("voices")) return;
     const now = mix.ctx.currentTime;
     // The short village call takes precedence over a unit acknowledgement.
     // Always retain the immediate click, command, and order marker.
@@ -217,7 +226,7 @@ export class AudioEngine {
   private feedback(cue: AudioCue): void {
     if (this.score.ended || this.paused) return;
     this.playUi(cue.sfx === "ui_click" ? "click" : "confirm");
-    if (!cue.voiceClass || !cue.voiceKind || !this.levels.voice) {
+    if (!cue.voiceClass || !cue.voiceKind || !this.levels.master || !this.levels.voice) {
       this.pending=undefined;
       return;
     }
@@ -249,6 +258,7 @@ export class AudioEngine {
     if (this.score.ended) return;
     if (this.lastSnapshot && snapshot.tick < this.lastSnapshot.tick) this.resetMatch();
     const previous = this.lastSnapshot;
+    const arrivals = this.arrivals.observe(snapshot, localPlayer);
     this.lastSnapshot = snapshot;
     this.time = snapshot.tick / SIM_TICK_HZ;
     this.civ = snapshot.playerCivIndex[localPlayer] ?? 0;
@@ -265,7 +275,7 @@ export class AudioEngine {
       if(report)this.elder.observe(report,t);
     }
     if (!mix || !previous || previous.tick === snapshot.tick) return;
-    const cues = cuesFromSnapshots(previous, snapshot, this.catalog, localPlayer, this.strides, this.village);
+    const cues = cuesFromSnapshots(previous, snapshot, this.catalog, localPlayer, this.strides, this.village, arrivals);
     let contacts = 0;
     let threat = false;
     const nearest = new Map<keyof typeof TIMING, { cue: AudioCue; gain: number; pan: number }>();
@@ -287,8 +297,8 @@ export class AudioEngine {
       if(call)this.elder.offer(call,mix.ctx.currentTime);
       else if(horn)this.elder.offer("warning",mix.ctx.currentTime);
     }
-    const voice = this.levels.voice > 0;
-    const sfx = this.levels.sfx > 0;
+    const voice = this.levels.master > 0 && this.levels.voice > 0;
+    const sfx = this.levels.master > 0 && this.levels.sfx > 0;
     const village = sfx && this.village.play(mix, cues, this.camera, this.score.battle.inCombat(this.time), voice);
     const combat = (sfx || voice) && this.combat.play(mix, cues, this.camera, snapshot.tick, sfx, voice);
     const later=sfx && this.catalog.eraProfiles && this.period.play(mix,cues,this.camera);
@@ -296,9 +306,10 @@ export class AudioEngine {
     for (const [group, { cue, gain, pan }] of nearest) {
       const volume = TIMING[group].gain * gain;
       if (group === "trained") {
+        if (!sfx) continue;
         this.score.signal(mix, this.civ, this.time, volume);
       } else {
-        if (mix.ctx.currentTime < this.lastVoiceEnd + 2 || gain < .3) continue;
+        if (!voice || mix.ctx.currentTime < this.lastVoiceEnd + 2 || gain < .3) continue;
         this.playVoice("shaman", "command", cue.slot, "heal", volume, pan);
       }
       this.last.set(group, mix.ctx.currentTime);
@@ -357,7 +368,7 @@ export class AudioEngine {
     this.score.sync(this.mix, this.time, this.civ);
     if (this.pending && this.pending.expires <= performance.now()) this.pending = undefined;
     const elder=this.elder;
-    if(elder && this.levels.voice>0) {
+    if(elder && this.levels.master>0 && this.levels.voice>0) {
       const now=this.mix.ctx.currentTime;
       if(this.greet) {
         this.greet=false;

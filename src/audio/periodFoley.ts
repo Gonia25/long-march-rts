@@ -11,7 +11,7 @@ const family = {
   rifle: [.33, .115, .4], shell: [.62, .32, .49], beam: [.36, .17, .3],
   pulse: [.23, .13, .34], armor: [.23, .16, .27], wreck: [.61, .49, .38],
   hoof: [.23, .25, .22], motor: [.48, .4, .13], wake: [.55, .52, .14],
-  turbine: [.54, .43, .12],
+  turbine: [.54, .43, .12], servo: [.24, .24, .22],
 } as const;
 type Sound = keyof typeof family;
 
@@ -28,6 +28,7 @@ function sound(cue: AudioCue, era: EraProfile): Sound | undefined {
     case "step":
       switch (era.travel) {
         case "horse": return "hoof";
+        case "foot": return era.machine ? "servo" : undefined;
         case "wake": return "wake";
         case "fly": case "hover": return "turbine";
         case "wheel": case "track": return "motor";
@@ -88,6 +89,10 @@ function transient(ctx: AudioContext, key: Sound): AudioBuffer {
       case "hoof":
         v=(.39*tone(143)+.89*mid+.35*high)*(Math.exp(-42*t)+.75*echo(.099,43));
         break;
+      case "servo":
+        v=(.5*drop(92,118,36)+.7*low+.25*mid)*Math.exp(-25*t)+
+          .16*drop(920,620,26)*Math.exp(-43*t);
+        break;
       case "wake": case "motor": case "turbine":{
         const bed=key==="wake"?1.12*mid+.5*low:key==="motor"?
           .22*tone(63)+.16*tone(122)+1.05*low+.16*mid*(1+tone(15)):
@@ -112,19 +117,19 @@ export class PeriodFoley {
     if(now<this.next)return;
     // Nearest audible source per family. A thousand on-screen riflemen
     // still use a single voice. Never spend the volley budget on engines.
-    let best: Map<Sound,{gain:number;pan:number;rank:number}>|undefined;
+    let best: Map<Sound,{gain:number;pan:number;rank:number;priority:number}>|undefined;
     for(const cue of cues){
       if(!cue.era || !cue.at)continue;
       const key=sound(cue,cue.era);
       if(!key || now<(this.ready.get(key)??0))continue;
       const {gain,pan}=camera?place(camera,cue.at):{gain:1,pan:0};
       if(gain<.085 || gain<=(best?.get(key)?.gain??0))continue;
-      (best??=new Map()).set(key,{gain,pan,rank:gain*family[key][2]});
+      (best??=new Map()).set(key,{gain,pan,rank:gain*family[key][2],priority:cue.group==="step"?0:1});
     }
     if(!best)return;
     this.next=now+.052;
     let last:string|undefined;
-    for(const [key,{gain,pan}] of [...best].sort((a,b)=>b[1].rank-a[1].rank).slice(0,3)){
+    for(const [key,{gain,pan}] of [...best].sort((a,b)=>b[1].priority-a[1].priority || b[1].rank-a[1].rank).slice(0,3)){
       let clip=this.clips.get(key);
       if(!clip)this.clips.set(key,clip=transient(mix.ctx,key));
       const rate=.935+((this.serial++*43)%17)*.008;

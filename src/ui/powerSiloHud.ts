@@ -54,7 +54,7 @@ const HUD_CSS = `
   padding: 0.2rem 0.44rem;
   background: #20180fd9;
   border-radius: 3px;
-  left: 0.7rem;
+  left: calc(0.7rem + env(safe-area-inset-left, 0px));
   display: flex;
   align-items: center;
   gap: 0.4rem;

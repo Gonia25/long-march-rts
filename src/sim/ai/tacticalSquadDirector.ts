@@ -1,3 +1,7 @@
+import { commandFerry, ferrySlot } from "./amphibious";
+import { getLobbyMatch } from "../serialization/matchRules";
+import { waterFocusedMap } from "./strategicMap";
+import { knownWaterRoute } from "./reconRoute";
 import { scoutZone } from "./hearthTactics";
 import { SIM_TICK_HZ } from "../world/clock";
 /**
@@ -71,13 +75,31 @@ function flankOffset(dx: number, dy: number, tiles: number): { x: number; y: num
 }
 
 export function runTacticalSquadDirector(ctx: DirectorContext): void {
-  const military = ctx.perception.military;
-  if (military.length === 0) return;
+  const live=!!getLobbyMatch(ctx.world)&&ctx.perception.age>=4;
+  if(live&&ctx.world.tick%SIM_TICK_HZ!==3)return;
+  if(live)commandFerry(ctx);
+  const army=ctx.perception.military;
+  if(army.length===0)return;
+  const home=homeTile(ctx);
+  const airborneScouts=live?army.filter(i=>{const u=ctx.runtime.registry.units[ctx.world.entities.typeIndex[i]??-1];return u?.upgrade_line==="scout_detector"&&u.armor_class==="air_unit";}):[];
+  const navy=live&&waterFocusedMap(ctx)?army.filter(i=>ctx.runtime.registry.units[ctx.world.entities.typeIndex[i]??-1]?.armor_class==="naval_hull"):[];
+  const military=army.filter(i=>!airborneScouts.includes(i)&&!navy.includes(i));
+  const known=ctx.perception.visibleEnemyBuildings[0]??ctx.perception.scoutedEnemies[0];
+  if(live&&ctx.world.tick%(5*SIM_TICK_HZ)===3){
+    const search=scoutZone(ctx,home.x,home.y,Math.floor(ctx.world.tick/SIM_TICK_HZ));
+    if(airborneScouts.length&&!known)pushCommand(ctx,{type:"move",tick:cmdTick(ctx),playerId:ctx.playerId,entityIds:airborneScouts,...search});
+    for(const slot of navy){
+      if(slot===ferrySlot(ctx))continue;
+      const target=known?{x:known.x,y:known.y}:search;
+      const p=knownWaterRoute(ctx,slot,target);
+      if(p)pushCommand(ctx,{type:"attackMove",tick:cmdTick(ctx),playerId:ctx.playerId,entityIds:[slot],...p});
+    }
+  }
+  if(military.length===0)return;
 
   const controls = attackMoveControls(ctx);
   const leashTiles = controls.chase_leash_tiles;
   const visible = ctx.perception.scoutedEnemies;
-  const home = homeTile(ctx);
 
   const hpPct = squadHpRatioPct(ctx, military);
   const retreatPct = 100 - Math.trunc(controls.aggro_radius_tiles * controls.chase_leash_tiles);
@@ -111,7 +133,7 @@ export function runTacticalSquadDirector(ctx: DirectorContext): void {
         targetX = fxFromInt((focus.x >> 16) + flank.x);
         targetY = fxFromInt((focus.y >> 16) + flank.y);
       }
-      pushCommand(ctx, {
+      if(!live)pushCommand(ctx, {
         type: "attack",
         tick: cmdTick(ctx),
         playerId: ctx.playerId,

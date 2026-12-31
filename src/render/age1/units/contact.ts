@@ -1,6 +1,8 @@
 import * as THREE from "three";
-import { teamColorRgb } from "../../teamColors";
+import { TEAM_COLOR_COUNT, teamColorRgb } from "../../teamColors";
 import { INITIAL_INSTANCES, instanceData, reserveInstance } from "./instanceBuffers";
+
+const inks = Array.from({length: TEAM_COLOR_COUNT}, (_,owner) => teamColorRgb(owner));
 
 // One pair of triangles per actor supplies a contact shadow and a team ring.
 // Sharing this pass avoids drawing every animated vertex into a second,
@@ -8,18 +10,22 @@ import { INITIAL_INSTANCES, instanceData, reserveInstance } from "./instanceBuff
 export class GroundContacts {
   readonly mesh: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private readonly matrix = new THREE.Matrix4();
+  private origin: THREE.InstancedBufferAttribute;
   private tint: THREE.InstancedBufferAttribute;
   private pose: THREE.InstancedBufferAttribute;
   constructor(private readonly capacity: number) {
     const initial = Math.min(capacity, INITIAL_INSTANCES);
     const geo = new THREE.PlaneGeometry(2.84, 2.48);
     geo.rotateX(-Math.PI / 2).translate(.58,0,-.32);
+    this.origin = instanceData(3, initial);
+    geo.setAttribute("instanceOrigin", this.origin);
     this.pose = instanceData(4, initial);
     geo.setAttribute("instanceShadowPose", this.pose);
     this.tint = instanceData(3, initial);
     geo.setAttribute("instanceTeamColor", this.tint);
     const mat = new THREE.ShaderMaterial({
       vertexShader: `
+        attribute vec3 instanceOrigin;
         attribute vec3 instanceTeamColor;
         attribute vec4 instanceShadowPose;
         varying vec3 vTeam;
@@ -39,7 +45,9 @@ export class GroundContacts {
           vPoint = p.xz;
           // Linear dyed pigment, with indigo held below the sky highlights.
           vTeam = instanceTeamColor*instanceTeamColor*vec3(.55,.52,.33);
-          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p,1.);
+          mat4 placement = mat4(1.);
+          placement[3].xyz = instanceOrigin;
+          gl_Position = projectionMatrix * modelViewMatrix * placement * vec4(p,1.);
         }`,
       uniforms:{uShowTeam:{value:1},uFoot:{value:.036}},
       fragmentShader: `
@@ -125,15 +133,22 @@ export class GroundContacts {
     if (this.mesh.count >= this.capacity) return false;
     if (this.mesh.count < this.tint.count) return true;
     if (!reserveInstance(this.mesh)) return false;
+    this.origin = this.mesh.geometry.getAttribute("instanceOrigin") as THREE.InstancedBufferAttribute;
     this.tint = this.mesh.geometry.getAttribute("instanceTeamColor") as THREE.InstancedBufferAttribute;
     this.pose = this.mesh.geometry.getAttribute("instanceShadowPose") as THREE.InstancedBufferAttribute;
     return true;
   }
+  // All contacts are translations. Keep Three's CPU transform for bounds
+  // and sorting, but stream only the three varying components to WebGL.
+  private place(i:number, x:number, y:number, z:number):void {
+    this.mesh.setMatrixAt(i, this.matrix.makeTranslation(x, y, z));
+    this.origin.setXYZ(i, x, y, z);
+  }
   add(x: number, z: number, owner: number, facing=0, stride=0, cart=false, animal=false, projected=false): void {
     const i = this.mesh.count;
     if (!this.reserve()) return;
-    this.mesh.setMatrixAt(i, this.matrix.makeTranslation(x, .105, z));
-    const { r, g, b } = teamColorRgb(owner);
+    this.place(i, x, .105, z);
+    const { r, g, b } = inks[owner] ?? teamColorRgb(owner);
     this.tint.setXYZ(i, r, g, b);
     // Fractional flag keeps both kinds of shadow in the same batch.
     this.pose.setXYZW(i,Math.cos(facing),Math.sin(facing),stride,(animal?-1:cart?1:0)+(projected ? .25 : 0));
@@ -146,21 +161,21 @@ export class GroundContacts {
     const length = cart ? .48 : .12 + .439 * progress;
     const center = cart ? 0 : .57 * progress;
     const c = Math.cos(facing), s = Math.sin(facing);
-    this.mesh.setMatrixAt(i,this.matrix.makeTranslation(x - center*c - .58,.095,z - center*s + .32));
+    this.place(i,x - center*c - .58,.095,z - center*s + .32);
     this.tint.setXYZ(i,0,0,0);
     this.pose.setXYZW(i,c*length,s*length,fade,cart ? -4 : -3);
   }
   addOutcrop(x:number,z:number):void {
     const i=this.mesh.count;
     if (!this.reserve()) return;
-    this.mesh.setMatrixAt(i,this.matrix.makeTranslation(x,.095,z));
+    this.place(i,x,.095,z);
     this.tint.setXYZ(i,0,0,0);
     this.pose.setXYZW(i,0,0,0,-2);
     this.mesh.count++;
   }
   flush(): void {
     if (!this.mesh.count) return;
-    for (const attr of [this.mesh.instanceMatrix, this.tint, this.pose]) {
+    for (const attr of [this.origin, this.tint, this.pose]) {
       attr.clearUpdateRanges();
       attr.addUpdateRange(0, this.mesh.count * attr.itemSize);
       attr.needsUpdate = true;

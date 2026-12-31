@@ -1,3 +1,4 @@
+import { LocalCandidates } from "./candidates";
 import { TerrainId, type TerrainMapView } from "../../terrain/types";
 import type { RenderSnapshot, RenderCatalog } from "../../types";
 import { villageHutsForHomes } from "../villageLayout";
@@ -11,7 +12,7 @@ interface Exclusion extends Point { r:number }
 
 /** Keep visual motion out of huts, buildings, water and solid timber. */
 export class Pasture {
-  private exclusion: Exclusion[] = [];
+  private readonly exclusion = new LocalCandidates<Exclusion>();
   private lodges: Point[] = [];
   private view?:TerrainMapView;
   private buildings: string | undefined;
@@ -31,13 +32,15 @@ export class Pasture {
       return {id,tileX:b.tileX,tileY:b.tileY,footprintW:def?.footprintW??1,footprintH:def?.footprintH??1};
     });
     this.lodges=[];
-    this.exclusion=buildings.map(b=>{
+    this.exclusion.clear();
+    for (const b of buildings) {
       const x=b.tileX+b.footprintW/2,z=b.tileY+b.footprintH/2;
       if (b.id==="home_base") this.lodges.push({x,z});
-      return {x,z,r:Math.max(b.footprintW,b.footprintH)*.6+.53};
-    });
+      const r=Math.max(b.footprintW,b.footprintH)*.6+.53;
+      this.exclusion.add({x,z,r},r);
+    }
     for(const hut of villageHutsForHomes(buildings,this.view??null))
-      this.exclusion.push({x:hut.tileX+1,z:hut.tileY+1,r:1.75});
+      this.exclusion.add({x:hut.tileX+1,z:hut.tileY+1,r:1.75},1.75);
     return true;
   }
 
@@ -48,7 +51,7 @@ export class Pasture {
       const tile=view.tiles[Math.floor(z)*view.width+Math.floor(x)];
       if(tile===TerrainId.Water||tile===TerrainId.Ford||tile===TerrainId.Forest)return false;
     }
-    return !this.exclusion.some(b=>(b.x-x)**2+(b.z-z)**2<b.r*b.r);
+    return !this.exclusion.at(x,z).some(b=>(b.x-x)**2+(b.z-z)**2<b.r*b.r);
   }
 
   clearPath(x: number, z: number, tx: number, tz: number): boolean {
@@ -188,6 +191,8 @@ export function wildlifePhase(actor: WildlifeActor, time: number): number {
   return ((actor.phase + time * speed) / clipInfo(actor.clip).durationSec) % 1;
 }
 
+const ambientRadius=3.8, alertMargin=.35;
+
 /** The animal's site is authoritative. Sub-tile grazing and the visible
  * stride between a deer's old and new tile are purely presentation. */
 function animate(
@@ -200,7 +205,7 @@ function animate(
   }
   const game = actor.slot >= 0;
   const animal = gait[actor.kind];
-  const radius = (actor.kind === "sheep" ? 1.52 : game ? 3.2 : 3.8) + (actor.alertUntil > time ? .35 : 0);
+  const radius = (actor.kind === "sheep" ? 1.52 : game ? 3.2 : ambientRadius) + (actor.alertUntil > time ? alertMargin : 0);
   let nearest = radius * radius, awayX = 0, awayZ = 0, alert = false;
   if (!actor.fleeing) {
     for (const other of threats) {
@@ -287,6 +292,7 @@ function animate(
  * actors by resource slot so changes to other resources do not respawn
  * the herd or restart an animation. */
 export class Herds {
+  private readonly nearby = new LocalCandidates<Point>();
   private readonly actors = new Map<number, WildlifeActor>();
   private serial = 0;
   private previous = 0;
@@ -294,6 +300,7 @@ export class Herds {
 
   clear(): void {
     this.actors.clear();
+    this.nearby.clear();
     this.serial = this.previous = 0;
     this.lastTick = -1;
   }
@@ -304,6 +311,11 @@ export class Herds {
     if (snapshot.tick < this.lastTick) this.actors.clear();
     this.lastTick = snapshot.tick;
     const seen = ++this.serial;
+    // Use the widest possible alert radius. Insertion in Map order keeps
+    // the original nearest-threat tie break even across cell boundaries.
+    const indexed=threats.size>=96;
+    this.nearby.clear();
+    if (indexed) for (const p of threats.values()) this.nearby.add(p,ambientRadius+alertMargin);
     let ambient = 0;
     for (const site of snapshot.resources) {
       if (site.remaining <= 0) continue;
@@ -345,7 +357,7 @@ export class Herds {
         actor.fall = 0;
       }
       actor.seen = seen;
-      animate(actor, pasture, threats.values(), time, dt);
+      animate(actor, pasture, indexed ? this.nearby.at(x,z) : threats.values(), time, dt);
     }
     for (const [slot, actor] of this.actors) if (actor.seen !== seen) this.actors.delete(slot);
     return this.actors.values();

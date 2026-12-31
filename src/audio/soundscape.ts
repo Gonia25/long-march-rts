@@ -83,7 +83,10 @@ export function landscape(camera: Listener, view: RenderSnapshot, catalog: Obser
     // HearthFireLayer lights the rafters below half health. A visible
     // blaze can take the fire bed over from the quiet cooking pit.
     const burning = !!catalog.hearthCivilizations && building.hp * 2 < building.hpMax;
-    if (home !== "home_base" && !burning) continue;
+    // The home base is reskinned on age advance. A modern HQ must not
+    // sound like an open cooking pit or a pot being unpacked.
+    const hearth = home === "home_base" && (building.ownerAge ?? 1) <= 1;
+    if (!hearth && !burning) continue;
     const size = catalog.buildings?.[building.typeIndex];
     const offset = burning ? 0 : 1.54;
     const point = {
@@ -95,7 +98,7 @@ export function landscape(camera: Listener, view: RenderSnapshot, catalog: Obser
     if (next.gain > result.fire.gain) {
       result.fire = next;
       result.burning = burning;
-      pit = burning ? undefined : point;
+      pit = burning || !hearth ? undefined : point;
     }
   }
   if (pit && result.fire.gain > .065) {

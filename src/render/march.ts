@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { ANIM_BIT_ATTACKING, ANIM_BIT_MOVING } from "../sim/world/siteDisplay";
 import { SIM_TICK_HZ } from "../sim/world/clock";
-import { MARCH_VERTEX } from "./eraUnits/motion";
+import { MARCH_LIFT, MARCH_VERTEX } from "./eraUnits/motion";
 import { SWATCH_BYTES, swatches } from "./eraUnits/surfaces";
 import { sunFilter } from "./lighting/sunFilter";
 import { STEALTH_ALPHA } from "./teamColors";
@@ -15,6 +15,9 @@ const vertexShader = /* glsl */ `
 #include <shadowmap_pars_vertex>
 attribute vec3 instanceTeamColor;
 attribute vec3 instanceMarch;
+#ifdef MARCH_PLANAR
+attribute vec4 instancePlanar;
+#endif
 attribute vec3 marchMotion;
 attribute float teamMask;
 uniform float uMarchTime;
@@ -26,8 +29,15 @@ void main(){
   vDetail=uv;
   vec3 transformed = position;
   ${MARCH_VERTEX}
-  vec4 worldPosition = modelMatrix * instanceMatrix * vec4(transformed,1.);
-  vec3 n = normalize(mat3(instanceMatrix)*normal);
+  #ifdef MARCH_PLANAR
+    vec4 t = instancePlanar;
+    mat4 placement = mat4(vec4(t.x,0.,-t.y,0.),vec4(0.,1.,0.,0.),
+                          vec4(t.y,0.,t.x,0.),vec4(t.z,${MARCH_LIFT},t.w,1.));
+  #else
+    mat4 placement = instanceMatrix;
+  #endif
+  vec4 worldPosition = modelMatrix * placement * vec4(transformed,1.);
+  vec3 n = normalize(mat3(placement)*normal);
   vec3 transformedNormal = mat3(viewMatrix)*n;
   gl_Position = projectionMatrix * viewMatrix * worldPosition;
   #include <shadowmap_vertex>
@@ -79,11 +89,12 @@ export function marchSheetBytes(material:THREE.ShaderMaterial):number {
   return material.uniforms.uSurface?.value ? SWATCH_BYTES : 0;
 }
 
-export function marchMaterial(hearth: THREE.ShaderMaterial, stealth: boolean): THREE.ShaderMaterial {
+export function marchMaterial(hearth: THREE.ShaderMaterial, stealth: boolean, planar = false): THREE.ShaderMaterial {
   const sheet = sheets.get(hearth) ?? {value:null, users:0};
   sheet.users++;
   sheets.set(hearth,sheet);
   const material = new THREE.ShaderMaterial({
+    defines: planar ? { MARCH_PLANAR: 1 } : {},
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
       uMarchTime: {value: 0},
@@ -111,6 +122,21 @@ export function marchMaterial(hearth: THREE.ShaderMaterial, stealth: boolean): T
   material.addEventListener("dispose",release);
   material.name = stealth ? "March · concealed" : "March · daylight";
   return material;
+}
+
+/** Yaw-only specialization of Three's Euler → quaternion → Matrix4.compose.
+ * Keep the CPU matrix (bounds, picking, shadow pass). In the absence of a
+ * depth pass, the colour shader needs just four of its original floats. */
+export function writeMarchTransform(mesh: THREE.InstancedMesh, i:number, x:number, z:number, facing:number): void {
+  const half = (Math.PI/2-facing)*.5;
+  const s = Math.sin(half), c = Math.cos(half);
+  const xx = 1 - s*(s+s), xz = c*(s+s);
+  const a = mesh.instanceMatrix.array, k = 16*i;
+  a[k] = xx;    a[k+1] = 0; a[k+2] = -xz; a[k+3] = 0;
+  a[k+4] = 0;   a[k+5] = 1; a[k+6] = 0;   a[k+7] = 0;
+  a[k+8] = xz;  a[k+9] = 0; a[k+10] = xx; a[k+11] = 0;
+  a[k+12] = x;  a[k+13] = MARCH_LIFT; a[k+14] = z; a[k+15] = 1;
+  mesh.geometry.getAttribute("instancePlanar")?.setXYZW(i,xx,xz,x,z);
 }
 
 interface Pose { type:number; tick:number; cooldown:number; contact:number }

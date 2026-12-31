@@ -1,0 +1,54 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { DATA_FILE_NAMES, DataRegistry, type DataBundleInput } from "../../src/sim/data/registry";
+import { SCALE } from "../../src/sim/math/fixed";
+import { createSimWorld, deserializeSimWorld, enqueueCommand, serializeSimWorld } from "../../src/sim/worldState";
+import { attachCombatPathing, spawnCatalogUnit, stepPathing } from "../../src/sim/pathing";
+import { ORDER_NONE } from "../../src/sim/pathing/session";
+import { stepAttackMove } from "../../src/sim/systems/attackMove";
+import { duelFingerprint } from "../../src/sim/serialization/duelTape";
+const registry=DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(name=>[name.slice(0,-5),JSON.parse(readFileSync(`data/${name}`,"utf8"))])) as DataBundleInput);
+const docs={gameDesignDocument:readFileSync("docs/GAME_DESIGN_DOCUMENT.md","utf8"),buildPlan:readFileSync("docs/BUILD_PLAN.md","utf8")};
+const fx=(x:number)=>Math.round(x*SCALE);
+function blank(){const world=createSimWorld({seed:321,playerCount:2,registry});world.players.age[0]=6;world.players.age[1]=6;const session=attachCombatPathing(world,registry,{width:96,height:96,docs});return{world,session};}
+function stage(n:number,stationary:number,opposing=0){
+ const {world,session}=blank(),types=["bastion_swordsman","heavy_crossbow","bastion_knight","trebuchet","hero_a6","civilian"];
+ const spawn=(id:string,x:number,y:number)=>spawnCatalogUnit(session,{owner:0,contentId:id,x:fx(x+.5),y:fx(y+.5)});
+ const ids=Array.from({length:n},(_,i)=>spawn(types[i%6]!,36-Math.floor(i/6),45+i%6));
+ const other=Array.from({length:opposing},(_,i)=>spawn(types[i%6]!,60+Math.floor(i/6),45+i%6));
+ const held=Array.from({length:stationary},(_,i)=>spawn("clubman",68+Math.floor(i/6)-Math.floor(stationary/12),45+i%6));
+ expect(enqueueCommand(world,{type:"move",tick:0,playerId:0,entityIds:ids,x:fx(68),y:fx(48)}).ok).toBe(true);
+ if(other.length)expect(enqueueCommand(world,{type:"move",tick:0,playerId:0,entityIds:other,x:fx(28),y:fx(48)}).ok).toBe(true);
+ return{world,session,ids,held,other};
+}
+function tick(world:ReturnType<typeof createSimWorld>){stepAttackMove(world);stepPathing(world);world.tick++;}
+describe("crowded formation landing allocation",()=>{
+ it("assigns clear landing cells around idle friendly ranks and reaches all 48 positions",()=>{
+  const {world,session,ids,held}=stage(48,48),e=world.entities;
+  tick(world);
+  for(const id of ids){const cell=world.match.formationCell[id]!;expect(cell).toBeGreaterThanOrEqual(0);const x=(cell%96+.5)*SCALE,y=(Math.floor(cell/96)+.5)*SCALE;
+    for(const friend of held)expect((x-e.posX[friend]!)**2+(y-e.posY[friend]!)**2).toBeGreaterThanOrEqual((.76*SCALE)**2);
+  }
+  for(let t=0;t<500&&!ids.every(id=>e.orderType[id]===ORDER_NONE);t++)tick(world);
+  expect(ids.every(id=>e.orderType[id]===ORDER_NONE)).toBe(true);
+  expect(ids.every(id=>session.grid.isWalkable(e.posX[id]!>>16,e.posY[id]!>>16,0))).toBe(true);
+  // Existing formation semantics remain: everyone reaches the rally area,
+  // not a distant alternative destination or the tile under other bodies.
+  expect(ids.every(id=>Math.hypot(e.posX[id]!/SCALE-68,e.posY[id]!/SCALE-48)<10)).toBe(true);
+ });
+ it("keeps exact original open-ground and simultaneous counter-march fingerprints",()=>{
+  for(const n of [48]){const r=stage(n,0);for(let t=0;t<350;t++)tick(r.world);expect(duelFingerprint(r.world)).toBe("13921005579155348227");}
+  // Same-tick moving ranks are not misclassified as permanently idle.
+  const r=stage(48,0,48);
+  for(let t=0;t<600&&!([...r.ids,...r.other].every(id=>r.world.entities.orderType[id]===ORDER_NONE));t++)tick(r.world);
+  expect([...r.ids,...r.other].every(id=>r.world.entities.orderType[id]===ORDER_NONE)).toBe(true);
+ });
+ it("keeps the assigned landing cells and movement deterministic on cold restore",()=>{
+  const live=stage(48,48);for(let t=0;t<70;t++)tick(live.world);
+  const restored=blank();deserializeSimWorld(serializeSimWorld(live.world),restored.world,registry);
+  attachCombatPathing(restored.world,registry,{width:96,height:96,docs});
+  expect(duelFingerprint(restored.world)).toEqual(duelFingerprint(live.world));
+  for(let t=0;t<300;t++){tick(live.world);tick(restored.world);if(t%20===0)expect(duelFingerprint(restored.world)).toEqual(duelFingerprint(live.world));}
+  expect(duelFingerprint(restored.world)).toEqual(duelFingerprint(live.world));
+ });
+});

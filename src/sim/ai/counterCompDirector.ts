@@ -1,9 +1,13 @@
+import { recruitFerry } from "./amphibious";
 /**
  * CounterCompDirector: choose trainable units from the 10×10 armor/damage
  * matrix against Fog-of-War scouted enemy composition.
  */
 
 import { fxFromInt, fxMul, fxToInt, type Fixed } from "../math/fixed";
+import { preferAccessibleArmy, reserveForAge, reserveForConstruction, navalOrAir, needsAccessibleAirGroup } from "./lateStrategy";
+import { waterFocusedMap } from "./strategicMap";
+import { getLobbyMatch } from "../serialization/matchRules";
 import type { UnitDef } from "../data/schema";
 import { canAfford, latestLineUnit } from "./content";
 import { cmdTick, pushCommand } from "./commands";
@@ -25,10 +29,29 @@ function scoutedArmorWeights(ctx: DirectorContext): Map<string, number> {
   return weights;
 }
 
+function scoutedNames(ctx: DirectorContext): Map<string, number> {
+  const registry = ctx.runtime.registry;
+  const names = new Map<string, number>();
+  for (const enemy of ctx.perception.scoutedEnemies) {
+    const def = registry.unitsById.get(enemy.typeId) ?? registry.mercenariesById.get(enemy.typeId);
+    if (def) names.set(def.name, (names.get(def.name) ?? 0) + 1);
+  }
+  return names;
+}
+
 export function scoreUnitAgainstScouted(
   ctx: DirectorContext,
   unit: UnitDef,
   armorWeights: Map<string, number>,
+): number {
+  return scoreWithNames(ctx, unit, armorWeights, scoutedNames(ctx));
+}
+
+function scoreWithNames(
+  ctx: DirectorContext,
+  unit: UnitDef,
+  armorWeights: Map<string, number>,
+  names: ReadonlyMap<string, number>,
 ): number {
   const registry = ctx.runtime.registry;
   let scoreFx: Fixed = 0;
@@ -37,12 +60,9 @@ export function scoreUnitAgainstScouted(
     scoreFx = (scoreFx + fxMul(multiplier, fxFromInt(count))) | 0;
   }
   for (const counterName of unit.counters) {
-    for (const enemy of ctx.perception.scoutedEnemies) {
-      const def = registry.unitsById.get(enemy.typeId) ?? registry.mercenariesById.get(enemy.typeId);
-      if (def !== undefined && def.name === counterName) {
-        scoreFx = (scoreFx + fxFromInt(1)) | 0;
-      }
-    }
+    // Repeated addition modulo 2^32. Multiply after conversion so even
+    // extreme group sizes preserve the original wrap, without saturating.
+    scoreFx = (scoreFx + fxFromInt(1) * (names.get(counterName) ?? 0)) | 0;
   }
   return fxToInt(scoreFx) * 1000 + unit.attack;
 }
@@ -59,6 +79,7 @@ export function chooseCounterUnit(ctx: DirectorContext): UnitDef | undefined {
     lines.add(unit.upgrade_line);
   }
 
+  let names: Map<string, number> | undefined;
   let best: UnitDef | undefined;
   let bestScore = -1;
   for (const line of lines) {
@@ -70,7 +91,9 @@ export function chooseCounterUnit(ctx: DirectorContext): UnitDef | undefined {
       return def?.id === unit.building_id;
     });
     if (!buildingReady) continue;
-    const score = armorWeights.size === 0 ? unit.attack : scoreUnitAgainstScouted(ctx, unit, armorWeights);
+    const score = armorWeights.size === 0
+      ? unit.attack
+      : scoreWithNames(ctx, unit, armorWeights, names ??= scoutedNames(ctx));
     if (score > bestScore || (score === bestScore && (best === undefined || unit.id < best.id))) {
       best = unit;
       bestScore = score;
@@ -91,6 +114,41 @@ function productionSlot(ctx: DirectorContext, buildingId: string): number | unde
 }
 
 export function runCounterCompDirector(ctx: DirectorContext): void {
+  if(getLobbyMatch(ctx.world)&&ctx.perception.age>=4 && waterFocusedMap(ctx) &&
+      !ctx.perception.scoutedEnemies.length&&!ctx.perception.visibleEnemyBuildings.length){
+    const registry=ctx.runtime.registry;
+    const isScout=(u:UnitDef)=>u.upgrade_line==="scout_detector" && u.armor_class==="air_unit";
+    const ownsAirScout=ctx.perception.military.some(i=>{const u=registry.units[ctx.world.entities.typeIndex[i]??-1];return u&&isScout(u);});
+    if(!ownsAirScout){
+      const scout=registry.units.filter(u=>u.age<=ctx.perception.age&&isScout(u)&&productionSlot(ctx,u.building_id)!==undefined&&canAfford(ctx.world,registry,ctx.playerId,u.cost)).sort((a,b)=>b.age-a.age||a.id.localeCompare(b.id))[0];
+      if(scout&&issueScout(ctx,scout))return;
+    }
+    const isNavalScout=(u:UnitDef)=>u.upgrade_line==="naval_light_warship";
+    const ownsBoat=ctx.perception.military.some(i=>{const u=registry.units[ctx.world.entities.typeIndex[i]??-1];return u&&isNavalScout(u);});
+    if(!ownsBoat){
+      const ship=registry.units.filter(u=>u.age<=ctx.perception.age&&isNavalScout(u)&&productionSlot(ctx,u.building_id)!==undefined&&canAfford(ctx.world,registry,ctx.playerId,u.cost)).sort((a,b)=>b.age-a.age||a.id.localeCompare(b.id))[0];
+      if(ship&&issueScout(ctx,ship))return;
+    }
+  }
+  if(recruitFerry(ctx))return;
+  if(preferAccessibleArmy(ctx)){
+    const registry=ctx.runtime.registry,units=ctx.perception.military.map(i=>registry.units[ctx.world.entities.typeIndex[i]??-1]).filter((u):u is UnitDef=>u!==undefined);
+    const mobile=units.filter(u=>navalOrAir(u)&&u.attack>0).length;
+    const guards=units.filter(u=>!navalOrAir(u)&&u.attack>0).length;
+    if(needsAccessibleAirGroup(ctx)){
+      const available=registry.units.filter(u=>u.age<=ctx.perception.age&&u.attack>0&&u.armor_class==="air_unit"&&
+        (u.upgrade_line==="air_bomber"||u.upgrade_line==="air_gunship")&&productionSlot(ctx,u.building_id)!==undefined&&canAfford(ctx.world,registry,ctx.playerId,u.cost)).sort((a,b)=>b.age-a.age||b.attack-a.attack||a.id.localeCompare(b.id))[0];
+      if(available)issueScout(ctx,available);
+      return;
+    }
+    if(guards>=5 && mobile<Math.max(3,Math.floor(guards/2))){
+      const available=registry.units.filter(u=>u.age<=ctx.perception.age&&u.attack>0&&navalOrAir(u)&&productionSlot(ctx,u.building_id)!==undefined&&canAfford(ctx.world,registry,ctx.playerId,u.cost)).sort((a,b)=>b.age-a.age||b.attack-a.attack||a.id.localeCompare(b.id))[0];
+      if(available&&(mobile===0||reserveForConstruction(ctx,available.cost))&&issueScout(ctx,available))return;
+      // An army confined to its island can defend five guards, but a sixth
+      // identical ground recruit does not unlock a route or an airfield.
+      return;
+    }
+  }
   let unit = chooseCounterUnit(ctx);
   // At a late start the top counter can cost more copper than the
   // starting reserve. Do not deadlock the opening on that single pick.
@@ -111,6 +169,7 @@ export function runCounterCompDirector(ctx: DirectorContext): void {
   if (unit === undefined) return;
   const slot = productionSlot(ctx, unit.building_id);
   if (slot === undefined) return;
+  if(!reserveForAge(ctx,unit.cost))return;
   const nextAge = ctx.runtime.registry.agesById.get(ctx.perception.age + 1);
   if (nextAge !== undefined && ctx.perception.age < 2) {
     const reserved = {
@@ -135,4 +194,10 @@ export function runCounterCompDirector(ctx: DirectorContext): void {
     buildingSlot: slot,
     unitId: unit.id,
   });
+}
+
+function issueScout(ctx:DirectorContext,unit:UnitDef):boolean {
+  const slot=productionSlot(ctx,unit.building_id);
+  if(slot===undefined||ctx.world.players.pop[ctx.playerId]!+unit.pop>ctx.world.players.popCap[ctx.playerId]!)return false;
+  pushCommand(ctx,{type:"train",tick:cmdTick(ctx),playerId:ctx.playerId,buildingSlot:slot,unitId:unit.id});return true;
 }

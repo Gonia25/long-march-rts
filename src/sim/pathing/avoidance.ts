@@ -82,6 +82,7 @@ const COS_30 = 56756; // sqrt(3)/2 in 16.16
 function steerBattle(
   world: SimWorld, slot: number, vx: Fixed, vy: Fixed, body: Fixed, nearby?: NearbyUnits,
   heading?: { dx: number; dy: number }, marching = false,
+  allowStep?: (x:Fixed,y:Fixed)=>boolean,
 ): { x: Fixed; y: Fixed } {
   const e = world.entities;
   const x = e.posX[slot] ?? 0, y = e.posY[slot] ?? 0;
@@ -100,8 +101,9 @@ function steerBattle(
   if (!offsets.length) return { x: vx, y: vy };
   if (front && e.orderType[slot] === ORDER_ATTACK_MOVE) marching = false;
   const bodySq = body * body, coreSq = bodySq * 9 / 16;
-  let best = Infinity, dx = vx, dy = vy;
+  let best = Infinity, dx = allowStep ? 0 : vx, dy = allowStep ? 0 : vy;
   function consider(sx: Fixed, sy: Fixed, stopped = false): void {
+    if(allowStep && !allowStep(sx,sy))return;
     let cost = (vx - sx) ** 2 + (vy - sy) ** 2;
     if (stopped) cost *= heading ? 1.8 : 1.02;
     if (heading) {
@@ -130,6 +132,12 @@ function steerBattle(
     consider(u - hy, v + hx);
     consider(u + hy, v - hx);
     consider(hx, hy);
+    if(allowStep){
+      const step=fxLen(vx,vy);
+      consider(vx,0);consider(0,vy);
+      consider(vx<0?-step:step,0);consider(0,vy<0?-step:step);
+      consider(vx>>1,0);consider(0,vy>>1);
+    }
     consider(hx - v, hy + u);
     consider(hx + v, hy - u);
     if (marching) {
@@ -151,7 +159,7 @@ function steerBattle(
 
 export function applyLocalAvoidance(
   world: SimWorld, slot: number, desiredX: Fixed, desiredY: Fixed, nearby?: NearbyUnits, reach?: Fixed,
-  heading?: { dx: number; dy: number },
+  heading?: { dx: number; dy: number }, allowStep?: (x:Fixed,y:Fixed)=>boolean,
 ): {
   x: Fixed;
   y: Fixed;
@@ -161,7 +169,7 @@ export function applyLocalAvoidance(
       (e.orderTarget[slot] ?? -1) >= 0) {
     // Even the short reach of an armed worker must remain attainable.
     const body = reach ? Math.min(BODY, reach - (fxFromInt(1) >> 4)) : BODY;
-    return steerBattle(world, slot, desiredX, desiredY, body, nearby, heading);
+    return steerBattle(world, slot, desiredX, desiredY, body, nearby, heading,false,allowStep);
   }
   const order = e.orderType[slot];
   if ((order === ORDER_MOVE || order === ORDER_ATTACK_MOVE || order === ORDER_PERSIST_MOVE) &&
@@ -219,4 +227,59 @@ export function tileOf(pos: Fixed): number {
 
 export function tileCenter(tile: number): Fixed {
   return fxFromInt(tile) + FX_HALF;
+}
+
+/** Search a small forward pocket around a blocked corner only when ordinary
+ * steering cannot take a useful step. Recompute from the current lockstep
+ * state rather than keeping unsaved path memory. Terrain and bodies both
+ * constrain every edge; the route never pushes through a stopped rank. */
+export function cornerDetour(world:SimWorld, slot:number, step:Fixed,
+  goalX:Fixed, goalY:Fixed, walkEdge:(x:Fixed,y:Fixed,nx:Fixed,ny:Fixed)=>boolean,
+  nearby?:NearbyUnits):{x:Fixed;y:Fixed}|undefined {
+  const e=world.entities, x=e.posX[slot]!,y=e.posY[slot]!;
+  const resolution=Math.max(1,step>>1),depth=8,radius=depth*resolution+BODY;
+  const count=nearby?.collect(x,y,radius)??e.count;
+  const neighbors:{x:Fixed;y:Fixed;clearance:number}[]=[];
+  const core=BODY*BODY*9/16;
+  for(let i=0;i<count;i++){
+    const id=nearby?.candidates[i]??i;
+    if(id===slot||!e.alive[id])continue;
+    const tx=e.posX[id]!,ty=e.posY[id]!;
+    const d=(tx-x)**2+(ty-y)**2;
+    if(d>radius*radius)continue;
+    neighbors.push({x:tx,y:ty,clearance:Math.min(core,d)});
+  }
+  if(!neighbors.length)return;
+  const width=depth*2+1, seen=new Uint8Array(width*width);
+  const queue:{x:number;y:number;d:number;firstX:number;firstY:number}[]=[{x:0,y:0,d:0,firstX:0,firstY:0}];
+  seen[depth*width+depth]=1;
+  const dirs=[[1,0],[0,1],[-1,0],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]] as const;
+  let best=0,bx=0,by=0;
+  const start=(goalX-x)**2+(goalY-y)**2;
+  for(let i=0;i<queue.length;i++){
+    const p=queue[i]!;
+    if(p.d>=depth)continue;
+    const px=x+p.x*resolution,py=y+p.y*resolution;
+    for(const [dx,dy] of dirs){
+      const ux=p.x+dx,uy=p.y+dy;
+      if(Math.abs(ux)>depth||Math.abs(uy)>depth)continue;
+      const k=(uy+depth)*width+ux+depth;
+      if(seen[k])continue;
+      const nx=x+ux*resolution,ny=y+uy*resolution;
+      if(!walkEdge(px,py,nx,ny))continue;
+      // Do not increase an existing close overlap. Every new overlap of
+      // the body core is rejected, including diagonals past a neighbour.
+      if(neighbors.some(a=>(a.x-nx)**2+(a.y-ny)**2<a.clearance || (a.x-(px+nx)/2)**2+(a.y-(py+ny)/2)**2<a.clearance))continue;
+      seen[k]=1;
+      const firstX=p.d?p.firstX:dx,firstY=p.d?p.firstY:dy;
+      const d=p.d+1;
+      queue.push({x:ux,y:uy,d,firstX,firstY});
+      const progress=start-((goalX-nx)**2+(goalY-ny)**2);
+      // Progress belongs to the reachable route endpoint, allowing a
+      // short sideways step before going around the edge of a tree.
+      const score=progress - d*resolution*resolution*2;
+      if(score>best){best=score;bx=firstX*resolution;by=firstY*resolution;}
+    }
+  }
+  return best>resolution*resolution?{x:bx,y:by}:undefined;
 }

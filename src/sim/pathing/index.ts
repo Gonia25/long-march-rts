@@ -17,7 +17,7 @@ import {
   type Fixed,
 } from "../math/fixed";
 import type { SimWorld } from "../worldState";
-import { applyLocalAvoidance, clampToSpeed, indexUnits, tileOf } from "./avoidance";
+import { applyLocalAvoidance, clampToSpeed, cornerDetour, indexUnits, tileOf } from "./avoidance";
 import { ContactPoints } from "./contact";
 import { clearRoute, routeStep } from "./route";
 import { buildingBox, nearestWall, perimeterPoint } from "./perimeter";
@@ -309,7 +309,22 @@ export function stepPathing(world: SimWorld, terrainReady = false): void {
     }
 
     const heading = moved && session.targetKind[slot] ? rearOctant(e.facing[slot] ?? 0) : undefined;
-    const avoided = applyLocalAvoidance(world, slot, vx, vy, nearby, stats.rangeFx, heading);
+    const grid=session.grid;
+    const curX=tileOf(px),curY=tileOf(py);
+    const nearObstacle=step>0 && len>0 && !!session.targetKind[slot] && (!grid.isWalkable(curX-1,curY,owner)||!grid.isWalkable(curX+1,curY,owner)||!grid.isWalkable(curX,curY-1,owner)||!grid.isWalkable(curX,curY+1,owner));
+    const allowStep=nearObstacle?(sx:Fixed,sy:Fixed)=>{
+      if(!sx&&!sy)return true;
+      if(sx*vx+sy*vy < (vx*vx+vy*vy)/8)return false;
+      const nx=px+sx,ny=py+sy;
+      return clearRoute(grid,owner,px,py,nx,ny) && clearRoute(grid,owner,nx,ny,waypoint.x,waypoint.y);
+    }:undefined;
+    let avoided = applyLocalAvoidance(world, slot, vx, vy, nearby, stats.rangeFx, heading);
+    if(allowStep && (!allowStep(avoided.x,avoided.y)||avoided.x*vx+avoided.y*vy < (vx*vx+vy*vy)/3)){
+      avoided=applyLocalAvoidance(world,slot,vx,vy,nearby,stats.rangeFx,undefined,allowStep);
+      if(avoided.x*vx+avoided.y*vy < (vx*vx+vy*vy)/3){
+        avoided=cornerDetour(world,slot,step,goal.x,goal.y,(x,y,nx,ny)=>clearRoute(grid,owner,x,y,nx,ny),nearby)??avoided;
+      }
+    }
     const clamped = clampToSpeed(avoided.x, avoided.y, step);
     const nextX = clampWorld(fxAdd(px, clamped.x), session.grid.width);
     const nextY = clampWorld(fxAdd(py, clamped.y), session.grid.height);

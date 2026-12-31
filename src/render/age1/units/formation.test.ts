@@ -60,12 +60,19 @@ describe("Large Hearth armies", () => {
       expect(pose.getX(1)).toBeCloseTo(.559);
       expect(pose.getZ(1)).toBeCloseTo(.4);
       expect([1, 2, 3, 84].map(i => pose.getW(i))).toEqual([-3, -4, -1, -2]);
-      expect(mesh.instanceMatrix.updateRanges).toEqual([{start: 0, count: 85 * 16}]);
+      const origin = mesh.geometry.getAttribute("instanceOrigin") as THREE.InstancedBufferAttribute;
+      expect(origin.updateRanges).toEqual([{start: 0, count: 85 * 3}]);
+      expect(mesh.instanceMatrix.version).toBe(0);
+      for (let i=0; i<mesh.count; i++) {
+        expect([origin.getX(i),origin.getY(i),origin.getZ(i)])
+          .toEqual([...mesh.instanceMatrix.array.slice(16*i+12,16*i+15)]);
+      }
       mesh.count = 0;
       ground.add(2, 8, 1, Math.PI);
       ground.flush();
       expect(pose.getX(0)).toBeCloseTo(-1);
-      expect(mesh.instanceMatrix.updateRanges).toEqual([{start: 0, count: 16}]);
+      expect(origin.updateRanges).toEqual([{start: 0, count: 3}]);
+      expect([origin.getX(0),origin.getY(0),origin.getZ(0)]).toEqual([2,Math.fround(.105),8]);
     } finally { ground.dispose(); }
   });
 

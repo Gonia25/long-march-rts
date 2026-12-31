@@ -166,6 +166,7 @@ function finishSite(session: EconomySession, slot: number): void {
 export function assignGather(session: EconomySession, entitySlot: number, siteSlot: number): AssignResult {
   const { entities: e, resourceSites: sites } = session.world;
   if (e.alive[entitySlot] !== 1) return { ok: false, reason: "dead unit" };
+  if (session.world.players.defeated[e.owner[entitySlot]!]) return {ok:false,reason:"defeated"};
   if (!isCivilian(session, entitySlot)) return { ok: false, reason: "not a civilian" };
   if (siteSlot < 0 || sites.alive[siteSlot] !== 1) return { ok: false, reason: "missing site" };
   if ((sites.remaining[siteSlot] ?? 0) <= 0) return { ok: false, reason: "depleted" };

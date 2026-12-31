@@ -20,8 +20,8 @@
  * 16. Advance tick
  */
 
-import { stepAIOpponent } from "./ai/stepAIOpponent";
-import type { AIDifficulty } from "./ai/types";
+import { stepAISeat } from "./ai/stepAIOpponent";
+import type { AIDifficulty, ScoutedEnemy } from "./ai/types";
 import { enqueueCommand, type SimWorld } from "./worldState";
 import { stepPathing } from "./pathing/index";
 import { stepAttackMove } from "./systems/attackMove";
@@ -29,6 +29,7 @@ import { discardDestroyedQueues } from "./systems/casualties";
 import { stepCombat } from "./systems/combat";
 import { stepStealthAndFog } from "./systems/stealth";
 import { stepGather } from "./systems/gather";
+import { freezeEliminatedOrders } from "./systems/defeat";
 import { stepProduction } from "./systems/production";
 import { stepAgeUp } from "./systems/ageUp";
 import { stepTech } from "./systems/tech";
@@ -84,9 +85,12 @@ export function issueAiCommands(
   // Local skirmishes can mix difficulty levels. The headless "all" mode
   // intentionally supplies its own difficulty for every seat.
   const seats = aiMode === "opponent" && world.players.count > 2 ? getLobbyMatch(world)?.config.slots : undefined;
+  // Directors only enqueue orders until this loop ends. Unit records are
+  // read-only within the batch and never survive it, even at the same tick.
+  const contacts = world.players.count - first > 1 ? new Array<ScoutedEnemy>(world.entities.count) : undefined;
   for (let playerId = first; playerId < world.players.count; playerId++) {
     const seat = seats?.[playerId];
-    const commands = stepAIOpponent(world, playerId, seat?.kind === "ai" ? seat.aiDifficulty : difficulty);
+    const commands = stepAISeat(world, playerId, seat?.kind === "ai" ? seat.aiDifficulty : difficulty, contacts);
     for (const command of commands) enqueueCommand(world, command);
   }
 }
@@ -99,6 +103,7 @@ export function stepMatch(session: EconomySession, options: StepMatchOptions): v
   if (session.prologue) orderFirstWatch(session);
   else issueAiCommands(session.world, options.aiMode, options.difficulty ?? "normal");
   options.beforeOrders?.(session.world);
+  freezeEliminatedOrders(session);
   processTributeCommands(session);
   stepFerries(session);
   stepGather(session);

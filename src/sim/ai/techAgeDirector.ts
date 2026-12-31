@@ -3,6 +3,7 @@
  * from `/data/ages.json` are met.
  */
 
+import { reserveForAge, needsAccessibleAirGroup } from "./lateStrategy";
 import { ageBuildingPrerequisiteAge } from "../data/agePrerequisite";
 import { canAfford } from "./content";
 import { cmdTick, pushCommand } from "./commands";
@@ -30,6 +31,7 @@ function findResearchBuilding(ctx: DirectorContext, buildingId: string): number 
 }
 
 function queueEcoTechs(ctx: DirectorContext): void {
+  if(needsAccessibleAirGroup(ctx))return;
   const registry = ctx.runtime.registry;
   const researched = ctx.runtime.researchedTechs[ctx.playerId] ?? new Set<string>();
   const ecoTechs = registry.technologies.filter((tech) => {
@@ -40,6 +42,7 @@ function queueEcoTechs(ctx: DirectorContext): void {
   });
   ecoTechs.sort((a, b) => a.age - b.age || a.id.localeCompare(b.id));
   for (const tech of ecoTechs) {
+    if(!reserveForAge(ctx,tech.cost))continue;
     const slot = findResearchBuilding(ctx, tech.building_id);
     if (slot === undefined) continue;
     const nextAge = registry.agesById.get(ctx.perception.age + 1);

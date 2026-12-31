@@ -19,6 +19,8 @@ import type { Fixed } from "./math/fixed";
 import type { CommandEnqueueResult, PlayerCommand } from "./types";
 import {
   RESOURCE_SITE_CAPACITY,
+  QUEUE_SLOT_CAP,
+  QueueKindCode,
   copyTileMapIntoMatch,
   createMatchTables,
   createUnitTables,
@@ -871,6 +873,38 @@ function validSavedCommand(value: unknown, players: number, unitSlots: number): 
   }
 }
 
+/** Validate the active production rows before a save can mutate the world.
+ * An unknown queue code used to be interpreted as an age advance; corrupted
+ * packed IDs could silently disappear or set a player to an impossible age.
+ * The layout and the optional legacy trailer remain unchanged. */
+function validateProductionRows(
+  view:DataView,start:number,columns:ArrayBufferView[],packet:SimWorld,
+  buildings:number,players:number,registry?:DataRegistry,
+):void {
+  const b=packet.buildings,m=packet.match;
+  const offset=(column:ArrayBufferView)=>start+typedBytes(columns.slice(0,columns.indexOf(column)));
+  const alive=offset(b.alive),owners=offset(b.owner),ages=offset(packet.players.age);
+  const kinds=offset(m.queueKind),indices=offset(m.queueIndex),timers=offset(m.queueRemainingFx);
+  for(let slot=0;slot<buildings;slot++){
+    if(view.getUint8(alive+slot)!==1)continue;
+    let hasAge=false;
+    for(let n=0;n<QUEUE_SLOT_CAP;n++){
+      const row=slot*QUEUE_SLOT_CAP+n,kind=view.getUint8(kinds+row);
+      if(kind===QueueKindCode.Empty)break;
+      const packed=view.getUint16(indices+2*row,true),remaining=view.getInt32(timers+4*row,true);
+      const owner=view.getUint8(owners+slot);
+      const unit=kind===QueueKindCode.Unit,tech=kind===QueueKindCode.Tech,age=kind===QueueKindCode.Age;
+      if(owner>=players||remaining<0||(!unit&&!tech&&!age)||
+        (registry&&unit&&(packed&2047)>=registry.units.length+registry.mercenaries.length)||
+        (registry&&tech&&packed>=registry.technologies.length)||
+        (age&&(hasAge||packed!==view.getUint8(ages+owner)+1||
+          (registry&&!registry.agesById.has(packed)))))
+        throw new Error("Invalid production queue in save");
+      if(age)hasAge=true;
+    }
+  }
+}
+
 /** A broken passenger link would reserve a slot permanently. Check the
  * incoming columns in place, before assigning even the tick to the world.
  * DataView handles the variable-length map name before the typed payload. */
@@ -968,6 +1002,7 @@ export function deserializeSimWorld(buffer: ArrayBuffer, world: SimWorld, regist
   let o = dataStart + typedBytes(columns);
   if (o + 4 > view.byteLength) throw new Error("Truncated SimWorld tables");
   validatePassengers(view, dataStart, columns, packet, entities, buildings, players, registry);
+  validateProductionRows(view,dataStart,columns,packet,buildings,players,registry);
   const commandLen = view.getUint32(o, true);
   o += 4;
   if (commandLen > view.byteLength - o) throw new Error("Truncated SimWorld command queue");

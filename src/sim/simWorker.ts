@@ -672,17 +672,22 @@ export function saveHistory(runtime: DawnRuntime, observed?: ObservedTiles): Mat
 function readableHistory(history: MatchHistory): boolean {
   const numbers = (values: unknown) => Array.isArray(values) && values.every(Number.isFinite);
   const strings = (values: unknown) => Array.isArray(values) && values.every(s => typeof s === "string");
+  const nonnegative = (value:unknown):value is number => typeof value==="number"&&Number.isSafeInteger(value)&&value>=0;
   const { timeline, deliveries, totals, rules } = history;
   return numbers(timeline) && Array.isArray(deliveries) && deliveries.every(entry => entry &&
-    Number.isInteger(entry.tick) && Number.isInteger(entry.index) && Number.isFinite(entry.amount)) &&
-    (totals === undefined || (Array.isArray(totals) && totals.every(row => row && numbers(row.delivered)))) &&
-    (rules === undefined || (!!rules && numbers(rules.holdTicks) && strings(rules.stances) && strings(rules.firedTriggers)));
+    nonnegative(entry.tick) && nonnegative(entry.index) && entry.index<RESOURCE_KEYS.length &&
+    nonnegative(entry.amount) && (entry.building===undefined || nonnegative(entry.building))) &&
+    (totals === undefined || (Array.isArray(totals) && totals.every(row => row &&
+      Array.isArray(row.delivered) && row.delivered.length===RESOURCE_KEYS.length &&
+      row.delivered.every(nonnegative) && nonnegative(row.unitLosses) &&
+      nonnegative(row.buildingsLost) && nonnegative(row.peakPopulation)))) &&
+    (rules === undefined || (!!rules && Array.isArray(rules.holdTicks) &&
+      rules.holdTicks.every(nonnegative) && strings(rules.stances) && strings(rules.firedTriggers)));
 }
 
 /** Load into a freshly initialized session using the saved map and lobby settings.
  * Rebuild derived indices before any input, sound or AI observes the restored tick. */
 export function restoreDawnGame(runtime: DawnRuntime, save: ArrayBuffer, history?: MatchHistory): void {
-  resetFieldEvents(runtime.world);
   const {world,session}=runtime;
   const header = new DataView(save);
   if (save.byteLength < 48 || header.getInt32(32, true)!==runtime.mapWidth ||
@@ -702,6 +707,7 @@ export function restoreDawnGame(runtime: DawnRuntime, save: ArrayBuffer, history
     throw new Error("Invalid First Watch history");
   }
   loadWorldBinary(save, world, runtime.registry);
+  resetFieldEvents(world); // Only discard active presentation effects after a valid load.
   if (watch) runtime.economy.prologue = copyPrologue(watch);
   restoreProduction(runtime.economy);
   for(let p=0;p<runtime.world.players.count;p++)refreshResearch(runtime.economy,p);

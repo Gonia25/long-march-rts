@@ -21,6 +21,12 @@ import { getAIRuntime } from "./runtime";
 import type { AIPerception, ScoutedEnemy } from "./types";
 
 export function perceiveWorld(world: SimWorld, playerId: number): AIPerception {
+  return perceiveSeat(world, playerId);
+}
+
+// Only the command phase can share unit records. Public callers always
+// receive fresh objects, including after same-tick edits and reloads.
+export function perceiveSeat(world: SimWorld, playerId: number, contacts?: ScoutedEnemy[]): AIPerception {
   const runtime = getAIRuntime(world);
   const registry = runtime.registry;
   const auras = tryGetCombatPathing(world) ? [] : collectDetectorAuras(world, playerId);
@@ -31,6 +37,9 @@ export function perceiveWorld(world: SimWorld, playerId: number): AIPerception {
   const idleMilitary: number[] = [];
   const scoutedEnemies: ScoutedEnemy[] = [];
 
+  // Resolve each encountered owner once per snapshot. Stances can change
+  // between snapshots, even during the same simulation tick.
+  const hostile: boolean[] = [];
   const entities = world.entities;
   for (let slot = 0; slot < entities.count; slot++) {
     if (entities.alive[slot] !== 1) continue;
@@ -48,15 +57,22 @@ export function perceiveWorld(world: SimWorld, playerId: number): AIPerception {
       }
       continue;
     }
-    if (!arePlayersHostile(world, playerId, owner)) continue;
+    if (!(hostile[owner] ??= arePlayersHostile(world, playerId, owner))) continue;
     if (!isEnemyUnitVisibleToAI(world, playerId, slot, auras)) continue;
+    // A visible unit's description is player-independent. Never share the
+    // decision to include it, or a player's ordered list of contacts.
+    const known = contacts?.[slot];
+    if (known) {
+      scoutedEnemies.push(known);
+      continue;
+    }
     const unit = unitByTypeIndex(registry, typeIndex);
     const merc = unit === undefined ? mercenaryByTypeIndex(registry, typeIndex) : undefined;
     const typeId = unit?.id ?? merc?.id;
     const armorClass = unit?.armor_class ?? merc?.armor_class;
     const damageClass = unit?.damage_class ?? merc?.damage_class;
     if (typeId === undefined || armorClass === undefined || damageClass === undefined) continue;
-    scoutedEnemies.push({
+    const contact: ScoutedEnemy = {
       slot,
       kind: "unit",
       typeId,
@@ -66,7 +82,9 @@ export function perceiveWorld(world: SimWorld, playerId: number): AIPerception {
       y: entities.posY[slot] ?? 0,
       hp: entities.hp[slot] ?? 0,
       cloaked: ((entities.stateFlags[slot] ?? 0) & EntityFlag.Stealthed) !== 0,
-    });
+    };
+    if (contacts) contacts[slot] = contact;
+    scoutedEnemies.push(contact);
   }
 
   const ownBuildings: number[] = [];
@@ -74,11 +92,12 @@ export function perceiveWorld(world: SimWorld, playerId: number): AIPerception {
   const buildings = world.buildings;
   for (let slot = 0; slot < buildings.count; slot++) {
     if (buildings.alive[slot] !== 1) continue;
-    if ((buildings.owner[slot] ?? 0) === playerId) {
+    const owner = buildings.owner[slot] ?? 0;
+    if (owner === playerId) {
       ownBuildings.push(slot);
       continue;
     }
-    if (!arePlayersHostile(world, playerId, buildings.owner[slot] ?? 0)) continue;
+    if (!(hostile[owner] ??= arePlayersHostile(world, playerId, owner))) continue;
     if (!isEnemyBuildingVisibleToAI(world, playerId, slot)) continue;
     const def = buildingByTypeIndex(registry, buildings.typeIndex[slot] ?? 0);
     if (def === undefined) continue;

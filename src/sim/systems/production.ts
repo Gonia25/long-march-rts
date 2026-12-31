@@ -194,6 +194,8 @@ function processBuildCommands(session: EconomySession): void {
       kept.push(command);
       continue;
     }
+    // A scheduled command can predate Regicide defeat; it must not start paid work afterward.
+    if (session.world.players.defeated[command.playerId]) continue;
     if (command.type === "cancelLast") {
       cancelLast(session, command);
       continue;
@@ -389,7 +391,7 @@ function spawnTrainedUnit(session: EconomySession, buildingSlot: number, unitId:
 function stepConstruction(session: EconomySession): void {
   const e = session.world.entities;
   for (let i = 0; i < e.count; i++) {
-    if (e.alive[i] !== 1) continue;
+    if (e.alive[i] !== 1 || session.world.players.defeated[e.owner[i]!]) continue;
     if (!isCivilian(session, i)) continue;
     if ((e.orderType[i] ?? 0) !== OrderKind.Build) continue;
     const target = session.buildTarget[i] ?? -1;
@@ -422,7 +424,7 @@ function stepConstruction(session: EconomySession): void {
 
   const b = session.world.buildings;
   for (let slot = 0; slot < b.count; slot++) {
-    if (b.alive[slot] !== 1) continue;
+    if (b.alive[slot] !== 1 || session.world.players.defeated[b.owner[slot]!]) continue;
     if (session.buildingComplete[slot] === 1) {
       // Repairs consume civilian time. One worker restores 1% of the structure per second.
       if ((b.hp[slot] ?? 0) < (b.hpMax[slot] ?? 0) && session.world.tick % SIM_TICK_HZ === 0) {
@@ -475,7 +477,7 @@ function stepQueues(session: EconomySession): void {
   const b = session.world.buildings;
   const dt = fxDiv(fxFromInt(1), ticksPerSecondFx());
   for (let slot = 0; slot < b.count; slot++) {
-    if (b.alive[slot] !== 1) continue;
+    if (b.alive[slot] !== 1 || session.world.players.defeated[b.owner[slot]!]) continue;
     if (session.buildingComplete[slot] !== 1) continue;
     const queue = session.queues[slot];
     if (queue === undefined || queue.length === 0) continue;

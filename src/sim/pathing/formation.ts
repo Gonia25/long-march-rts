@@ -3,7 +3,7 @@ import { fxFromInt, type Fixed } from "../math/fixed";
 import { tileCenter, tileOf } from "./avoidance";
 import { landingCell, regionAt } from "./regions";
 import { clearRoute } from "./route";
-import type { CombatPathingSession } from "./session";
+import { ORDER_NONE, ORDER_HOLD, STANCE_HOLD, STANCE_STAND_GROUND, type CombatPathingSession } from "./session";
 
 type Member = { id: number; rank: number; side: number; depth: number };
 
@@ -23,16 +23,42 @@ export function formRanks(
     if (!group) groups.set(area, group = []);
     group.push({ id, rank: stats.attack === 0 ? 2 : stats.rangeFx > fxFromInt(2) ? 1 : 0, side: 0, depth: 0 });
   }
+  if(!groups.size)return;
+  // Idle friendly bodies at the requested destination cannot yield to
+  // incoming formations. Allocate vacant cells around them instead of
+  // assigning a landing point that is permanently occupied. The selected
+  // group itself is excluded, so regrouping remains possible in place.
+  const selected=new Set(ids), reserved=new Set<number>();
+  // Commands scheduled for this exact tick are applied sequentially. A
+  // second troop group already ordered away is not an immobile obstacle
+  // merely because its command has not yet been consumed.
+  for(const command of world.commandQueue.commands){
+    if(command.tick<=world.tick&&command.playerId===owner&&(command.type==="move"||command.type==="attackMove")){
+      for(const id of command.entityIds)selected.add(id);
+    }
+  }
+  const radius=fxFromInt(1)*.76, radiusSq=radius*radius;
+  for(let id=0;id<e.count;id++){
+    if(!e.alive[id]||e.owner[id]!==owner||selected.has(id))continue;
+    if(e.orderType[id]!==ORDER_NONE&&e.orderType[id]!==ORDER_HOLD&&e.stance[id]!==STANCE_HOLD&&e.stance[id]!==STANCE_STAND_GROUND)continue;
+    const armor=session.statsForSlot(id)?.armorClass;
+    if(armor==="air_unit"||armor==="naval_hull")continue;
+    const px=e.posX[id]!,py=e.posY[id]!;
+    if(Math.abs(px-x)>fxFromInt(26)||Math.abs(py-y)>fxFromInt(26))continue;
+    for(let j=tileOf(py-radius);j<=tileOf(py+radius);j++)for(let i=tileOf(px-radius);i<=tileOf(px+radius);i++){
+      if(grid.inBounds(i,j)&&(tileCenter(i)-px)**2+(tileCenter(j)-py)**2<radiusSq)reserved.add(grid.index(i,j));
+    }
+  }
   for (const [area, group] of groups) {
     const cell = area && landingCell(grid, area, tileOf(x), tileOf(y));
     if (cell !== undefined && cell !== grid.index(tileOf(x), tileOf(y))) {
-      layout(session, owner, group, tileCenter(cell % grid.width), tileCenter(Math.floor(cell / grid.width)), area);
-    } else layout(session, owner, group, x, y, area);
+      layout(session, owner, group, tileCenter(cell % grid.width), tileCenter(Math.floor(cell / grid.width)), area,reserved);
+    } else layout(session, owner, group, x, y, area,reserved);
   }
 }
 
 function layout(
-  session: CombatPathingSession, owner: number, group: Member[], x: Fixed, y: Fixed, area: ReturnType<typeof regionAt>,
+  session: CombatPathingSession, owner: number, group: Member[], x: Fixed, y: Fixed, area: ReturnType<typeof regionAt>,reserved:ReadonlySet<number>,
 ): void {
   const { grid, world } = session;
   const { entities: e, match } = world;
@@ -56,6 +82,7 @@ function layout(
   group.sort((a, b) => a.rank - b.rank || a.side - b.side || b.depth - a.depth || a.id - b.id);
 
   const places: { index: number; depth: number; side: number; cost: number }[] = [];
+  const overflow: typeof places=[];
   const tx = tileOf(x), ty = tileOf(y);
   for (let r = 0; r <= 24; r++) {
     for (let j = ty - r; j <= ty + r; j++) {
@@ -65,12 +92,16 @@ function layout(
         if (match.occupied[index] || (area && area.labels[index] !== area.tag)) continue;
         const u = tileCenter(i) - x, v = tileCenter(j) - y;
         const depth = u * ax + v * ay, side = v * ax - u * ay;
-        places.push({ index, depth, side, cost: 5 * depth * depth + side * side });
+        (reserved.has(index)?overflow:places).push({ index, depth, side, cost: 5 * depth * depth + side * side });
       }
     }
     if (places.length >= group.length * 2) break;
   }
   places.sort((a, b) => a.cost - b.cost || a.index - b.index);
+  if(places.length<group.length){
+    overflow.sort((a,b)=>a.cost-b.cost||a.index-b.index);
+    places.push(...overflow.slice(0,group.length-places.length));
+  }
   if (places.length > group.length) places.length = group.length;
   places.sort((a, b) => b.depth - a.depth || a.side - b.side);
   for (let i = 0; i < places.length;) {

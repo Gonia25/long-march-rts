@@ -43,11 +43,10 @@ import { VillageDressingLayer } from "./age1/villageDressing";
 import { villageHutStamps } from "./age1/villageLayout";
 import { buildEraUnitKit, hasEraUnit } from "./eraUnits";
 import { airAnchor } from "./eraUnits/air";
-import { MARCH_LIFT } from "./eraUnits/motion";
 import { buildEraBuilding, createEraBuildingMaterial, EraWallLayout, hasEraBuilding } from "./era2/architecture";
 import { instanceData, instanceGeometry, MAX_INSTANCES } from "./age1/units/instanceBuffers";
 import { GroundContacts } from "./age1/units/contact";
-import { MarchPoses, marchMaterial, marchSheetBytes } from "./march";
+import { MarchPoses, marchMaterial, marchSheetBytes, writeMarchTransform } from "./march";
 import { SIM_TICK_HZ } from "../sim/world/clock";
 import { teamColorRgb } from "./teamColors";
 import { VfxLayer, type OrderMarker, type VfxSelection } from "./vfx/index";
@@ -108,7 +107,12 @@ function makeInstanced(
   structure = false,
 ): THREE.InstancedMesh {
   const geo = structure ? geometry : instanceGeometry(geometry);
-  if (geo.hasAttribute("marchMotion")) geo.setAttribute("instanceMarch", instanceData(3,teamAttr.count));
+  if (geo.hasAttribute("marchMotion")) {
+    geo.setAttribute("instanceMarch", instanceData(3,teamAttr.count));
+    if ((material as THREE.ShaderMaterial).defines?.MARCH_PLANAR) {
+      geo.setAttribute("instancePlanar", instanceData(4,teamAttr.count));
+    }
+  }
   geo.setAttribute("instanceTeamColor", teamAttr);
   const mesh = new THREE.InstancedMesh(geo, material, teamAttr.count);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -123,7 +127,8 @@ function makeInstanced(
 function uploadActors(mesh:THREE.InstancedMesh,tint:THREE.InstancedBufferAttribute):void {
   mesh.visible=true;
   const pose=mesh.geometry.getAttribute("instanceMarch") as THREE.InstancedBufferAttribute|undefined;
-  for (const attr of [mesh.instanceMatrix,tint,pose]) {
+  const planar=mesh.geometry.getAttribute("instancePlanar") as THREE.InstancedBufferAttribute|undefined;
+  for (const attr of [planar ?? mesh.instanceMatrix,tint,pose]) {
     if (!attr) continue;
     attr.clearUpdateRanges();
     attr.addUpdateRange(0,mesh.count*attr.itemSize);
@@ -250,8 +255,10 @@ export class IsometricRenderer {
     this.opaqueMaterial = createGraphicRimOutlineMaterial();
     this.stealthMaterial = createStealthTranslucentMaterial();
     this.age1Material = createAge1BuildingMaterial(this.quality !== "low", this.quality !== "high");
-    this.march = marchMaterial(this.age1Material, false);
-    this.concealed = marchMaterial(this.age1Material, true);
+    // Three's built-in depth pass consumes full instance matrices.
+    const planar = this.budget.shadowMapSize === 0;
+    this.march = marchMaterial(this.age1Material, false, planar);
+    this.concealed = marchMaterial(this.age1Material, true, planar);
     const baseUrl = typeof import.meta !== "undefined" && import.meta.env?.BASE_URL ? import.meta.env.BASE_URL : "/";
     loadAge1BuildingAtlas(this.age1Material, baseUrl, (texture) => {
       this.age1Atlas = texture;
@@ -637,6 +644,8 @@ export class IsometricRenderer {
     const next=makeInstanced(batch.lodSource,mesh.material as THREE.Material,colors,batch.structure!==null);
     if (batch.material === this.march) {
       next.geometry.getAttribute("instanceMarch").array.set(mesh.geometry.getAttribute("instanceMarch").array);
+      const planar=mesh.geometry.getAttribute("instancePlanar");
+      if (planar) next.geometry.getAttribute("instancePlanar").array.set(planar.array);
     }
     colors.array.set((hidden ? batch.stealthTeam : batch.opaqueTeam).array);
     next.count=mesh.count;
@@ -677,8 +686,11 @@ export class IsometricRenderer {
         const opaqueGeo = instanceGeometry(source);
         const stealthGeo = instanceGeometry(source);
         if (batch.material===this.march) {
-          opaqueGeo.setAttribute("instanceMarch", batch.opaque.geometry.getAttribute("instanceMarch"));
-          stealthGeo.setAttribute("instanceMarch", batch.stealth.geometry.getAttribute("instanceMarch"));
+          for (const name of ["instanceMarch","instancePlanar"]) {
+            if (!batch.opaque.geometry.hasAttribute(name)) continue;
+            opaqueGeo.setAttribute(name, batch.opaque.geometry.getAttribute(name));
+            stealthGeo.setAttribute(name, batch.stealth.geometry.getAttribute(name));
+          }
         }
         opaqueGeo.setAttribute("instanceTeamColor", batch.opaqueTeam);
         stealthGeo.setAttribute("instanceTeamColor", batch.stealthTeam);
@@ -793,15 +805,12 @@ export class IsometricRenderer {
         this.unitWorldBox.copy(batch.unitBounds).translate(this.dummy.position.set(pose.x,0,pose.z)),stealthed?null:shadow)) continue;
       batch.lastUsed=this.serial;
       const animated=batch.material===this.march;
-      this.dummy.position.set(pose.x, animated ? MARCH_LIFT : 0, pose.z);
-      this.dummy.rotation.set(0, animated ? Math.PI/2-pose.facingRad : pose.facingRad, 0);
-      this.dummy.scale.set(1,1,1);
-      this.dummy.updateMatrix();
       const mesh=this.instanceSlot(batch,stealthed);
       const tint=stealthed?batch.stealthTeam:batch.opaqueTeam;
       const rgb=this.inks[entity.owner] ?? teamColorRgb(entity.owner);
       tint.setXYZ(mesh.count,rgb.r,rgb.g,rgb.b);
       if (animated) {
+        writeMarchTransform(mesh,mesh.count,pose.x,pose.z,pose.facingRad);
         const attr=mesh.geometry.getAttribute("instanceMarch") as THREE.InstancedBufferAttribute;
         const stride=this.poses.write(entity,frame,attr,mesh.count);
         if (!stealthed) {
@@ -813,8 +822,14 @@ export class IsometricRenderer {
           }
           this.contacts.add(pose.x,pose.z,entity.owner,pose.facingRad,stride,batch.wideContact,false,!!shadow);
         }
+      } else {
+        this.dummy.position.set(pose.x,0,pose.z);
+        this.dummy.rotation.set(0,pose.facingRad,0);
+        this.dummy.scale.set(1,1,1);
+        this.dummy.updateMatrix();
+        mesh.setMatrixAt(mesh.count,this.dummy.matrix);
       }
-      mesh.setMatrixAt(mesh.count++,this.dummy.matrix);
+      mesh.count++;
     }
     this.contacts?.flush();
     for (const batch of this.unitBatches.values()) {

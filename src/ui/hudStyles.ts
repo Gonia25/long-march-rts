@@ -5,7 +5,9 @@ export const HUD_STYLE_ID = "long-march-hud-styles";
 export const HUD_CSS = `
 .lm-hud {
   position: absolute;
-  inset: 0;
+  /* Keep the established HUD layout inside the usable screen. Canvas
+     rendering and world input still use the full viewport. */
+  inset: env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);
   pointer-events: none;
   color: #f3e6d4;
   font-family: "LM Cormorant", "Palatino Linotype", Palatino, "Times New Roman", serif;
@@ -351,7 +353,18 @@ export const HUD_CSS = `
 .lm-hud .lm-multi-portraits button { touch-action:pan-y; }
 .lm-hud .lm-multi-portraits { grid-template-columns:repeat(2,42px); display:grid; gap:3px; max-height:96px; overflow:auto; touch-action:pan-y; }
 .lm-hud .lm-multi-portraits button { position:relative; background:#22150b; border:1px solid #a68b60; border-radius:3px; padding:0; cursor:pointer; color:#ffeac3; }
-.lm-hud .lm-multi-portraits button span { position:absolute; bottom:0; right:0; padding:1px 4px; background:#130b06e5; border-radius:4px 0 0 0; font:600 12px system-ui; }
+.lm-hud .lm-multi-portraits .lm-roster-count { position:absolute; bottom:0; right:0; padding:1px 4px; background:#130b06e5; border-radius:4px 0 0 0; font:600 12px system-ui; }
+.lm-hud .lm-multi-portraits[data-single="false"] { grid-template-columns:minmax(0,1fr); width:100%; }
+.lm-hud .lm-portrait:has(.lm-multi-portraits[data-single="false"]) { width:clamp(112px,14vw,144px); }
+@media (min-width:996px) { .lm-hud .lm-multi-portraits[data-single="false"] { max-height:136px; } }
+.lm-hud .lm-multi-portraits[data-single="false"] button { display:flex; align-items:center; gap:3px; min-height:44px; padding:2px; text-align:left; }
+.lm-hud .lm-multi-portraits[data-single="false"] button svg { width:27px;height:27px; flex:none; }
+.lm-hud .lm-multi-portraits[data-single="false"] .lm-roster-count { left:0;right:auto; bottom:0; font-size:10px; padding:1px 3px; }
+.lm-hud .lm-multi-portraits .lm-roster-name { font:600 10px/1.12 system-ui; overflow-wrap:anywhere; color:#ffeac3; }
+.lm-hud .lm-multi-portraits[data-single="true"] .lm-roster-name { display:block;padding:2px; }
+.lm-hud .lm-command-footer { display:flex;gap:4px;align-items:stretch; }
+.lm-hud .lm-command-footer .lm-activity { flex:1; min-width:0; }
+.lm-hud .lm-command-footer button { flex:none; color:inherit; background:#34250f; border:1px solid #a68b60; border-radius:3px; padding:2px 6px; min-width:44px; font:600 12px system-ui; }
 .lm-hud .lm-multi-portraits svg { width:40px; height:40px; }
 .lm-hud .lm-multi-portraits[data-single="true"] { grid-template-columns:1fr; }
 .lm-hud .lm-multi-portraits[data-single="true"] svg { width:74px; height:74px; }
@@ -437,6 +450,12 @@ export const HUD_CSS = `
   .lm-hud .lm-command-dock { left:auto; right:10px; transform:none; }
   .lm-hud .lm-cancel { bottom:190px; }
   .lm-hud .lm-place-actions { bottom:190px; right:155px; }
+}
+/* Late-age five-digit stockpiles and their extra top chip need the
+   existing compact resource readout on narrower tablets too. */
+@media (min-width:996px) and (max-width:1120px) {
+  .lm-hud .lm-top .lm-res-name { display:none; }
+  .lm-hud .lm-top .lm-res .lm-icon { width:22px; height:22px; }
 }
 @media (max-width:995px) {
   .lm-hud .lm-top .lm-res-name { display:none; }

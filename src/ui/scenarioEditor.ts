@@ -6,11 +6,11 @@
 import {
   createScenarioFromMap,
   exportScenarioJson,
-  importScenarioJson,
   paintScenarioTerrain,
   type ScenarioFile,
   type ScenarioTrigger,
 } from "../sim/serialization/index";
+import { readEditorScenario } from "./scenarioLaunch";
 import type { DataRegistry } from "../sim/data/registry";
 import { Terrain } from "../sim/world/tileMap";
 import { applyTheme } from "./theme/applyTheme";
@@ -40,7 +40,12 @@ export class ScenarioEditorScreen implements ScreenMount {
   private root: HTMLElement | null = null;
   private scenario: ScenarioFile;
   private brush = Terrain.Grass as number;
-  private painting = false;
+  private paintingPointer: number|null=null;
+  private paintedTiles=new Set<number>();
+  private startPlayer=0;
+  private importGeneration=0;
+  private status="";
+  private statusError=false;
 
   constructor(
     data: UiData,
@@ -75,6 +80,12 @@ export class ScenarioEditorScreen implements ScreenMount {
     title.className = "lm-display";
     title.textContent = "Scenario Editor";
     inner.append(title);
+    const status=this.doc.createElement("p");
+    status.dataset.testid="editor-status";
+    status.setAttribute("role","status");
+    status.textContent=this.status;
+    status.dataset.error=String(this.statusError);
+    inner.append(status);
     inner.append(this.renderToolbar());
     inner.append(this.renderCanvas());
     inner.append(this.renderTriggers());
@@ -83,7 +94,10 @@ export class ScenarioEditorScreen implements ScreenMount {
     const back = createButton(this.doc, "Back", { testId: "editor-back" });
     back.addEventListener("click", () => this.events.onBack());
     const play = createButton(this.doc, "Play Scenario", { primary: true, testId: "editor-play" });
-    play.addEventListener("click", () => this.events.onPlay(exportScenarioJson(this.scenario)));
+    play.addEventListener("click", () => {
+      try {this.events.onPlay(exportScenarioJson(this.scenario));}
+      catch(error){this.notice(error instanceof Error?error.message:"Scenario cannot be started.",true);}
+    });
     actions.append(back, play);
     inner.append(actions);
     screen.append(inner);
@@ -93,6 +107,9 @@ export class ScenarioEditorScreen implements ScreenMount {
   }
 
   unmount(): void {
+    this.importGeneration++;
+    this.paintingPointer=null;
+    this.paintedTiles.clear();
     this.root?.remove();
     this.root = null;
   }
@@ -102,7 +119,7 @@ export class ScenarioEditorScreen implements ScreenMount {
     const name = this.doc.createElement("input");
     name.value = this.scenario.name;
     name.dataset.testid = "editor-name";
-    name.addEventListener("change", () => {
+    name.addEventListener("input", () => {
       this.scenario.name = name.value;
     });
 
@@ -127,6 +144,8 @@ export class ScenarioEditorScreen implements ScreenMount {
     const generate = createButton(this.doc, "Generate", { testId: "editor-generate" });
     generate.addEventListener("click", () => {
       this.scenario = createScenarioFromMap(this.registry, Date.now() >>> 0, size.value, type.value, 2, name.value);
+      this.startPlayer=0;
+      this.notice("Map generated.");
       this.remount();
     });
 
@@ -161,9 +180,22 @@ export class ScenarioEditorScreen implements ScreenMount {
     placeSite.addEventListener("click", () => {
       this.brush = 100 + this.data.resources.findIndex((entry) => entry.id === resource.value);
     });
+    const player=this.doc.createElement("select");
+    player.dataset.testid="editor-start-player";
+    player.setAttribute("aria-label","Player starting location");
+    const cap=this.registry.maps.sizes.find(s=>s.id===this.scenario.sizeId)?.max_players??2;
+    this.startPlayer=Math.max(0,Math.min(this.startPlayer,cap-1));
+    for(let i=0;i<cap;i++){
+      const option=this.doc.createElement("option");option.value=String(i);
+      option.textContent="Player "+(i+1);
+      option.selected=i===this.startPlayer;
+      player.append(option);
+    }
+    player.addEventListener("change",()=>{this.startPlayer=Number(player.value);});
     const placeStart = createButton(this.doc, "Place Start", { testId: "editor-place-start" });
     placeStart.addEventListener("click", () => {
       this.brush = 200;
+      this.notice("Tap a clear tile for Player "+(this.startPlayer+1)+"'s Home Base.");
     });
 
     const exportBtn = createButton(this.doc, "Export JSON", { primary: true, testId: "editor-export" });
@@ -183,13 +215,26 @@ export class ScenarioEditorScreen implements ScreenMount {
     importInput.addEventListener("change", () => {
       const file = importInput.files?.[0];
       if (file === undefined) return;
+      const generation=++this.importGeneration;
+      this.notice("Reading scenario…");
+      const play=this.root?.querySelector<HTMLButtonElement>("[data-testid='editor-play']");
+      if(play)play.disabled=true;
       void file.text().then((text) => {
-        this.scenario = importScenarioJson(text);
+        if(generation!==this.importGeneration)return;
+        const imported=readEditorScenario(this.registry,text);
+        this.scenario=imported;
+        this.startPlayer=0;
+        this.notice("Imported "+imported.name+".");
         this.remount();
+      }).catch(error=>{
+        if(generation===this.importGeneration){
+          if(play)play.disabled=false;
+          this.notice("Import failed: "+(error instanceof Error?error.message:"Could not read the file."),true);
+        }
       });
     });
 
-    panel.append(name, size, type, generate, brushes, elevUp, elevDown, resource, placeSite, placeStart, exportBtn, importInput);
+    panel.append(name, size, type, generate, brushes, elevUp, elevDown, resource, placeSite, player, placeStart, exportBtn, importInput);
     return panel;
   }
 
@@ -197,29 +242,44 @@ export class ScenarioEditorScreen implements ScreenMount {
     const panel = createPanel(this.doc, this.era);
     const canvas = this.doc.createElement("canvas");
     canvas.dataset.testid = "editor-canvas";
-    canvas.width = 512;
-    canvas.height = 512;
+    const scale=512/Math.max(this.scenario.width,this.scenario.height);
+    canvas.width=Math.max(1,Math.round(this.scenario.width*scale));
+    canvas.height=Math.max(1,Math.round(this.scenario.height*scale));
     canvas.style.width = "100%";
-    canvas.style.maxWidth = "512px";
+    canvas.style.maxWidth = canvas.width+"px";
     canvas.style.imageRendering = "pixelated";
     canvas.style.touchAction = "none";
     const paintAt = (event: PointerEvent): void => {
       const rect = canvas.getBoundingClientRect();
       const x = Math.floor(((event.clientX - rect.left) / rect.width) * this.scenario.width);
       const y = Math.floor(((event.clientY - rect.top) / rect.height) * this.scenario.height);
+      if(x<0||y<0||x>=this.scenario.width||y>=this.scenario.height)return;
+      const tile=y*this.scenario.width+x;
+      if(this.paintedTiles.has(tile))return;
+      this.paintedTiles.add(tile);
       this.applyBrush(x, y);
       this.draw();
     };
     canvas.addEventListener("pointerdown", (event) => {
-      this.painting = true;
+      if(this.paintingPointer!==null||event.button!==0)return;
+      this.paintingPointer=event.pointerId;
+      this.paintedTiles.clear();
+      try{canvas.setPointerCapture(event.pointerId);}catch{/* synthetic test input */}
       paintAt(event);
     });
     canvas.addEventListener("pointermove", (event) => {
-      if (this.painting) paintAt(event);
+      // One tap moves one start; do not generate starts while dragging.
+      if (this.paintingPointer===event.pointerId && this.brush!==200)paintAt(event);
     });
-    canvas.addEventListener("pointerup", () => {
-      this.painting = false;
-    });
+    const finish=(event:PointerEvent):void=>{
+      if(this.paintingPointer!==event.pointerId)return;
+      this.paintingPointer=null;
+      this.paintedTiles.clear();
+      if(canvas.hasPointerCapture?.(event.pointerId))canvas.releasePointerCapture(event.pointerId);
+    };
+    canvas.addEventListener("pointerup",finish);
+    canvas.addEventListener("pointercancel",finish);
+    canvas.addEventListener("lostpointercapture",finish);
     panel.append(canvas);
     return panel;
   }
@@ -256,13 +316,15 @@ export class ScenarioEditorScreen implements ScreenMount {
     if (this.brush === -1 || this.brush === -2) {
       const i = y * this.scenario.width + x;
       const current = this.scenario.elevation[i] ?? 1;
-      this.scenario.elevation[i] = this.brush === -1 ? current + 1 : Math.max(0, current - 1);
+      this.scenario.elevation[i] = this.brush === -1 ? Math.min(255,current + 1) : Math.max(0, current - 1);
       return;
     }
     if (this.brush >= 200) {
-      const playerId = this.scenario.starts.length % 8;
+      const playerId=this.startPlayer;
       this.scenario.starts = this.scenario.starts.filter((start) => start.playerId !== playerId);
       this.scenario.starts.push({ playerId, tileX: x, tileY: y });
+      this.scenario.starts.sort((a,b)=>a.playerId-b.playerId);
+      this.notice("Player "+(playerId+1)+" start placed.");
       return;
     }
     if (this.brush >= 100) {
@@ -275,7 +337,7 @@ export class ScenarioEditorScreen implements ScreenMount {
         tileX: x,
         tileY: y,
         remaining: def?.site_capacity ?? 0,
-        kind: res.id === "food" ? "forage" : res.id === "wood" ? "wood" : res.id,
+        kind: res.id === "food" ? "forage" : res.id === "water" ? "spring" : res.id,
       });
       return;
     }
@@ -301,10 +363,19 @@ export class ScenarioEditorScreen implements ScreenMount {
     for (const site of this.scenario.sites) {
       ctx.fillRect(site.tileX * sx, site.tileY * sy, Math.max(2, sx), Math.max(2, sy));
     }
-    ctx.fillStyle = "#ffffff";
     for (const start of this.scenario.starts) {
-      ctx.fillRect(start.tileX * sx, start.tileY * sy, Math.max(3, sx * 2), Math.max(3, sy * 2));
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(start.tileX * sx, start.tileY * sy, Math.max(3, sx * 4), Math.max(3, sy * 4));
+      ctx.fillStyle="#333333";
+      ctx.font="bold "+Math.max(9,Math.ceil(sy*2.5))+"px sans-serif";
+      ctx.fillText(String(start.playerId+1),start.tileX*sx+2,start.tileY*sy+Math.max(9,sy*3));
     }
+  }
+
+  private notice(text:string,error=false):void{
+    this.status=text;this.statusError=error;
+    const label=this.root?.querySelector<HTMLElement>("[data-testid='editor-status']");
+    if(label){label.textContent=text;label.dataset.error=String(error);}
   }
 
   private remount(): void {

@@ -161,3 +161,24 @@ export function foleyFromEventCode(code: number): FoleyId | undefined {
   if (code === 5) return "alertPing";
   return undefined;
 }
+
+export type UiTapKind = "click" | "hover" | "confirm" | "cancel";
+
+/** Original short tactile feedback when the recorded UI bank is unavailable.
+ * No music, downloads or running oscillator graph; generated once per kind. */
+export function uiTapBuffer(ctx: AudioContext, kind: UiTapKind): AudioBuffer {
+  const hz = 22050;
+  const seconds = kind === "hover" ? .026 : .065;
+  const buffer = ctx.createBuffer(1, Math.ceil(hz * seconds), hz);
+  const out = buffer.getChannelData(0);
+  let seed = 193492, lo = 0;
+  const rate = kind === "confirm" ? 1140 : kind === "cancel" ? 540 : 850;
+  for (let i=0; i<out.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223)|0;
+    lo += .35 * (seed / 2147483648 - lo);
+    const t=i/hz;
+    const envelope = Math.min(1, i/12) * Math.exp(-65*t) * Math.min(1, (out.length-1-i)/120);
+    out[i] = envelope * (.25*lo + .44*Math.sin(2*Math.PI*rate*t) * Math.exp(-40*t));
+  }
+  return buffer;
+}

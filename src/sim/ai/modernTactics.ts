@@ -6,6 +6,11 @@
  * Commands use Fog-of-War perception only. Integer / Fixed 16.16 math only.
  */
 
+import { visibleBuildSite, nearestBuilder } from "./buildSites";
+import { essentialWaterProducer, needsAccessibleAirGroup } from "./lateStrategy";
+import { waterFocusedMap } from "./strategicMap";
+import { OrderKind } from "../world/session";
+import { getLobbyMatch } from "../serialization/matchRules";
 import type { BuildingDef, TechnologyDef, UnitDef } from "../data/schema";
 import { FX_ONE, fxFromJsonNumber, type Fixed } from "../math/fixed";
 import type { PlayerCommand } from "../types";
@@ -289,9 +294,11 @@ function issueBuild(ctx: DirectorContext, buildingId: string, originX?: number, 
   const builders = ctx.perception.idleCivilians.length > 0 ? ctx.perception.idleCivilians : ctx.perception.civilians;
   if (builders.length === 0) return false;
   const home = homeTile(ctx);
-  const tile = findBuildTile(ctx, buildingId, originX ?? home.x, originY ?? home.y);
+  const live=!!getLobbyMatch(ctx.world);
+  if(live&&(ctx.world.tick%4!==0||ctx.perception.civilians.some(i=>ctx.world.entities.orderType[i]===OrderKind.Build)))return false;
+  const tile = live ? visibleBuildSite(ctx, buildingId, originX ?? home.x, originY ?? home.y) : findBuildTile(ctx, buildingId, originX ?? home.x, originY ?? home.y);
   if (tile === undefined) return false;
-  const builder = builders[0];
+  const builder = live ? nearestBuilder(ctx,builders,tile.x,tile.y) : builders[0];
   if (builder === undefined) return false;
   pushCommand(ctx, {
     type: "build",
@@ -351,9 +358,34 @@ function unitFromSlot(ctx: DirectorContext, slot: number): UnitDef | undefined {
   return unitByTypeIndex(ctx.runtime.registry, ctx.world.entities.typeIndex[slot] ?? 0);
 }
 
-function scoutedByArmor(ctx: DirectorContext, armorClass: string): ScoutedEnemy[] {
-  return ctx.perception.scoutedEnemies.filter((enemy) => enemy.armorClass === armorClass);
+// One ordered pass over this seat's visible contacts. Directing an attack
+// and later reissuing it must both use the original first slot of each class.
+function surveyThreats(ctx: DirectorContext) {
+  let air: ScoutedEnemy | undefined, heavy: ScoutedEnemy | undefined, fleet: ScoutedEnemy | undefined;
+  let aircraft = 0, armor = 0, wantsSonar = false;
+  for (const enemy of ctx.perception.scoutedEnemies) {
+    switch (enemy.armorClass) {
+      case "air_unit":
+        air ??= enemy;
+        aircraft++;
+        break;
+      case "heavy_armor":
+        heavy ??= enemy;
+        armor++;
+        break;
+      case "light_machine":
+        armor++;
+        break;
+      case "naval_hull":
+        fleet ??= enemy;
+        wantsSonar ||= ctx.runtime.registry.unitsById.get(enemy.typeId)?.upgrade_line === "naval_submarine";
+        break;
+    }
+  }
+  return { air, heavy, fleet, aircraft, armor, wantsSonar };
 }
+
+type Threats = ReturnType<typeof surveyThreats>;
 
 function isAntiAirUnit(unit: UnitDef): boolean {
   return unit.damage_class === "anti_air" || unit.upgrade_line === "air_fighter";
@@ -372,19 +404,17 @@ function countOwnMatching(ctx: DirectorContext, pred: (unit: UnitDef) => boolean
   return count;
 }
 
+function counterRatio(ctx: DirectorContext, threatCount: number, matches: (unit: UnitDef) => boolean): CounterRatio {
+  const counterCount = countOwnMatching(ctx, matches);
+  return { threatCount, counterCount, deficit: Math.max(0, threatCount - counterCount) };
+}
+
 export function antiAirCounterRatio(ctx: DirectorContext): CounterRatio {
-  const threatCount = scoutedByArmor(ctx, "air_unit").length;
-  const counterCount = countOwnMatching(ctx, isAntiAirUnit);
-  const deficit = threatCount > counterCount ? threatCount - counterCount : 0;
-  return { threatCount, counterCount, deficit };
+  return counterRatio(ctx, surveyThreats(ctx).aircraft, isAntiAirUnit);
 }
 
 export function antiArmorCounterRatio(ctx: DirectorContext): CounterRatio {
-  const threatCount =
-    scoutedByArmor(ctx, "heavy_armor").length + scoutedByArmor(ctx, "light_machine").length;
-  const counterCount = countOwnMatching(ctx, isAntiArmorUnit);
-  const deficit = threatCount > counterCount ? threatCount - counterCount : 0;
-  return { threatCount, counterCount, deficit };
+  return counterRatio(ctx, surveyThreats(ctx).armor, isAntiArmorUnit);
 }
 
 function latestTrainable(
@@ -424,13 +454,9 @@ function chooseAntiArmorUnit(ctx: DirectorContext): UnitDef | undefined {
   return latestTrainable(ctx, isAntiArmorUnit, true) ?? latestTrainable(ctx, isAntiArmorUnit, false);
 }
 
-function chooseNavalCounter(ctx: DirectorContext): UnitDef | undefined {
-  const scoutedNaval = scoutedByArmor(ctx, "naval_hull");
-  if (scoutedNaval.length === 0) return undefined;
-  const wantsSonar = scoutedNaval.some((enemy) => {
-    const def = ctx.runtime.registry.unitsById.get(enemy.typeId);
-    return def?.upgrade_line === "naval_submarine";
-  });
+function chooseNavalCounter(ctx: DirectorContext, threats: Threats): UnitDef | undefined {
+  if (!threats.fleet) return undefined;
+  const { wantsSonar } = threats;
   const line = wantsSonar ? "naval_light_warship" : "naval_capital";
   const unit = latestLineUnit(ctx.runtime.registry, ctx.perception.age, line);
   if (unit !== undefined && unit.building_id === "dockyard") return unit;
@@ -595,8 +621,8 @@ function ensureModernProduction(ctx: DirectorContext): boolean {
   return false;
 }
 
-function trainAntiAirCounters(ctx: DirectorContext): boolean {
-  const ratio = antiAirCounterRatio(ctx);
+function trainAntiAirCounters(ctx: DirectorContext, threats: Threats): boolean {
+  const ratio = counterRatio(ctx, threats.aircraft, isAntiAirUnit);
   if (ratio.threatCount === 0 || ratio.deficit === 0) return false;
   const unit = chooseAntiAirUnit(ctx);
   if (unit !== undefined && issueTrain(ctx, unit)) return true;
@@ -611,8 +637,8 @@ function trainAntiAirCounters(ctx: DirectorContext): boolean {
   return false;
 }
 
-function trainAntiArmorCounters(ctx: DirectorContext): boolean {
-  const ratio = antiArmorCounterRatio(ctx);
+function trainAntiArmorCounters(ctx: DirectorContext, threats: Threats): boolean {
+  const ratio = counterRatio(ctx, threats.armor, isAntiArmorUnit);
   if (ratio.threatCount === 0 || ratio.deficit === 0) return false;
   const unit = chooseAntiArmorUnit(ctx);
   if (unit !== undefined && issueTrain(ctx, unit)) return true;
@@ -622,8 +648,8 @@ function trainAntiArmorCounters(ctx: DirectorContext): boolean {
   return false;
 }
 
-function trainNavalCounters(ctx: DirectorContext): boolean {
-  const unit = chooseNavalCounter(ctx);
+function trainNavalCounters(ctx: DirectorContext, threats: Threats): boolean {
+  const unit = chooseNavalCounter(ctx, threats);
   if (unit === undefined) return false;
   if (issueTrain(ctx, unit)) return true;
   if (!queuedOrOwned(ctx, "dockyard")) return issueBuild(ctx, "dockyard");
@@ -639,10 +665,10 @@ function slotsMatching(ctx: DirectorContext, pred: (unit: UnitDef) => boolean): 
   return out;
 }
 
-function coordinateAirStrike(ctx: DirectorContext): boolean {
+function coordinateAirStrike(ctx: DirectorContext, threats: Threats): boolean {
   const bombers = slotsMatching(ctx, (unit) => unit.upgrade_line === "air_bomber" || unit.upgrade_line === "air_gunship");
   const fighters = slotsMatching(ctx, (unit) => unit.upgrade_line === "air_fighter");
-  const airThreat = scoutedByArmor(ctx, "air_unit")[0];
+  const airThreat = threats.air;
   if (fighters.length > 0 && airThreat !== undefined) {
     pushCommand(ctx, {
       type: "attack",
@@ -656,8 +682,8 @@ function coordinateAirStrike(ctx: DirectorContext): boolean {
   }
   const strikeTarget =
     ctx.perception.visibleEnemyBuildings[0] ??
-    scoutedByArmor(ctx, "heavy_armor")[0] ??
-    scoutedByArmor(ctx, "naval_hull")[0];
+    threats.heavy ??
+    threats.fleet;
   if (bombers.length > 0 && strikeTarget !== undefined) {
     pushCommand(ctx, {
       type: "attackMove",
@@ -672,7 +698,7 @@ function coordinateAirStrike(ctx: DirectorContext): boolean {
   return false;
 }
 
-function coordinateNavalStrike(ctx: DirectorContext): boolean {
+function coordinateNavalStrike(ctx: DirectorContext, threats: Threats): boolean {
   const navy = slotsMatching(
     ctx,
     (unit) =>
@@ -682,7 +708,11 @@ function coordinateNavalStrike(ctx: DirectorContext): boolean {
       unit.upgrade_line === "naval_carrier",
   );
   if (navy.length === 0) return false;
-  const target = scoutedByArmor(ctx, "naval_hull")[0] ?? ctx.perception.visibleEnemyBuildings[0];
+  const hostileFleet = threats.fleet;
+  // The actual late island commander already uses visible water destinations
+  // for a shore approach; do not overwrite that with an unreachable land tile.
+  if(getLobbyMatch(ctx.world)&&ctx.perception.age>=4&&waterFocusedMap(ctx)&&!hostileFleet)return false;
+  const target = hostileFleet ?? ctx.perception.visibleEnemyBuildings[0];
   if (target === undefined) return false;
   pushCommand(ctx, {
     type: "attackMove",
@@ -695,13 +725,12 @@ function coordinateNavalStrike(ctx: DirectorContext): boolean {
   return true;
 }
 
-function eraThreePowderSail(ctx: DirectorContext): void {
-  if (scoutedByArmor(ctx, "naval_hull").length > 0) {
-    trainNavalCounters(ctx);
-    coordinateNavalStrike(ctx);
+function eraThreePowderSail(ctx: DirectorContext, threats: Threats): void {
+  if (threats.fleet) {
+    trainNavalCounters(ctx, threats);
+    coordinateNavalStrike(ctx, threats);
   }
-  const armorThreat = antiArmorCounterRatio(ctx);
-  if (armorThreat.threatCount > 0) trainAntiArmorCounters(ctx);
+  if (threats.armor > 0) trainAntiArmorCounters(ctx, threats);
 }
 
 /**
@@ -710,7 +739,15 @@ function eraThreePowderSail(ctx: DirectorContext): void {
  */
 export function runModernTacticsDirector(ctx: DirectorContext): void {
   if (currentEraIndex(ctx) < modernEraMinIndex(ctx)) return;
+  const threats = surveyThreats(ctx);
+  const planned=essentialWaterProducer(ctx);
+  if(planned){
+    issueBuild(ctx,planned.id);
+    coordinateAirStrike(ctx, threats);coordinateNavalStrike(ctx, threats);
+    return;
+  }
 
+  if(needsAccessibleAirGroup(ctx)){coordinateAirStrike(ctx, threats);coordinateNavalStrike(ctx, threats);return;}
   const budget = computePowerBudget(ctx);
   if (budget.lowPower) {
     budgetPowerPlants(ctx);
@@ -719,15 +756,15 @@ export function runModernTacticsDirector(ctx: DirectorContext): void {
   repairDamagedPlants(ctx);
   defendPowerPlants(ctx);
   if (!budget.lowPower) budgetPowerPlants(ctx);
-  trainAntiAirCounters(ctx);
-  trainAntiArmorCounters(ctx);
+  trainAntiAirCounters(ctx, threats);
+  trainAntiArmorCounters(ctx, threats);
   placeRadarAndSam(ctx);
   researchModernUtilities(ctx);
   ensureModernProduction(ctx);
-  trainNavalCounters(ctx);
-  coordinateAirStrike(ctx);
-  coordinateNavalStrike(ctx);
-  eraThreePowderSail(ctx);
+  trainNavalCounters(ctx, threats);
+  coordinateAirStrike(ctx, threats);
+  coordinateNavalStrike(ctx, threats);
+  eraThreePowderSail(ctx, threats);
 }
 
 export function stepModernTactics(

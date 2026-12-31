@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { LocalCandidates } from "./candidates";
 import type { RenderCatalog, RenderSnapshot } from "../../types";
 
 interface Roof { x:number; z:number; radius:number; height:number }
@@ -59,6 +60,8 @@ function silhouette(source:THREE.InstancedMesh) {
 export class ShelteredUnits {
   private readonly copies=new Map<THREE.InstancedMesh,ReturnType<typeof silhouette>>();
   private roofs:Roof[]=[];
+  private readonly nearby = new LocalCandidates<Roof>();
+  private indexedSlope=2;
   private readonly eye=new THREE.Vector3();
   private slope=1;
   calls=0;
@@ -72,6 +75,16 @@ export class ShelteredUnits {
       const radius=.5*Math.max(def.footprintW,def.footprintH);
       this.roofs.push({x:b.tileX+def.footprintW*.5,z:b.tileY+def.footprintH*.5,
         radius,height:def.id==="home_base"?4.2:Math.min(3.4,1.3+radius)});
+    }
+    this.indexRoofs();
+  }
+
+  private indexRoofs():void {
+    this.nearby.clear();
+    for (const r of this.roofs) {
+      // In the horizontal camera basis, reach is at most the sum of
+      // longitudinal and lateral limits in behindRoof, rounded outwards.
+      this.nearby.add(r,2*r.radius + this.indexedSlope*r.height + .45);
     }
   }
 
@@ -89,6 +102,10 @@ export class ShelteredUnits {
     this.eye.setFromMatrixColumn(camera.matrixWorld,2);
     this.slope=Math.hypot(this.eye.x,this.eye.z)/Math.max(.15,this.eye.y);
     this.eye.setY(0).normalize();
+    if (this.slope>this.indexedSlope) {
+      this.indexedSlope=Math.ceil(this.slope);
+      this.indexRoofs();
+    }
   }
 
   add(source:THREE.InstancedMesh):void {
@@ -101,7 +118,7 @@ export class ShelteredUnits {
     for(let i=0;i<source.count && this.triangles+triangles<=budget;i++){
       if(animation.getZ(i)<.99) continue;
       const x=matrices[i*16+12]!,z=matrices[i*16+14]!;
-      if(!this.roofs.some(r=>behindRoof(x,z,r,this.eye.x,this.eye.z,this.slope)))continue;
+      if(!this.nearby.at(x,z).some(r=>behindRoof(x,z,r,this.eye.x,this.eye.z,this.slope)))continue;
       if(!dest) {
         dest=silhouette(source);
         this.copies.set(source,dest);

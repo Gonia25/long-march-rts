@@ -195,6 +195,13 @@ describe("living landscape", () => {
     expect(landscape(camera, { ...scene, buildings: [{ ...wounded, buildProgress: SCALE / 2 }] }, catalog).fire.gain).toBe(0);
   });
 
+  it("does not keep prehistoric cooking noises at an upgraded home base", () => {
+    const nearby = view(1, { buildings: [{ ...hall, ownerAge: 13 }], entities: [{...worker, orderType:OrderKind.None}] });
+    const scene=landscape(camera,nearby,catalog);
+    expect(scene.fire.gain).toBe(0);
+    expect(scene.hearth).toBeUndefined();
+  });
+
   it("checks a second live sheep is still visible before it answers and varies the forest phrases", () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     const score = new HearthScore();

@@ -167,6 +167,140 @@ export function buildFlowField(grid: NavGrid, goalX: number, goalY: number, owne
 }
 
 
+/** A cached suffix packs remaining cost * tileCount + next tile. Every
+ * suffix is present up to its destination. Evict complete destinations so
+ * invalidation never has to trust a broken chain. */
+class MarchTree extends Map<number, number> {
+  expanded = 0;
+  searches = 0;
+}
+
+interface MarchGraph {
+  version: number;
+  open: Uint8Array;
+  edges: Uint16Array;
+}
+
+const MAX_HOPS = 65536;
+const MASK_READY = 256;
+
+/** Compute outgoing arcs on first expansion only. Bits follow DIRS, with
+ * each diagonal requiring both orthogonal sides as well as its endpoint. */
+function marchEdges(graph: MarchGraph, cell: number, x: number, width: number): number {
+  const { open, edges } = graph;
+  const known = edges[cell]!;
+  if (known) return known;
+  let mask = MASK_READY;
+  if (x + 1 < width && open[cell + 1]) mask |= 1;
+  if (x > 0 && open[cell - 1]) mask |= 2;
+  if (cell + width < open.length && open[cell + width]) mask |= 4;
+  if (cell >= width && open[cell - width]) mask |= 8;
+  if ((mask & 5) === 5 && open[cell + width + 1]) mask |= 16;
+  if ((mask & 9) === 9 && open[cell - width + 1]) mask |= 32;
+  if ((mask & 6) === 6 && open[cell + width - 1]) mask |= 64;
+  if ((mask & 10) === 10 && open[cell - width - 1]) mask |= 128;
+  edges[cell] = mask;
+  return mask;
+}
+
+/** Removing edges cannot improve the old shortest path or introduce a
+ * preferred tie. Check every retained edge, including diagonal supports.
+ *
+ * An improvement or a new tie after an opening must touch a newly open
+ * cell, or cut a diagonal past it. In the second case detouring via the
+ * support costs exactly 2*10 - 14 more. Thus an octile lower bound via
+ * each opening strictly greater than old cost + 6 excludes both cases.
+ * In doubt discard the entire destination, never a partial chain. */
+function stillOptimal(tree: MarchTree, goal: number, open: Uint8Array, width: number, added: number[]): boolean {
+  if (!open[goal]) return false;
+  const gx = goal % width, gy = (goal / width) | 0;
+  const slack = 2 * CARDINAL_COST - DIAGONAL_COST;
+  for (const [cell, value] of tree) {
+    const next = value % open.length;
+    if (!open[cell] || !open[next]) return false;
+    const x = cell % width, y = (cell / width) | 0;
+    const dx = next % width - x;
+    if (dx && next !== cell + dx && (!open[cell + dx] || !open[next - dx])) return false;
+    for (const via of added) {
+      const vx = via % width, vy = (via / width) | 0;
+      const low = octile(vx - x, vy - y) + octile(vx - gx, vy - gy);
+      if (low <= Math.floor(value / open.length) + slack) return false;
+    }
+  }
+  return true;
+}
+
+// Repeated failures to join a cached suffix can cost far more than searching
+// the whole map. Only promote destinations that have spent substantial work.
+// Bound the backing direction planes across *all* owners, not per player.
+const FRONT_BYTES = 4 * 1024 * 1024;
+const MAX_FRONTS = 80;
+
+/**
+ * Resumable reverse Dijkstra for a heavily shared, exact owner/goal pair.
+ * Divide 10/14 by two: every pending distance lies in [current,current+7].
+ * Eight circular queues therefore need no heap or absolute distance plane.
+ * One byte per tile: 0 unseen, low nibble 1..8 incoming arc (9 root),
+ * high nibble 1..8 queue + 1 while tentative, zero only when settled.
+ */
+class MarchFront {
+  private readonly queues = Array.from({length: 8}, (): number[] => []);
+  private cursor = 0;
+  private pending = 1;
+
+  constructor(readonly state: Uint8Array, goal: number) {
+    state[goal] = 16 | 9;
+    this.queues[0]!.push(goal);
+  }
+
+  next(graph: MarchGraph, from: number, width: number, offsets: readonly number[]): number {
+    const { state, queues } = this;
+    const cached = state[from]!;
+    if (cached && cached < 16) return from - offsets[cached - 1]!;
+    while (this.pending) {
+      const q = queues[this.cursor]!;
+      if (!q.length) {
+        this.cursor = (this.cursor + 1) & 7;
+        continue;
+      }
+      const cell = q.pop()!;
+      this.pending--;
+      const mark = state[cell]!;
+      if (mark < 16) continue; // stale longer entry, already settled
+      state[cell] = mark & 15;
+      const mask = marchEdges(graph, cell, cell % width, width);
+      for (let d = 0; d < 8; d++) {
+        if (!(mask & (1 << d))) continue;
+        const next = cell + offsets[d]!;
+        const old = state[next]!;
+        const step = d < 4 ? 5 : 7;
+        if (old) {
+          if (old < 16) continue;
+          const ahead = ((old >> 4) - 1 - this.cursor) & 7;
+          if (ahead < step) continue;
+          if (ahead === step) {
+            // Equal path length: the lower-cost predecessor took the
+            // longer (diagonal) final edge. Then prefer smaller tile ID.
+            const prior = (old & 15) - 1;
+            if ((d >= 4 && prior < 4) ||
+                ((d < 4) === (prior < 4) && offsets[d]! > offsets[prior]!)) {
+              state[next] = (old & 240) | (d + 1);
+            }
+            continue;
+          }
+        }
+        const bucket = (this.cursor + step) & 7;
+        state[next] = ((bucket + 1) << 4) | (d + 1);
+        queues[bucket]!.push(next);
+        this.pending++;
+      }
+      // Expand before pausing, so later origins can travel via this tile.
+      if (cell === from) return cell - offsets[(mark & 15) - 1]!;
+    }
+    return from;
+  }
+}
+
 /**
  * The formation solver can give every soldier a different landing cell.
  * Retaining a whole reverse field per soldier thrashes the field cache, even
@@ -184,11 +318,76 @@ class MarchRoutes {
   private readonly parent: Int32Array;
   private readonly stamp: Int32Array;
   private serial = 0;
-  private version = -1;
-  private readonly hops = new Map<number,number>();
+  private readonly graphs = new Map<number, MarchGraph>();
+  private readonly trees = new Map<number, MarchTree>();
+  private hopCount = 0;
+  private readonly offsets: number[];
+  private readonly fronts = new Map<number, MarchFront>();
+  private readonly frontLimit: number;
+  private readonly spare: Uint8Array[] = [];
+
+  private promote(key: number, goal: number): MarchFront {
+    if (this.fronts.size >= this.frontLimit) {
+      const first = this.fronts.keys().next().value!;
+      this.spare.push(this.fronts.get(first)!.state);
+      this.fronts.delete(first);
+    }
+    const plane = this.spare.pop()?.fill(0) ?? new Uint8Array(this.cost.length);
+    const front = new MarchFront(plane, goal);
+    this.fronts.set(key, front);
+    return front;
+  }
+
+  private forget(key: number, tree: MarchTree): void {
+    this.hopCount -= tree.size;
+    this.trees.delete(key);
+  }
+
+  private graph(owner: number): MarchGraph {
+    const { grid } = this;
+    const n = grid.walk.length, width = grid.width;
+    let graph = this.graphs.get(owner);
+    if (graph?.version === grid.costVersion) return graph;
+    const fresh = !graph;
+    if (!graph) {
+      graph = { version: grid.costVersion, open: new Uint8Array(n), edges: new Uint16Array(n) };
+      this.graphs.set(owner, graph);
+    }
+    const { open } = graph;
+    const added: number[] = [];
+    let changed = false;
+    for (let cell = 0; cell < n; cell++) {
+      const pass = grid.isWalkable(cell % width, (cell / width) | 0, owner) ? 1 : 0;
+      if (open[cell] === pass) continue;
+      if (!fresh && pass && added.length <= 16) added.push(cell);
+      open[cell] = pass;
+      changed = true;
+    }
+    graph.version = grid.costVersion;
+    if (!changed || fresh) return graph;
+    graph.edges.fill(0);
+    const base = owner * n;
+    // A frontier includes tentative as well as settled cells. It cannot
+    // use the weaker suffix test: restart on any actual owner graph edit.
+    for (const [key, front] of this.fronts) {
+      if (key < base || key >= base + n) continue;
+      this.spare.push(front.state);
+      this.fronts.delete(key);
+    }
+    for (const [key, tree] of this.trees) {
+      const goal = key - base;
+      if (goal < 0 || goal >= n) continue;
+      tree.expanded = tree.searches = 0;
+      // Large terrain edits are cheaper to rebuild than to prove unchanged.
+      if (added.length > 16 || !stillOptimal(tree, goal, open, width, added)) this.forget(key, tree);
+    }
+    return graph;
+  }
 
   constructor(private readonly grid: NavGrid) {
     const n = grid.walk.length;
+    this.offsets = DIRS.map(dir => dir.dx + dir.dy * grid.width);
+    this.frontLimit = Math.min(MAX_FRONTS, Math.floor(FRONT_BYTES / n));
     this.cost = new Int32Array(n);
     this.parent = new Int32Array(n);
     this.stamp = new Int32Array(n);
@@ -196,15 +395,19 @@ class MarchRoutes {
 
   next(owner: number, from: number, goal: number): number {
     if (from === goal) return from;
-    const { grid, cost, parent, stamp, hops } = this;
+    const { grid, cost, parent, stamp, trees } = this;
     const n = cost.length, width = grid.width;
-    if (this.version !== grid.costVersion) {
-      this.version = grid.costVersion;
-      hops.clear();
+    const graph = this.graph(owner);
+    const key = owner * n + goal;
+    let tree = trees.get(key);
+    const known = tree?.get(from);
+    if (known !== undefined) return known % n;
+    const hot = this.fronts.get(key);
+    if (hot) return hot.next(graph, from, width, this.offsets);
+    if (this.frontLimit && tree && tree.searches >= 2 && tree.expanded >= n / 4) {
+      tree.expanded = tree.searches = 0;
+      return this.promote(key, goal).next(graph, from, width, this.offsets);
     }
-    const offset = (owner * n + goal) * n;
-    const known = hops.get(offset + from);
-    if (known !== undefined) return known;
     if (this.serial === 0x7fffffff) { this.stamp.fill(0); this.serial = 0; }
     const serial = ++this.serial;
     // Movement costs are 10/14. The octile priority is monotone, even,
@@ -218,6 +421,7 @@ class MarchRoutes {
     cost[goal] = 0;
     stamp[goal] = serial;
     buckets[(priority >> 1) % 15]!.push(goal);
+    let expanded = 0;
     let pending = 1;
     let best = UNREACHABLE;
     for (; pending && priority <= best; priority += 2) {
@@ -226,18 +430,20 @@ class MarchRoutes {
         const idx = queue[cursor]!;
         pending--;
         if (stamp[idx] === -serial) continue; // stale entry after a shorter discovery
+        expanded++;
         stamp[idx] = -serial;
         if (idx === from) continue;
         const g = cost[idx]!;
         const x = idx % width, y = (idx / width) | 0;
-        for (const dir of DIRS) {
+        const mask = marchEdges(graph, idx, x, width);
+        for (let d = 0; d < 8; d++) {
+          if (!(mask & (1 << d))) continue;
+          const dir = DIRS[d]!;
           const nx = x + dir.dx, ny = y + dir.dy;
-          if (!grid.inBounds(nx, ny)) continue;
           const next = ny * width + nx;
           const distance = g + dir.cost;
           const previous = Math.abs(stamp[next]!) === serial ? cost[next]! : UNREACHABLE;
-          if (distance > previous || !grid.isWalkable(nx, ny, owner)) continue;
-          if (dir.dx && dir.dy && (!grid.isWalkable(nx,y,owner) || !grid.isWalkable(x,ny,owner))) continue;
+          if (distance > previous) continue;
           if (distance === previous) {
             const prior = parent[next]!;
             if (g < cost[prior]! || (g === cost[prior] && idx < prior)) parent[next] = idx;
@@ -256,10 +462,20 @@ class MarchRoutes {
       queue.length = 0;
     }
     if (best === UNREACHABLE) return from;
-    if (hops.size >= 65536) hops.clear();
-    for (let p = from; p !== goal; p = parent[p]!) {
-      if (hops.has(offset + p)) break;
-      hops.set(offset + p, parent[p]!);
+    if (!tree) trees.set(key, tree = new MarchTree());
+    tree.expanded += expanded;
+    tree.searches++;
+    for (let p = from; p !== goal && !tree.has(p); p = parent[p]!) {
+      tree.set(p, cost[p]! * n + parent[p]!);
+      this.hopCount++;
+    }
+    // Bound all players together. Retire oldest destinations in small
+    // batches, amortizing Map iteration without flushing the other fronts.
+    if (this.hopCount > MAX_HOPS) {
+      for (const [oldKey, oldTree] of trees) {
+        this.forget(oldKey, oldTree);
+        if (this.hopCount <= MAX_HOPS * 7 / 8) break;
+      }
     }
     return parent[from]!;
 

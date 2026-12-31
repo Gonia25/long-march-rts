@@ -514,7 +514,7 @@ function stepPriests(world: SimWorld, session: CombatPathingSession): void {
     } else if (whole) e.hp[ally] = Math.min(e.hpMax[ally]!, e.hp[ally]! + whole);
   }
   for (let slot = 0; slot < e.count; slot++) {
-    if (e.alive[slot] !== 1) continue;
+    if (e.alive[slot] !== 1 || world.players.defeated[e.owner[slot]!]) continue;
     const unit = runtime.registry.unitsById.get(entityId(session, slot));
     if (unit?.upgrade_line === "field_medic") {
       // The final upgrade adds an area effect and shield recharge, and

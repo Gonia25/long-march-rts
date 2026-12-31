@@ -60,6 +60,8 @@ export interface SkirmishLobbyConfig {
   gameModeId: string;
   revealMap: string;
   startingUnits: string;
+  /** Optional replay compatibility marker; fresh games use the current roster. */
+  startingArmyRosterVersion?: 1 | 2;
   lockTeams: boolean;
   sharedVision: boolean;
   diplomacy: boolean;

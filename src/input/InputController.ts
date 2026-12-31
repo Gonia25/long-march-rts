@@ -5,6 +5,7 @@
  */
 
 import { trainsHere,footSoldier,fortCapacity } from "../sim/data/forts";
+import { QUEUE_SLOT_CAP } from "../sim/world/matchState";
 import { availableMercenaries } from "../sim/data/mercenaryRoster";
 import type { DataRegistry } from "../sim/data/registry";
 import type { PlayerCommand } from "../sim/types";
@@ -101,6 +102,7 @@ export class InputController {
   private lastKeyGroupTap: { slot: number; timeMs: number } | null = null;
 
   private lastUnitTap: { slot: number; timeMs: number; additive: boolean } | null = null;
+  private lastBuildingTap: { slot: number; timeMs: number; typeId: string; tileX:number; tileY:number } | null = null;
   private pointers = new Map<number, ActivePointer>();
   private dragPath: ScreenPoint[] = [];
   private dragKind: "none" | "select" | "wall" | "place" | "minimap" | "camera" = "none";
@@ -175,6 +177,7 @@ export class InputController {
     this.wallTiles = [];
     this.groupPress = null;
     this.lastUnitTap = null;
+    this.lastBuildingTap=null;
     this.lastGroupTap = this.lastKeyGroupTap = null;
   }
 
@@ -440,7 +443,7 @@ export class InputController {
     }
 
     if (sample.pointerType === "mouse" && sample.button === 1) {
-      this.lastUnitTap=null;
+      this.lastUnitTap=null;this.lastBuildingTap=null;
       this.lastMouse=null;
       this.dragKind = "camera";
       return;
@@ -576,7 +579,7 @@ export class InputController {
       // where it started, so the farthest excursion decides tap vs drag.
       if(distSq(this.dragPath[this.dragPath.length-1]!,sample)>0)this.dragPath.push({x:sample.x,y:sample.y});
       if(active.dragging) {
-        this.lastUnitTap=null;
+        this.lastUnitTap=null;this.lastBuildingTap=null;
         this.applySelection(this.dragMembers(),sample.shiftKey);
         this.dragKind="none";
         this.dragPath=[];
@@ -596,7 +599,7 @@ export class InputController {
     // tiny event as a full wheel detent.
     const next = clampZoomTiles(current+Math.max(-3,Math.min(3,deltaY/100)),this.config);
     if (next === current) return;
-    this.lastUnitTap=null;
+    this.lastUnitTap=null;this.lastBuildingTap=null;
     const ground=anchor && this.pick.ground?.(anchor.x,anchor.y);
     this.camera.setZoomTiles(next);
     if (anchor && ground) this.anchorCamera(ground,anchor);
@@ -614,7 +617,7 @@ export class InputController {
       return;
     }
     if(this.pausedMenu)return;
-    this.lastUnitTap=null;
+    this.lastUnitTap=null;this.lastBuildingTap=null;
     const groupSlot=digitSlot(sample);
     if(groupSlot!==null && !sample.altKey) {
       if(this.pointers.size)this.cancelGesture();
@@ -725,7 +728,7 @@ export class InputController {
     // Options can change the lasso preference while play is suspended.
     if (this.pausedMenu && action.type!=="pauseMenu" && action.type!=="toggleLasso")return;
     if(this.pointers.size && action.type!=="filter" && action.type!=="toggleLasso")this.cancelGesture();
-    this.lastUnitTap=null;
+    this.lastUnitTap=null;this.lastBuildingTap=null;
     if(action.type!=="ability")this.aiming=null;
     if (action.type!=="groupDown" && action.type!=="groupUp") this.lastGroupTap=this.lastKeyGroupTap=null;
     switch (action.type) {
@@ -1026,13 +1029,14 @@ export class InputController {
         t.owner===subject.owner && t.typeId===subject.typeId &&
         (hit.kind!=="building" || hit.tileX===undefined ||
           ("tileX" in t && t.tileX===hit.tileX && t.tileY===hit.tileY)))){
-        this.lastUnitTap=null;
+        this.lastUnitTap=null;this.lastBuildingTap=null;
         return;
       }
     }
     this.selectedSite=null;
     this.observed=null;
     if (context || hit.kind!=="unit" || this.attackMoveArmed) this.lastUnitTap=null;
+    if (context || hit.kind!=="building" || this.attackMoveArmed || this.aiming) this.lastBuildingTap=null;
     if (this.aiming) {
       const target=this.aiming;
       this.aiming=null;
@@ -1067,7 +1071,7 @@ export class InputController {
     if (!context && hit.kind==="unit") {
       this.handleUnitTap(hit.slot,sample.timeMs,sample.shiftKey);
     } else if (!context && hit.kind==="building") {
-      this.handleBuildingTap(hit.slot,sample.shiftKey);
+      this.handleBuildingTap(hit.slot,sample.timeMs,sample.shiftKey);
     } else if (this.selectedUnits.length || this.selectedBuildings.length) {
       this.handleContext(sample,hit);
     } else {
@@ -1078,10 +1082,10 @@ export class InputController {
   private handleUnitTap(slot: number, timeMs: number, additive: boolean): void {
     const world = this.getWorld();
     const entity = world.entities.find((e) => e.slot === slot && e.alive);
-    if (entity === undefined) {this.lastUnitTap=null;return;}
+    if (entity === undefined) {this.lastUnitTap=null;this.lastBuildingTap=null;return;}
 
     if (entity.owner !== this.playerId) {
-      this.lastUnitTap=null;
+      this.lastUnitTap=null;this.lastBuildingTap=null;
       if (this.selectedUnits.length > 0) {
         this.emitAttack(slot, "unit");
       } else {
@@ -1113,11 +1117,12 @@ export class InputController {
     this.showCancelDeselect = false;
   }
 
-  private handleBuildingTap(slot: number, additive: boolean): void {
+  private handleBuildingTap(slot: number, timeMs:number, additive: boolean): void {
     const world = this.getWorld();
     const building = world.buildings.find((b) => b.slot === slot && b.alive);
-    if (building === undefined) return;
+    if (building === undefined) {this.lastBuildingTap=null;return;}
     if (building.owner !== this.playerId) {
+      this.lastBuildingTap=null;
       if (this.selectedUnits.length > 0) this.emitAttack(slot, "building");
       else {
         this.selectedBuildings=[];
@@ -1126,6 +1131,7 @@ export class InputController {
       return;
     }
     if (this.selectedUnits.length > 0) {
+      this.lastBuildingTap=null;
       const civilians = selectedCivilians(this.registry, world, this.selectedUnits);
       if (civilians.length > 0) {
         if (buildingDamaged(building)) {
@@ -1148,7 +1154,23 @@ export class InputController {
     }
     this.selectedUnits=[];
     this.showCancelDeselect=false;
-    if (additive) {
+    const last=this.lastBuildingTap;
+    const ready=world.report?.workshops[slot]?.ready!==false;
+    const production=ready && (this.registry.units.some(u=>trainsHere(this.registry,building.typeId,u,world.age) &&
+      !(world.sovereign && u.upgrade_line==="hero_warrior")) ||
+      availableMercenaries(this.registry,building.typeId,world.age).length>0);
+    const isDouble=!additive && production && last?.slot===slot && last.typeId===building.typeId &&
+      last.tileX===building.tileX && last.tileY===building.tileY &&
+      timeMs>=last.timeMs && timeMs-last.timeMs<=this.config.doubleTapIntervalMs;
+    this.lastBuildingTap=additive || !production || isDouble ? null :
+      {slot,timeMs,typeId:building.typeId,tileX:building.tileX,tileY:building.tileY};
+    if (isDouble) {
+      // Map-wide matching own, completed production buildings. Keep the
+      // tapped building primary for existing research/refund/portrait actions.
+      this.selectedBuildings=[slot,...world.buildings.filter(b=>b.slot!==slot && b.alive &&
+        b.owner===this.playerId && b.typeId===building.typeId && world.report?.workshops[b.slot]?.ready!==false)
+        .map(b=>b.slot).sort((a,b)=>a-b)];
+    } else if (additive) {
       this.selectedBuildings=this.selectedBuildings.includes(slot)
         ? this.selectedBuildings.filter(id=>id!==slot)
         : [...this.selectedBuildings,slot];
@@ -1460,7 +1482,7 @@ export class InputController {
     this.aiming=null;
     this.attackMoveArmed=false;
     this.selectedSite=null;
-    this.lastUnitTap=null;
+    this.lastUnitTap=null;this.lastBuildingTap=null;
     this.placingBuildingId = buildingId;
     this.placementError="";
     this.lastMouse=null;
@@ -1740,16 +1762,20 @@ export class InputController {
   }
 
   private emitTrain(unitId: string): void {
-    const slot = this.selectedBuildings[0];
-    if (slot === undefined) return;
     const world = this.getWorld();
-    this.emit({
-      type: "train",
-      tick: world.tick,
-      playerId: this.playerId,
-      buildingSlot: slot,
-      unitId,
-    });
+    const unit=this.registry.unitsById.get(unitId);
+    // Each tap emits at most one existing train command per valid building.
+    // The simulation still spends resources and enforces queue/pop limits
+    // sequentially; no new lockstep command or queue semantics are required.
+    for(const slot of new Set(this.selectedBuildings)){
+      const building=world.buildings.find(b=>b.slot===slot && b.alive && b.owner===this.playerId);
+      const workshop=world.report?.workshops[slot];
+      if(!building || workshop?.ready===false || (workshop?.queue.length??0)>=QUEUE_SLOT_CAP)continue;
+      if(unit ? !trainsHere(this.registry,building.typeId,unit,world.age) ||
+          (world.sovereign && unit.upgrade_line==="hero_warrior") :
+          !availableMercenaries(this.registry,building.typeId,world.age).some(m=>m.id===unitId))continue;
+      this.emit({type:"train",tick:world.tick,playerId:this.playerId,buildingSlot:slot,unitId});
+    }
   }
 
   private emitResearch(techId: string): void {
@@ -1803,7 +1829,7 @@ export class InputController {
     this.dragKind = "camera";
     this.dragPath = [];
     this.lastMouse=null;
-    this.lastUnitTap=null;
+    this.lastUnitTap=null;this.lastBuildingTap=null;
     this.wallStart=null;
     this.wallTiles=[];
     const pts = this.touchPoints();
