@@ -39,6 +39,7 @@ export function navigableWater(world: SimWorld, cell: number): boolean {
  * Spawning units prefer clear tiles over stacking on the doorway. */
 export function perimeterPoint(
   world: SimWorld, box: Footprint, px: Fixed, py: Fixed, spawning: boolean | "ship" = false,
+  additionalLandExit?: (x:number,y:number)=>boolean,
 ): { x: Fixed; y: Fixed } | undefined {
   let best: { x: Fixed; y: Fixed } | undefined;
   let cost = Infinity;
@@ -49,7 +50,7 @@ export function perimeterPoint(
       if (spawning === "ship") {
         const { mapWidth, mapHeight } = world.match;
         if (x < 0 || y < 0 || x >= mapWidth || y >= mapHeight || !navigableWater(world, y * mapWidth + x)) continue;
-      } else if (!openTile(world, x, y)) continue;
+      } else if (!openTile(world, x, y) && !additionalLandExit?.(x,y)) continue;
       const cx = fxFromInt(x) + FX_HALF;
       const cy = fxFromInt(y) + FX_HALF;
       // Level bounds keep squared fixed-point distances inside the exact integer range.

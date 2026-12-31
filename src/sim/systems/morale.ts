@@ -8,6 +8,7 @@
  */
 
 import { registerEraColumns } from "../world/eraColumns";
+import { friendlySupportMask } from "../world/friendlySupport";
 import type { DataRegistry } from "../data/registry";
 import { value } from "../data/advances";
 import { hearthCiv } from "../data/hearthBonuses";
@@ -338,10 +339,13 @@ function applyClinicHealing(world: SimWorld, session: CombatPathingSession, runt
   const b = world.buildings;
   const e = world.entities;
   const healPerTick = fxDiv(runtime.rules.clinicHealPerSecondFx, fxFromInt(SIM_TICK_HZ));
+  let supportMasks:number[]|undefined;
   for (let clinic = 0; clinic < b.count; clinic++) {
     if (!buildingReady(world, clinic)) continue;
     if (buildingId(world, session, clinic) !== "field_clinic") continue;
     const owner = b.owner[clinic] ?? 0;
+    const masks=supportMasks??(supportMasks=[]);
+    const friendly=masks[owner]??(masks[owner]=friendlySupportMask(world,owner));
     let rate = healPerTick;
     if (playerHasTech(world, owner, "tech_a5_util")) {
       rate = fxAdd(rate, fxMul(rate, runtime.rules.clinicHealBonusFx));
@@ -351,7 +355,7 @@ function applyClinicHealing(world: SimWorld, session: CombatPathingSession, runt
     const center = buildingCenterFx(session, clinic);
     for (let slot = 0; slot < e.count; slot++) {
       if (e.alive[slot] !== 1) continue;
-      if ((e.owner[slot] ?? 0) !== owner) continue;
+      if (!(friendly&(1<<e.owner[slot]!))) continue;
       const stats = session.statsForSlot(slot);
       if (!stats)continue;
       const recovery=isBiologicalArmor(stats.armorClass)?rate:repair;

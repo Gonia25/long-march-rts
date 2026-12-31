@@ -2,7 +2,8 @@
  * forts. Empty selection on that building releases the occupants. */
 import { footSoldier, fortCapacity } from "../data/forts";
 import { tileCenter,tileOf } from "../pathing/avoidance";
-import { buildingBox,openTile } from "../pathing/perimeter";
+import { tryGetCombatPathing } from "../pathing/session";
+import { buildingBox,openTile,type Footprint } from "../pathing/perimeter";
 import { parseFootprint } from "../world/dataAccess";
 import { OrderKind,type EconomySession } from "../world/session";
 import { EntityFlag } from "../worldState";
@@ -22,6 +23,21 @@ function stop(session:EconomySession,i:number){
   e.stateFlags[i]=EntityFlag.Alive | EntityFlag.Idle | (e.stateFlags[i]! & EntityFlag.Stealthed);
 }
 
+function friendlyGate(session:EconomySession,owner:number,x:number,y:number):boolean{
+  const grid=tryGetCombatPathing(session.world)?.grid;
+  return !!grid && grid.inBounds(x,y) && grid.gateOwner[grid.index(x,y)]!>=0 && grid.isWalkable(x,y,owner);
+}
+
+/** Ordinary fort approaches remain unchanged. A passable friendly gate
+ * on the exact perimeter is also a physical approach if no normal rim
+ * remains; an already assigned gate approach retains its usual reuse. */
+function fortApproach(session:EconomySession,id:number,box:Footprint,reuse=true){
+  const {world}=session,e=world.entities;
+  const gate=(x:number,y:number)=>friendlyGate(session,e.owner[id]!,x,y);
+  if(reuse && gate(tileOf(e.orderX[id]!),tileOf(e.orderY[id]!)))return workPoint(world,id,box,true,gate);
+  return workPoint(world,id,box,reuse) ?? workPoint(world,id,box,reuse,gate);
+}
+
 /** Deploy onto distinct, unoccupied, walkable perimeter cells. Occupants
  * without an exit remain inside. Never teleport past an enclosing wall. */
 function deploy(session:EconomySession,slot:number,ids:number[]){
@@ -32,16 +48,22 @@ function deploy(session:EconomySession,slot:number,ids:number[]){
   const used=new Set<number>(),width=world.match.mapWidth;
   for(let i=0;i<e.count;i++)if(e.alive[i])used.add(tileOf(e.posY[i]!)*width+tileOf(e.posX[i]!));
   let n=0;
-  const exit=(tx:number,ty:number)=>{
-    if(n===ids.length || !openTile(world,tx,ty) || used.has(ty*width+tx))return;
+  const exit=(tx:number,ty:number,allowGate:boolean)=>{
+    if(n===ids.length || used.has(ty*width+tx) ||
+        (!openTile(world,tx,ty) && !(allowGate && friendlyGate(session,b.owner[slot]!,tx,ty))))return;
     const i=ids[n++]!;
     e.posX[i]=tileCenter(tx);
     e.posY[i]=tileCenter(ty);
     e.alive[i]=1;
+    used.add(ty*width+tx);
     stop(session,i);
   };
-  for(let dx=0;dx<w;dx++){exit(x+dx,y+h);exit(x+dx,y-1);}
-  for(let dy=0;dy<h;dy++){exit(x+w,y+dy);exit(x-1,y+dy);}
+  const perimeter=(allowGate:boolean)=>{
+    for(let dx=0;dx<w;dx++){exit(x+dx,y+h,allowGate);exit(x+dx,y-1,allowGate);}
+    for(let dy=0;dy<h;dy++){exit(x+w,y+dy,allowGate);exit(x-1,y+dy,allowGate);}
+  };
+  perimeter(false);
+  if(n<ids.length)perimeter(true);
   if(!b.owner[slot])reportOrderResult(world,n===ids.length?"Released "+n:"No free exit · "+(ids.length-n)+" sheltered");
 }
 
@@ -68,7 +90,7 @@ export function fortOrder(session:EconomySession,cmd:PopulateCommand):boolean{
     if(troops.length+inbound+admitted>=cap)break;
     if(!e.alive[i] || e.owner[i]!==playerId || !footSoldier(registry.units[e.typeIndex[i]!]) ||
        (e.orderType[i]===OrderKind.Populate && e.orderTarget[i]===slot))continue;
-    const target=workPoint(world,i,box,false);
+    const target=fortApproach(session,i,box,false);
     if(!target)continue;
     e.orderType[i]=OrderKind.Populate;
     e.orderTarget[i]=slot;
@@ -94,7 +116,7 @@ export function enterFort(session:EconomySession,id:number){
   if(!type || b.owner[slot]!==e.owner[id] || !b.alive[slot] || !session.buildingComplete[slot] ||
     !fortCapacity(registry,type.id)){stop(session,id);return;}
   const {w,h}=parseFootprint(type.footprint);
-  const point=workPoint(world,id,buildingBox(world,slot,w,h));
+  const point=fortApproach(session,id,buildingBox(world,slot,w,h));
   if(!point){stop(session,id);return;}
   e.orderX[id]=point.x;
   e.orderY[id]=point.y;
