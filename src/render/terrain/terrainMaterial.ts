@@ -30,7 +30,7 @@ export function createTerrainMaterial(textures: TerrainTextureSet, mapWidth: num
   const material = new THREE.MeshLambertMaterial({
     color: 0xffffff,
   });
-  material.customProgramCacheKey = () => "age1-terrain-splat-lambert-v10";
+  material.customProgramCacheKey = () => "age1-terrain-splat-lambert-v11";
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = environmentFog(shader.fragmentShader);
     shader.uniforms.uSplat0 = uniforms.uSplat0;
@@ -41,7 +41,7 @@ export function createTerrainMaterial(textures: TerrainTextureSet, mapWidth: num
     shader.uniforms.uField = { value: textures.field };
     shader.uniforms.uGrassDiff = { value: textures.grassDiff };
     shader.uniforms.uLushDiff = { value: textures.lushDiff };
-    shader.uniforms.uDirtDiff = { value: textures.dirtDiff };
+    shader.uniforms.uGroundDetail = { value: textures.groundDetail };
     shader.uniforms.uPathDiff = { value: textures.pathDiff };
     shader.uniforms.uRockDiff = { value: textures.rockDiff };
     shader.uniforms.uMudDiff = { value: textures.mudDiff };
@@ -79,7 +79,7 @@ export function createTerrainMaterial(textures: TerrainTextureSet, mapWidth: num
       uniform sampler2D uField;
       uniform sampler2D uGrassDiff;
       uniform sampler2D uLushDiff;
-      uniform sampler2D uDirtDiff;
+      uniform sampler2D uGroundDetail;
       uniform sampler2D uPathDiff;
       uniform sampler2D uRockDiff;
       uniform sampler2D uMudDiff;
@@ -92,72 +92,101 @@ export function createTerrainMaterial(textures: TerrainTextureSet, mapWidth: num
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <map_fragment>",
       `
-      // At map scale the vegetation and wear masks form large, readable
-      // masses. Detail maps rotate independently so grass and gravel do
-      // not repeat on a common grid. All coordinates remain world-locked.
-      vec2 p = vAge1WorldPos.xz;
-      vec2 q = mat2(.81,.59,-.59,.81) * p;
-      vec4 field = texture2D(uField, q * (.305 / 128.)) - .5;
-      vec4 noise = texture2D(uField, p * (1.76 / 128.)) - .5;
-      vec2 uvWorld = (p + noise.rg * .257 + field.xy * .211) / uMapSize;
-      q += field.zw * .67;
-      p += field.xy * .46;
+      // Erode the painted edges, with less than a splat texel of movement
+      // at the shore, doorways and baked shadow anchors.
+      vec2 world = vAge1WorldPos.xz;
+      vec2 across = mat2(.81,.59,-.59,.81) * world;
+      vec4 field = texture2D(uField, across * (.236 / 128.)) - .5;
+      vec4 noise = texture2D(uField, world * (1.59 / 128.)) - .5;
+      vec2 p = world + field.xy * .69 + noise.zw * .063;
+      vec2 q = across + field.zw * .53 + noise.yx * .057;
+      vec4 relief = texture2D(uGroundDetail, p * .088, -.19) - vec4(.502,.502,.502,.553);
+      vec4 hill = texture2D(uGroundDetail, q * .031) - vec4(.502,.502,.502,.553);
+      float slope = hill.a;
+      vec2 warp = field.xy * .096 + noise.rg * .143 + vec2(relief.a, slope) * .19;
+      vec2 uvWorld = (world + warp) / uMapSize;
       vec4 mask = texture2D(uSplat0, uvWorld);
       vec4 bank = texture2D(uSplat1, uvWorld);
       float traffic = texture2D(uTracks, uvWorld).r;
-      vec3 meadow = texture2D(uGrassDiff, p * .073, -.48).rgb;
-      vec3 blades = texture2D(uLushDiff, q * .103, -.39).rgb;
-      vec3 mottling = texture2D(uDirtDiff, q * .026).rgb;
-      vec3 earth = texture2D(uDirtDiff, p * .112, -.22).rgb;
-      vec3 soil = texture2D(uForestDiff, q * .103, -.32).rgb;
-      vec3 gravel = texture2D(uRockDiff, p * .14, -.48).rgb;
-      vec3 silt = texture2D(uMudDiff, q * .133, -.25).rgb;
-      vec3 dust = texture2D(uPathDiff, q * .175).rgb;
-      vec2 rockN = texture2D(uRockNor, p * .14).xy - .5;
-      vec2 leafN = texture2D(uGrassNor, p * .073).xy - .5;
-      float sunRock = dot(rockN, vec2(.74,-.38));
-      float sunLeaf = dot(leafN, vec2(.74,-.38));
-      float coarse = clamp((mottling.g-.292)*2.34 + (earth.g-.30)*.52 + field.g*.78 + noise.z*.37, -.58, .48);
-      float meadowDetail = clamp((blades.g-.155)*3.44 + (meadow.g-.110)*5.8 + sunLeaf*2.2, -.51, .91);
-      float earthDetail = clamp((earth.r-.319)*1.48 + (soil.r-.145)*3.31 + (dust.r-.34)*4.2, -.55, .81);
-      float woodland = smoothstep(.32, .78, mask.g);
-      float green = smoothstep(-.30, .30, coarse + woodland*.28);
-      vec3 grass = mix(vec3(.165,.157,.052),vec3(.070,.132,.029),green);
-      grass *= (1.0 + meadowDetail) * (1.02 + coarse*.14 + field.r*.37 + noise.a*.28 - woodland*.14);
-      // Old dead grass, leaf litter and small breaks in the meadow.
-      float dry = 1. - smoothstep(-.67,-.29,coarse+(meadow.g-.105)*1.18+(blades.g-.16)*.78);
-      grass = mix(grass, vec3(.214,.163,.077) * (.92 + earthDetail), dry*.75);
-      // The short highlights on bent straw and spring leaves catch the same
-      // oblique key as the stones. Both are sampled from mip-filtered textures.
-      float straw = smoothstep(.20,.33,blades.g + sunLeaf*.51 - noise.g*.08);
-      grass += vec3(.088,.077,.037)*straw*(1.-woodland*.57);
-      vec3 path = mix(soil*vec3(1.47,1.33,1.14), dust*vec3(.97,.80,.62), .77);
-      float beaten = smoothstep(.053,.56,traffic) * .67;
-      float wear = clamp(max(mask.a*1.47,beaten) + mask.b*.43, 0., 1.);
-      float erode = clamp((soil.g-.10)*.71 + (earth.g-.30)*1.15 + (gravel.r-.17)*.72 - (blades.g-.16)*.75,-.38,.38);
-      float footprint = smoothstep(.088, .66, wear + erode*1.28 + noise.b*.24);
-      vec3 road = path * (.95 + .19*wear + .86*earthDetail + .64*sunRock);
-      road *= 1. - .18 * smoothstep(.3,.85,traffic);
-      vec3 albedo = mix(grass, road, footprint);
-      // A broken fringe of dry pebbles gives way to moist silt below
-      // the waterline. Ford tiles keep their submerged shingle visible.
-      float beach = smoothstep(.295,.68,bank.g + bank.b*.76 + erode*.61 + field.y*.15);
-      float wet = smoothstep(.105,.395,bank.b + (silt.g - .075)*1.1 + noise.g*.12);
-      vec3 damp = mix(vec3(.186,.146,.094), vec3(.064,.062,.032),wet);
-      damp *= clamp(.43 + 4.7*silt.g + 1.18*soil.r, .45, 1.83);
-      albedo = mix(albedo, damp, beach);
-      float shingle = smoothstep(.098,.206,bank.b + .087*noise.g + .29*gravel.g);
-      float gritWeight = clamp(bank.r + beach*(.135+.44*shingle) + footprint*.046,0.,1.);
-      vec3 rock = gravel * vec3(1.06,1.,.94) * (1.0+sunRock) * (1.-.39*wet);
-      albedo = mix(albedo, rock, gritWeight);
-      float chips = smoothstep(.253,.45,gravel.r+(soil.g-.095)*.56 + sunRock*.13);
-      albedo += chips * vec3(.246,.245,.201) * (.105 + footprint*.43 + beach*.47);
-      // Let fine stems, grit and small hollows interrupt the penumbra
-      // without changing the map-space location of the casting object.
-      float occlusion = smoothstep(.085, .975, bank.a + (meadow.g-.112)*.84 + noise.w*.047);
-      vec3 tint = mix(vec3(.113,.14,.167),vec3(1.092,1.082,1.056),occlusion);
-      diffuseColor.rgb = albedo * tint;
+
+      // Each physical material has a different grain and period. Fine
+      // features are prefiltered with distance rather than sharpened.
+      float meadow = texture2D(uGrassDiff, p * .082, -.32).g - .108;
+      float blades = texture2D(uLushDiff, q * .113, -.33).g - .159;
+      vec3 soil = texture2D(uForestDiff, q * .132, -.28).rgb;
+      vec3 gravel = texture2D(uRockDiff, p * .108, -.24).rgb;
+      vec3 silt = texture2D(uMudDiff, q * .105, -.11).rgb;
+      vec3 dust = texture2D(uPathDiff, q * .185, -.12).rgb;
+      vec2 rockN = texture2D(uRockNor, p * .108, -.24).xy - .5;
+      vec2 leafN = texture2D(uGrassNor, p * .082, -.32).xy - .5;
+      float woodland = smoothstep(.33, .68, mask.g);
+      float meadowGrain = clamp(blades*3.36 + meadow*5.4, -.48, .79);
+      float earthGrain = clamp((soil.r-.149)*3.44 + (silt.g-.072)*1.76, -.47, .63);
+      float fissures = (soil.g-.106)*1.24 + (gravel.r-.171)*.43 - meadowGrain*.19;
+      float hollow = relief.a*.89 + slope*.72 + field.r*.42 + noise.a*.22;
+      float clearing = smoothstep(.063,.217,mask.b)*(1.-woodland);
+      float moisture = .023 + hollow + woodland*.32 + bank.g*.21 - clearing*.42;
+      float shelter = smoothstep(-.23,.21,moisture + meadowGrain*.24);
+      float growth = smoothstep(-.47,-.16, moisture + meadowGrain*.58 - fissures*.56);
+      // Copper grasses bleach at the edge of the glade. Beneath tree
+      // cover the meadow thins and last season's leaves show through.
+      vec3 grass = mix(vec3(.183,.145,.061),vec3(.062,.113,.031),shelter);
+      grass *= (1. + meadowGrain) * (1.02 + field.b*.38 + noise.z*.35 - woodland*.18);
+      vec3 roots = mix(vec3(.181,.128,.076), vec3(.075,.062,.035), shelter);
+      roots *= (1. + earthGrain);
+      vec3 land = mix(roots, grass, growth*(1.-woodland*.26));
+
+      // Compressed dust in the centre of a track, rough exposed soil on
+      // the shoulders. Existing traffic accumulates only under seen feet.
+      float track = smoothstep(.041,.59,traffic);
+      float wear = clamp(max(mask.a*1.76, track*.82) + min(mask.b,.17)*.30, 0., 1.);
+      float erosion = fissures + noise.b*.15 + relief.a*.34 + hill.b*.28;
+      float lane = smoothstep(.016,.641,wear + erosion*1.33)*smoothstep(.015,.18,wear);
+      float yard = .79*clearing*smoothstep(-.11,.28,.134 - hollow*.79 + erosion + clearing*.22);
+      float path = max(lane, yard);
+      float rut = smoothstep(.155,.58, mask.b + .078*noise.r + .057*earthGrain);
+      float pressed = smoothstep(.28,.99,wear + erosion*.88);
+      vec3 clay = mix(vec3(.176,.109,.062)*(1.+earthGrain*.72), dust*vec3(1.07,.99,.84), pressed);
+      clay *= 1. + .79*earthGrain + .41*slope + .34*noise.g - .102*traffic - .32*rut + hill.g*.38;
+      land = mix(land, clay, path);
+
+      // Shingle runs out in fingers through the wet silt. At the ford
+      // the irregular shelf remains legible below the moving water sheet.
+      float beach = smoothstep(.19,.665,bank.g + bank.b*.73 + erosion*.72);
+      float wet = smoothstep(.067,.323, bank.b + (silt.r-.092)*.86 + noise.y*.11);
+      vec3 damp = mix(vec3(.165,.117,.067), vec3(.063,.051,.034),wet);
+      damp *= clamp(.5 + 4.51*silt.g + 1.19*soil.r, .46, 1.79);
+      land = mix(land,damp,beach);
+      float shingle = smoothstep(.063,.264,bank.b + .14*noise.g + .33*gravel.g);
+      float ledge = smoothstep(.127,.65,bank.r + fissures*1.18 - relief.a*.24 + noise.r*.229 + hill.g*.43);
+      float grit = clamp(ledge + beach*(.16+.76*shingle) + path*(.116-.086*pressed),0.,1.);
+      vec3 rock = gravel * vec3(1.04,1.,.97) * (1.-.29*wet);
+      land = mix(land, rock, grit);
+
+      // Grounded tufts, broken stems and fragments of shale. A hollow
+      // keeps shoots alive, heavy traffic leaves little except small chips.
+      float cover = growth*(1.-.77*path-.23*pressed)*(1.-beach)*(1.-grit);
+      float tufts = smoothstep(-.12,.23,field.a*.6 + noise.r*.45 - .38*relief.a + .29*slope);
+      float stem = relief.r * cover * (.32+1.26*tufts);
+      float stubble = relief.b*(1.04+woodland*.56-.57*pressed-.49*cover);
+      float chips = relief.g*(1.12+.92*beach+.53*path-.63*cover-.47*pressed);
+      float shade = min(stem,0.) + min(stubble,0.) + min(chips,0.);
+      land *= max(.32,1.+1.38*shade);
+      land += max(0.,stem)*mix(vec3(.61,.485,.155),vec3(.272,.321,.098),shelter);
+      land += max(0.,stubble)*vec3(.526,.349,.125) + max(0.,chips)*vec3(.591,.567,.518);
+
+      // Flatten normal detail on compacted earth and keep the brightest
+      // mineral edges on exposed surfaces. Shade in the actual sun below.
+      vec2 terrainSlope = leafN*(.79+1.07*cover) + rockN*(1.49*grit + .21-.12*cover);
+      float occlusion = smoothstep(.118, .975, bank.a + meadow*.69 + noise.w*.036);
+      vec3 tint = mix(vec3(.25,.286,.33),vec3(1.092,1.082,1.056),occlusion);
+      diffuseColor.rgb = land*tint;
       `,
+    );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <normal_fragment_maps>",
+      `#include <normal_fragment_maps>
+      normal = normalize(mat3(viewMatrix) * vec3(terrainSlope.x, 1., terrainSlope.y));`,
     );
   };
 
