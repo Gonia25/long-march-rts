@@ -1,0 +1,1024 @@
+{
+  "age": 6,
+  "center": [
+    20,
+    68
+  ],
+  "stagedActors": [
+    {
+      "s": 12,
+      "owner": 0,
+      "id": "bastion_swordsman",
+      "x": 22,
+      "z": 60,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 13,
+      "owner": 0,
+      "id": "bastion_swordsman",
+      "x": 25,
+      "z": 61,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 14,
+      "owner": 0,
+      "id": "bastion_swordsman",
+      "x": 23,
+      "z": 64.2,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 15,
+      "owner": 0,
+      "id": "bastion_swordsman",
+      "x": 25,
+      "z": 64.2,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 16,
+      "owner": 0,
+      "id": "bastion_swordsman",
+      "x": 23,
+      "z": 67.4,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 17,
+      "owner": 0,
+      "id": "bastion_swordsman",
+      "x": 25,
+      "z": 67.4,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 18,
+      "owner": 0,
+      "id": "bastion_swordsman",
+      "x": 23,
+      "z": 70.6,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 19,
+      "owner": 0,
+      "id": "bastion_swordsman",
+      "x": 25,
+      "z": 70.6,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 20,
+      "owner": 0,
+      "id": "bastion_swordsman",
+      "x": 22,
+      "z": 72.8,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 21,
+      "owner": 0,
+      "id": "bastion_swordsman",
+      "x": 25,
+      "z": 73.8,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 22,
+      "owner": 0,
+      "id": "heavy_crossbow",
+      "x": 26,
+      "z": 60,
+      "pop": 1,
+      "role": "Heavy Ranged"
+    },
+    {
+      "s": 23,
+      "owner": 0,
+      "id": "heavy_crossbow",
+      "x": 27,
+      "z": 63,
+      "pop": 1,
+      "role": "Heavy Ranged"
+    },
+    {
+      "s": 24,
+      "owner": 0,
+      "id": "heavy_crossbow",
+      "x": 27,
+      "z": 65.3,
+      "pop": 1,
+      "role": "Heavy Ranged"
+    },
+    {
+      "s": 25,
+      "owner": 0,
+      "id": "heavy_crossbow",
+      "x": 29,
+      "z": 65.3,
+      "pop": 1,
+      "role": "Heavy Ranged"
+    },
+    {
+      "s": 26,
+      "owner": 0,
+      "id": "heavy_crossbow",
+      "x": 26,
+      "z": 68.6,
+      "pop": 1,
+      "role": "Heavy Ranged"
+    },
+    {
+      "s": 27,
+      "owner": 0,
+      "id": "heavy_crossbow",
+      "x": 28,
+      "z": 68.6,
+      "pop": 1,
+      "role": "Heavy Ranged"
+    },
+    {
+      "s": 28,
+      "owner": 0,
+      "id": "heavy_crossbow",
+      "x": 27,
+      "z": 73.9,
+      "pop": 1,
+      "role": "Heavy Ranged"
+    },
+    {
+      "s": 29,
+      "owner": 0,
+      "id": "bastion_knight",
+      "x": 28,
+      "z": 58,
+      "pop": 2,
+      "role": "Pierce Cavalry"
+    },
+    {
+      "s": 30,
+      "owner": 0,
+      "id": "bastion_knight",
+      "x": 31,
+      "z": 59,
+      "pop": 2,
+      "role": "Pierce Cavalry"
+    },
+    {
+      "s": 31,
+      "owner": 0,
+      "id": "bastion_knight",
+      "x": 29,
+      "z": 75,
+      "pop": 2,
+      "role": "Pierce Cavalry"
+    },
+    {
+      "s": 32,
+      "owner": 0,
+      "id": "bastion_knight",
+      "x": 31,
+      "z": 75,
+      "pop": 2,
+      "role": "Pierce Cavalry"
+    },
+    {
+      "s": 33,
+      "owner": 0,
+      "id": "trebuchet",
+      "x": 32,
+      "z": 65,
+      "pop": 3,
+      "role": "Heavy Siege"
+    },
+    {
+      "s": 34,
+      "owner": 0,
+      "id": "trebuchet",
+      "x": 32,
+      "z": 71,
+      "pop": 3,
+      "role": "Heavy Siege"
+    },
+    {
+      "s": 35,
+      "owner": 0,
+      "id": "hero_a6",
+      "x": 23,
+      "z": 68,
+      "pop": 4,
+      "role": "Warrior Hero"
+    },
+    {
+      "s": 36,
+      "owner": 1,
+      "id": "bastion_swordsman",
+      "x": 17,
+      "z": 61,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 37,
+      "owner": 1,
+      "id": "bastion_swordsman",
+      "x": 15,
+      "z": 61,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 38,
+      "owner": 1,
+      "id": "bastion_swordsman",
+      "x": 17,
+      "z": 64.2,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 39,
+      "owner": 1,
+      "id": "bastion_swordsman",
+      "x": 15,
+      "z": 64.2,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 40,
+      "owner": 1,
+      "id": "bastion_swordsman",
+      "x": 17,
+      "z": 67.4,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 41,
+      "owner": 1,
+      "id": "bastion_swordsman",
+      "x": 15,
+      "z": 67.4,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 42,
+      "owner": 1,
+      "id": "bastion_swordsman",
+      "x": 17,
+      "z": 70.6,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 43,
+      "owner": 1,
+      "id": "bastion_swordsman",
+      "x": 15,
+      "z": 70.6,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 44,
+      "owner": 1,
+      "id": "bastion_swordsman",
+      "x": 17,
+      "z": 73.8,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 45,
+      "owner": 1,
+      "id": "bastion_swordsman",
+      "x": 15,
+      "z": 73.8,
+      "pop": 1,
+      "role": "Shock Infantry"
+    },
+    {
+      "s": 46,
+      "owner": 1,
+      "id": "heavy_crossbow",
+      "x": 13,
+      "z": 61,
+      "pop": 1,
+      "role": "Heavy Ranged"
+    },
+    {
+      "s": 47,
+      "owner": 1,
+      "id": "heavy_crossbow",
+      "x": 11,
+      "z": 61,
+      "pop": 1,
+      "role": "Heavy Ranged"
+    },
+    {
+      "s": 48,
+      "owner": 1,
+      "id": "heavy_crossbow",
+      "x": 13,
+      "z": 65.3,
+      "pop": 1,
+      "role": "Heavy Ranged"
+    },
+    {
+      "s": 49,
+      "owner": 1,
+      "id": "heavy_crossbow",
+      "x": 11,
+      "z": 65.3,
+      "pop": 1,
+      "role": "Heavy Ranged"
+    },
+    {
+      "s": 50,
+      "owner": 1,
+      "id": "heavy_crossbow",
+      "x": 13,
+      "z": 69.6,
+      "pop": 1,
+      "role": "Heavy Ranged"
+    },
+    {
+      "s": 51,
+      "owner": 1,
+      "id": "heavy_crossbow",
+      "x": 11,
+      "z": 69.6,
+      "pop": 1,
+      "role": "Heavy Ranged"
+    },
+    {
+      "s": 52,
+      "owner": 1,
+      "id": "heavy_crossbow",
+      "x": 13,
+      "z": 73.9,
+      "pop": 1,
+      "role": "Heavy Ranged"
+    },
+    {
+      "s": 53,
+      "owner": 1,
+      "id": "bastion_knight",
+      "x": 11,
+      "z": 59,
+      "pop": 2,
+      "role": "Pierce Cavalry"
+    },
+    {
+      "s": 54,
+      "owner": 1,
+      "id": "bastion_knight",
+      "x": 9,
+      "z": 59,
+      "pop": 2,
+      "role": "Pierce Cavalry"
+    },
+    {
+      "s": 55,
+      "owner": 1,
+      "id": "bastion_knight",
+      "x": 11,
+      "z": 75,
+      "pop": 2,
+      "role": "Pierce Cavalry"
+    },
+    {
+      "s": 56,
+      "owner": 1,
+      "id": "bastion_knight",
+      "x": 9,
+      "z": 75,
+      "pop": 2,
+      "role": "Pierce Cavalry"
+    },
+    {
+      "s": 57,
+      "owner": 1,
+      "id": "trebuchet",
+      "x": 8,
+      "z": 65,
+      "pop": 3,
+      "role": "Heavy Siege"
+    },
+    {
+      "s": 58,
+      "owner": 1,
+      "id": "trebuchet",
+      "x": 8,
+      "z": 71,
+      "pop": 3,
+      "role": "Heavy Siege"
+    },
+    {
+      "s": 59,
+      "owner": 1,
+      "id": "hero_a6",
+      "x": 17,
+      "z": 68,
+      "pop": 4,
+      "role": "Warrior Hero"
+    }
+  ],
+  "stagedBuildings": [
+    {
+      "slot": 2,
+      "id": "castle_keep",
+      "owner": 0,
+      "x": 27,
+      "z": 59
+    },
+    {
+      "slot": 3,
+      "id": "citadel_fort",
+      "owner": 0,
+      "x": 27,
+      "z": 69
+    },
+    {
+      "slot": 4,
+      "id": "guard_tower",
+      "owner": 0,
+      "x": 23,
+      "z": 58
+    },
+    {
+      "slot": 5,
+      "id": "guard_tower",
+      "owner": 0,
+      "x": 23,
+      "z": 74
+    },
+    {
+      "slot": 6,
+      "id": "stone_wall",
+      "owner": 0,
+      "x": 23,
+      "z": 61
+    },
+    {
+      "slot": 7,
+      "id": "stone_wall",
+      "owner": 0,
+      "x": 23,
+      "z": 63
+    },
+    {
+      "slot": 8,
+      "id": "stone_wall",
+      "owner": 0,
+      "x": 23,
+      "z": 65
+    },
+    {
+      "slot": 9,
+      "id": "stone_wall",
+      "owner": 0,
+      "x": 23,
+      "z": 71
+    },
+    {
+      "slot": 10,
+      "id": "stone_wall",
+      "owner": 0,
+      "x": 23,
+      "z": 73
+    },
+    {
+      "slot": 11,
+      "id": "stone_wall",
+      "owner": 0,
+      "x": 22,
+      "z": 74
+    },
+    {
+      "slot": 12,
+      "id": "dwelling",
+      "owner": 0,
+      "x": 33,
+      "z": 63
+    },
+    {
+      "slot": 13,
+      "id": "field_clinic",
+      "owner": 0,
+      "x": 33,
+      "z": 71
+    },
+    {
+      "slot": 14,
+      "id": "guard_tower",
+      "owner": 1,
+      "x": 6,
+      "z": 59
+    },
+    {
+      "slot": 15,
+      "id": "dwelling",
+      "owner": 1,
+      "x": 5,
+      "z": 74
+    }
+  ],
+  "acceptedCommands": [
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        12
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4089446
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        13
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4135322
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        14
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4282122
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        15
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4282122
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        16
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4428923
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        17
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4428923
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        18
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4575724
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        19
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4575724
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        20
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4676649
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        21
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4722524
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        22
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4089446
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        23
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4227072
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        24
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4332585
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        25
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4332585
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        26
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4483973
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        27
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4483973
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        28
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4727112
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        29
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 3997696
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        30
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4043571
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        31
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4777574
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        32
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4777574
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        33
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4318822
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        34
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4594074
+    },
+    {
+      "tick": 0,
+      "playerId": 0,
+      "entityIds": [
+        35
+      ],
+      "type": "attackMove",
+      "x": 786432,
+      "y": 4456448
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        36
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4135322
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        37
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4135322
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        38
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4282122
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        39
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4282122
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        40
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4428923
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        41
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4428923
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        42
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4575724
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        43
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4575724
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        44
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4722524
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        45
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4722524
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        46
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4135322
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        47
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4135322
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        48
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4332585
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        49
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4332585
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        50
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4529848
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        51
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4529848
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        52
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4727112
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        53
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4043571
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        54
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4043571
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        55
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4777574
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        56
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4777574
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        57
+      ],
+      "type": "attack",
+      "targetKind": "building",
+      "targetId": 2
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        58
+      ],
+      "type": "attack",
+      "targetKind": "building",
+      "targetId": 2
+    },
+    {
+      "tick": 0,
+      "playerId": 1,
+      "entityIds": [
+        59
+      ],
+      "type": "attackMove",
+      "x": 1835008,
+      "y": 4456448
+    }
+  ],
+  "startHash": "7487605896467815292"
+}

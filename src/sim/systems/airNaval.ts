@@ -240,7 +240,7 @@ export function stepAirUnits(session: EconomySession): void {
   state.hangarUsed.fill(0, 0, world.buildings.count);
   const capacity: number[] = [];
   for (let slot = 0; slot < e.count; slot++) {
-    if (!e.alive[slot]) continue;
+    if (!e.alive[slot] || world.players.defeated[e.owner[slot]!]) continue;
     const unit = troopAt(session, slot);
     if (unit?.armor_class !== "air_unit") continue;
     const owner = e.owner[slot]!;
@@ -294,7 +294,7 @@ function fireInfantryAa(session: EconomySession): void {
   // during this pass, but earlier hits can still remove a viable target.
   let aircraft: number[] | undefined;
   for (let slot = 0; slot < e.count; slot++) {
-    if (e.alive[slot] !== 1) continue;
+    if (e.alive[slot] !== 1 || session.world.players.defeated[e.owner[slot]!]) continue;
     const unit = unitDefAtSlot(session, slot);
     if (unit === undefined) continue;
     if (unit.damage_class !== "anti_air") continue;

@@ -298,6 +298,7 @@ export function deductCost(session: EconomySession, playerId: number, cost: Reso
 export function addStock(
   session: EconomySession, playerId: number, resourceIndex: number, amount: number, building?: number,
 ): void {
+  if (session.world.players.defeated[playerId]) return;
   const next = getPlayerStock(session.world, playerId, resourceIndex) + amount;
   setPlayerStock(session.world, playerId, resourceIndex, next);
   session.onDeposit?.(playerId, resourceIndex, amount, building);

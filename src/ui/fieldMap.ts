@@ -1,3 +1,4 @@
+import { trainsHere } from "../sim/data/forts";
 import { availableMercenaries } from "../sim/data/mercenaryRoster";
 import type { DataRegistry } from "../sim/data/registry";
 import type { InputController } from "../input/InputController";
@@ -153,12 +154,16 @@ export function openFieldMap(root:HTMLElement,registry:DataRegistry,controller:I
       lastCamera=world.viewport;
       lastTick=world.tick;
       hubs?.update(world);
-      const b=world.buildings.find(b=>b.slot===state.selectedBuildings[0]&&b.alive&&b.owner===world.playerId);
+      const selected=new Set(state.selectedBuildings);
+      const buildings=world.buildings.filter(b=>selected.has(b.slot)&&b.alive&&b.owner===world.playerId);
+      const rallyBuildings=buildings.filter(b=>world.report?.workshops[b.slot]?.ready!==false &&
+        (registry.units.some(u=>trainsHere(registry,b.typeId,u,world.age))||availableMercenaries(registry,b.typeId,world.age).length>0));
+      const b=buildings.find(b=>b.slot===state.selectedBuildings[0])??buildings[0];
       const n=state.selectedUnits.length;
       const canMove=n>0 && !state.placement;
-      const canRally=!!b && world.report?.workshops[b.slot]?.ready!==false &&
-        (registry.units.some(u=>u.age<=world.age && u.building_id===b.typeId)||availableMercenaries(registry,b.typeId,world.age).length>0);
+      const canRally=rallyBuildings.length>0 && !state.placement;
       const text=state.placement?"Placing a building":n?n+" selected":
+        buildings.length>1?buildings.length+" buildings · "+rallyBuildings.length+" rally-ready":
         b?registry.buildingsById.get(b.typeId)?.name??"Building":"No selection";
       if(text!==lastText){selection.textContent=text;lastText=text;}
       for(const [k,btn] of buttons) {
@@ -178,8 +183,9 @@ export function openFieldMap(root:HTMLElement,registry:DataRegistry,controller:I
         if(!u.alive||u.owner!==world.playerId||!chosen.has(u.slot))continue;
         ctx.beginPath();ctx.arc(u.x*dx,u.y*dy,6*sheet.width/size,0,Math.PI*2);ctx.stroke();
       }
-      if(!b)return;
-      const x=(b.tileX+(b.typeId==="home_base"?2:1))*dx,y=(b.tileY+(b.typeId==="home_base"?2:1))*dy;
+      for(const b of buildings){
+      const fp=registry.buildingsById.get(b.typeId)?.footprint.split("x");
+      const x=(b.tileX+Number(fp?.[0]??1)/2)*dx,y=(b.tileY+Number(fp?.[1]??1)/2)*dy;
       const r=world.report?.workshops[b.slot]?.rally;
       ctx.beginPath();ctx.arc(x,y,10*sheet.width/size,0,Math.PI*2);ctx.stroke();
       if(r){
@@ -189,6 +195,7 @@ export function openFieldMap(root:HTMLElement,registry:DataRegistry,controller:I
         ctx.fillStyle="#fff0b0";ctx.fillRect(-1,-18,2,18);
         ctx.beginPath();ctx.moveTo(0,-18);ctx.lineTo(12,-14);ctx.lineTo(0,-10);ctx.fill();
         ctx.restore();
+      }
       }
     },
   };

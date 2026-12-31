@@ -1,0 +1,92 @@
+import { readFileSync } from "node:fs";
+import { expect,test } from "@playwright/test";
+import { DataRegistry,DATA_FILE_NAMES,type DataBundleInput } from "../../src/sim/data/registry";
+import { defaultSkirmishLobbyConfig } from "../../src/sim/serialization/lobbySettings";
+import { createDawnRuntime,saveHistory } from "../../src/sim/simWorker";
+import { completeBuilding,placeBuildingFoundation } from "../../src/sim/world/placement";
+import { serializeSimWorld } from "../../src/sim/worldState";
+import { assertNoBrowserErrors,attachConsoleGuards } from "./helpers";
+
+const registry=DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(name=>[
+  name.slice(0,-5),JSON.parse(readFileSync("data/"+name,"utf8"))])) as unknown as DataBundleInput);
+
+// A normal save fixture sets up two completed camps, one unfinished camp,
+// and a nonmatching home. All subsequent gameplay uses real browser input.
+function saveFixture(){
+  const lobby=defaultSkirmishLobbyConfig(registry,12345);
+  lobby.mapTypeId="river_valley";lobby.mapSizeId="tiny";lobby.gameModeId="deathmatch";
+  lobby.endAge=2;
+  const rt=createDawnRuntime(registry,lobby.seed,2,{lobby});
+  const center=rt.homeTileX+2, cy=rt.homeTileY+2;
+  const slots:number[]=[];
+  for(let radius=5;radius<=16 && slots.length<3;radius++) {
+    for(let i=-radius;i<=radius && slots.length<3;i++) {
+      for(const [x,y] of [[center+i,cy-radius],[center+i,cy+radius],[center-radius,cy+i],[center+radius,cy+i]]) {
+        const p=placeBuildingFoundation(rt.economy,0,"war_camp",x!,y!);
+        if(p.ok && p.slot!==undefined) {
+          slots.push(p.slot);
+          if(slots.length<3)completeBuilding(rt.economy,p.slot);
+          if(slots.length>=3)break;
+        }
+      }
+    }
+  }
+  expect(slots.length).toBe(3);
+  const target=slots[0]!, b=rt.world.buildings;
+  return {slots,save:{version:1,run:"mass-production-test",savedAt:1,lobby,tick:rt.world.tick,age:1,
+    camera:{x:b.tileX[target]!+1.5,z:b.tileY[target]!+1.5,yaw:45,zoom:22},
+    deposits:[],binary:Array.from(new Uint8Array(serializeSimWorld(rt.world))),history:saveHistory(rt)}};
+}
+
+for(const mode of ["mouse","touch"] as const){
+  test.describe(mode,()=>{
+    test.use({viewport:{width:1024,height:740},hasTouch:mode==="touch",isMobile:mode==="touch"});
+    test("double taps real camp and two rapid recruit taps distribute orders",async({page},testInfo)=>{
+      const errors=attachConsoleGuards(page);
+      const {slots,save}=saveFixture();
+      await page.goto("./");
+      await page.evaluate(async data=>{
+        const db=await new Promise<IDBDatabase>((resolve,reject)=>{
+          const req=indexedDB.open("long-march-games",1);
+          req.onupgradeneeded=()=>req.result.createObjectStore("matches");
+          req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+        });
+        await new Promise<void>((resolve,reject)=>{
+          const tx=db.transaction("matches","readwrite");
+          tx.objectStore("matches").put({...data,binary:Uint8Array.from(data.binary).buffer},"manual");
+          tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error);
+        });db.close();
+      },save);
+      await page.reload();
+      await page.getByTestId("menu-continue").click();
+      await page.waitForFunction(()=>window.__LONG_MARCH__?.bootReady===true);
+      await page.waitForFunction(()=>!!window.__LONG_MARCH__?.inspect?.()?.report);
+      const inspect=()=>page.evaluate(()=>window.__LONG_MARCH__!.inspect!());
+      const point=(await inspect()).buildings.find(b=>b.slot===slots[0])!;
+      expect(point).toBeTruthy();
+      const messages=await page.evaluateHandle(()=>{
+        const sent:number[]=[];
+        Worker.prototype.postMessage=new Proxy(Worker.prototype.postMessage,{
+          apply(send,worker,args){
+            const m=args[0];
+            if(m.type==="commands")for(const c of m.commands??[])if(c.type==="train")sent.push(c.buildingSlot);
+            return Reflect.apply(send,worker,args);
+          },
+        }); return sent;
+      });
+      if(mode==="mouse")await page.mouse.dblclick(point.x,point.y,{delay:30});
+      else {await page.touchscreen.tap(point.x,point.y);await page.touchscreen.tap(point.x,point.y);}
+      await expect(page.getByTestId("work-status")).toContainText("2 buildings");
+      const train=page.getByTestId("train-clubman");
+      await expect(train).toBeVisible();
+      if(mode==="mouse"){await train.click();await train.click();}
+      else {await train.tap();await train.tap();}
+      await expect.poll(()=>messages.jsonValue()).toEqual([slots[0],slots[1],slots[0],slots[1]]);
+      await expect.poll(async()=>{const r=(await inspect()).report!.workshops;return slots.map(s=>r[s]?.queue.filter(q=>q.id==="clubman").length)}).toEqual([2,2,0]);
+      await expect(page.getByTestId("work-status")).toContainText("4 queued");
+      await page.screenshot({path:testInfo.outputPath("group-production.png")});
+      console.log(mode+" actual command slots "+JSON.stringify(await messages.jsonValue()));
+      assertNoBrowserErrors(errors);
+    });
+  });
+}

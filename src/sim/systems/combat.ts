@@ -333,10 +333,11 @@ export function stepCombat(world: SimWorld): void {
   const session = getCombatPathing(world);
   const e = world.entities;
 
+  // Released projectiles stay committed even if the shooter's seat fell.
   resolveStones(session);
 
   for (let slot = 0; slot < e.count; slot++) {
-    if (e.alive[slot] !== 1) continue;
+    if (e.alive[slot] !== 1 || world.players.defeated[e.owner[slot]!]) continue;
     const stats = session.statsForSlot(slot);
     if (stats === undefined || stats.attack <= 0) continue;
     // stepAirUnits handles aircraft and gives mobile AA first refusal on
@@ -381,7 +382,7 @@ export function stepCombat(world: SimWorld): void {
 
   const b = world.buildings;
   for (let slot = 0; slot < b.count; slot++) {
-    if (b.alive[slot] !== 1) continue;
+    if (b.alive[slot] !== 1 || world.players.defeated[b.owner[slot]!]) continue;
     const stats = session.buildingStats(slot);
     if (stats === undefined || stats.buildingAttack <= 0) continue;
     if (tryGetAntiquity(world)?.economyAttached && !world.match.buildingComplete[slot]) continue;

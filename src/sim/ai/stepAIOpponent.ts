@@ -1,3 +1,4 @@
+import { preserveFerryOrders } from "./amphibious";
 /**
  * Fair-resource Hierarchical Utility AI entry point.
  * Emits deterministic PlayerCommand[] using only the AI player's Fog of War.
@@ -5,6 +6,7 @@
  * Staggered director ticks: one director per 4 sim ticks (GDD §12).
  */
 
+import { TARGET_UNIT,TARGET_BUILDING } from "../pathing/session";
 import { OrderKind } from "../world/session";
 import { getLobbyMatch } from "../serialization/matchRules";
 import { SIM_TICK_HZ } from "../world/clock";
@@ -16,12 +18,12 @@ import { runAntiquityTactics } from "./antiquityTactics";
 import { runModernTacticsDirector } from "./modernTactics";
 import { runCounterCompDirector } from "./counterCompDirector";
 import { difficultyFromUnknown, parseDifficultyTable } from "./parseData";
-import { perceiveWorld } from "./perception";
+import { perceiveSeat } from "./perception";
 import { getAIRuntime } from "./runtime";
 import { runEconomyDirector } from "./economyDirector";
 import { runTacticalSquadDirector } from "./tacticalSquadDirector";
 import { runTechAgeDirector } from "./techAgeDirector";
-import type { AIDifficulty, DirectorContext } from "./types";
+import type { AIDifficulty, DirectorContext, ScoutedEnemy } from "./types";
 
 /** GDD §12: 1 director per 4 sim ticks. */
 export const DIRECTOR_STAGGER_TICKS = 4;
@@ -48,6 +50,15 @@ export function stepAIOpponent(
   playerId: number,
   difficulty: AIDifficulty | string | number,
 ): PlayerCommand[] {
+  return stepAISeat(world, playerId, difficulty);
+}
+
+export function stepAISeat(
+  world: SimWorld,
+  playerId: number,
+  difficulty: AIDifficulty | string | number,
+  contacts?: ScoutedEnemy[],
+): PlayerCommand[] {
   const runtime = getAIRuntime(world);
   if (playerId < 0 || playerId >= world.players.count) return [];
   if ((world.players.defeated[playerId] ?? 0) !== 0) return [];
@@ -55,7 +66,7 @@ export function stepAIOpponent(
   const opening = (world.players.age[playerId] ?? 1) <= 3;
   if (opening && world.tick % SIM_TICK_HZ >= DIRECTOR_STAGGER_TICKS) return [];
   const resolved = difficultyFromUnknown(difficulty);
-  const perception = perceiveWorld(world, playerId);
+  const perception = perceiveSeat(world, playerId, contacts);
   const commands: PlayerCommand[] = [];
   const ctx: DirectorContext = {
     world,
@@ -96,7 +107,28 @@ export function stepAIOpponent(
       commands[kept++]=order;
     }
     commands.length=kept;
+    // The later directors can emit orders more frequently than the world
+    // needs them. Preserve the final intended order for each actor and
+    // avoid resetting a formation or a repair task on every 20 Hz tick.
+    if(perception.age>=4){
+      const claimed=new Set<number>();
+      for(let i=commands.length-1;i>=0;i--){
+        const order=commands[i]!;
+        if(order.type!=="attack"&&order.type!=="attackMove"&&order.type!=="move"&&order.type!=="repair")continue;
+        if(order.type!=="repair"&&world.tick%SIM_TICK_HZ!==3){commands.splice(i,1);continue;}
+        const ids=order.entityIds.filter(id=>{
+          if(claimed.has(id))return false;
+          claimed.add(id);
+          const e=world.entities;
+          if(order.type==="repair")return e.orderType[id]!==OrderKind.Build||world.match.buildTarget[id]!==order.buildingSlot;
+          if(order.type==="attack")return e.orderType[id]!==2||e.orderTarget[id]!==order.targetId||world.match.targetKind[id]!== (order.targetKind==="unit"?TARGET_UNIT:TARGET_BUILDING);
+          return e.orderType[id]!== (order.type==="move"?1:3)||e.orderX[id]!==order.x||e.orderY[id]!==order.y;
+        });
+        if(!ids.length)commands.splice(i,1);else commands[i]={...order,entityIds:ids};
+      }
+    }
   }
+  preserveFerryOrders(ctx);
   // Easy plays a thinner command stream; Hard/Brutal keep full director output.
   // Income multipliers are exposed separately so Normal stays zero-cheat.
   if (resolved === "easy" && commands.length > 1) {

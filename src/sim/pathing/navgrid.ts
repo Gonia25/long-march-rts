@@ -59,15 +59,19 @@ export class NavGrid {
   }
 
   blockRect(tx: number, ty: number, w: number, h: number): void {
+    let changed = false;
     for (let y = ty; y < ty + h; y++) {
       for (let x = tx; x < tx + w; x++) {
         if (!this.inBounds(x, y)) continue;
         const idx = this.index(x, y);
+        // A temporary obstacle may already block this tile. Still record
+        // the persistent blocker so the next map sync cannot reopen it.
+        if (this.walk[idx] !== TILE_BLOCKED) changed = true;
         this.walk[idx] = TILE_BLOCKED;
         this.manualBlocked[idx] = 1;
       }
     }
-    this.costVersion += 1;
+    if (changed) this.costVersion += 1;
   }
 
   addGate(slot: number, owner: number, tx: number, ty: number, footprint: string): void {

@@ -4,6 +4,10 @@
  * Assassin-kill observation uses only the AI player's Fog of War and detector auras.
  */
 
+import { quietLateEconomy, reserveForAge, essentialWaterProducer, needsAccessibleAirGroup } from "./lateStrategy";
+import { visibleBuildSite, nearestBuilder } from "./buildSites";
+import { OrderKind } from "../world/session";
+import { getLobbyMatch } from "../serialization/matchRules";
 import type { BuildingDef, MercenaryDef, ResourceCost, TechnologyDef, UnitDef } from "../data/schema";
 import { fxDistSq, fxDistSqLessOrEqual, fxFromInt, fxFromJsonNumber, type Fixed } from "../math/fixed";
 import { embarked } from "../world/navalOrders";
@@ -225,13 +229,16 @@ function issueBuild(
   if (def.age > ctx.perception.age) return false;
   if (!canAfford(ctx.world, registry, ctx.playerId, def.cost)) return false;
   const builders = ctx.perception.idleCivilians.length > 0 ? ctx.perception.idleCivilians : ctx.perception.civilians;
-  const builder = builders[0];
-  if (builder === undefined) return false;
+  if(!builders.length) return false;
   const home = homeBaseSlot(ctx);
   const originX = home === undefined ? 0 : (ctx.world.buildings.tileX[home] ?? 0);
   const originY = home === undefined ? 0 : (ctx.world.buildings.tileY[home] ?? 0);
-  const tile = findBuildTile(ctx, buildingId, originX, originY, morale);
-  if (tile === undefined) return false;
+  const live=!!getLobbyMatch(ctx.world);
+  if(live&&(ctx.world.tick%4!==0||ctx.perception.civilians.some(i=>ctx.world.entities.orderType[i]===OrderKind.Build)))return false;
+  const tile = live ? visibleBuildSite(ctx, buildingId, originX, originY) : findBuildTile(ctx, buildingId, originX, originY, morale);
+  if (tile === undefined || (morale && !tileInsideMoraleAura(tile.x,tile.y,originX,originY,morale.radiusTilesFx))) return false;
+  const builder=live?nearestBuilder(ctx,builders,tile.x,tile.y):builders[0];
+  if(builder===undefined)return false;
   pushCommand(ctx, {
     type: "build",
     tick: cmdTick(ctx),
@@ -412,12 +419,14 @@ function queueAntiAssassinDetectors(ctx: DirectorContext): void {
 /** Era II economy: Dwellings inside the Home Base Morale aura, plus Mercenary Guilds. */
 export function runAntiquityEconomyTactics(ctx: DirectorContext): void {
   if (eraIndexForAge(ctx, ctx.perception.age) < antiquityEraIndex(ctx)) return;
+  if(essentialWaterProducer(ctx)||needsAccessibleAirGroup(ctx))return;
 
   const dwelling = ctx.runtime.registry.buildingsById.get("dwelling");
   const home = ctx.runtime.registry.buildingsById.get("home_base");
   if (dwelling !== undefined && home !== undefined) {
     const morale = parseMoraleAuraSpec(dwelling, home);
-    if (dwellingsInsideMoraleAura(ctx, morale) < morale.dwellingCap) {
+    if (dwellingsInsideMoraleAura(ctx, morale) < morale.dwellingCap &&
+      (!quietLateEconomy(ctx) || reserveForAge(ctx,dwelling.cost))) {
       if (issueBuild(ctx, "dwelling", morale)) return;
     }
   }

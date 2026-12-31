@@ -19,7 +19,7 @@ export function mountMatchDiplomacy(
   const bar = document.createElement("div");
   bar.dataset.testid = "match-diplomacy";
   bar.style.cssText =
-    "position:absolute;right:0.5rem;top:3.4rem;left:auto;bottom:auto;z-index:7;display:flex;flex-direction:column;align-items:flex-end;gap:0.35rem;pointer-events:none;max-width:min(22rem,46vw);";
+    "position:absolute;right:calc(0.5rem + env(safe-area-inset-right,0px));top:calc(3.4rem + env(safe-area-inset-top,0px));left:auto;bottom:auto;z-index:7;display:flex;flex-direction:column;align-items:flex-end;gap:0.35rem;pointer-events:none;max-width:min(22rem,46vw);";
 
   const toggle = document.createElement("button");
   toggle.type = "button";

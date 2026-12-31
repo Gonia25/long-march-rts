@@ -3,8 +3,9 @@ import { SCALE } from "../sim/math/fixed";
 import type { RenderSnapshot } from "../render/types";
 import { gatherSfxForResource, voiceClassForUnit } from "./catalog";
 import { clampLevel, DEFAULT_MIXER, loadMixerLevels, saveMixerLevels } from "./mixerSettings";
-import { cueFromSelection, cuesFromCommands, cuesFromSnapshots } from "./observer";
+import { cueFromSelection, cuesFromCommands, cuesFromSnapshots, LocalArrivals } from "./observer";
 import { VoiceBank } from "./voiceBank";
+import { uiTapBuffer } from "./foley";
 
 function snapshot(partial: Partial<RenderSnapshot> & Pick<RenderSnapshot, "tick">): RenderSnapshot {
   return {
@@ -143,5 +144,44 @@ describe("presentation observers", () => {
     expect(sfx.some((id) => id === "death_1" || id === "death_2")).toBe(true);
     expect(sfx).toContain("building_complete");
     expect(sfx.some((id) => id?.startsWith("axe_chop_"))).toBe(true);
+  });
+});
+
+describe("persistent local production cues", () => {
+  const catalog = {unitIdByTypeIndex:["civilian"], resourceIdByIndex:[]};
+  const u = {slot: 7, owner: 0, typeIndex: 0, flags:1, posX:0, posY:0, facing:0, hp:50, hpMax:50};
+  it("does not announce returning garrisoned units as trained, but announces newly created slots", () => {
+    const tracker = new LocalArrivals();
+    const start = snapshot({tick:1,entities:[u]});
+    const concealed = snapshot({tick:2,confirmedDeaths:new Set()});
+    const returnView = snapshot({tick:3,entities:[u,{...u,slot:8}]});
+    expect(tracker.observe(start,0).size).toBe(0);
+    tracker.observe(concealed,0);
+    const arrivals = tracker.observe(returnView,0);
+    expect([...arrivals]).toEqual([8]);
+    expect(cuesFromSnapshots(concealed,returnView,catalog,0,undefined,undefined,arrivals)
+      .filter(c=>c.group==="trained")).toHaveLength(1);
+    tracker.observe(snapshot({tick:4,entities:[u],confirmedDeaths:new Set([8])}),0);
+    expect([...tracker.observe(snapshot({tick:5,entities:[u,{...u,slot:8}]}),0)]).toEqual([8]);
+  });
+  it("does not retain an enemy capture as ours", () => {
+    const tracker = new LocalArrivals();
+    tracker.observe(snapshot({tick:1,entities:[u]}),0);
+    tracker.observe(snapshot({tick:2,entities:[{...u,owner:1}]}),0);
+    expect([...tracker.observe(snapshot({tick:3,entities:[u]}),0)]).toEqual([7]);
+  });
+});
+
+describe("native UI fallback sample contracts", () => {
+  it("produces four bounded distinct original tactile cues with no downloads or ongoing graph", () => {
+    const data:Float32Array[]=[];
+    const ctx = {createBuffer: (_channels:number, size:number) => {
+      const out=new Float32Array(size);data.push(out);return {getChannelData:()=>out};
+    }} as unknown as AudioContext;
+    for (const kind of ["click","hover","confirm","cancel"] as const) uiTapBuffer(ctx,kind);
+    expect(data.every(a=>a.length<1500 && a[0]===0 && a.at(-1)===0 &&
+      a.every(v=>Number.isFinite(v) && Math.abs(v)<.8) && a.some(v=>Math.abs(v)>.08))).toBe(true);
+    expect(new Set(data.map(a=>String(a.slice(20,35)))).size).toBe(3); // hover deliberately shares the click texture, shorter and quieter.
+    expect(data[1]!.length).toBeLessThan(data[0]!.length);
   });
 });

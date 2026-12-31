@@ -166,9 +166,33 @@ function stepped(old: SnapshotEntity, unit: SnapshotEntity, type: string, stride
   return progress >= stride;
 }
 
+/** Remember local slots across visibility omissions (garrisoning, embarking).
+ * Returning existing units are not new production. Seed from the opening
+ * snapshot and retire only confirmed deaths, never a hidden model. */
+export class LocalArrivals {
+  private known = new Set<number>();
+  private initialized = false;
+
+  observe(snapshot: RenderSnapshot, localPlayer: number): ReadonlySet<number> {
+    for (const slot of snapshot.confirmedDeaths ?? []) this.known.delete(slot);
+    const arrivals = new Set<number>();
+    for (const unit of snapshot.entities) {
+      if (unit.owner !== localPlayer) {
+        // A visible conversion removes the slot from our roster.
+        this.known.delete(unit.slot);
+        continue;
+      }
+      if (this.initialized && !this.known.has(unit.slot)) arrivals.add(unit.slot);
+      this.known.add(unit.slot);
+    }
+    this.initialized = true;
+    return arrivals;
+  }
+}
+
 export function cuesFromSnapshots(
   prev: RenderSnapshot | undefined, curr: RenderSnapshot, catalog: ObserverCatalog,
-  localPlayer: number, strides = new Map<number, number>(), foley?: VillageFoley,
+  localPlayer: number, strides = new Map<number, number>(), foley?: VillageFoley, arrivals?: ReadonlySet<number>,
 ): AudioCue[] {
   if (!prev || curr.tick <= prev.tick) return [];
   const cues: AudioCue[] = [];
@@ -204,7 +228,7 @@ export function cuesFromSnapshots(
     before.delete(unit.slot);
     if (!old || old.owner !== unit.owner || old.typeIndex !== unit.typeIndex) {
       strides.delete(unit.slot);
-      if (local(unit) && !old) cues.push({ group: "trained", at: position(unit) });
+      if (local(unit) && !old && (!arrivals || arrivals.has(unit.slot))) cues.push({ group: "trained", at: position(unit) });
       continue;
     }
     const type = typeName(unit);

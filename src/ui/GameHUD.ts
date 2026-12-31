@@ -70,6 +70,8 @@ export class GameHUD {
   private village: ((world:InputWorldView)=>boolean)|undefined;
   private lastAbilityTick=-1;
   private commandSignature = "";
+  private researchReport:InputWorldView["report"];
+  private pendingResearch=new Set<string>();
   private queueSignature = "";
   private topSignature = "";
   private portraitSignature = "";
@@ -955,7 +957,7 @@ export class GameHUD {
     if(civilians.length>0 && !mixed){
       grid.dataset.mode="build";
       for(const b of this.registry.buildings.filter(b=>b.age<=world.age && (world.wonders!==false||b.category!=="wonder") && (!home || b.id!=="home_base"))){
-        grid.append(this.iconButton("build-"+b.id,b.id,b.name,()=>{
+        const build=this.iconButton("build-"+b.id,b.id,b.name,()=>{
           const now=this.getWorld();
           if(b.id==="farm_plot" && !now.buildings.some(x=>x.typeId==="granary_silo" &&
             x.owner===now.playerId && x.alive && now.report?.workshops[x.slot]?.ready)) {
@@ -964,7 +966,9 @@ export class GameHUD {
           const missing=blocked(now,undefined,b.cost);
           if(missing) return this.notice(missing);
           this.controller.hudAction({type:"beginPlace",buildingId:b.id});
-        },costLine(b.cost)+" · "+shownStat(constructionSeconds(this.registry,world.report?.learned,b.id,hearthBuildingStats(this.registry,civIndex,b).seconds))+"s"));
+        },costLine(b.cost)+" · "+shownStat(constructionSeconds(this.registry,world.report?.learned,b.id,hearthBuildingStats(this.registry,civIndex,b).seconds))+"s");
+        build.dataset.contentAge=String(b.age);
+        grid.append(build);
       }
       const multi=this.iconButton("multi-build-toggle","multi","Multi-build",()=>this.controller.hudAction({type:"toggleMultiBuild"}),"Place several foundations, then confirm","Multi");
       multi.dataset.active=String(state.multiBuild);
@@ -990,19 +994,33 @@ export class GameHUD {
         if(building.typeId==="strategic_silo") grid.append(this.abilityButton("launch",slot,building.typeId));
         for(const u of this.registry.units.filter(u=>trainsHere(this.registry,building.typeId,u,world.age) && !(world.sovereign && u.upgrade_line==="hero_warrior"))){
           const quote=trainingQuote(this.registry,civIndex,u,discounts);
-          grid.append(this.iconButton("train-"+u.id,u.id,"Train "+u.name,()=>{
-            const warning=blocked(this.getWorld(),slot,quote.cost,u.pop);
-            if(warning) return this.notice(warning);
+          const train=this.iconButton("train-"+u.id,u.id,"Train "+u.name,()=>{
+            const now=this.getWorld();
+            const selected=this.controller.getState().selectedBuildings;
+            const candidates=now.buildings.filter(b=>selected.includes(b.slot) && b.owner===now.playerId &&
+              b.alive && trainsHere(this.registry,b.typeId,u,now.age));
+            const warnings=candidates.map(b=>blocked(now,b.slot,quote.cost,u.pop));
+            if(!warnings.includes("")) return this.notice(warnings[0]??"Select a production building");
             this.controller.hudAction({type:"train",unitId:u.id});
-          },costLine(quote.cost)+" · "+shownStat(quote.ticks*tetherTime(this.registry,u,!!world.era?.tether)/SIM_TICK_HZ)+"s",shortName(u.id,u.name)));
+          },costLine(quote.cost)+" · "+shownStat(quote.ticks*tetherTime(this.registry,u,!!world.era?.tether)/SIM_TICK_HZ)+"s"+
+            (state.selectedBuildings.length>1?" · One per eligible selected building":" · Double-tap building to select matching production"),shortName(u.id,u.name));
+          train.dataset.contentAge=String(u.age);
+          grid.append(train);
         }
         for(const merc of availableMercenaries(this.registry,building.typeId,world.age)){
           const quote=trainingQuote(this.registry,civIndex,merc,discounts);
-          grid.append(this.iconButton("train-"+merc.id,merc.id,"Recruit "+merc.name,()=>{
-            const warning=blocked(this.getWorld(),slot,quote.cost,merc.pop);
-            if(warning) return this.notice(warning);
+          const recruit=this.iconButton("train-"+merc.id,merc.id,"Recruit "+merc.name,()=>{
+            const now=this.getWorld();
+            const selected=this.controller.getState().selectedBuildings;
+            const candidates=now.buildings.filter(b=>selected.includes(b.slot) && b.owner===now.playerId &&
+              b.alive && availableMercenaries(this.registry,b.typeId,now.age).some(m=>m.id===merc.id));
+            const warnings=candidates.map(b=>blocked(now,b.slot,quote.cost,merc.pop));
+            if(!warnings.includes("")) return this.notice(warnings[0]??"Select a production building");
             this.controller.hudAction({type:"train",unitId:merc.id});
-          },costLine(quote.cost)+" · "+shownStat(quote.ticks/SIM_TICK_HZ)+"s",shortName(merc.id,merc.name)));
+          },costLine(quote.cost)+" · "+shownStat(quote.ticks/SIM_TICK_HZ)+"s"+
+            (state.selectedBuildings.length>1?" · One per eligible selected building":" · Double-tap building to select matching production"),shortName(merc.id,merc.name));
+          recruit.dataset.contentAge=String(merc.unlock_age);
+          grid.append(recruit);
         }
         for(const t of this.registry.technologies.filter(t=>t.building_id===building.typeId && t.age<=world.age)){
           const btn=this.iconButton("research-"+t.id,t.id,"Research "+t.name,()=>{
@@ -1011,6 +1029,7 @@ export class GameHUD {
             this.controller.hudAction({type:"research",techId:t.id});
           },t.effect+" · "+costLine(t.cost)+" · "+t.research_time_s+"s",shortName(t.id,t.name));
           btn.dataset.technology=t.id;
+          btn.dataset.contentAge=String(t.age);
           grid.append(btn);
         }
         if(workshop?.capacity){
@@ -1076,7 +1095,24 @@ export class GameHUD {
     const status=this.doc.createElement("div");
     status.className="lm-activity";
     status.dataset.testid="work-status";
-    panel.append(grid,status);
+    panel.append(grid);
+    const entries=[...grid.querySelectorAll<HTMLButtonElement>("[data-content-age]")];
+    const latest=Math.max(0,...entries.map(b=>Number(b.dataset.contentAge)));
+    if(latest>1&&entries.length>(grid.dataset.mode==="build"?12:8)){
+      const footer=this.doc.createElement("div");
+      footer.className="lm-command-footer";
+      const jump=this.doc.createElement("button");
+      jump.type="button";jump.dataset.testid="command-latest";jump.textContent="Latest";
+      jump.title="Scroll to newest available age (no order issued)";
+      jump.setAttribute("aria-label",jump.title);
+      jump.addEventListener("click",()=>{
+        const target=entries.find(button=>Number(button.dataset.contentAge)===latest);
+        if(!target)return;
+        // Scroll this command grid only; leave camera, selection and hotkeys unchanged.
+        grid.scrollTop+=target.getBoundingClientRect().top-grid.getBoundingClientRect().top;
+      });
+      footer.append(status,jump);panel.append(footer);
+    }else panel.append(status);
   }
 
   private bindShortcut(button:HTMLButtonElement,index:number):void {
@@ -1088,13 +1124,19 @@ export class GameHUD {
 
   private syncQueue(grid:HTMLElement,world:InputWorldView,slot:number,civIndex:number):void {
     const workshop=world.report?.workshops[slot];
-    const signature=[world.report?.learned.join(","), workshop?.queue.map(q=>q.kind+":"+q.id).join(",")].join("|");
+    if(this.researchReport!==world.report){
+      this.researchReport=world.report;
+      this.pendingResearch=new Set(Object.values(world.report?.workshops??{}).flatMap(w=>
+        w.queue.filter(q=>q.kind==="tech").map(q=>q.id)));
+    }
+    const signature=[world.report?.learned.join(","),[...this.pendingResearch].sort().join(","),
+      workshop?.queue.map(q=>q.kind+":"+q.id).join(",")].join("|");
     if(signature===this.queueSignature)return;
     this.queueSignature=signature;
     for(const btn of grid.querySelectorAll<HTMLButtonElement>("[data-technology]")){
       const id=btn.dataset.technology!;
       const known=world.report?.learned.includes(id);
-      const pending=workshop?.queue.some(q=>q.id===id);
+      const pending=this.pendingResearch.has(id);
       btn.dataset.study=known?"learned":pending?"pending":"available";
       btn.setAttribute("aria-disabled",String(!!(known||pending)));
     }
@@ -1110,7 +1152,7 @@ export class GameHUD {
       if(order && "age" in order && order.age===1 && refund) {
         const refundButton=this.iconButton("queue-cancel","cancelLast","Cancel "+order.name,()=>{
           this.controller.hudAction({type:"cancelLast",expectedLength});
-        },"Cancel "+order.name+" · Refund "+costLine(refund),"Refund");
+        },"Cancel "+order.name+" at selected primary building · Refund "+costLine(refund),"Refund");
         this.bindShortcut(refundButton,grid.childElementCount);
         grid.append(refundButton);
       }
@@ -1218,7 +1260,12 @@ export class GameHUD {
     else if(state.armedAction) status=state.armedAction==="embark"?"Board · tap a transport":
       state.armedAction==="land"?"Land · tap the shore":state.armedAction==="garrison"?"Garrison · tap a fort":ACTION_NAMES[state.armedAction]+" · tap a target";
     else if(state.attackMoveArmed) status="Advance · choose a destination";
-    else if(b && w && !w.ready) {
+    else if(state.selectedBuildings.length>1){
+      const workshops=state.selectedBuildings.map(id=>world.report?.workshops[id]).filter(x=>x?.ready);
+      const queued=workshops.reduce((sum,w)=>sum+(w?.queue.length??0),0);
+      const busy=workshops.filter(w=>w?.queue.length).length;
+      status=state.selectedBuildings.length+" buildings · "+busy+" active · "+queued+" queued";
+    }else if(b && w && !w.ready) {
       progress=b.progress??0;
       status="Building · "+Math.floor(100*progress)+"%";
     }else if(w && head){
@@ -1266,7 +1313,7 @@ export class GameHUD {
     const canDeliver = units.length===1 && units[0]?.typeId==="civilian" &&
       (units[0]?.carryAmount??0)>0 && units[0]?.orderType!==12;
     const signature=units.length>1 ? units.map(u=>u.slot+":"+u.typeId).join(",")
-      : [canDeliver,units[0]?.slot,units[0]?.typeId,units[0]?.hp,units[0]?.hpMax,building?.slot,building?.typeId,building?.hp].join("|");
+      : [canDeliver,units[0]?.slot,units[0]?.typeId,units[0]?.hp,units[0]?.hpMax,building?.slot,building?.typeId,building?.hp,building?.hpMax,state.selectedBuildings.join(",")].join("|");
     if (signature === this.portraitSignature && portrait.childElementCount > 0) return;
     this.portraitSignature = signature;
     portrait.replaceChildren();
@@ -1289,8 +1336,12 @@ export class GameHUD {
         btn.title=(roster.size===1?"Center":"Select")+" · "+count+" × "+name;
         btn.setAttribute("aria-label",btn.title);
         const amount=this.doc.createElement("span");
+        amount.className="lm-roster-count";
         amount.textContent=String(count);
-        btn.append(createPortrait(this.doc,typeId,name,first),amount);
+        const label=this.doc.createElement("span");
+        label.className="lm-roster-name";
+        label.textContent=name;
+        btn.append(createPortrait(this.doc,typeId,name,first),label,amount);
         btn.addEventListener("click",()=>this.controller.hudAction({type:"selectType",typeId}));
         grid.append(btn);
       }
@@ -1335,9 +1386,17 @@ export class GameHUD {
       }else portrait.append(createPortrait(this.doc, building.typeId, def?.name ?? building.typeId));
       const name = this.doc.createElement("div");
       name.className = "lm-portrait-name";
-      name.textContent = def?.name ?? building.typeId;
+      const count=state.selectedBuildings.length;
+      const selectedBuildings=new Set(state.selectedBuildings);
+      const mixed=count>1 && world.buildings.some(b=>selectedBuildings.has(b.slot) && b.typeId!==building.typeId);
+      const buildingName=def?.name ?? building.typeId;
+      name.textContent = mixed?count+" buildings":(count>1?count+" × ":"")+buildingName;
+      if(count>1)name.title="Primary building: "+buildingName;
       const hp = this.doc.createElement("div");
       hp.className = "lm-hp";
+      hp.setAttribute("role","img");
+      hp.setAttribute("aria-label",(count>1?"Primary building: ":"")+buildingName+" · "+building.hp+" / "+building.hpMax+" HP");
+      hp.title=hp.getAttribute("aria-label")!;
       const fill = this.doc.createElement("span");
       const ratio = building.hpMax <= 0 ? 0 : Math.max(0, Math.min(1, building.hp / building.hpMax));
       fill.style.width = `${ratio * 100}%`;

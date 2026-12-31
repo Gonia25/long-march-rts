@@ -1143,3 +1143,55 @@ it("addresses a completed fort using the existing Garrison command without redir
   controller.hudAction({type:"sortie",slot:4});
   expect(controller.drainCommands()).toMatchObject([{type:"populate",entityIds:[],buildingSlot:4}]);
 });
+
+describe("production building double-tap batch",()=>{
+  it("selects only matching owned completed buildings map-wide, sends one each, skips full and destroyed",()=>{
+    const world=baseWorld([],[building(0,"war_camp",18,18),building(1,"war_camp",60,60),
+      building(2,"war_camp",20,18,1),building(3,"sling_grounds",22,18),building(4,"war_camp",24,18),
+      building(5,"war_camp",26,18)]);
+    world.report={learned:[],workshops:{
+      0:{ready:true,occupants:0,queue:[]},1:{ready:true,occupants:0,queue:[]},
+      3:{ready:true,occupants:0,queue:[]},4:{ready:false,occupants:0,queue:[]},
+      5:{ready:true,occupants:0,queue:[]},
+    }};
+    const h=makeHarness(world);
+    h.tap(18.5,18.5,0);
+    expect(h.controller.getState().selectedBuildings).toEqual([0]);
+    h.tap(18.5,18.5,100);
+    expect(h.controller.getState().selectedBuildings).toEqual([0,1,5]);
+    h.controller.hudAction({type:"train",unitId:"clubman"});
+    h.controller.hudAction({type:"train",unitId:"clubman"});
+    expect(h.controller.drainCommands().map(c=>c.type==="train"?c.buildingSlot:null)).toEqual([0,1,5,0,1,5]);
+    world.report.workshops[0]!.queue=Array.from({length:100},()=>({id:"clubman",kind:"unit",left:10,seconds:10}));
+    (world.buildings[5] as InputBuildingView).alive=false;
+    h.controller.hudAction({type:"train",unitId:"clubman"});
+    expect(h.controller.drainCommands().map(c=>c.type==="train"?c.buildingSlot:null)).toEqual([1]);
+    h.controller.hudAction({type:"train",unitId:"rock_slinger"});
+    expect(h.controller.drainCommands()).toEqual([]);
+  });
+  it("six camps: three train taps yield 18 orders and existing rally still applies to all six",()=>{
+    const world=baseWorld([],[0,1,2,3,4,5].map(i=>building(i,"war_camp",18+i*4,18)));
+    const h=makeHarness(world);
+    h.tap(18.5,18.5,0);
+    h.tap(18.5,18.5,100);
+    expect(h.controller.getState().selectedBuildings).toEqual([0,1,2,3,4,5]);
+    for(let i=0;i<3;i++)h.controller.hudAction({type:"train",unitId:"clubman"});
+    expect(h.controller.drainCommands().map(c=>c.type==="train"?c.buildingSlot:null)).toEqual([
+      0,1,2,3,4,5,0,1,2,3,4,5,0,1,2,3,4,5
+    ]);
+    h.tap(20.5,20.5,600);
+    expect(h.controller.drainCommands().map(c=>c.type==="rally"?c.buildingSlot:null)).toEqual([0,1,2,3,4,5]);
+  });
+  it("does not turn a slow or interrupted tap into a batch",()=>{
+    const world=baseWorld([],[building(0,"war_camp",18,18),building(1,"war_camp",20,18)]);
+    const h=makeHarness(world);
+    h.tap(18.5,18.5,0);
+    h.tap(18.5,18.5,1000);
+    expect(h.controller.getState().selectedBuildings).toEqual([0]);
+    h.controller.hudAction({type:"filter",filter:"All"});
+    h.tap(18.5,18.5,1100);
+    expect(h.controller.getState().selectedBuildings).toEqual([0]);
+    h.tap(18.5,18.5,1200);
+    expect(h.controller.getState().selectedBuildings).toEqual([0,1]);
+  });
+});

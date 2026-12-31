@@ -1,4 +1,7 @@
 /** Hearth Age opening and sustained production. All spending goes through player commands. */
+import { essentialWaterProducer } from "./lateStrategy";
+import { visibleDockSite } from "./dockSite";
+import { waterFocusedMap } from "./strategicMap";
 import { ageBuildingPrerequisiteAge } from "../data/agePrerequisite";
 import { fxFromInt } from "../math/fixed";
 import { hearthCiv, hearthTraining } from "../data/hearthBonuses";
@@ -84,6 +87,21 @@ export function staffHearth(ctx: DirectorContext): void {
     perception.age > 1 && stock(ctx, 4) < 300 ? 10 : n >= 14 && stock(ctx, 4) < 120 ? 8 : 0,
     perception.age > 1 && stock(ctx, 5) < 350 ? 13 : n >= 12 && stock(ctx, 5) < 100 ? 8 : 0,
   ];
+  if(perception.age>=4 && !rebuilding){
+    // Gather for the actual late tier rather than permanently stopping at
+    // Hearth stock targets of 300 gold and 350 copper. Retain the base
+    // food-and-building mix; boost only resources a planned purchase lacks.
+    const next=!endAgeReached(world,playerId)?runtime.registry.agesById.get(perception.age+1):undefined;
+    const needs=essentialWaterProducer(ctx)?.cost??next?.cost??runtime.registry.buildingsById.get(perception.age>=10?"airfield":"dockyard")?.cost;
+    if(needs){
+      const keys=["food","water","wood","stone","gold","copper"] as const;
+      for(let r=0;r<keys.length;r++){
+        const target=needs[keys[r]!]??0;
+        if(target>0)weights[r]=(weights[r]??0)+Math.floor(32*Math.max(0,target-stock(ctx,r))/target);
+      }
+    }
+    weights[4]=Math.max(8,weights[4]??0);weights[5]=Math.max(12,weights[5]??0);
+  }
   if (rebuilding) {
     // A surviving supply outpost can restart the village, but only if
     // someone still mines copper even with a handful of civilians left.
@@ -107,49 +125,63 @@ export function staffHearth(ctx: DirectorContext): void {
     if (donor < 0 || demand * 4 <= lowest * 5) return;
     idle.push(donor);
   }
-  const reserved = new Map<number, number>();
+  // Fog, enemies, completed hubs and site state are fixed for this call.
+  // Commands are collected, not executed, until the director returns. Filter
+  // once in slot order so equal scores and distances keep the first site.
+  const candidates: {
+    site: number; r: number; sx: number; sy: number; haul: number; occupied: number; limit: number;
+  }[] = [];
+  for (let site = 0; site < sites.count; site++) {
+    if (!sites.alive[site] || (sites.remaining[site] ?? 0) <= 0) continue;
+    const r = sites.resourceIndex[site] ?? 0;
+    if (!weights[r]) continue;
+    const sx = sites.tileX[site] ?? 0, sy = sites.tileY[site] ?? 0;
+    if (fog.cells[sy * fog.width + sx] !== 2) continue;
+    const kind = m.siteKind[site];
+    if (kind === SiteKind.Aquifer) continue;
+    if (kind === SiteKind.Farm) {
+      const farm = m.siteOwnerFarm[site] ?? -1;
+      if (b.owner[farm] !== playerId || !m.buildingComplete[farm]) continue;
+    }
+    const occupied = sites.gatherers[site] ?? 0, limit = siteLimit(ctx, site);
+    if (occupied >= limit) continue;
+    let haul = Infinity;
+    for (const hub of hubs) {
+      const type = buildingName(ctx, hub);
+      if ((type === "granary_silo" && r !== 0) || (type === "timber_yard" && r !== 2)) continue;
+      const half = type === "home_base" ? 2 : 1;
+      haul = Math.min(haul, (sx - (b.tileX[hub] ?? 0) - half) ** 2 + (sy - (b.tileY[hub] ?? 0) - half) ** 2);
+    }
+    // Reject distant sites before scanning the player's visible threats.
+    if (haul > 40 ** 2 || unsafe(ctx, sx, sy, 5)) continue;
+    candidates.push({ site, r, sx, sy, haul, occupied, limit });
+  }
+  if (!candidates.length) return;
+
+  // Only reservations and the chosen resource's priority change between
+  // workers. A donor keeping their current site consumes no new reservation.
+  const priorityFor = (r: number) => Math.floor(weights[r]! * 100 / ((jobs[r] ?? 0) + 1));
+  const scores = weights.map((_, r) => priorityFor(r));
   for (const id of idle) {
     const x = (e.posX[id] ?? 0) >> 16, y = (e.posY[id] ?? 0) >> 16;
-    let choice = -1, priority = -1, bestDistance = Infinity;
-    for (let site = 0; site < sites.count; site++) {
-      if (!sites.alive[site] || (sites.remaining[site] ?? 0) <= 0) continue;
-      const r = sites.resourceIndex[site] ?? 0;
-      const weight = weights[r] ?? 0;
-      if (!weight) continue;
-      const score = Math.floor(weight * 100 / ((jobs[r] ?? 0) + 1));
-      if (score < priority) continue;
-      const sx = sites.tileX[site] ?? 0, sy = sites.tileY[site] ?? 0;
-      if (fog.cells[sy * fog.width + sx] !== 2) continue;
-      const kind = m.siteKind[site];
-      if (kind === SiteKind.Aquifer) continue;
-      if (kind === SiteKind.Farm) {
-        const farm = m.siteOwnerFarm[site] ?? -1;
-        if (b.owner[farm] !== playerId || !m.buildingComplete[farm]) continue;
-      }
-      const occupied = (sites.gatherers[site] ?? 0) + (reserved.get(site) ?? 0);
-      if (occupied >= siteLimit(ctx, site)) continue;
-      if (unsafe(ctx, sx, sy, 5)) continue;
-      let haul = Infinity;
-      for (const hub of hubs) {
-        const type = buildingName(ctx, hub);
-        if ((type === "granary_silo" && r !== 0) || (type === "timber_yard" && r !== 2)) continue;
-        const half = type === "home_base" ? 2 : 1;
-        haul = Math.min(haul, (sx - (b.tileX[hub] ?? 0) - half) ** 2 + (sy - (b.tileY[hub] ?? 0) - half) ** 2);
-      }
-      // Scouting can open new ground when the starting herd or trees run
-      // out. Keep short hauls preferable to marching through another town.
-      if (haul > 40 ** 2) continue;
+    let choice: typeof candidates[number] | undefined;
+    let priority = -1, bestDistance = Infinity;
+    for (const candidate of candidates) {
+      const { r, sx, sy, haul, occupied, limit } = candidate;
+      const score = scores[r]!;
+      if (score < priority || occupied >= limit) continue;
       const distance = 2 * haul + (sx - x) ** 2 + (sy - y) ** 2 + occupied * 12;
       if (score === priority && distance >= bestDistance) continue;
-      choice = site;
+      choice = candidate;
       bestDistance = distance;
       priority = score;
     }
-    if (choice < 0 || m.assignedSite[id] === choice) continue;
-    reserved.set(choice, (reserved.get(choice) ?? 0) + 1);
-    const r = sites.resourceIndex[choice] ?? 0;
+    if (!choice || m.assignedSite[id] === choice.site) continue;
+    choice.occupied++;
+    const r = choice.r;
     jobs[r] = (jobs[r] ?? 0) + 1;
-    ctx.commands.push({ type: "gather", entityIds: [id], siteId: choice, playerId, tick });
+    scores[r] = priorityFor(r);
+    ctx.commands.push({ type: "gather", entityIds: [id], siteId: choice.site, playerId, tick });
   }
 }
 
@@ -332,6 +364,10 @@ export function buildHearth(ctx: DirectorContext): void {
     if (perception.age === 2 && count("watchtower") < 2) plans.push("watchtower");
     if (perception.age === 3 && !count("corral_stables")) plans.push("corral_stables");
     if (perception.age === 3 && !count("timber_fort")) plans.push("timber_fort");
+    if(perception.age>=4 && waterFocusedMap(ctx) && silos.length && !pressure){
+      if(perception.age>=10 && !count("airfield"))plans.push("airfield");
+      if(!count("dockyard"))plans.push("dockyard");
+    }
     // The opening tools also serve late starts. The old director never
     // requested the buildings it needed to progress beyond Alloy.
     if(perception.age>=4 && !endAgeReached(world,playerId)){
@@ -376,6 +412,9 @@ export function buildHearth(ctx: DirectorContext): void {
       // A cramped first granary may run out of legal sites. Opening a
       // second cluster costs the same resources as it does for a player.
       if (!pad && silos.length < (singleAge ? 3 : 2)) plans.push("granary_silo");
+    } else if (buildingId === "dockyard") {
+      const dock=visibleDockSite(ctx,b.tileX[home]??0,b.tileY[home]??0);
+      if(dock)pad={x:fxFromInt(dock.x),y:fxFromInt(dock.y)};
     } else if (buildingId === "supply_outpost" && hearth) {
       const area = expansionSite(ctx, home);
       if (area) pad = findPad(ctx, area, buildingId);

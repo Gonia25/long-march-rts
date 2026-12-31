@@ -589,7 +589,7 @@ export function stepSingularityVictory(
   const b = world.buildings;
   for (let slot = 0; slot < b.count; slot++) {
     if ((runtime.singularityArmed[slot] ?? 0) !== 1) continue;
-    if (b.alive[slot] !== 1) {
+    if (b.alive[slot] !== 1 || world.players.defeated[b.owner[slot]!]) {
       runtime.singularityHoldTicks[slot] = 0;
       continue;
     }

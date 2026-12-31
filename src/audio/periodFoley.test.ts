@@ -37,6 +37,25 @@ describe("Later equipment stays on the game effects bus",()=>{
     expect(cuesFromSnapshots(before,{...snapshot(2,[]),confirmedDeaths:new Set()},catalog,0)).toEqual([]);
     expect(cuesFromSnapshots(before,{...snapshot(2,[]),confirmedDeaths:new Set([1])},catalog,0)[0]).toMatchObject({era,group:"fall"});
   });
+  it("provides bounded mechanical footfalls and ranks a real conflict ahead of travel",()=>{
+    const {mix,ctx,playBuffer}=studio();
+    const foley=new PeriodFoley();
+    const steps:AudioCue[]=[
+      {group:"step",era:{...era,travel:"foot"},at:{x:5,y:4}},
+      {group:"step",era:{...era,travel:"track"},at:{x:5,y:4}},
+      {group:"step",era:{...era,travel:"hover"},at:{x:5,y:4}},
+      {group:"step",era:{...era,travel:"horse"},at:{x:5,y:4}},
+    ];
+    expect(foley.play(mix,[steps[0]!],camera)).toBe("period:servo");
+    ctx.currentTime+=1;
+    foley.play(mix,[...steps,{group:"impact",era,at:{x:14,y:4}}],camera);
+    const newest=playBuffer.mock.calls.slice(1);
+    expect(newest).toHaveLength(3);
+    const strike=newest[0]![0].getChannelData(0);
+    expect(strike.length).toBe(Math.floor(.62*22050)); // shell wins despite distance.
+    expect(newest.every(([buffer])=>buffer.getChannelData(0).every((v:number)=>Math.abs(v)<.95))).toBe(true);
+  });
+
   it("caps 1,200 overlapping shots, reuses each clip, rejects distant sources and bounds every sample",()=>{
     const {mix,ctx,playBuffer}=studio();
     const foley=new PeriodFoley();

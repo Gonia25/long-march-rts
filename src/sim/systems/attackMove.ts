@@ -356,7 +356,7 @@ export function stepAttackMove(world: SimWorld): void {
   }
 
   for (let slot = 0; slot < e.count; slot++) {
-    if (e.alive[slot] !== 1) continue;
+    if (e.alive[slot] !== 1 || world.players.defeated[e.owner[slot]!]) continue;
     let order = e.orderType[slot] ?? ORDER_NONE;
     if (order >= 10) {
       // Gather and repair also use orderTarget, but as site/building indices.

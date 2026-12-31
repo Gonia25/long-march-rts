@@ -3,6 +3,7 @@
  * Labels come from ages.json / resources.json / modes.json.
  */
 
+import { arePlayersAllied } from "./matchRules";
 import { researchedByteIndex } from "../world/matchState";
 import type { PlayerTotals } from "../world/playerLedger";
 import type { DataRegistry } from "../data/registry";
@@ -18,6 +19,8 @@ export interface MatchStatistics {
   tick: number;
   durationSeconds: number;
   winner: number;
+  /** Includes live allies sharing the winner's victory. */
+  victors?: number[];
   players: string[];
   military: MatchStatRow[];
   economy: MatchStatRow[];
@@ -39,6 +42,10 @@ export function collectMatchStatistics(
     players.push(civ?.name ?? `Player ${p + 1}`);
   }
 
+  const victors = resigned || world.match.winner < 0 ? [] :
+    Array.from({ length: world.players.count }, (_, p) => p).filter(p =>
+      p === world.match.winner ||
+      (!world.players.defeated[p] && arePlayersAllied(world, p, world.match.winner)));
   const popValues: string[] = [];
   const ageValues: string[] = [];
   const defeatValues: string[] = [];
@@ -47,7 +54,7 @@ export function collectMatchStatistics(
     const ageId = world.players.age[p] ?? registry.ages[0]?.id ?? 1;
     const age = registry.ages.find((entry) => entry.id === ageId);
     ageValues.push(age?.name ?? String(ageId));
-    defeatValues.push(resigned && p===0 ? "Resigned" : world.match.winner===p ? "Victor" :
+    defeatValues.push(resigned && p===0 ? "Resigned" : victors.includes(p) ? "Victor" :
       (world.players.defeated[p] ?? 0) === 1 ? "Defeated" : "Alive");
   }
 
@@ -95,6 +102,7 @@ export function collectMatchStatistics(
     tick: world.tick,
     durationSeconds: Math.floor(world.tick / SIM_TICK_HZ),
     winner: resigned ? -1 : world.match.winner,
+    victors,
     players,
     military: [
       { label: "Live units", values: liveUnits },
@@ -138,7 +146,7 @@ export function statsScreenPayload(
 } {
   const minutes = Math.floor(stats.durationSeconds / 60);
   const seconds = stats.durationSeconds % 60;
-  const victory = stats.winner === localPlayer;
+  const victory = stats.victors?.includes(localPlayer) ?? stats.winner === localPlayer;
   return {
     outcome: victory ? "victory" : "defeat",
     title: victory ? "Victory" : "Defeat",

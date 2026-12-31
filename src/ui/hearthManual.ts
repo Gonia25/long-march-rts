@@ -44,6 +44,7 @@ const sections:ManualSection[]=["First moves","Units","Buildings","Research","Co
 const opening:ManualEntry[]=[
   {icon:"civilian",name:"Feed the village",description:"Tap population, then Send idle workers for two on berries, two on wood and one each on water and stone. To assign one at a time, tap a resource counter and choose + Idle worker."},
   {icon:"home_base",name:"Keep training",description:"Tap the age emblem to return to the Hearth. Train civilians, then tap a deposit to send new workers there. A second tap on the same resource counter cycles to the next source."},
+  {icon:"war_camp",name:"Train together",description:"Double-tap (or double-click) a completed production building to select all matching completed buildings you own. Each Train tap queues one unit per eligible selected building, subject to normal supplies, population and queue limits. Rally applies to the selected buildings; research and refund remain on the primary building."},
   {icon:"timber_yard",name:"Shorten the trip",description:"Build a Timber Yard at the edge of the grove. Put a Supply Outpost near several distant deposits. The top bar counts deliveries in the last minute."},
   {icon:"war_camp",name:"Prepare for a raid",description:"Build a War Camp and train clubmen early. Guard the approach to your workers. Add a Dwelling before you run out of space."},
   {icon:"trail_scout",name:"Find a crossing",description:"Train a scout at the Sling Grounds. Look for pale shallows where your army can cross. Scout for copper and gold to fund research."},

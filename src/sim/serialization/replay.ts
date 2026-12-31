@@ -348,7 +348,12 @@ export interface RecordedMatchResult {
 function headerFromRuntime(runtime: DawnRuntime, durationTicks: number): ReplayHeader {
   const lobby = getLobbyMatch(runtime.world)?.config;
   return {
-    ...(lobby ? { lobby: { ...lobby, slots: lobby.slots.map(slot => ({ ...slot })) } } : {}),
+    ...(lobby ? { lobby: {
+      ...lobby,
+      ...(lobby.startAge > 1 && /skirmish army/i.test(lobby.startingUnits)
+        ? { startingArmyRosterVersion: lobby.startingArmyRosterVersion ?? 2 } : {}),
+      slots: lobby.slots.map(slot => ({ ...slot })),
+    } } : {}),
     seed: runtime.world.seed,
     playerCount: runtime.world.players.count,
     mapTypeId: runtime.world.match.mapTypeId,
@@ -399,7 +404,11 @@ export function playReplay(
     mapSize: replay.header.mapSizeId,
     mapType: replay.header.mapTypeId,
     popCap: replay.header.popCap,
-    ...(replay.header.lobby ? { lobby: replay.header.lobby } : {}),
+    ...(replay.header.lobby ? { lobby: {
+      ...replay.header.lobby,
+      // Unmarked pre-upgrade records encoded the old clubman start.
+      startingArmyRosterVersion: replay.header.lobby.startingArmyRosterVersion ?? 1,
+    } } : {}),
   });
   const player = new ReplayPlayer(replay);
   for (let i = 0; i < replay.header.durationTicks; i++) {

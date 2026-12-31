@@ -308,7 +308,8 @@ export function runEconomyDirector(ctx: DirectorContext): void {
     // Six workers were assigned to the first deficient channel forever.
     // A fresh late start also has no army to seed a proportional worker
     // target. Reuse the actual (fog-aware) opening jobs and terrain pads.
-    if(civCount<Math.max(2*ctx.runtime.registry.resources.types.length,band.min))trainCivilian(ctx);
+    const workforceFloor = ctx.difficulty==="easy"?14:ctx.difficulty==="normal"?18:22;
+    if(civCount<Math.max(workforceFloor,band.min))trainCivilian(ctx);
     buildHearth(ctx);
     staffHearth(ctx);
     return;

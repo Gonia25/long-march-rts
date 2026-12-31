@@ -27,6 +27,7 @@ export function countBuildingsOfAge(session: EconomySession, playerId: number, a
 }
 
 export function canAgeUp(session: EconomySession, playerId: number, buildingSlot: number): { ok: boolean; reason?: string } {
+  if (session.world.players.defeated[playerId]) return {ok:false,reason:"defeated"};
   const current = session.world.players.age[playerId] ?? 0;
   if (endAgeReached(session.world, playerId)) return { ok: false, reason: "lobby end age" };
   const next = session.registry.agesById.get(current + 1);
@@ -95,7 +96,7 @@ export function stepAgeUp(session: EconomySession, persist = true): void {
   const dt = fxDiv(fxFromInt(1), ticksPerSecondFx());
   const b = session.world.buildings;
   for (let slot = 0; slot < b.count; slot++) {
-    if (b.alive[slot] !== 1) continue;
+    if (b.alive[slot] !== 1 || session.world.players.defeated[b.owner[slot]!]) continue;
     const queue = session.queues[slot];
     if (queue === undefined || queue.length === 0) continue;
     const head = queue[0];

@@ -117,6 +117,7 @@ export function validateBuildingPlacement(
   tileX: number,
   tileY: number,
 ): PlacementResult {
+  if (session.world.players.defeated[playerId]) return {ok:false,reason:"defeated"};
   const def = session.registry.buildingsById.get(buildingId);
   if (def === undefined) return { ok: false, reason: "unknown building" };
   const age = session.world.players.age[playerId] ?? 0;
@@ -146,6 +147,13 @@ export function validateBuildingPlacement(
       return { ok: false, reason: "granary farm cap" };
     }
   }
+  // A full allocator must reject the transaction before debiting materials.
+  // Farm and well foundations also need a free site slot for real output.
+  const buildings=session.world.buildings;
+  if (buildings.count>=buildings.capacity && !buildings.alive.includes(0)) return {ok:false,reason:"world full"};
+  const sites=session.world.resourceSites;
+  if ((buildingId==="farm_plot"||buildingId==="water_well") &&
+      sites.count>=sites.capacity && !sites.alive.includes(0)) return {ok:false,reason:"resource sites full"};
   if (!canAfford(session, playerId, def.cost)) {
     return { ok: false, reason: "cannot afford" };
   }
@@ -163,7 +171,6 @@ export function placeBuildingFoundation(
   if (!check.ok) return check;
   const def = session.registry.buildingsById.get(buildingId);
   if (def === undefined) return { ok: false, reason: "unknown building" };
-  deductCost(session, playerId, def.cost);
   const slot = spawnBuilding(session.world, {
     owner: playerId,
     typeIndex: buildingTypeIndex(session.registry, buildingId),
@@ -173,6 +180,7 @@ export function placeBuildingFoundation(
       Math.round(def.hp*buildingHealthPct(session.registry,session.researched[playerId],def)/100),
   });
   if (slot < 0) return { ok: false, reason: "world full" };
+  deductCost(session, playerId, def.cost);
   session.world.buildings.hp[slot] = 1;
   session.world.buildings.buildProgress[slot] = 0;
   session.buildingComplete[slot] = 0;

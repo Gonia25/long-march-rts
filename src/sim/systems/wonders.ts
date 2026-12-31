@@ -105,20 +105,20 @@ function tetherIncome(session:EconomySession,slot:number,owner:number,descriptio
 /** Arm completed Wonders, tick countdowns, cancel on destruction, award victory. */
 export function stepWonders(session: EconomySession): void {
   const state = bindModernSim(session);
-  if (!wondersEnabled(session)) return;
+  if (session.winner>=0 || !wondersEnabled(session)) return;
   const b = session.world.buildings;
   for (let slot = 0; slot < b.count; slot++) {
     const def = buildingDefAtSlot(session, slot);
     const isWonder = def?.category === "wonder";
     if (!isWonder) continue;
+    const owner = b.owner[slot] ?? 0;
     const alive = b.alive[slot] === 1 && (b.hp[slot] ?? 0) > 0;
-    if (!alive) {
+    if (!alive || session.world.players.defeated[owner]) {
       state.wonderArmed[slot] = 0;
       state.wonderTicks[slot] = 0;
       continue;
     }
     if (!isBuildingComplete(session, slot)) continue;
-    const owner = b.owner[slot] ?? 0;
     if ((state.wonderArmed[slot] ?? 0) !== 1) {
       const seconds = wonderCountdownSeconds(session, def.id);
       state.wonderTicks[slot] = secondsFxToTicks(fxFromInt(seconds), SIM_TICK_HZ);
@@ -132,6 +132,7 @@ export function stepWonders(session: EconomySession): void {
     if ((state.wonderTicks[slot] ?? 0) <= 0) {
       session.winner = owner;
       session.world.match.winner = owner;
+      return; // A later structure must not overwrite this match's first winner.
     }
   }
 

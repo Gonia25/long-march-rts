@@ -415,7 +415,7 @@ function firePoweredTurrets(session: EconomySession, state: ModernSimState): voi
   const b = session.world.buildings;
   const e = session.world.entities;
   for (let slot = 0; slot < b.count; slot++) {
-    if (!isBuildingComplete(session, slot)) continue;
+    if (!isBuildingComplete(session, slot) || session.world.players.defeated[b.owner[slot]!]) continue;
     const def = buildingDefAtSlot(session, slot);
     if (def === undefined) continue;
     const guns = parseBuildingGuns(def);

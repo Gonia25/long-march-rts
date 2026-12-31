@@ -53,8 +53,10 @@ import {
   StatsScreen,
   type StatsScreenData,
 } from "./ui/screens/index";
-import { LobbyScreen, defaultSkirmishLobbyConfig, newMapSeed, type SkirmishLobbyConfig } from "./ui/lobby";
+import { LobbyScreen, newMapSeed, type SkirmishLobbyConfig } from "./ui/lobby";
 import { ScenarioEditorScreen } from "./ui/scenarioEditor";
+import { prepareScenarioLaunch } from "./ui/scenarioLaunch";
+import { importScenarioJson } from "./sim/serialization/scenario";
 import { mountMatchDiplomacy } from "./ui/matchDiplomacy";
 import { applyTheme, createEndScreen, setThemeEra, themeEraFromAge } from "./ui/theme/index";
 import type { ThemeEraId } from "./ui/theme/types";
@@ -496,7 +498,13 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: Dat
   });
   if (queued?.resume && saved) return resume(saved);
   if (queued && !queued.resume) {
-    return { ...optionsFromLobby(queued.lobby), ...(queued.lesson ? {training:newTraining(queued.lesson)}:{}), ...(queued.scenarioJson ? {scenarioJson:queued.scenarioJson} : {}) };
+    // Restart preserves the authored map even if a legacy editor launch saved
+    // default skirmish metadata. Existing saves preserve their binary lobby.
+    if(queued.scenarioJson){
+      const launch=prepareScenarioLaunch(registry,queued.scenarioJson);
+      return {...optionsFromLobby(launch.lobby),scenarioJson:launch.scenarioJson};
+    }
+    return { ...optionsFromLobby(queued.lobby), ...(queued.lesson ? {training:newTraining(queued.lesson)}:{}) };
   }
   const data = await loadUiData(import.meta.env.BASE_URL);
   return new Promise((resolve) => {
@@ -613,9 +621,9 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: Dat
           showMenuScreen();
         },
         onPlay(scenarioJson) {
+          const launch=prepareScenarioLaunch(registry,scenarioJson);
           clearScreens();
-          const settings = defaultSkirmishLobbyConfig(registry);
-          resolve({ ...optionsFromLobby(settings), scenarioJson });
+          resolve({ ...optionsFromLobby(launch.lobby), scenarioJson:launch.scenarioJson });
         },
       });
       editor.mount(root);
@@ -773,6 +781,9 @@ async function boot(): Promise<void> {
   const renderScale = navigator.webdriver ? 0.5 : 1;
   const sizeDef = registry.maps.sizes.find((s) => s.id === options.mapSize) ?? registry.maps.sizes[0];
   if (sizeDef === undefined) throw new Error("maps.json is missing a playable size");
+  const authored=options.scenarioJson?importScenarioJson(options.scenarioJson):undefined;
+  const initialMapWidth=authored?.width??sizeDef.width_tiles;
+  const initialMapHeight=authored?.height??sizeDef.height_tiles;
   resetAge1Spread();
   const renderer = new IsometricRenderer({
     canvas,
@@ -781,8 +792,8 @@ async function boot(): Promise<void> {
     height: Math.max(1, Math.floor(height * renderScale)),
     quality: currentQuality(),
     hearthOnly: options.lobby.endAge===1 && options.scenarioJson===undefined,
-    mapWidthTiles: sizeDef.width_tiles,
-    mapHeightTiles: sizeDef.height_tiles,
+    mapWidthTiles: initialMapWidth,
+    mapHeightTiles: initialMapHeight,
     registry,
   });
   api.webgl = canvas.getContext("webgl2") !== null;
@@ -811,8 +822,8 @@ async function boot(): Promise<void> {
   // under the finger, then let InputController validate against live sight.
   let presented: RenderSnapshot | undefined;
   let hud: HudPayload | undefined;
-  let mapWidth = sizeDef.width_tiles;
-  let mapHeight = sizeDef.height_tiles;
+  let mapWidth = initialMapWidth;
+  let mapHeight = initialMapHeight;
   let placeTileX = 12;
   let placeTileY = 12;
   let homeTileX = 8;

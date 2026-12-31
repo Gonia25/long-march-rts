@@ -19,6 +19,7 @@ export function canResearch(
   buildingSlot: number,
   techId: string,
 ): { ok: boolean; reason?: string } {
+  if (session.world.players.defeated[playerId]) return {ok:false,reason:"defeated"};
   const tech = session.registry.technologiesById.get(techId);
   if (tech === undefined) return { ok: false, reason: "unknown tech" };
   const b = session.world.buildings;
@@ -84,7 +85,7 @@ export function stepTech(session: EconomySession, persist = true): void {
   const dt = fxDiv(fxFromInt(1), ticksPerSecondFx());
   const b = session.world.buildings;
   for (let slot = 0; slot < b.count; slot++) {
-    if (b.alive[slot] !== 1) continue;
+    if (b.alive[slot] !== 1 || session.world.players.defeated[b.owner[slot]!]) continue;
     const queue = session.queues[slot];
     if (queue === undefined || queue.length === 0) continue;
     const head = queue[0];

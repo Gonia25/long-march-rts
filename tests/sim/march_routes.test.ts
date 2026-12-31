@@ -36,3 +36,63 @@ describe("sparse march paths", () => {
     expect(marchStep(grid, 0, 45, 127)).toBe(173);
   });
 });
+
+describe("march route invalidation", () => {
+  it("records persistent blockers even when a temporary cost is already present", () => {
+    const grid = new NavGrid(4, 4);
+    const map = { width: 4, height: 4, tiles: new Uint8Array(16),
+      occupied: new Uint8Array(16), elevation: new Uint8Array(16) };
+    map.occupied[5] = 1;
+    grid.syncFromTileMap(map);
+    const version = grid.costVersion;
+    grid.blockRect(1, 1, 1, 1);
+    grid.blockRect(-3, -3, 1, 1);
+    expect(grid.costVersion).toBe(version);
+    expect(grid.manualBlocked[5]).toBe(1);
+    map.occupied[5] = 0;
+    grid.syncFromTileMap(map);
+    expect(grid.isWalkable(1, 1, 0)).toBe(false);
+    grid.blockRect(1, 1, 2, 1);
+    expect(grid.costVersion).toBe(version + 1);
+  });
+
+  it("rejects a distant broken diagonal and restores the preferred path when the side opens", () => {
+    const grid = new NavGrid(12, 12);
+    const goal = grid.index(10, 10);
+    expect(marchStep(grid, 0, 0, goal)).toBe(13);
+    const side = grid.index(7, 6);
+    grid.blockRect(7, 6, 1, 1);
+    const field = buildFlowField(grid, 10, 10, 0);
+    for (const origin of [0, 13, 26, 78]) {
+      expect(marchStep(grid, 0, origin, goal)).toBe(origin + field.flowX[origin]! + 12 * field.flowY[origin]!);
+    }
+    grid.walk[side] = 0;
+    grid.costVersion++;
+    expect(marchStep(grid, 0, 78, goal)).toBe(91);
+  });
+
+  it("matches fresh Dijkstra during mixed edits, ties and asymmetric gate access", () => {
+    const grid = new NavGrid(23, 18);
+    grid.blockRect(11, 0, 1, 18);
+    grid.addGate(3, 1, 10, 9, "3x1");
+    let seed = 12345;
+    const draw = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
+    for (let i = 0; i < 80; i++) {
+      const x = 1 + draw() % 21, y = 1 + draw() % 16;
+      if (i % 3 === 0) grid.blockRect(x, y, 1, 1);
+      else if (i % 3 === 1) grid.addGate(i + 4, i % 2, x, y, "1x1");
+      else grid.setGateOpen(3, i % 2 === 0);
+      for (const owner of [0, 1]) {
+        const goal = i % 4 ? 413 : 23 * (draw() % 18) + 22;
+        const field = buildFlowField(grid, 22, Math.floor(goal / 23), owner);
+        const wanted: number[] = [], found: number[] = [];
+        for (let from = 0; from < 414; from += 7) {
+          if (!grid.isWalkable(from % 23, Math.floor(from / 23), owner)) continue;
+          wanted.push(from + field.flowX[from]! + field.flowY[from]! * 23);
+          found.push(marchStep(grid, owner, from, goal));
+        }
+        expect(found).toEqual(wanted);
+      }
+    }
+  });
+});

@@ -71,11 +71,14 @@ export function bindLobbyMatch(world: SimWorld, config: SkirmishLobbyConfig): Lo
 export function stanceBetween(world: SimWorld, a: number, b: number): string {
   if (a === b) return "Ally";
   const state = states.get(world);
-  if (state === undefined || state.config.diplomacy !== true) return "Enemy";
+  if (state === undefined) return "Enemy";
   const slotA = state.config.slots[a];
   const slotB = state.config.slots[b];
   if (slotA === undefined || slotB === undefined) return "Enemy";
-  if (state.config.lockTeams && slotA.team === slotB.team) return "Ally";
+  // A locked team is authoritative, regardless of optional diplomacy or
+  // a preselected seat stance. Players can disable diplomacy for fixed 2v2.
+  if (state.config.lockTeams) return slotA.team === slotB.team ? "Ally" : "Enemy";
+  if (state.config.diplomacy !== true) return "Enemy";
   if (slotA.stance === "Ally" && slotB.stance === "Ally" && slotA.team === slotB.team) return "Ally";
   if (slotA.stance === "Neutral" || slotB.stance === "Neutral") return "Neutral";
   return slotA.stance === "Enemy" || slotB.stance === "Enemy" ? "Enemy" : slotA.stance;
@@ -111,12 +114,6 @@ function modePercent(registry: DataRegistry, modeId: string): number {
   const match = /(\d+)\s*%/.exec(mode.description);
   if (match === null || match[1] === undefined) return firstInt(mode.description);
   return Number(match[1]);
-}
-
-function wonderHoldMinutes(registry: DataRegistry, buildingId: string): number {
-  const building = registry.buildingsById.get(buildingId);
-  if (building === undefined) throw new Error(`Missing building '${buildingId}'`);
-  return minutesInText(building.function);
 }
 
 function minutesToTicks(minutes: number): number {
@@ -166,8 +163,14 @@ function startingUnitsSpec(registry: DataRegistry, label: string): { homeBase: b
   return { homeBase: !nomad, civilians, soldiers };
 }
 
-function soldierUnitId(registry: DataRegistry, age: number): string {
-  const shock = registry.units.find((unit) => unit.upgrade_line === "shock_infantry" && unit.age <= age);
+function soldierUnitId(registry: DataRegistry, age: number, version?: 1 | 2): string {
+  // Historically the first matching unit was always the Hearth clubman.
+  // Keep old command-log replay openings reproducible, but start new
+  // Skirmish Army matches with the latest unlocked member of the same line.
+  const available = registry.units.filter(unit => unit.upgrade_line === "shock_infantry" && unit.age <= age);
+  const shock = version === 1 ? available[0] : available.reduce<(typeof available)[number] | undefined>(
+    (current, unit) => !current || unit.age > current.age ? unit : current, undefined,
+  );
   return shock?.id ?? registry.units.find((unit) => unit.id === "clubman")?.id ?? "clubman";
 }
 
@@ -230,7 +233,7 @@ export function applyLobbyMatchSetup(session: EconomySession, config: SkirmishLo
 
   const generated = session.generated;
   if (!generated || (!start.soldiers && config.gameModeId !== "sovereign_hero")) return;
-  const soldier = registry.unitsById.get(soldierUnitId(registry, config.startAge));
+  const soldier = registry.unitsById.get(soldierUnitId(registry, config.startAge, config.startingArmyRosterVersion));
   const hero = config.gameModeId === "sovereign_hero"
     ? registry.unitsById.get(`hero_a${config.startAge}`) ?? registry.units.find(u => u.upgrade_line === "hero_warrior")
     : undefined;
@@ -299,17 +302,25 @@ export function applyTribute(
 ): boolean {
   const state = states.get(world);
   if (state === undefined || state.config.tribute !== true) return false;
+  if (!Number.isInteger(fromPlayer) || !Number.isInteger(toPlayer) ||
+      fromPlayer === toPlayer || fromPlayer < 0 || fromPlayer >= world.players.count ||
+      toPlayer < 0 || toPlayer >= world.players.count ||
+      world.players.defeated[fromPlayer] || world.players.defeated[toPlayer] ||
+      !Number.isInteger(resourceIndex) || resourceIndex < 0 || resourceIndex >= RESOURCE_CHANNEL_COUNT ||
+      !Number.isSafeInteger(amount) || amount <= 0 ||
+      !Number.isFinite(state.tributeTaxPct) || state.tributeTaxPct < 0 || state.tributeTaxPct > 100) return false;
   if (!arePlayersAllied(world, fromPlayer, toPlayer) && stanceBetween(world, fromPlayer, toPlayer) !== "Neutral") {
     return false;
   }
-  if (amount <= 0) return false;
   const stock = getPlayerStock(world, fromPlayer, resourceIndex);
   const send = Math.min(stock, amount);
   if (send <= 0) return false;
   const taxPct = state.tributeTaxPct;
   const received = Math.floor((send * (100 - taxPct)) / 100);
+  const destinationStock = getPlayerStock(world, toPlayer, resourceIndex);
+  if (destinationStock + received > 0x7fffffff) return false;
   setPlayerStock(world, fromPlayer, resourceIndex, stock - send);
-  setPlayerStock(world, toPlayer, resourceIndex, getPlayerStock(world, toPlayer, resourceIndex) + received);
+  setPlayerStock(world, toPlayer, resourceIndex, destinationStock + received);
   return true;
 }
 
@@ -323,45 +334,40 @@ function playerHasHero(session: EconomySession, playerId: number): boolean {
   return false;
 }
 
+/** Later-age river control keeps its established completed-structure
+ * ownership model, but requires real local presence. Use the same authored
+ * hub radius as the Hearth objective instead of awarding the whole map to
+ * whichever starting base happens to be closer. Tied owners do not control. */
 function countHubs(session: EconomySession, resourceId: string): { total: number; owned: Int32Array } {
   const owned = new Int32Array(session.world.players.count);
   let total = 0;
   const index = resourceIndexOf(session.registry, resourceId);
   const sites = session.world.resourceSites;
+  const b = session.world.buildings;
+  const radius = session.registry.resources.dropoff_bonus_radius_tiles;
+  const radiusSq = radius * radius;
   for (let i = 0; i < sites.count; i++) {
-    if (sites.alive[i] !== 1) continue;
-    if ((sites.resourceIndex[i] ?? 0) !== index) continue;
-    total += 1;
-    const tx = sites.tileX[i] ?? 0;
-    const ty = sites.tileY[i] ?? 0;
+    if (sites.alive[i] !== 1 || sites.resourceIndex[i] !== index) continue;
+    total++;
+    const tx = sites.tileX[i]!, ty = sites.tileY[i]!;
     let bestOwner = -1;
-    let bestDist = 1_000_000;
-    for (let b = 0; b < session.world.buildings.count; b++) {
-      if (session.world.buildings.alive[b] !== 1) continue;
-      const dx = (session.world.buildings.tileX[b] ?? 0) - tx;
-      const dy = (session.world.buildings.tileY[b] ?? 0) - ty;
+    let bestDist = radiusSq + 1;
+    let contested = false;
+    for (let slot = 0; slot < b.count; slot++) {
+      const owner = b.owner[slot]!;
+      if (!b.alive[slot] || !session.buildingComplete[slot] || session.world.players.defeated[owner]) continue;
+      const dx = b.tileX[slot]! - tx, dy = b.tileY[slot]! - ty;
       const dist = dx * dx + dy * dy;
+      if (dist > radiusSq || dist > bestDist) continue;
       if (dist < bestDist) {
         bestDist = dist;
-        bestOwner = session.world.buildings.owner[b] ?? 0;
-      }
+        bestOwner = owner;
+        contested = false;
+      } else if (owner !== bestOwner) contested = true;
     }
-    if (bestOwner >= 0 && bestOwner < owned.length) owned[bestOwner] = (owned[bestOwner] ?? 0) + 1;
+    if (!contested && bestOwner >= 0 && bestOwner < owned.length) owned[bestOwner]!++;
   }
   return { total, owned };
-}
-
-function wonderOwner(session: EconomySession): { owner: number; buildingId: string } | undefined {
-  for (let i = 0; i < session.world.buildings.count; i++) {
-    if (session.world.buildings.alive[i] !== 1) continue;
-    if (session.buildingComplete[i] !== 1) continue;
-    const def = session.registry.buildings[session.world.buildings.typeIndex[i] ?? 0];
-    if (def === undefined) continue;
-    if (def.category === "wonder" || def.id.startsWith("wonder_")) {
-      return { owner: session.world.buildings.owner[i] ?? 0, buildingId: def.id };
-    }
-  }
-  return undefined;
 }
 
 function hillController(session: EconomySession): number {
@@ -371,7 +377,8 @@ function hillController(session: EconomySession): number {
   const radiusSq = radius * radius;
   const counts = new Int32Array(session.world.players.count);
   for (let i = 0; i < session.world.entities.count; i++) {
-    if (session.world.entities.alive[i] !== 1) continue;
+    if (session.world.entities.alive[i] !== 1 ||
+        session.world.players.defeated[session.world.entities.owner[i]!]) continue;
     const tx = (session.world.entities.posX[i] ?? 0) >> 16;
     const ty = (session.world.entities.posY[i] ?? 0) >> 16;
     const dist = (tx - cx) * (tx - cx) + (ty - cy) * (ty - cy);
@@ -405,6 +412,8 @@ function livingTeams(session: EconomySession): number[] {
 }
 
 function declareWinner(session: EconomySession, playerId: number): void {
+  if (session.winner>=0 || !Number.isInteger(playerId) || playerId<0 ||
+      playerId>=session.world.players.count || session.world.players.defeated[playerId]) return;
   session.winner = playerId;
   for (let p = 0; p < session.world.players.count; p++) {
     if (p === playerId || arePlayersAllied(session.world, p, playerId)) continue;
@@ -484,22 +493,11 @@ export function stepLobbyMatchRules(session: EconomySession): void {
     }
   }
 
-  if (modeId === "wonder_race" && state.config.wonders) {
-    const wonder = wonderOwner(session);
-    if (wonder !== undefined) {
-      const minutes =
-        wonder.buildingId === "wonder_singularity_core"
-          ? wonderHoldMinutes(registry, wonder.buildingId)
-          : wonderHoldMinutes(registry, "wonder_grand_aqueduct");
-      const need = minutesToTicks(minutes);
-      for (let p = 0; p < session.world.players.count; p++) {
-        state.holdTicks[p] = wonder.owner === p ? (state.holdTicks[p] ?? 0) + 1 : 0;
-        if ((state.holdTicks[p] ?? 0) >= need) declareWinner(session, p);
-      }
-    } else {
-      state.holdTicks.fill(0);
-    }
-  }
+  // The Wonder system owns the single countdown per completed structure.
+  // A duplicate player timer would carry old progress onto a rebuilt Wonder
+  // (and used an incompatible parser for the catalogue's "10-min" text).
+  // Legacy saves may still have the unused match-rule counter; it must not win.
+  if (modeId === "wonder_race") state.holdTicks.fill(0);
 
   if (!state.objective && modeId === "territory_river") {
     const need = minutesToTicks(modeMinutes(registry, modeId));
@@ -509,12 +507,14 @@ export function stepLobbyMatchRules(session: EconomySession): void {
     const total = water.total + gold.total;
     for (let p = 0; p < session.world.players.count; p++) {
       const owned = (water.owned[p] ?? 0) + (gold.owned[p] ?? 0);
-      const controlling = total > 0 && owned * 100 > pct * total;
+      const controlling = !session.world.players.defeated[p] && total > 0 && owned * 100 > pct * total;
       state.holdTicks[p] = controlling ? (state.holdTicks[p] ?? 0) + 1 : 0;
       if ((state.holdTicks[p] ?? 0) >= need) declareWinner(session, p);
     }
   }
 
+  // Do not overwrite an objective winner with the first surviving ally.
+  if (session.winner >= 0) return;
   const alive = livingTeams(session);
   if (alive.length === 1 && session.world.players.count > 1) {
     const last = alive[0];
