@@ -51,18 +51,18 @@ export function emblemIcon(doc:Document, civId:string):SVGSVGElement {
   return svg;
 }
 
-export function stitchedStandards(doc:Document):HTMLCanvasElement | null {
+export function stitchedStandards(doc:Document,cell=128):HTMLCanvasElement | null {
   if(typeof Path2D==="undefined")return null;
   const canvas=doc.createElement("canvas");
-  canvas.width=canvas.height=512;
+  canvas.width=canvas.height=4*cell;
   const ctx=canvas.getContext("2d");
   if(!ctx)return null;
   ctx.lineWidth=4;
   ctx.lineCap=ctx.lineJoin="round";
   ctx.strokeStyle="#fff";
   EMBLEM_IDS.forEach((id,index)=>{
-    const step=128/48;
-    ctx.setTransform(step,0,0,step,(index%4)*128,Math.floor(index/4)*128);
+    const step=cell/48;
+    ctx.setTransform(step,0,0,step,(index%4)*cell,Math.floor(index/4)*cell);
     ctx.stroke(new Path2D(EMBLEMS[id]!));
   });
   return canvas;

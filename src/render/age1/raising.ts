@@ -120,7 +120,6 @@ export function unfinished(parts:Age1Part[],id:string,stage:"frame"|"roof"):Age1
     const b=geometry.boundingBox!;
     const mid=(b.max.y+b.min.y)/2;
     if(id==="farm_plot")return mid<.17 || (cover && b.min.z<.18);
-    if(id==="palisade_wall")return b.min.x<(cover?.33:-.02);
     if(cover){
       if(tile===T.Cloth||tile===T.PlasterBand&&mid>limit)return false;
       if(tile===T.Thatch && mid>limit+.065 && b.min.x>-.02)return false;

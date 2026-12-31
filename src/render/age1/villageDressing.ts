@@ -4,6 +4,7 @@ import type { ArchitectureSetId, GraphicsQualityPreset, LodTier, RenderCatalog, 
 import type { TerrainMapView } from "../terrain/types";
 import { SCALE } from "../../sim/math/fixed";
 import { HOMELAND } from "./traditions";
+import { shelterShadows } from "./shelter";
 import { buildAge1BuildingKit } from "./buildings";
 import { villageHutsForHomes, type VillageHome, type VillageHut } from "./villageLayout";
 import { writeInstanceTeamColors } from "../shaders";
@@ -45,6 +46,7 @@ export class VillageDressingLayer {
     close.setAttribute("instanceTeamColor",colors);
     combat.setAttribute("instanceTeamColor",colors);
     const mesh=new THREE.InstancedMesh(this.quality==="low"||this.tier!=="close"?combat:close,this.material,MAX_HUTS);
+    shelterShadows(mesh);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.count=0;
     mesh.castShadow=this.quality!=="low"&&this.tier!=="strategic";

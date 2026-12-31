@@ -1,4 +1,5 @@
 import { isHerdSite } from "../../../sim/world/siteDisplay";
+import { shelterShadows } from "../shelter";
 import { timberKit } from "../supplies";
 import { canopyKit, canopyMaterials, loadCanopyAtlas } from "../../terrain/canopy";
 import { ScatterWindow } from "../../terrain/scatterWindow";
@@ -219,6 +220,7 @@ export class Age1PropsLayer {
       }
       const worked = this.craft && ["palisades","logPiles","stonePiles","hideRacks"].includes(key);
       const mesh = new THREE.InstancedMesh(kit.combat, worked ? this.craft! : material, MAX_INSTANCES);
+      if (worked && key==="palisades") shelterShadows(mesh);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.count = 0;
       mesh.frustumCulled = true;

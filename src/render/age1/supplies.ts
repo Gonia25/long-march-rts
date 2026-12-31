@@ -1,7 +1,7 @@
 import { stockade } from "./stockade";
 import * as THREE from "three";
 import { Age1AtlasTile as T } from "./atlas";
-import { box, cutFace, cyl, kitFromBuilders, type Age1Part } from "./geometry";
+import { box, cutFace, cyl, kitFromBuilders, structureKit, type Age1Part } from "./geometry";
 import type { MeshKit } from "../meshes";
 
 function stone(i: number, x: number, y: number, z: number, r: number, color: number, detailed: boolean): Age1Part {
@@ -194,6 +194,7 @@ export function supplyKit(id:string):MeshKit|undefined {
 }
 
 export function timberKit(kind:"palisades"|"logPiles"|"stonePiles"|"hideRacks"):MeshKit {
+  if(kind==="palisades") return structureKit(d=>stockade(d==="close",false),1.65,1.2,T.Timber);
   return kitFromBuilders(d=>{
     const near=d==="close";
     const parts:Age1Part[]=[];
@@ -232,8 +233,6 @@ export function timberKit(kind:"palisades"|"logPiles"|"stonePiles"|"hideRacks"):
         }
         lash(point(x+.025,ridge,-.104),point(x+.025,ridge,.104),.021);
       }
-    } else if (kind === "palisades") {
-      return stockade(near,false);
     } else if (kind === "hideRacks") {
       for (const x of [-.843,.843]) {
         put(cyl(.049,.064,1.66,x,.796,0,5));

@@ -1,5 +1,6 @@
 /**
- * Age 1 building atlas layout. Tiles are 4x4 on a 1024 atlas.
+ * Hearth materials and their fallback layout. Only the fallback uses
+ * a uniform four-by-four grid. The primary cuts follow the table below.
  * UV origin matches Three.js (v grows upward); the PNG is top-row first,
  * so tile row 0 is the top of the image and v = 0.75..1.0.
  */
@@ -25,6 +26,11 @@ export const enum Age1AtlasTile {
   StretchedHide = 13,
   Banner = 14,
   PlasterBand = 15,
+  Wattle = 16,
+  Furrow = 17,
+  Wheat = 18,
+  Planks = 19,
+  Target = 20,
 }
 
 export interface AtlasRect {
@@ -35,8 +41,12 @@ export interface AtlasRect {
 }
 
 const INSET = 0.012;
+const fallbackTiles = [Age1AtlasTile.Hide, Age1AtlasTile.Dirt,
+  Age1AtlasTile.Grain, Age1AtlasTile.Timber, Age1AtlasTile.Logs] as const;
 
 export function atlasRect(tile: Age1AtlasTile): AtlasRect {
+  // Match the new materials to the closest paint on the fallback.
+  if (tile >= 16) tile = fallbackTiles[tile - 16]!;
   const col = tile % AGE1_ATLAS_TILES;
   const row = Math.floor(tile / AGE1_ATLAS_TILES);
   const u0 = col / AGE1_ATLAS_TILES + INSET;
@@ -49,14 +59,25 @@ export function atlasRect(tile: Age1AtlasTile): AtlasRect {
 /** Pixel bounds in the existing natural materials sheet. Resolve them once
  * when a kit is built. The original UV set remains usable if it fails to load. */
 const craftTiles: readonly (readonly [number, number, number, number])[] = [
-  [0, 0, 1024, 512], [512, 768, 256, 256], [0, 512, 256, 512], [256, 512, 256, 256],
+  [0, 0, 768, 216], [512, 768, 256, 256], [0, 512, 256, 512], [256, 512, 256, 256],
   [256, 512, 256, 256], [768, 512, 256, 256], [896, 896, 128, 128], [768, 768, 128, 128],
-  [896, 896, 128, 128], [512, 512, 256, 256], [276, 4, 144, 420], [768, 512, 256, 256],
-  [896, 768, 128, 128], [512, 768, 256, 256], [768, 896, 128, 128], [256, 768, 256, 256],
+  [896, 896, 128, 128], [512, 512, 256, 256], [768, 256, 128, 256], [768, 512, 256, 256],
+  [896, 768, 128, 128], [512, 768, 256, 256], [768, 532, 256, 188], [256, 768, 256, 256],
+  [480, 216, 144, 144], [880, 0, 144, 256], [768, 0, 112, 256], [256, 216, 224, 296],
+  [768, 896, 128, 128],
 ];
 
-export function craftRect(tile: Age1AtlasTile): AtlasRect {
-  const [x,y,w,h] = craftTiles[tile]!;
+// These relief cuts are specific to buildings. Resource props retain their
+// own oak, bindings and sawn faces on the lower half of the same sheet.
+const joinery: Partial<Record<Age1AtlasTile, readonly [number, number, number, number]>> = {
+  [Age1AtlasTile.Timber]: [0,216,256,296],
+  [Age1AtlasTile.Logs]: [624,216,144,144],
+  [Age1AtlasTile.Rope]: [480,360,288,152],
+  [Age1AtlasTile.StretchedHide]: [896,256,128,256],
+};
+
+export function craftRect(tile: Age1AtlasTile, building = false): AtlasRect {
+  const [x,y,w,h] = (building && joinery[tile]) || craftTiles[tile]!;
   const gutter = 4 / AGE1_ATLAS_SIZE;
   return {
     u0: x / AGE1_ATLAS_SIZE + gutter,
