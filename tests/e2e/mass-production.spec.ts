@@ -41,7 +41,7 @@ function saveFixture(){
 for(const mode of ["mouse","touch"] as const){
   test.describe(mode,()=>{
     test.use({viewport:{width:1024,height:740},hasTouch:mode==="touch",isMobile:mode==="touch"});
-    test("double taps real camp and two rapid recruit taps distribute orders",async({page},testInfo)=>{
+    test("double taps real camp and two rapid recruit taps distribute orders",async({page,browserName},testInfo)=>{
       const errors=attachConsoleGuards(page);
       const {slots,save}=saveFixture();
       await page.goto("./");
@@ -75,7 +75,47 @@ for(const mode of ["mouse","touch"] as const){
         }); return sent;
       });
       if(mode==="mouse")await page.mouse.dblclick(point.x,point.y,{delay:30});
-      else {await page.touchscreen.tap(point.x,point.y);await page.touchscreen.tap(point.x,point.y);}
+      else {
+        const releases=await page.getByTestId("game-canvas").evaluateHandle(canvas=>{
+          const events:Array<{time:number;trusted:boolean;x:number;y:number}>=[];
+          const record=(event:Event)=>{
+            const e=event as PointerEvent;
+            if(e.pointerType!=="touch")return;
+            events.push({time:e.timeStamp,trusted:e.isTrusted,x:e.clientX,y:e.clientY});
+            if(events.length===2)canvas.removeEventListener("pointerup",record,true);
+          };
+          canvas.addEventListener("pointerup",record,true);
+          return events;
+        });
+        if(browserName==="chromium"){
+          // Two independently awaited Playwright taps can be physically
+          // >300ms apart on a loaded renderer. Deliver an actual native
+          // double-tap with explicit physical timestamps, not a wider
+          // production double-tap interval or synthetic DOM events.
+          const native=await page.context().newCDPSession(page);
+          try {
+            const start=Date.now()/1000-.15;
+            for(const offset of [0,.1]){
+              await native.send("Input.dispatchTouchEvent",{type:"touchStart",timestamp:start+offset,
+                touchPoints:[{x:point.x,y:point.y,id:0}]});
+              await native.send("Input.dispatchTouchEvent",{type:"touchEnd",timestamp:start+offset+.02,touchPoints:[]});
+            }
+          } finally {await native.detach();}
+        } else {
+          await page.touchscreen.tap(point.x,point.y);
+          await page.touchscreen.tap(point.x,point.y);
+        }
+        await expect.poll(()=>releases.jsonValue()).toHaveLength(2);
+        const taps=await releases.jsonValue();
+        expect(taps.every(e=>e.trusted)).toBe(true);
+        expect(taps[0]!.x).toBe(taps[1]!.x);expect(taps[0]!.y).toBe(taps[1]!.y);
+        const gap=taps[1]!.time-taps[0]!.time;
+        expect(gap).toBeGreaterThanOrEqual(0);
+        expect(gap).toBeLessThanOrEqual(300);
+        if(browserName==="chromium")expect(gap).toBeCloseTo(100,0);
+        console.log(browserName+" trusted building double-tap gap "+gap+"ms");
+        await releases.dispose();
+      }
       await expect(page.getByTestId("work-status")).toContainText("2 buildings");
       const train=page.getByTestId("train-clubman");
       await expect(train).toBeVisible();
