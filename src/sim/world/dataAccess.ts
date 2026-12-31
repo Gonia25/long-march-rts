@@ -26,6 +26,28 @@ export function resourceTypeAt(registry: DataRegistry, resourceIndex: number): R
   return def;
 }
 
+// The queue bit fields and combat research checks share catalogue order.
+// Index an immutable registry once, instead of rescanning each definition
+// on every hit and for every queued item on every simulation tick.
+interface CatalogIndices {
+  soldiers: ReadonlyMap<string, number>;
+  technologies: ReadonlyMap<string, number>;
+}
+const cachedIndices = new WeakMap<DataRegistry, CatalogIndices>();
+
+export function catalogIndices(registry: DataRegistry): CatalogIndices {
+  let result = cachedIndices.get(registry);
+  if (!result) {
+    const roster = [...registry.units, ...registry.mercenaries];
+    result = {
+      soldiers: new Map(roster.map((unit, i) => [unit.id, i])),
+      technologies: new Map(registry.technologies.map((tech, i) => [tech.id, i])),
+    };
+    cachedIndices.set(registry, result);
+  }
+  return result;
+}
+
 export function buildingTypeIndex(registry: DataRegistry, buildingId: string): number {
   const index = registry.buildings.findIndex((b) => b.id === buildingId);
   if (index < 0) throw new Error(`Unknown building '${buildingId}'`);

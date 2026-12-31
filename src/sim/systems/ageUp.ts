@@ -2,6 +2,7 @@
  * Age advancement. Costs, timers, and building requirements come from ages.json.
  */
 
+import { ageBuildingPrerequisiteAge } from "../data/agePrerequisite";
 import { fxDiv, fxFromInt, type Fixed } from "../math/fixed";
 import { QUEUE_SLOT_CAP } from "../world/matchState";
 import { SIM_TICK_HZ } from "../world/clock";
@@ -36,7 +37,7 @@ export function canAgeUp(session: EconomySession, playerId: number, buildingSlot
   if (session.buildingComplete[buildingSlot] !== 1) return { ok: false, reason: "incomplete" };
   const def = session.registry.buildings[b.typeIndex[buildingSlot] ?? 0];
   if (def?.id !== "home_base") return { ok: false, reason: "age-up requires home base" };
-  if (countBuildingsOfAge(session, playerId, current) < next.req_buildings) {
+  if (countBuildingsOfAge(session, playerId, ageBuildingPrerequisiteAge(session.registry, current)) < next.req_buildings) {
     return { ok: false, reason: "requires buildings of current age" };
   }
   if (!canAfford(session, playerId, next.cost)) return { ok: false, reason: "cannot afford" };

@@ -28,10 +28,17 @@ export function openTile(world: SimWorld, x: number, y: number): boolean {
     m.tiles[i] !== Terrain.Water && m.occupied[i] === 0;
 }
 
+/** Fords are shared crossings. Open water is otherwise reserved for hulls. */
+export function navigableWater(world: SimWorld, cell: number): boolean {
+  const { tiles, occupied } = world.match;
+  const terrain = tiles[cell];
+  return (terrain === Terrain.Water || terrain === Terrain.Ford) && occupied[cell] === 0;
+}
+
 /** Find an open point around the rim, favouring the side the actor is on.
  * Spawning units prefer clear tiles over stacking on the doorway. */
 export function perimeterPoint(
-  world: SimWorld, box: Footprint, px: Fixed, py: Fixed, spawning = false,
+  world: SimWorld, box: Footprint, px: Fixed, py: Fixed, spawning: boolean | "ship" = false,
 ): { x: Fixed; y: Fixed } | undefined {
   let best: { x: Fixed; y: Fixed } | undefined;
   let cost = Infinity;
@@ -39,7 +46,10 @@ export function perimeterPoint(
   for (let y = box.y - 1; y <= box.y + box.h; y++) {
     for (let x = box.x - 1; x <= box.x + box.w; x++) {
       if (x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h) continue;
-      if (!openTile(world, x, y)) continue;
+      if (spawning === "ship") {
+        const { mapWidth, mapHeight } = world.match;
+        if (x < 0 || y < 0 || x >= mapWidth || y >= mapHeight || !navigableWater(world, y * mapWidth + x)) continue;
+      } else if (!openTile(world, x, y)) continue;
       const cx = fxFromInt(x) + FX_HALF;
       const cy = fxFromInt(y) + FX_HALF;
       // Level bounds keep squared fixed-point distances inside the exact integer range.

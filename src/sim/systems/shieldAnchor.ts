@@ -4,6 +4,8 @@
  * parsed from `/data/*.json` text fields.
  */
 
+import { wondersAllowed } from "../serialization/matchRules";
+import { registerEraColumns } from "../world/eraColumns";
 import type { DataRegistry } from "../data/registry";
 import type { BuildingDef, TechnologyDef } from "../data/schema";
 import {
@@ -77,6 +79,7 @@ export interface WarheadLaunchResult {
 }
 
 interface ShieldRuntime {
+  coverage?: {session:EconomySession; slots:number[]};
   rules: FutureDefenseRules;
   domeHp: Int32Array;
   rechargeTicks: Int32Array;
@@ -216,6 +219,9 @@ export function attachShieldAnchors(
     winner: -1,
   };
   sessions.set(world, runtime);
+  registerEraColumns(world, "buildings", [
+    "domeHp", "rechargeTicks", "interceptReady", "disableTicks", "singularityHoldTicks", "singularityArmed",
+  ], runtime);
   (world as WorldWithFutureShield).futureShieldIntercept = (session, defenderId, x, y) =>
     interceptWarheadAt(world, registry, session, defenderId, x, y);
   return runtime;
@@ -376,7 +382,7 @@ function syncAnchorState(
   }
 }
 
-function beginShieldRecharge(
+export function beginShieldRecharge(
   runtime: ShieldRuntime,
   session: EconomySession | undefined,
   world: SimWorld,
@@ -421,6 +427,38 @@ export function findCoveringAnchor(
   return best;
 }
 
+/** The power grid already visits every completed structure. Keep a short
+ * list of active anchors there, so attacks never scan a city per projectile. */
+export function indexDomes(session:EconomySession):number[]|undefined{
+  const runtime=tryGetShieldRuntime(session.world);
+  if(!runtime)return;
+  const index=runtime.coverage??={session,slots:[]};
+  index.slots.length=0;
+  return index.slots;
+}
+
+export function damageAfterDome(world:SimWorld,attacker:number,target:number,building:boolean,raw:number):number{
+  if(raw<=0)return 0;
+  const runtime=tryGetShieldRuntime(world);
+  const index=runtime?.coverage;
+  if(!runtime || !index?.slots.length)return raw;
+  const {session,slots}=index;
+  const {registry}=session;
+  const e=world.entities,b=world.buildings;
+  if(attacker>=0 && registry.units[e.typeIndex[attacker]!]?.id==="hero_a18")return raw;
+  const owner=(building?b:e).owner[target]!;
+  if(!playerHasShieldPower(world,registry,session,owner,runtime.rules))return raw;
+  const point=building ? anchorCenter(world,registry,target) : tileCenter(e.posX[target]!>>16,e.posY[target]!>>16);
+  let best=-1, distance=runtime.rules.shield.domeRadiusFx**2+1;
+  for(const slot of slots){
+    if(!b.alive[slot] || b.owner[slot]!==owner || !runtime.domeHp[slot] || runtime.disableTicks[slot] || runtime.rechargeTicks[slot])continue;
+    const center=anchorCenter(world,registry,slot);
+    const square=(center.x-point.x)**2+(center.y-point.y)**2;
+    if(square<distance){distance=square;best=slot;}
+  }
+  return absorbAt(runtime,session,world,best,raw);
+}
+
 /** Absorb incoming damage with a powered dome. Returns leftover damage. */
 export function absorbDomeDamage(
   world: SimWorld,
@@ -435,6 +473,10 @@ export function absorbDomeDamage(
   const runtime = getShieldRuntime(world);
   syncAnchorState(world, registry, session, runtime);
   const slot = findCoveringAnchor(world, registry, session, defenderId, tileX, tileY);
+  return absorbAt(runtime,session,world,slot,damage);
+}
+
+function absorbAt(runtime:ShieldRuntime,session:EconomySession|undefined,world:SimWorld,slot:number,damage:number):number{
   if (slot < 0) return damage;
   if ((runtime.rechargeTicks[slot] ?? 0) > 0) return damage;
   const pool = runtime.domeHp[slot] ?? 0;
@@ -540,6 +582,7 @@ export function stepSingularityVictory(
 ): number {
   const runtime = getShieldRuntime(world);
   if (session !== undefined && session.winner >= 0) return session.winner;
+  if(!wondersAllowed(world))return -1;
   if (runtime.winner >= 0) return runtime.winner;
   syncAnchorState(world, registry, session, runtime);
   const need = singularityHoldTicksRequired(runtime.rules);

@@ -1,14 +1,18 @@
+import { enjoysWonder } from "./wonderBenefits";
+import { tetherTime } from "../data/advances";
 import { dropoffBonusPct,populateCap } from "../systems/gather";
 import { SCALE } from "../math/fixed";
 import { SIM_TICK_HZ } from "./clock";
 import { getLobbyMatch } from "../serialization/matchRules";
 import type { HearthObjective } from "./hearthObjectives";
 import { prologueStatus, type PrologueState, type PrologueStatus } from "./hearthPrologue";
-import { hearthCiv, hearthTraining } from "../data/hearthBonuses";
+import { trainingQuote } from "../data/advances";
+import { hearthCiv } from "../data/hearthBonuses";
 import { QueueKindCode, QUEUE_SLOT_CAP, queueOffset } from "./matchState";
 import type { EconomySession, QueueItem } from "./session";
 
 export interface ProductionOrder {
+  trainingFlags?:number;
   kind: QueueItem["kind"];
   id: string;
   left: number;
@@ -39,6 +43,7 @@ export interface PlayerTotals {
 }
 
 export interface MatchHistory {
+  eras?: import("../serialization/eraHistory").EraHistory;
   prologue?: PrologueState;
   recording?:import("../serialization/duelTape").DuelTape;
   totals?: PlayerTotals[];
@@ -131,12 +136,13 @@ export function ledgerFor(session: EconomySession): DeliveryLog {
 
 function reportOrder(session: EconomySession, item: QueueItem, player: number): ProductionOrder {
   const registry=session.registry;
-  const unit=item.kind==="unit" ? registry.unitsById.get(item.id) : undefined;
-  const seconds=unit ? hearthTraining(registry,hearthCiv(session.world,player),unit).ticks / SIM_TICK_HZ :
-    item.kind==="unit" ? registry.mercenaries.find(m=>m.id===item.id)?.train_time_s :
+  const unit=item.kind==="unit" ? registry.unitsById.get(item.id)??registry.mercenariesById.get(item.id) : undefined;
+  const factor=unit && (session.world.players.age[player]??1)>=16 ?
+    tetherTime(registry,unit,enjoysWonder(session,player,"wonder_orbital_elevator")):1;
+  const seconds=unit ? trainingQuote(registry,hearthCiv(session.world,player),unit,item.trainingFlags??0).ticks / SIM_TICK_HZ :
     item.kind==="tech" ? registry.technologiesById.get(item.id)?.research_time_s :
       registry.agesById.get(Number(item.id))?.research_time_s;
-  return {kind:item.kind,id:item.id,left:Math.max(0,item.remainingFx/SCALE),seconds:seconds??1};
+  return {...(item.trainingFlags?{trainingFlags:item.trainingFlags}:{}),kind:item.kind,id:item.id,left:Math.max(0,factor*item.remainingFx/SCALE),seconds:(seconds??1)*factor};
 }
 
 export function playerReport(session: EconomySession, player = 0): PlayerReport {
@@ -188,12 +194,14 @@ export function restoreProduction(session: EconomySession): void {
     if (i>=world.buildings.count || world.buildings.alive[i]!==1) continue;
     for (let n=0;n<QUEUE_SLOT_CAP;n++) {
       const off=queueOffset(i,n);
-      const code=m.queueKind[off], ix=m.queueIndex[off]??0;
+      const code=m.queueKind[off], packed=m.queueIndex[off]??0;
+      const ix=code===QueueKindCode.Unit ? packed&2047 : packed;
+      const trainingFlags=code===QueueKindCode.Unit ? packed>>>11 : 0;
       const remainingFx=m.queueRemainingFx[off]??0;
       if (code===QueueKindCode.Empty) break;
       const kind=code===QueueKindCode.Tech?"tech":code===QueueKindCode.Unit?"unit":"age";
       const id=kind==="tech"?registry.technologies[ix]?.id:kind==="unit"?(registry.units[ix]?.id ?? registry.mercenaries[ix-registry.units.length]?.id):String(ix);
-      if (id) queue.push({kind,id,remainingFx});
+      if (id) queue.push({kind,id,remainingFx,...(trainingFlags?{trainingFlags}:{})});
     }
     world.buildings.queueCount[i]=queue.length;
   }

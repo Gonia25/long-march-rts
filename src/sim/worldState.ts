@@ -1,7 +1,8 @@
+import { fortCapacity, footSoldier } from "./data/forts";
+import { ACTIONS } from "./data/actions";
 /**
  * Structure-of-Arrays simulation world.
- * Capacity 4096 is the Wave 0 engine contract so later systems can index
- * entities, buildings, and resource sites with dense integer slots.
+ * Separate unit, building and resource tables use stable integer slots.
  */
 
 import type { DataRegistry } from "./data/registry";
@@ -20,22 +21,22 @@ import {
   RESOURCE_SITE_CAPACITY,
   copyTileMapIntoMatch,
   createMatchTables,
+  createUnitTables,
   resizeMatchMap,
   type MatchTables,
 } from "./world/matchState";
+import { fortTarget, loadingPlan, NavalOrder, seatCost } from "./world/navalOrders";
+import { resetEraSlot } from "./world/eraColumns";
 import type { TileMap } from "./world/tileMap";
+import { MAX_PLAYERS, SIM_WORLD_CAPACITY, unitCapacity } from "./world/capacity";
 
 export { RESOURCE_SITE_CAPACITY } from "./world/matchState";
 export type { MatchTables } from "./world/matchState";
 
-/** Maximum live slots for units and buildings. */
-export const SIM_WORLD_CAPACITY = 4096;
+export { MAX_PLAYERS, MAX_UNIT_SLOTS, SIM_WORLD_CAPACITY, unitCapacity } from "./world/capacity";
 
 /** Maximum queued player commands. */
 export const COMMAND_QUEUE_CAPACITY = 4096;
-
-/** Maximum player slots. Actual match size comes from map data at lobby time. */
-export const MAX_PLAYERS = 8;
 
 /** Resource channel count matching the six entries in resources.json. */
 export const RESOURCE_CHANNEL_COUNT = 6;
@@ -124,10 +125,8 @@ export interface SimWorld {
   match: MatchTables;
 }
 
-function createEntitySoA(capacity: number): EntitySoA {
+function createEntityColumns(capacity: number) {
   return {
-    capacity,
-    count: 0,
     alive: new Uint8Array(capacity),
     owner: new Uint8Array(capacity),
     typeIndex: new Uint16Array(capacity),
@@ -145,6 +144,10 @@ function createEntitySoA(capacity: number): EntitySoA {
     orderX: new Int32Array(capacity),
     orderY: new Int32Array(capacity),
   };
+}
+
+function createEntitySoA(capacity: number): EntitySoA {
+  return { capacity, count: 0, ...createEntityColumns(capacity) };
 }
 
 function createBuildingSoA(capacity: number): BuildingSoA {
@@ -208,6 +211,7 @@ export interface CreateSimWorldOptions {
   seed: number;
   playerCount: number;
   registry?: DataRegistry;
+  populationCap?: number;
 }
 
 /**
@@ -220,11 +224,12 @@ export function createSimWorld(options: CreateSimWorldOptions): SimWorld {
   if (!Number.isInteger(playerCount) || playerCount < 1 || playerCount > MAX_PLAYERS) {
     throw new RangeError(`playerCount must be an integer in 1..${MAX_PLAYERS}`);
   }
+  const units = unitCapacity(playerCount, options.populationCap);
   const world: SimWorld = {
     tick: 0,
     seed: options.seed >>> 0,
     rng: new DeterministicRng(options.seed),
-    entities: createEntitySoA(SIM_WORLD_CAPACITY),
+    entities: createEntitySoA(units),
     buildings: createBuildingSoA(SIM_WORLD_CAPACITY),
     resourceSites: createResourceSiteSoA(RESOURCE_SITE_CAPACITY),
     players: createPlayerSoA(MAX_PLAYERS),
@@ -233,9 +238,10 @@ export function createSimWorld(options: CreateSimWorldOptions): SimWorld {
       count: 0,
       commands: [],
     },
-    match: createMatchTables(1, 1),
+    match: createMatchTables(1, 1, units),
   };
   world.players.count = playerCount;
+  world.match.lobbyPopCap = options.populationCap ?? 0;
   if (options.registry !== undefined) {
     const startAge = options.registry.ages[0];
     if (startAge !== undefined) {
@@ -247,9 +253,9 @@ export function createSimWorld(options: CreateSimWorldOptions): SimWorld {
   return world;
 }
 
-function findFreeSlot(alive: Uint8Array, count: number, capacity: number): number {
+function findFreeSlot(alive: Uint8Array, count: number, capacity: number, orders?: Uint8Array): number {
   for (let i = 0; i < capacity; i++) {
-    if (alive[i] === 0) return i;
+    if (alive[i] === 0 && orders?.[i] !== NavalOrder.Embarked) return i;
   }
   if (count >= capacity) return -1;
   return -1;
@@ -267,10 +273,11 @@ export interface SpawnEntityParams {
 
 /** Allocate an entity slot. Returns the slot index or -1 if the world is full. */
 export function spawnEntity(world: SimWorld, params: SpawnEntityParams): number {
-  const slot = findFreeSlot(world.entities.alive, world.entities.count, world.entities.capacity);
+  const slot = findFreeSlot(world.entities.alive, world.entities.count, world.entities.capacity, world.entities.orderType);
   if (slot < 0) return -1;
   const e = world.entities;
   if (slot < e.count) {
+    resetEraSlot(world, slot, false);
     // Slots are reused after deaths. A recruit must not inherit a former
     // worker's cargo, military orders, cooldown modifiers or stun.
     const m = world.match;
@@ -320,6 +327,7 @@ export function spawnBuilding(world: SimWorld, params: SpawnBuildingParams): num
   const slot = findFreeSlot(world.buildings.alive, world.buildings.count, world.buildings.capacity);
   if (slot < 0) return -1;
   const b = world.buildings;
+  if (slot < b.count) resetEraSlot(world, slot, true);
   b.alive[slot] = 1;
   b.owner[slot] = params.owner;
   b.typeIndex[slot] = params.typeIndex;
@@ -440,6 +448,22 @@ function hashCommand(hasher: ReturnType<typeof createFnv1a64>, command: PlayerCo
     case "ageUp":
       hasher.hashI32(command.buildingSlot);
       break;
+    case "embark":
+      hasher.hashI32(command.transport);
+      hasher.hashI32(command.entityIds.length);
+      for (const id of command.entityIds)hasher.hashI32(id);
+      break;
+    case "land":
+      hasher.hashI32(command.transport);
+      hasher.hashI32(command.x);
+      hasher.hashI32(command.y);
+      break;
+    case "ability":
+      hasher.hashI32(ACTIONS.indexOf(command.action));
+      hasher.hashI32(command.source);
+      hasher.hashI32(command.x);
+      hasher.hashI32(command.y);
+      break;
     case "rally":
       hasher.hashI32(command.buildingSlot);
       hasher.hashI32(command.x);
@@ -461,11 +485,36 @@ function hashCommand(hasher: ReturnType<typeof createFnv1a64>, command: PlayerCo
   }
 }
 
+// LMS1 and existing replay fingerprints include the entire first 4096
+// slots, even when empty. Additional units use the high-water mark, never
+// an implementation-dependent reserve size. Keep dead slots in this prefix
+// so a reused slot has the same deterministic prior state after a load.
+const entityKeys = Object.keys(createEntityColumns(0)) as (keyof ReturnType<typeof createEntityColumns>)[];
+const unitKeys = Object.keys(createUnitTables(0)) as (keyof ReturnType<typeof createUnitTables>)[];
+type Column = Int32Array | Uint32Array | Uint16Array | Uint8Array;
+
+function prefix<T extends Record<K, Column>, K extends keyof T>(table: T, keys: K[], end: number): T {
+  const view = { ...table };
+  for (const key of keys) view[key] = table[key].subarray(0, end) as T[K];
+  return view;
+}
+
+function wireWorld(world: SimWorld, count = world.entities.count): SimWorld {
+  const end = Math.max(SIM_WORLD_CAPACITY, count);
+  if (end === world.entities.capacity) return world;
+  return {
+    ...world,
+    entities: prefix(world.entities, entityKeys, end),
+    match: prefix(world.match, unitKeys, end),
+  };
+}
+
 /**
  * 64-bit FNV-1a hash of the full simulation state.
  * Later waves compare this digest every 20 ticks for lockstep desync detection.
  */
-export function computeSimStateHash64(world: SimWorld): SimStateHash64 {
+export function computeSimStateHash64(source: SimWorld): SimStateHash64 {
+  const world = wireWorld(source);
   const hasher = createFnv1a64();
   hasher.hashI32(world.tick);
   hasher.hashU32(world.seed);
@@ -607,6 +656,7 @@ function supportTables(m: MatchTables): Array<Uint8Array | Int32Array> {
 }
 
 const SAVE_MAGIC = 0x4c4d5331; // 'LMS1'
+const LARGE_SAVE_MAGIC = 0x4c4d5332; // 'LMS2', unit columns >4096 only
 
 function writeTyped(view: DataView, offset: number, bytes: ArrayBufferView): number {
   const src = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -715,7 +765,8 @@ function saveColumns(world: SimWorld, match: MatchTables): ArrayBufferView[] {
 }
 
 /** Binary snapshot of the full SoA world, including match tables. */
-export function serializeSimWorld(world: SimWorld): ArrayBuffer {
+export function serializeSimWorld(source: SimWorld): ArrayBuffer {
+  const world = wireWorld(source);
   const match = world.match;
   const commandJson = JSON.stringify(world.commandQueue.commands);
   const commandBytes = new TextEncoder().encode(commandJson);
@@ -732,7 +783,7 @@ export function serializeSimWorld(world: SimWorld): ArrayBuffer {
   const buffer = new ArrayBuffer(bytes);
   const view = new DataView(buffer);
   let o = 0;
-  view.setUint32(o, SAVE_MAGIC, true);
+  view.setUint32(o, world.entities.count > SIM_WORLD_CAPACITY ? LARGE_SAVE_MAGIC : SAVE_MAGIC, true);
   o += 4;
   view.setInt32(o, world.tick, true);
   o += 4;
@@ -782,19 +833,20 @@ export function serializeSimWorld(world: SimWorld): ArrayBuffer {
 
 /** Queue entries are read as plain JSON. Reject malformed records here,
  * before a later step can dereference a missing selection or content ID. */
-function validSavedCommand(value: unknown, players: number): boolean {
+function validSavedCommand(value: unknown, players: number, unitSlots: number): boolean {
   if (!value || typeof value !== "object") return false;
   const c = value as Record<string, unknown>;
   const slot = (v: unknown, upper: number) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v < upper;
   if (!slot(c.playerId, players) || !slot(c.tick, 0x80000000)) return false;
-  const ids = () => Array.isArray(c.entityIds) && c.entityIds.every(id => slot(id, SIM_WORLD_CAPACITY));
+  const ids = () => Array.isArray(c.entityIds) && c.entityIds.every(id => slot(id, unitSlots));
   const fixed = (v: unknown) => typeof v === "number" && (v | 0) === v;
   const point = () => fixed(c.x) && fixed(c.y);
   const building = () => slot(c.buildingSlot, SIM_WORLD_CAPACITY);
   switch (c.type) {
     case "attackMove":
     case "move": return ids() && point();
-    case "attack": return ids() && slot(c.targetId, c.targetKind === "resourceSite" ? RESOURCE_SITE_CAPACITY : SIM_WORLD_CAPACITY) &&
+    case "attack": return ids() && slot(c.targetId, c.targetKind === "resourceSite" ? RESOURCE_SITE_CAPACITY :
+      c.targetKind === "unit" ? unitSlots : SIM_WORLD_CAPACITY) &&
       (c.targetKind === "unit" || c.targetKind === "building" || c.targetKind === "resourceSite");
     case "gather": return ids() && slot(c.siteId, RESOURCE_SITE_CAPACITY);
     case "build": return ids() && point() && typeof c.buildingId === "string";
@@ -808,6 +860,10 @@ function validSavedCommand(value: unknown, players: number): boolean {
     case "train": return building() && typeof c.unitId === "string";
     case "research": return building() && typeof c.techId === "string";
     case "ageUp": return building();
+    case "embark": return slot(c.transport,unitSlots) && ids();
+    case "land": return slot(c.transport,unitSlots) && point();
+    case "ability": return ACTIONS.some(action=>action===c.action) &&
+      slot(c.source, c.action==="launch" ? SIM_WORLD_CAPACITY : unitSlots) && point();
     case "rally": return building() && point();
     case "cancelLast": return building() && Number.isInteger(c.expectedLength);
     case "tribute": return slot(c.targetPlayer, players) && slot(c.resourceIndex, RESOURCE_CHANNEL_COUNT) && Number.isInteger(c.amount);
@@ -815,18 +871,74 @@ function validSavedCommand(value: unknown, players: number): boolean {
   }
 }
 
+/** A broken passenger link would reserve a slot permanently. Check the
+ * incoming columns in place, before assigning even the tick to the world.
+ * DataView handles the variable-length map name before the typed payload. */
+function validatePassengers(
+  view: DataView, start: number, columns: ArrayBufferView[], packet: SimWorld, count: number, buildings: number, players: number,
+  registry?: DataRegistry,
+): void {
+  const { entities: e, buildings: b, match: m } = packet;
+  const offset = (column: ArrayBufferView) => start + typedBytes(columns.slice(0, columns.indexOf(column)));
+  const orders = new Uint8Array(view.buffer, offset(e.orderType), count);
+  let slot = orders.indexOf(NavalOrder.Embarked);
+  if (slot < 0) return;
+  const alive = offset(e.alive), owner = offset(e.owner), target = offset(e.orderTarget);
+  const flags = offset(e.stateFlags), type = offset(e.typeIndex), hp = offset(e.hp);
+  const standing = offset(b.alive), complete = offset(m.buildingComplete);
+  const fortOwner = offset(b.owner), fortType = offset(b.typeIndex);
+  const loads = new Map<number, number>();
+  for (; slot >= 0; slot = orders.indexOf(NavalOrder.Embarked, slot + 1)) {
+    const carrier = view.getInt32(target + 4 * slot, true);
+    const player = view.getUint8(owner + slot);
+    const id = view.getUint16(type + 2 * slot, true);
+    if (carrier === -1 || view.getUint8(alive + slot) || player >= players ||
+        !(view.getUint32(flags + 4 * slot, true) & EntityFlag.Garrisoned) || view.getInt32(hp + 4 * slot, true) <= 0) {
+      throw new Error("Invalid passenger in save");
+    }
+    if (carrier < 0) {
+      const fort = fortTarget(carrier);
+      if (fort >= buildings || view.getUint8(standing + fort) !== 1 || !view.getUint8(complete + fort) ||
+          view.getUint8(fortOwner + fort) !== player) throw new Error("Invalid garrison in save");
+      if (!registry) continue;
+      const def = registry.buildings[view.getUint16(fortType + 2 * fort, true)];
+      const load = (loads.get(carrier) ?? 0) + 1;
+      if (!def || !footSoldier(registry.units[id]) || load > fortCapacity(registry, def.id)) {
+        throw new Error("Invalid garrison troops in save");
+      }
+      loads.set(carrier, load);
+      continue;
+    }
+    if (carrier >= count || view.getUint8(alive + carrier) !== 1 || view.getUint8(owner + carrier) !== player) {
+      throw new Error("Invalid passenger vessel in save");
+    }
+    if (!registry) continue;
+    const plan = loadingPlan(registry.units[view.getUint16(type + 2 * carrier, true)]);
+    if (!plan) throw new Error("Invalid passenger vessel in save");
+    const weight = seatCost(plan, registry.units[id] ?? registry.mercenaries[id - registry.units.length]);
+    const load = (loads.get(carrier) ?? 0) + weight;
+    if (load > plan.credits) throw new Error("Invalid passenger load in save");
+    loads.set(carrier, load);
+  }
+}
+
 /** Check all variable-sized sections before touching the live world. A
  * failed load must leave its arrays, active orders and RNG usable. */
-export function deserializeSimWorld(buffer: ArrayBuffer, world: SimWorld): void {
+export function deserializeSimWorld(buffer: ArrayBuffer, world: SimWorld, registry?: DataRegistry): void {
   const view = new DataView(buffer);
   if (view.byteLength < SAVE_HEADER_BYTES) throw new Error("Truncated SimWorld header");
-  if (view.getUint32(0, true) !== SAVE_MAGIC) throw new Error("Invalid SimWorld save magic");
+  const magic = view.getUint32(0, true);
+  if (magic !== SAVE_MAGIC && magic !== LARGE_SAVE_MAGIC) throw new Error("Invalid SimWorld save magic");
   const tick = view.getInt32(4, true);
   const entities = view.getInt32(16, true), buildings = view.getInt32(20, true);
   const sites = view.getInt32(24, true), players = view.getInt32(28, true);
   const width = view.getInt32(32, true), height = view.getInt32(36, true);
   const winner = view.getInt32(44, true);
-  if (tick < 0 || entities < 0 || entities > world.entities.capacity ||
+  const popCap = view.getInt32(40, true);
+  const capacity = unitCapacity(players, popCap);
+  const unitSlots = Math.max(SIM_WORLD_CAPACITY, entities);
+  if (tick < 0 || entities < 0 || entities > capacity ||
+      (entities > SIM_WORLD_CAPACITY) !== (magic === LARGE_SAVE_MAGIC) ||
       buildings < 0 || buildings > world.buildings.capacity ||
       sites < 0 || sites > world.resourceSites.capacity ||
       players < 1 || players > world.players.capacity || winner < -1 || winner >= players) {
@@ -845,21 +957,27 @@ export function deserializeSimWorld(buffer: ArrayBuffer, world: SimWorld): void 
   const [mapTypeId, mapSizeId] = typeText.split("\0");
 
   const match = world.match;
-  const tables = { ...match };
+  // Raw restore can load a larger lobby into a fresh smaller world. Live
+  // runtimes verify their lobby before loading so their bound arrays stay put.
+  const grow = capacity > world.entities.capacity;
+  const pool = grow ? createEntitySoA(capacity) : world.entities;
+  const tables = grow ? { ...match, ...createUnitTables(capacity) } : { ...match };
   if (match.mapWidth !== width || match.mapHeight !== height) resizeMatchMap(tables, width, height);
-  const columns = saveColumns(world, tables);
+  const packet = wireWorld({ ...world, entities: pool, match: tables }, entities);
+  const columns = saveColumns(packet, packet.match);
   let o = dataStart + typedBytes(columns);
   if (o + 4 > view.byteLength) throw new Error("Truncated SimWorld tables");
+  validatePassengers(view, dataStart, columns, packet, entities, buildings, players, registry);
   const commandLen = view.getUint32(o, true);
   o += 4;
   if (commandLen > view.byteLength - o) throw new Error("Truncated SimWorld command queue");
   const commands: unknown = JSON.parse(decode.decode(new Uint8Array(buffer, o, commandLen)));
   if (!Array.isArray(commands) || commands.length > world.commandQueue.capacity ||
-      !commands.every(c => validSavedCommand(c, players))) throw new Error("Invalid SimWorld command queue");
+      !commands.every(c => validSavedCommand(c, players, unitSlots))) throw new Error("Invalid SimWorld command queue");
   o += commandLen;
 
-  const formation = [match.rallyX, match.rallyY, match.formationCell];
-  const support = supportTables(match);
+  const formation = [match.rallyX, match.rallyY, packet.match.formationCell];
+  const support = supportTables(packet.match);
   const hasTrailer = o < view.byteLength;
   const trailerStart = o;
   const impacts: MatchTables["slingImpacts"] = [];
@@ -881,13 +999,23 @@ export function deserializeSimWorld(buffer: ArrayBuffer, world: SimWorld): void 
   }
   // Earlier LMS1 files end at the queue or after the last projectile.
   const hasSupport = o < view.byteLength;
-  if (hasSupport && view.byteLength - o !== typedBytes(support)) throw new Error("Invalid SimWorld support tables");
+  if ((hasSupport || magic === LARGE_SAVE_MAGIC) && view.byteLength - o !== typedBytes(support)) {
+    throw new Error("Invalid SimWorld support tables");
+  }
 
   // Commit only after the whole packet is readable. Retain all existing
   // references on a same-size map, including the fog planes used by AI.
   world.tick = tick;
   world.seed = view.getUint32(8, true);
   world.rng.setState(view.getUint32(12, true));
+  if (grow) world.entities = pool;
+  else if (pool.count > unitSlots) {
+    // A smaller save may replace a battle that had used extra slots.
+    // Clear stale units, including sentinel-valued targets and combat state.
+    const defaults = createUnitTables(1);
+    for (const key of entityKeys) pool[key].fill(0, unitSlots);
+    for (const key of unitKeys) tables[key].fill(defaults[key][0]!, unitSlots);
+  }
   world.entities.count = entities;
   world.buildings.count = buildings;
   world.resourceSites.count = sites;
@@ -895,7 +1023,7 @@ export function deserializeSimWorld(buffer: ArrayBuffer, world: SimWorld): void 
   world.commandQueue.commands = commands;
   world.commandQueue.count = commands.length;
   Object.assign(match, tables);
-  match.lobbyPopCap = view.getInt32(40, true);
+  match.lobbyPopCap = popCap;
   match.winner = winner;
   match.mapTypeId = mapTypeId ?? "river_valley";
   match.mapSizeId = mapSizeId ?? "tiny";

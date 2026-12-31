@@ -1,10 +1,11 @@
+import { ACTIONS, decodeAction } from "../data/actions";
 /**
  * Compact command-log replay recorder and player.
  * Target: under 200 KB for a 60-minute match.
  */
 
 import type { DataRegistry } from "../data/registry";
-import { computeSimStateHash64, enqueueCommand, SIM_WORLD_CAPACITY, type SimWorld } from "../worldState";
+import { computeSimStateHash64, enqueueCommand, MAX_UNIT_SLOTS, type SimWorld } from "../worldState";
 import type { EntityKind, PlayerCommand, UnitStance } from "../types";
 import { SIM_TICK_HZ } from "../world/clock";
 import { createDawnRuntime, stepDawnRuntime, type DawnRuntime } from "../simWorker";
@@ -54,6 +55,9 @@ const COMMAND_TYPES = [
   "stance",
   "cancelLast",
   "deliver",
+  "ability",
+  "embark",
+  "land",
 ] as const;
 
 const STANCES: UnitStance[] = ["aggressive", "defensive", "standGround", "hold"];
@@ -66,7 +70,7 @@ function typeIndex(type: PlayerCommand["type"]): number {
 }
 
 function writeIds(writer: ByteWriter, ids: readonly number[], version: number): void {
-  if (ids.length > SIM_WORLD_CAPACITY) throw new Error("Too many units in replay selection");
+  if (ids.length > MAX_UNIT_SLOTS) throw new Error("Too many units in replay selection");
   if (version === 1) writer.u8(ids.length);
   else writer.u16(ids.length);
   for (const id of ids) writer.u16(id);
@@ -74,7 +78,7 @@ function writeIds(writer: ByteWriter, ids: readonly number[], version: number): 
 
 function readIds(reader: ByteReader, version: number): number[] {
   const n = version === 1 ? reader.u8() : reader.u16();
-  if (n > SIM_WORLD_CAPACITY) throw new Error("Too many units in replay selection");
+  if (n > MAX_UNIT_SLOTS) throw new Error("Too many units in replay selection");
   const ids: number[] = [];
   for (let i = 0; i < n; i++) ids.push(reader.u16());
   return ids;
@@ -142,6 +146,21 @@ export function encodeReplay(replay: RecordedReplay): ArrayBuffer {
         break;
       case "ageUp":
         writer.i32(command.buildingSlot);
+        break;
+      case "embark":
+        writer.i32(command.transport);
+        writeIds(writer, command.entityIds, version);
+        break;
+      case "land":
+        writer.i32(command.transport);
+        writer.i32(command.x);
+        writer.i32(command.y);
+        break;
+      case "ability":
+        writer.u8(ACTIONS.indexOf(command.action));
+        writer.i32(command.source);
+        writer.i32(command.x);
+        writer.i32(command.y);
         break;
       case "rally":
         writer.i32(command.buildingSlot);
@@ -239,6 +258,15 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
         break;
       case "ageUp":
         commands.push({ type, tick, playerId, buildingSlot: reader.i32() });
+        break;
+      case "embark":
+        commands.push({ type, tick, playerId, transport: reader.i32(), entityIds: readIds(reader, version) });
+        break;
+      case "land":
+        commands.push({ type, tick, playerId, transport: reader.i32(), x: reader.i32(), y: reader.i32() });
+        break;
+      case "ability":
+        commands.push({ type, tick, playerId, action: decodeAction(reader.u8()), source: reader.i32(), x: reader.i32(), y: reader.i32() });
         break;
       case "rally":
         commands.push({ type, tick, playerId, buildingSlot: reader.i32(), x: reader.i32(), y: reader.i32() });

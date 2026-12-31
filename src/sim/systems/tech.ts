@@ -1,3 +1,4 @@
+import { refreshResearch } from "./advancement";
 /**
  * Technology research. Age 1–3 Copper+Food eco techs and later ages share this path.
  * Costs and timers come from technologies.json.
@@ -94,6 +95,7 @@ export function stepTech(session: EconomySession, persist = true): void {
     b.queueCount[slot] = queue.length;
     const owner = b.owner[slot] ?? 0;
     session.researched[owner]?.add(head.id);
+    refreshResearch(session,owner,head.id);
   }
   if (persist) syncSessionQueuesToMatch(session);
 }

@@ -1073,3 +1073,73 @@ describe("Rapid battle input",()=>{
     expect(c.getState().selectedUnits).toEqual([0]);
   });
 });
+
+describe("Tap targeting in the existing command panel",()=>{
+  it("never casts on a drag or interrupted pinch, issues one order on a tap and keeps the selection",()=>{
+    const {controller,tap,drag}=makeHarness(baseWorld([unit(3,"storm_caller",20,20)]));
+    tap(20,20,10);
+    const arm=()=>controller.hudAction({type:"ability",source:3,action:"tremor"});
+    arm();
+    drag([{x:22,y:21},{x:29,y:22}],110);
+    expect(controller.drainCommands()).toEqual([]);
+    controller.pointerDown(pointer({x:510,y:370,timeMs:400}));
+    controller.pointerDown(pointer({x:580,y:410,timeMs:410,pointerId:2}));
+    controller.cancelGesture();
+    expect(controller.getState().armedAction).toBeUndefined();
+    expect(controller.drainCommands()).toEqual([]);
+    arm();
+    tap(24,20,600);
+    expect(controller.drainCommands()).toMatchObject([{type:"ability",action:"tremor",source:3}]);
+    expect(controller.getState().selectedUnits).toEqual([3]);
+    expect(controller.getState().armedAction).toBeUndefined();
+  });
+
+  it("keeps a silo armed across a tick but never on a lost selection",()=>{
+    const world=baseWorld([], [building(4,"strategic_silo",20,20)]);
+    world.age=18;
+    const {controller,tap}=makeHarness(world);
+    tap(20.5,20.5,10);
+    controller.hudAction({type:"ability",action:"launch",source:4});
+    world.tick++;
+    expect(controller.getState().armedAction).toBe("launch");
+    world.buildings[0]!.alive=false;
+    world.tick++;
+    expect(controller.getState().armedAction).toBeUndefined();
+    expect(controller.drainCommands()).toEqual([]);
+  });
+});
+
+describe("Transport commands use the normal tap contract",()=>{
+  it("selects normally and only boards or lands when explicitly targeted",()=>{
+    const w=baseWorld([unit(2,"civilian",20,20),unit(4,"log_ferry",22,20)]);
+    w.age=4;
+    const {controller,tap}=makeHarness(w);
+    tap(20,20,0);
+    tap(22,20,400);
+    expect(controller.getState().selectedUnits).toEqual([4]);
+    expect(controller.drainCommands()).toEqual([]);
+    tap(20,20,800);
+    controller.hudAction({type:"ability",action:"embark",source:2});
+    tap(22,20,1200);
+    expect(controller.drainCommands()).toMatchObject([{type:"embark",transport:4,entityIds:[2]}]);
+    tap(22,20,1600);
+    controller.hudAction({type:"ability",action:"land",source:4});
+    tap(25,20,2000);
+    expect(controller.drainCommands()).toMatchObject([{type:"land",transport:4}]);
+    expect(controller.getState().armedAction).toBeUndefined();
+  });
+});
+
+it("addresses a completed fort using the existing Garrison command without redirecting an ordinary tap",()=>{
+  const w=baseWorld([unit(3,"copper_axeman",20,20)],[building(4,"timber_fort",24,20)]);
+  w.age=3;
+  const {tap,controller}=makeHarness(w);
+  tap(20,20,0);
+  controller.hudAction({type:"ability",action:"garrison",source:3});
+  tap(24.5,20.5,500);
+  expect(controller.drainCommands()).toMatchObject([{type:"populate",entityIds:[3],buildingSlot:4}]);
+  tap(24.5,20.5,1000);
+  expect(controller.getState().selectedBuildings).toEqual([4]);
+  controller.hudAction({type:"sortie",slot:4});
+  expect(controller.drainCommands()).toMatchObject([{type:"populate",entityIds:[],buildingSlot:4}]);
+});

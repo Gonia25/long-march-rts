@@ -1,5 +1,12 @@
 import * as THREE from "three";
 
+export type DebrisMaterial = "wood" | "stone" | "metal";
+const colours:Record<DebrisMaterial,readonly number[]>={
+  wood:[0x674126,0x52311d,0x9b7752,0x493529,0x9a8b74,0x746e63,0x868379],
+  stone:[0x675f57,0xa7a49a,0x8b7568,0x967b61,0x8d8478,0xafa195,0x666461],
+  metal:[0x4e5157,0x7c6659,0x696c70,0x525765,0x524d49,0x868888,0x3e4142],
+};
+
 interface Fragment {
   x: number; z: number; y: number;
   vx: number; vz: number; vy: number;
@@ -28,13 +35,13 @@ export class BuildingDebris {
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   }
 
-  collapse(x:number,z:number,radius:number,seed:number):void{
+  collapse(x:number,z:number,radius:number,seed:number,surface:DebrisMaterial="wood"):void{
     let state=(seed*1664525+1013904223)>>>0;
     const random=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
     const count=Math.ceil(10+radius*12);
-    const palette=[0x674126,0x52311d,0x9b7752,0x493529,0x9a8b74,0x746e63,0x868379];
+    const palette=colours[surface];
     for(let i=0;i<count;i++){
-      const stone=i%3===0;
+      const stone=i%3===0 || surface==="stone" && i%3===1;
       const a=i*2.39996+random()*.8, distance=radius*(.21+.53*random());
       const speed=(.20+random()*.75)*(stone?.60:1);
       const width=stone?.10+.26*random():.065+.106*random();
@@ -52,7 +59,7 @@ export class BuildingDebris {
 
   /** A ram tears short strips off the struck face. Share the rubble batch
    * and leave existing collapse pieces in place when the pool is full. */
-  chips(x: number, y: number, z: number, dx: number, dz: number, count: number, seed: number): void {
+  chips(x: number, y: number, z: number, dx: number, dz: number, count: number, seed: number, surface:DebrisMaterial="wood"): void {
     let state = (seed ^ 0x76d2beab) >>> 0;
     const random = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296);
     const normal = Math.atan2(dz, dx);
@@ -65,7 +72,7 @@ export class BuildingDebris {
         vx: Math.cos(angle) * speed, vz: Math.sin(angle) * speed, vy: 1.22 + 2.71 * random(),
         length: .17 + .28 * random(), width: .037 + .046 * random(),
         yaw: -angle, tilt: random() * 2.9 - 1.45, spin: random() * 15 - 7.5,
-        age: 0, life: 1.4 + random() * 1.55, tint: i % 2 ? 0xa16739 : 0xe7b469,
+        age: 0, life: 1.4 + random() * 1.55, tint: surface==="wood" ? (i % 2 ? 0xa16739 : 0xe7b469) : colours[surface][i%7]!,
       });
     }
   }

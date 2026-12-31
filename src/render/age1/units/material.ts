@@ -38,6 +38,10 @@ uniform float uOpacity;
   attribute vec4 instancePoseMix;
   attribute vec4 surface;
   uniform vec3 uClothDyes[16];
+  #ifdef WORK_CREW
+    attribute float workPanel;
+    uniform vec3 uWorkPalette[50];
+  #endif
 #elif defined(FAUNA)
   attribute vec2 instancePoseMix;
 #endif
@@ -70,6 +74,11 @@ void main() {
     float columnId = fract(seed*2.7) < .46 ? vertexIndex.y : vertexIndex.x;
     // Subtle ochre, russet, sage and woad washes on natural fibers.
     float region = floor(instancePoseMix.w);
+    #ifdef WORK_CREW
+      float workEra = floor(region*.125);
+      region -= workEra*8.;
+      float cut = floor(workPanel*.0625);
+    #endif
     float badge = fract(instancePoseMix.w) * 32.;
     if (teamMask > 1.5) vHearthUv.x += badge * .0625;
     vec3 dye = region < .5 ? vec3(1.,.98,.91)
@@ -100,6 +109,17 @@ void main() {
     vColor.rgb *= mix(vec3(1.),fibers,min(1.,surface.b*2.));
     vColor.rgb *= 1. + surface.g * (seed-.5) * vec3(.64,.77,.94);
     vColor.rgb *= mix(vec3(1.),dye*(1.+(fract(seed*5.)-.5)*.44),surface.a);
+    #ifdef WORK_CREW
+      if (workEra > .5 && cut > .5) {
+        // Retain the garment's own shading and regional wash. Don't use
+        // the skin or hair response on cotton, wool or a hard shell.
+        float fold = .3+.1*(workPanel-16.*cut);
+        vec3 pigment = uWorkPalette[int(workEra*10.+cut-11.)];
+        vColor.rgb = pigment * fold * (.89+.22*seed);
+        vSurface.gb = vec2(0.);
+        if (cut < 4.) vColor.rgb *= mix(vec3(1.),dye,.47);
+      }
+    #endif
     // Sunlit indigo catches a little more sky on the green channel.
     vTeamColor = instanceTeamColor * instanceTeamColor * vec3(1.,1.34,.82);
     vSurface.a = smoothstep(.15,.83,teamMask);
@@ -158,6 +178,14 @@ void main() {
       #endif
       transformed = mix(transformed, oldPos, w);
       n = mix(n, oldN, w);
+    }
+  #endif
+  #ifdef WORK_CREW
+    // Roll the edge out along the moving cap, keeping the crown fitted
+    // to both head profiles. Small extra clearance around the sleeves.
+    if (workEra > .5) {
+      float seam = cut==1. ? .009 : cut==5. ? .016 : cut==6. ? (workEra<1.5 ? .021 : .039) : 0.;
+      transformed += seam * (n*2.-1.);
     }
   #endif
   vec4 worldPos = vec4(transformed, 1.0);

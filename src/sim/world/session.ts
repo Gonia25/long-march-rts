@@ -23,6 +23,7 @@ import { QUEUE_SLOT_CAP, QueueKindCode, queueOffset } from "./matchState";
 import { FX_HALF, fxAtan2, fxFromInt, type Fixed } from "../math/fixed";
 import {
   buildingTypeIndex,
+  catalogIndices,
   costAmount,
   parseFootprint,
   resourceIndexOf,
@@ -64,6 +65,8 @@ export const enum SiteKind {
 }
 
 export interface QueueItem {
+  /** Up to five training modifiers at payment time, absent for base prices. */
+  trainingFlags?:number;
   kind: "unit" | "tech" | "age";
   id: string;
   remainingFx: Fixed;
@@ -110,6 +113,7 @@ export interface CreateEconomySessionOptions {
   registry: DataRegistry;
   sizeId?: string;
   typeId?: string;
+  populationCap?: number;
   generateMap?: boolean;
   applyStandardStart?: boolean;
   generated?: GeneratedRiverValleyMap;
@@ -158,6 +162,7 @@ export function createEconomySession(options: CreateEconomySessionOptions): Econ
     seed: options.seed,
     playerCount: options.playerCount,
     registry: options.registry,
+    ...(options.populationCap !== undefined ? { populationCap: options.populationCap } : {}),
   });
   const generated =
     options.generated ??
@@ -180,6 +185,7 @@ export function createEconomySession(options: CreateEconomySessionOptions): Econ
 
 export function syncSessionQueuesToMatch(session: EconomySession): void {
   const match = session.world.match;
+  const indices = catalogIndices(session.registry);
   // count includes vacated slots. Unallocated slots are zero-initialized
   // and never queued. Avoid walking all 4096 slots twenty times a second.
   const slots = session.world.buildings.count;
@@ -199,12 +205,13 @@ export function syncSessionQueuesToMatch(session: EconomySession): void {
         item.kind === "unit" ? QueueKindCode.Unit : item.kind === "tech" ? QueueKindCode.Tech : QueueKindCode.Age;
       match.queueRemainingFx[offset] = item.remainingFx;
       if (item.kind === "unit") {
-        const { units, mercenaries } = session.registry;
-        const unit = units.findIndex(u => u.id === item.id);
-        const mercenary = unit < 0 ? mercenaries.findIndex(u => u.id === item.id) : -1;
-        match.queueIndex[offset] = mercenary >= 0 ? units.length + mercenary : Math.max(0, unit);
+        // Unit indexes occupy the low eleven bits (168 current entries).
+        // Earlier recordings and all undiscounted items have a zero prefix.
+        const index = indices.soldiers.get(item.id) ?? 0;
+        if(index>=2048)throw new Error("Unit catalogue exceeds the saved queue format");
+        match.queueIndex[offset] = index | ((item.trainingFlags??0)<<11);
       } else if (item.kind === "tech") {
-        match.queueIndex[offset] = Math.max(0, session.registry.technologies.findIndex((t) => t.id === item.id));
+        match.queueIndex[offset] = indices.technologies.get(item.id) ?? 0;
       } else {
         match.queueIndex[offset] = Number(item.id) & 0xffff;
       }
@@ -215,7 +222,7 @@ export function syncSessionQueuesToMatch(session: EconomySession): void {
     const set = session.researched[p];
     if (set === undefined) continue;
     for (const techId of set) {
-      const techIndex = session.registry.technologies.findIndex((t) => t.id === techId);
+      const techIndex = indices.technologies.get(techId) ?? -1;
       if (techIndex < 0 || techIndex >= 64) continue;
       const bitIndex = p * 64 + techIndex;
       const byte = bitIndex >> 3;

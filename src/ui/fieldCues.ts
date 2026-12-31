@@ -1,3 +1,5 @@
+import { fortCapacity } from "../sim/data/forts";
+import { SCALE } from "../sim/math/fixed";
 import { drawPlan } from "./battlePlan";
 import { hearthUnitStats } from "../sim/data/hearthBonuses";
 import { hearthOwner } from "./hearth";
@@ -50,7 +52,14 @@ export class FieldCues {
         attack:{slot:target.slot,owner:target.owner,typeId:target.typeId,building}});
     }else if(c.type==="repair" || c.type==="populate" || c.type==="deliver"){
       const b=this.center(world,c.buildingSlot);
-      if(b) this.pulses.push({...b,age:0,color:"#ffe5a7",text:c.type==="repair"?"Repair":c.type==="deliver"?"Deliver":"Settle"});
+      const fort=c.type==="populate" && fortCapacity(this.registry,world.buildings.find(t=>t.slot===c.buildingSlot)?.typeId??"");
+      if(b) this.pulses.push({...b,age:0,color:"#ffe5a7",text:c.type==="repair"?"Repair":c.type==="deliver"?"Deliver":
+        fort?(c.entityIds.length?"Garrison":"Deploy"):"Settle"});
+    }else if(c.type==="embark"){
+      const ship=world.entities.find(u=>u.slot===c.transport);
+      if(ship)this.pulses.push({x:ship.x,y:ship.y,age:0,color:"#aee4ee",text:"Board"});
+    }else if(c.type==="land"){
+      this.pulses.push({x:c.x/SCALE,y:c.y/SCALE,age:0,color:"#aee4ee",text:"Land"});
     }else if(c.type==="gather"){
       const s=world.resources.find(r=>r.slot===c.siteId);
       if(s) this.pulses.push({x:s.tileX+.5,y:s.tileY+.5,age:0,color:"#e1f4ad",text:""});
@@ -79,11 +88,13 @@ export class FieldCues {
     const site=state.selectedSite==null?undefined:world.resources.find(r=>r.slot===state.selectedSite);
     const focus=state.observed?.kind==="unit"?state.observed.slot:state.selectedUnits.length===1?state.selectedUnits[0]:undefined;
     const single=focus===undefined?undefined:world.entities.find(e=>e.slot===focus);
-    const ranged=single && (single.typeId==="rock_slinger" || single.typeId==="hearth_shaman") ? single:undefined;
+    const targeting=single && state.armedAction && this.registry.unitsById.get(single.typeId)?.calamities?.some(c=>c.id===state.armedAction);
+    const ranged=single && (targeting || single.typeId==="rock_slinger" || single.typeId==="hearth_shaman") ? single:undefined;
+    const threats=world.era?.danger;
     const objective=controlObjective(world);
     const zones=objective && nearObjective(world,objective);
     const pressed=state.pressedUnit==null ? undefined : world.entities.find(u=>u.slot===state.pressedUnit);
-    const transient=!!(pressed || planned.length || drag || rally || site || ranged || placing?.tiles.length || this.pulses.length);
+    const transient=!!(threats?.length || pressed || planned.length || drag || rally || site || ranged || placing?.tiles.length || this.pulses.length);
     const active=!!(zones || transient);
     if(!zones || transient)this.zoneView=undefined;
     if(this.canvas.hidden===active) this.canvas.hidden=!active;
@@ -110,6 +121,24 @@ export class FieldCues {
     ctx.lineJoin="round";
     ctx.lineCap="round";
     if(zones)drawControlZones(ctx,objective,world.playerId,this.pick);
+    // An incoming strike is public. This ground footprint gives the
+    // advertised warning without revealing a launch site or combatants.
+    if(threats)for(const {x,y,radius,remaining} of threats){
+      const p=this.pick.project(x,y);
+      const u=this.pick.project(x+radius,y),v=this.pick.project(x,y+radius);
+      const span=Math.hypot(u.x-p.x,v.x-p.x);
+      if(p.x < -span || p.x>size.width+span || p.y < -span || p.y>size.height+span)continue;
+      ctx.save();
+      ctx.beginPath();
+      for(let j=0;j<=64;j++){
+        const a=j*Math.PI/32;
+        ctx.lineTo(p.x+(u.x-p.x)*Math.cos(a)+(v.x-p.x)*Math.sin(a),p.y+(u.y-p.y)*Math.cos(a)+(v.y-p.y)*Math.sin(a));
+      }
+      ctx.strokeStyle="#39160b";ctx.lineWidth=4;ctx.stroke();
+      ctx.setLineDash([10,6]);ctx.strokeStyle=remaining<=5?"#ffeb9a":"#ff7853";ctx.lineWidth=2.5;ctx.stroke();
+      ctx.fillStyle=remaining<=5?"#fb361b2b":"#fb361b12";ctx.fill();
+      ctx.restore();
+    }
     if(ranged) {
       // Project the horizontal disc using the two actual ground axes, so it
       // remains accurate under rotation, zoom and different aspect ratios.

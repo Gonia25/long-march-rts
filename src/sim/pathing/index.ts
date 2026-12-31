@@ -248,12 +248,18 @@ export function stepPathing(world: SimWorld, terrainReady = false): void {
   stepGates(session);
   const e = world.entities;
   const nearby = indexUnits(world);
-  const contacts = new ContactPoints();
+  const contacts = ContactPoints.begin(session);
 
   for (let slot = 0; slot < e.count; slot++) {
     const moved = session.movedThisTick[slot];
     session.movedThisTick[slot] = 0;
     if (e.alive[slot] !== 1) continue;
+    // Specialists integrate once in stepAirUnits/stepNavalUnits. Applying
+    // the land grid here too can eject an aircraft from its hangar, double
+    // its speed or terminate a ship's order at the nearest patch of land.
+    const index = e.typeIndex[slot]!;
+    const armor = (session.registry.units[index] ?? session.registry.mercenaries[index - session.registry.units.length])?.armor_class;
+    if (armor === "air_unit" || armor === "naval_hull") continue;
     if ((session.stunTicks[slot] ?? 0) > 0) {
       session.stunTicks[slot] = (session.stunTicks[slot] ?? 0) - 1;
       continue;

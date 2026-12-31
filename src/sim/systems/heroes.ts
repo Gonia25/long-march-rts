@@ -7,9 +7,12 @@
  * lines are absent from /data and are not invented here.
  */
 
+import { killUnit } from "./casualties";
+import { commandSpeed, heroRadius, stepCommanders } from "./commanders";
+export { applyHeroShield } from "./commanders";
 import type { CivBonusDef, CivilizationDef, UnitDef } from "../data/schema";
 import { hearthCiv, hearthPct } from "../data/hearthBonuses";
-import { calamitiesEnabled } from "../serialization/matchRules";
+import { arePlayersHostile, calamitiesEnabled } from "../serialization/matchRules";
 import {
   fxAbs,
   fxAdd,
@@ -26,11 +29,12 @@ import {
 import { fxRoundToInt } from "../pathing/fxUtil";
 import {
   getCombatPathing,
-  isStealthed,
-  TARGET_BUILDING,
+  ORDER_ATTACK, ORDER_NONE, STANCE_AGGRESSIVE, TARGET_NONE, TARGET_BUILDING,
   type CombatPathingSession,
 } from "../pathing/session";
-import { despawnEntity, type SimWorld } from "../worldState";
+import { EntityFlag, type SimWorld } from "../worldState";
+import { embarked } from "../world/navalOrders";
+import { concealedFrom } from "../world/visibility";
 import { SIM_TICK_HZ } from "../world/clock";
 import {
   antiquityTicks,
@@ -38,6 +42,7 @@ import {
   buildingCenterFx,
   buildingId,
   buildingReady,
+  dreadnoughtShield,
   entityId,
   getAntiquity,
   isBiologicalArmor,
@@ -274,18 +279,6 @@ export function antiquityIncomingFactorFx(
   return factor;
 }
 
-export function applyHeroShield(world: SimWorld, defender: number, damage: number): number {
-  const runtime = getAntiquity(world);
-  const shield = runtime.heroShieldHp[defender] ?? 0;
-  if (shield <= 0 || damage <= 0) return damage;
-  if (damage <= shield) {
-    runtime.heroShieldHp[defender] = shield - damage;
-    return 0;
-  }
-  runtime.heroShieldHp[defender] = 0;
-  return damage - shield;
-}
-
 /** Returns true when the blow should knock back light infantry. */
 export function noteHeroStrike(world: SimWorld, attacker: number, target: number, killed: boolean): boolean {
   const session = getCombatPathing(world);
@@ -342,7 +335,7 @@ function cleaveHeroA4(
     const dmg = stats?.attack ?? 0;
     e.hp[slot] = (e.hp[slot] ?? 0) - dmg;
     hit += 1;
-    if ((e.hp[slot] ?? 0) <= 0) despawnEntity(world, slot);
+    if ((e.hp[slot] ?? 0) <= 0) killUnit(session, slot);
   }
 }
 
@@ -365,6 +358,52 @@ function convertMinAge(unit: UnitDef): number {
   return optionalCapturedNumber(text, /Age\s+(\d+)\+/i) ?? 1;
 }
 
+function acceptsConversion(unit: UnitDef, session: CombatPathingSession, target: number): boolean {
+  const stats = session.statsForSlot(target);
+  if (!stats) return false;
+  switch (unit.id) {
+    case "field_chaplain": return isBiologicalArmor(stats.armorClass);
+    case "psi_splicer": return stats.armorClass === "heavy_armor" || stats.armorClass === "light_machine";
+    case "singularity_harmonizer":
+      return stats.id === "synth_construct" || stats.id === "hero_a15" || stats.id.includes("dreadnought");
+    default: return true;
+  }
+}
+
+function standDown(world: SimWorld, id: number): void {
+  const { entities: e, match: m } = world;
+  e.orderType[id] = ORDER_NONE;
+  e.orderTarget[id] = -1;
+  e.orderX[id] = e.posX[id]!;
+  e.orderY[id] = e.posY[id]!;
+  e.stance[id] = STANCE_AGGRESSIVE;
+  e.stateFlags[id] = e.stateFlags[id]! | EntityFlag.Idle;
+  m.formationCell[id] = -1;
+  m.targetKind[id] = TARGET_NONE;
+  m.persistHold[id] = 0;
+}
+
+/** Change allegiance at the end of a complete channel. Do not grant the
+ * caster everyone aboard an occupied ship, strand them or reveal cargo.
+ * This is a transfer, so there is no kill, free population or HP reset. */
+function convert(session: CombatPathingSession, target: number, owner: number): void {
+  const { world, registry } = session;
+  const { entities: e, match: m, players, resourceSites: sites } = world;
+  const type = e.typeIndex[target]!;
+  const troop = registry.units[type] ?? registry.mercenaries[type - registry.units.length];
+  if (!troop || players.pop[owner]! + troop.pop > players.popCap[owner]!) return;
+  if (troop.upgrade_line === "naval_transport") {
+    for (let i = 0; i < e.count; i++) if (embarked(e, i) && e.orderTarget[i] === target) return;
+  }
+  const prior = e.owner[target]!, site = m.assignedSite[target]!;
+  if (site >= 0) sites.gatherers[site] = Math.max(0, sites.gatherers[site]! - 1);
+  m.assignedSite[target] = m.buildTarget[target] = m.dropoffSlot[target] = -1;
+  standDown(world, target);
+  players.pop[prior] = Math.max(0, players.pop[prior]! - troop.pop);
+  players.pop[owner] = players.pop[owner]! + troop.pop;
+  e.owner[target] = owner;
+}
+
 function isPriest(unit: UnitDef | undefined): boolean {
   return unit?.upgrade_line === "mystic_priest";
 }
@@ -373,12 +412,13 @@ function isSeer(unit: UnitDef | undefined): boolean {
   return unit?.upgrade_line === "calamity_seer";
 }
 
+// The upgrades inherit the line’s 100 Energy / 60s cooldown (GDD, Religion & Support).
 function calamityEnergyCost(unit: UnitDef): number {
-  return optionalCapturedNumber(unit.special_abilities.join(" "), /(\d+)\s+Energy/i) ?? 0;
+  return optionalCapturedNumber(unit.special_abilities.join(" "), /(\d+)\s+Energy/i) ?? 100;
 }
 
 function calamityCooldownSeconds(unit: UnitDef): number {
-  return optionalCapturedNumber(unit.special_abilities.join(" "), /(\d+(?:\.\d+)?)s CD/i) ?? 0;
+  return optionalCapturedNumber(unit.special_abilities.join(" "), /(\d+(?:\.\d+)?)s CD/i) ?? 60;
 }
 
 function academyWardRadiusFx(world: SimWorld, owner: number): Fixed {
@@ -428,7 +468,7 @@ export function castCalamity(world: SimWorld, seerSlot: number, targetX: Fixed, 
     return { ok: false, reason: "out of range" };
   }
   for (let p = 0; p < world.players.count; p++) {
-    if (p === (e.owner[seerSlot] ?? 0)) continue;
+    if (!arePlayersHostile(world,p,e.owner[seerSlot]??0)) continue;
     if (isInsideCalamityWard(world, p, targetX, targetY)) return { ok: false, reason: "calamity ward" };
   }
   if (cost > 0) runtime.calamityEnergy[seerSlot] = (runtime.calamityEnergy[seerSlot] ?? 0) - cost;
@@ -441,12 +481,12 @@ export function castCalamity(world: SimWorld, seerSlot: number, targetX: Fixed, 
  * order, nearest first, with slot order breaking ties. Stacking a dozen
  * shamans behind a narrow crossing must not create an invincible front. */
 function nearestPatient(
-  session: CombatPathingSession, healer: number, reach: Fixed, claimed: Uint8Array,
+  session: CombatPathingSession, healer: number, reach: Fixed, claimed: Uint8Array, candidates: readonly number[],
 ): number {
   const e = session.world.entities;
   const x = e.posX[healer]!, y = e.posY[healer]!;
   let patient = -1, best = reach * reach + 1;
-  for (let ally = 0; ally < e.count; ally++) {
+  for (const ally of candidates) {
     if (ally === healer || !e.alive[ally] || claimed[ally] || e.owner[ally] !== e.owner[healer]) continue;
     if (e.hp[ally]! <= 0 || e.hp[ally]! >= e.hpMax[ally]!) continue;
     const d = (e.posX[ally]! - x) ** 2 + (e.posY[ally]! - y) ** 2;
@@ -463,25 +503,87 @@ function stepPriests(world: SimWorld, session: CombatPathingSession): void {
   const runtime = getAntiquity(world);
   const e = world.entities;
   let treated: Uint8Array | undefined;
-  function tend(ally: number, rate: Fixed): void {
+  let wounded: number[] | undefined;
+  let patients: number[] | undefined;
+  function tend(ally: number, rate: Fixed, shieldMax = 0): void {
     const total = fxAdd(runtime.healFracFx[ally] ?? 0, rate);
     const whole = Math.max(0, fxRoundToInt(total));
     runtime.healFracFx[ally] = fxSub(total, fxFromInt(whole));
-    if (whole) e.hp[ally] = Math.min(e.hpMax[ally]!, e.hp[ally]! + whole);
+    if (whole && shieldMax > 0 && e.hp[ally] === e.hpMax[ally]) {
+      runtime.heroShieldHp[ally] = Math.min(shieldMax, runtime.heroShieldHp[ally]! + whole);
+    } else if (whole) e.hp[ally] = Math.min(e.hpMax[ally]!, e.hp[ally]! + whole);
   }
   for (let slot = 0; slot < e.count; slot++) {
     if (e.alive[slot] !== 1) continue;
     const unit = runtime.registry.unitsById.get(entityId(session, slot));
+    if (unit?.upgrade_line === "field_medic") {
+      // The final upgrade adds an area effect and shield recharge, and
+      // inherits the explicitly rated treatment of its predecessor.
+      const area = unit.id === "bio_restorer";
+      const machines = area || unit.id === "nano_medic";
+      const cleanse = unit.id === "trauma_team";
+      const predecessor = unit.upgrades_from ? runtime.registry.unitsById.get(unit.upgrades_from) : undefined;
+      const rate = fxFromJsonNumber((priestHealPerSecond(unit) || (predecessor && priestHealPerSecond(predecessor)) || 0) / SIM_TICK_HZ);
+      const shield = dreadnoughtShield(runtime.registry);
+      if (!patients) {
+        patients = [];
+        for (let i = 0; i < e.count; i++) {
+          if (!e.alive[i] || e.hp[i]! <= 0) continue;
+          if (e.hp[i]! < e.hpMax[i]! || runtime.poisonTicksLeft[i] ||
+              runtime.registry.units[e.typeIndex[i]!]?.id === "hover_dreadnought") patients.push(i);
+        }
+      }
+      treated ??= new Uint8Array(e.count);
+      let best = -1, bestSq = unit.rangeTilesFx ** 2 + 1;
+      for (const id of patients) {
+        if (id === slot || treated[id] || e.owner[id] !== e.owner[slot] || !e.alive[id]) continue;
+        const d = (e.posX[id]! - e.posX[slot]!) ** 2 + (e.posY[id]! - e.posY[slot]!) ** 2;
+        if (d >= bestSq) continue;
+        const stats = session.statsForSlot(id);
+        if (!stats || !(isBiologicalArmor(stats.armorClass) ||
+            (machines && (stats.armorClass === "heavy_armor" || stats.armorClass === "light_machine")))) continue;
+        const recharge = area && stats.id === "hover_dreadnought" && runtime.heroShieldHp[id]! < shield;
+        if (e.hp[id] === e.hpMax[id] && !recharge && !(cleanse && runtime.poisonTicksLeft[id])) continue;
+        if (area) {
+          treated[id] = 1;
+          tend(id, rate, recharge ? shield : 0);
+        } else {
+          best = id;
+          bestSq = d;
+        }
+      }
+      if (best >= 0) {
+        treated[best] = 1;
+        if (cleanse) {
+          runtime.poisonStacks[best] = runtime.poisonTicksLeft[best] = 0;
+          runtime.poisonTickPeriod[best] = runtime.poisonRemainDmg[best] = 0;
+        }
+        if (e.hp[best]! < e.hpMax[best]!) tend(best, rate);
+      }
+      continue;
+    }
     if (!isPriest(unit) || unit === undefined) continue;
     const owner = e.owner[slot] ?? 0;
     const age = world.players.age[owner] ?? 1;
-    const heal = priestHealPerSecond(unit);
+    // These upgrades specify nano-healing and an area aura without
+    // changing the Oracle's explicit healing rate.
+    const nano = unit.id === "psi_splicer" || unit.id === "singularity_harmonizer";
+    const heal = priestHealPerSecond(nano ? runtime.registry.unitsById.get("temple_oracle")! : unit);
     if (heal > 0) {
       const rate = fxDiv(fxFromJsonNumber(heal), fxFromInt(SIM_TICK_HZ));
       if (age === 1 && unit.id === "hearth_shaman") {
         treated ??= new Uint8Array(e.count);
+        // No priest action inflicts injury. Snapshot the possible patients
+        // once, in exactly the original slot order. Re-check each live HP,
+        // owner and claim when treating; conversion may change ownership.
+        if (!wounded) {
+          wounded=[];
+          for (let ally=0;ally<e.count;ally++) {
+            if(e.alive[ally] && e.hp[ally]!>0 && e.hp[ally]!<e.hpMax[ally]!) wounded.push(ally);
+          }
+        }
         const reach = session.statsForSlot(slot)?.rangeFx ?? unit.rangeTilesFx;
-        const patient = nearestPatient(session, slot, reach, treated);
+        const patient = nearestPatient(session, slot, reach, treated,wounded);
         if (patient >= 0) {
           treated[patient] = 1;
           tend(patient, rate);
@@ -491,25 +593,26 @@ function stepPriests(world: SimWorld, session: CombatPathingSession): void {
           if (ally === slot || !e.alive[ally] || e.owner[ally] !== owner) continue;
           if (!withinRadius(e.posX[slot]!, e.posY[slot]!, e.posX[ally]!, e.posY[ally]!, unit.rangeTilesFx)) continue;
           const stats = session.statsForSlot(ally);
-          if (stats && isBiologicalArmor(stats.armorClass)) tend(ally, rate);
+          if (stats && (isBiologicalArmor(stats.armorClass) ||
+              (nano && (stats.armorClass === "heavy_armor" || stats.armorClass === "light_machine")))) tend(ally, rate);
         }
       }
     }
     if (age < convertMinAge(unit)) continue;
-    const channel = convertChannelSeconds(unit);
-    if (channel <= 0 && unit.id !== "hearth_shaman" && unit.id !== "field_chaplain") continue;
     const target = e.orderTarget[slot] ?? -1;
-    if (target < 0 || e.alive[target] !== 1 || session.targetKind[slot] === TARGET_BUILDING) {
+    // Persistent pursuit stores a last-seen target. A channel requires
+    // continuous sight, actual range and a hostile, eligible recipient.
+    if ((e.orderType[slot] !== ORDER_ATTACK && e.orderType[slot] !== ORDER_NONE) ||
+        target < 0 || !e.alive[target] || session.targetKind[slot] === TARGET_BUILDING ||
+        !arePlayersHostile(world, owner, e.owner[target]!) || concealedFrom(world, owner, target) ||
+        !acceptsConversion(unit, session, target) ||
+        !withinRadius(e.posX[slot]!, e.posY[slot]!, e.posX[target]!, e.posY[target]!, unit.rangeTilesFx)) {
       runtime.convertTarget[slot] = -1;
       runtime.convertTicks[slot] = 0;
       continue;
     }
-    if ((e.owner[target] ?? 0) === owner) continue;
-    if (isStealthed(session, target)) continue;
-    if (!withinRadius(e.posX[slot] ?? 0, e.posY[slot] ?? 0, e.posX[target] ?? 0, e.posY[target] ?? 0, unit.rangeTilesFx)) {
-      runtime.convertTicks[slot] = 0;
-      continue;
-    }
+    const channel = convertChannelSeconds(unit.id === "singularity_harmonizer" ?
+      runtime.registry.unitsById.get("psi_splicer")! : unit);
     if ((runtime.convertTarget[slot] ?? -1) !== target) {
       runtime.convertTarget[slot] = target;
       runtime.convertTicks[slot] = 0;
@@ -526,12 +629,23 @@ function stepPriests(world: SimWorld, session: CombatPathingSession): void {
     if (convResist !== 0) needFx = fxMul(needFx, fxAdd(fxFromInt(1), fxFromJsonNumber(convResist / 100)));
     const need = antiquityTicks(needFx);
     if ((runtime.convertTicks[slot] ?? 0) >= need && need > 0) {
-      e.owner[target] = owner;
+      convert(session, target, owner);
       runtime.convertTarget[slot] = -1;
       runtime.convertTicks[slot] = 0;
-      e.orderTarget[slot] = -1;
+      standDown(world, slot);
     }
   }
+}
+
+// Spread the integer total over the authored duration without rounding loss.
+// Overlapping casts of one type refresh the condition instead of stacking.
+function affliction(timers:Int32Array, slot:number, seer:UnitDef|undefined, id:"flare"|"blight"):number {
+  const ticks=timers[slot]??0;
+  const spec=seer?.calamities?.find(item=>item.id===id);
+  timers[slot]=ticks-1;
+  if(!spec) return 0;
+  const duration=spec.seconds*SIM_TICK_HZ;
+  return Math.floor(ticks*spec.damage/duration)-Math.floor((ticks-1)*spec.damage/duration);
 }
 
 function stepSeers(world: SimWorld, session: CombatPathingSession): void {
@@ -540,6 +654,14 @@ function stepSeers(world: SimWorld, session: CombatPathingSession): void {
   for (let slot = 0; slot < e.count; slot++) {
     if (e.alive[slot] !== 1) continue;
     const unit = runtime.registry.unitsById.get(entityId(session, slot));
+    if(runtime.slowTicks[slot]) runtime.slowTicks[slot]=(runtime.slowTicks[slot]??1)-1;
+    if(runtime.blightTicks[slot] || runtime.burnTicks[slot]){
+      let harm=0;
+      if(runtime.blightTicks[slot]) harm+=affliction(runtime.blightTicks,slot,runtime.registry.unitsById.get("storm_caller"),"blight");
+      if(runtime.burnTicks[slot]) harm+=affliction(runtime.burnTicks,slot,runtime.registry.unitsById.get("singularity_harbinger"),"flare");
+      e.hp[slot]=Math.max(0,(e.hp[slot]??0)-harm);
+      if(!e.hp[slot]) {killUnit(session,slot);continue;}
+    }
     if (!isSeer(unit) || unit === undefined) continue;
     if ((runtime.calamityEnergy[slot] ?? 0) === 0) {
       const cost = calamityEnergyCost(unit);
@@ -573,7 +695,7 @@ function applyHeroA5AttackSpeed(world: SimWorld, session: CombatPathingSession):
     const unit = runtime.registry.unitsById.get(entityId(session, slot));
     if (unit?.id !== "hero_a5") continue;
     const owner = e.owner[slot] ?? 0;
-    const range = hero.rangeTilesFx;
+    const range = heroRadius(world, slot, hero.rangeTilesFx);
     for (let ally = 0; ally < e.count; ally++) {
       if (e.alive[ally] !== 1) continue;
       if ((e.owner[ally] ?? 0) !== owner) continue;
@@ -592,6 +714,7 @@ export function stepHeroes(world: SimWorld): void {
   const session = getCombatPathing(world);
   attachAntiquity(world, session.registry);
   stepHeroTimers(world);
+  stepCommanders(session);
   applyHeroA5AttackSpeed(world, session);
   stepPriests(world, session);
   stepSeers(world, session);
@@ -601,7 +724,8 @@ export function heroSpeedFactorFx(world: SimWorld, slot: number): Fixed {
   const session = getCombatPathing(world);
   const runtime = getAntiquity(world);
   const unit = runtime.registry.unitsById.get(entityId(session, slot));
-  if (unit?.id !== "hero_a2") return fxFromInt(1);
+  if (runtime.slowTicks[slot]) return fxFromInt(1) >> 1;
+  if (unit?.id !== "hero_a2") return commandSpeed(world, slot);
   const target = world.entities.orderTarget[slot] ?? -1;
   if (target < 0 || world.entities.alive[target] !== 1) return fxFromInt(1);
   const targetStats = session.statsForSlot(target);

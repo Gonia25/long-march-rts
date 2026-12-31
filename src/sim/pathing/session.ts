@@ -8,7 +8,6 @@ import { hearthBuildingStats, hearthCiv, hearthUnitStats } from "../data/hearthB
 import { fxFromInt, fxFromJsonNumber, type Fixed } from "../math/fixed";
 import {
   EntityFlag,
-  SIM_WORLD_CAPACITY,
   spawnBuilding,
   spawnEntity,
   type SimWorld,
@@ -50,7 +49,7 @@ const factionStats = new WeakMap<DataRegistry, Map<string, ContentCombatStats>[]
 function ownerStats(session: CombatPathingSession, owner: number, id: string): ContentCombatStats {
   const { world, registry } = session;
   const civ = hearthCiv(world, owner);
-  if (civ < 0) return lookupStats(registry, id);
+  if (civ < 0) return session.advances[owner]?.get(id) ?? lookupStats(registry, id);
   let all = factionStats.get(registry);
   if (!all) factionStats.set(registry, all = []);
   const cache = all[civ] ??= new Map();
@@ -80,6 +79,9 @@ export interface AttachCombatPathingOptions {
 }
 
 export class CombatPathingSession {
+  readonly advances:Map<string,ContentCombatStats>[]=[];
+  readonly combinedArms=new Int16Array(8);
+  readonly compositeArmor=new Int16Array(8);
   onLoss?: (owner: number, building: boolean) => void;
   /** Optional presentation hook. Pending impacts remain authoritative in match tables. */
   onSlingRelease?: (from: number, target: number, building: boolean, due: number) => void;
@@ -115,9 +117,8 @@ export class CombatPathingSession {
     this.registry = registry;
     this.rules = loadCombatPathingRules(registry, options.docs);
     this.grid = new NavGrid(options.width, options.height);
-    const cap = SIM_WORLD_CAPACITY;
-    this.entityContentId = Array.from({ length: cap }, () => "");
-    this.buildingContentId = Array.from({ length: cap }, () => "");
+    this.entityContentId = new Array<string>(world.entities.capacity).fill("");
+    this.buildingContentId = new Array<string>(world.buildings.capacity).fill("");
     const match = world.match;
     this.lastCombatTick = match.lastCombatTick;
     this.oocTicks = match.oocTicks;

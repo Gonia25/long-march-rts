@@ -1,4 +1,5 @@
 /** Hearth Age opening and sustained production. All spending goes through player commands. */
+import { ageBuildingPrerequisiteAge } from "../data/agePrerequisite";
 import { fxFromInt } from "../math/fixed";
 import { hearthCiv, hearthTraining } from "../data/hearthBonuses";
 import { openTile } from "../pathing/perimeter";
@@ -172,7 +173,7 @@ function fieldPenalty(ctx: DirectorContext, x: number, y: number): number {
 }
 
 /** Leave an access lane around each foundation, even when building a dense village. */
-function findPad(
+export function findPad(
   ctx: DirectorContext, anchor: number | { x: number; y: number }, buildingId: string,
 ): { x: number; y: number } | undefined {
   const { world, runtime, playerId } = ctx;
@@ -331,6 +332,18 @@ export function buildHearth(ctx: DirectorContext): void {
     if (perception.age === 2 && count("watchtower") < 2) plans.push("watchtower");
     if (perception.age === 3 && !count("corral_stables")) plans.push("corral_stables");
     if (perception.age === 3 && !count("timber_fort")) plans.push("timber_fort");
+    // The opening tools also serve late starts. The old director never
+    // requested the buildings it needed to progress beyond Alloy.
+    if(perception.age>=4 && !endAgeReached(world,playerId)){
+      const tier=ageBuildingPrerequisiteAge(runtime.registry,perception.age);
+      const required=runtime.registry.agesById.get(perception.age+1)?.req_buildings??0;
+      const built=slots.filter(i=>runtime.registry.buildings[b.typeIndex[i]!]!.age===tier).length;
+      if(built<required){
+        const candidates=runtime.registry.buildings.filter(d=>d.age===tier && d.category!=="wonder");
+        const next=candidates.find(d=>!count(d.id))??candidates[0];
+        if(next)plans.push(next.id);
+      }
+    }
     const expansionLimit = opening === "settlers" ? 2 : 1;
     const canExpand = singleAge && hearth && !pressure && outposts < expansionLimit && farms > 0 &&
       perception.civilians.length >= (opening === "settlers" ? 14 : 19);

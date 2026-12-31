@@ -1,4 +1,8 @@
-import { hearthTraining, hearthUnitStats, hearthBuildingStats } from "../sim/data/hearthBonuses";
+import { lookupStats } from "../sim/pathing/rules";
+import { SCALE } from "../sim/math/fixed";
+import { availableMercenaries } from "../sim/data/mercenaryRoster";
+import { tetherTime,advancedStats,trainingQuote,trainingFlags,constructionSeconds,buildingHealthPct } from "../sim/data/advances";
+import { hearthUnitStats, hearthBuildingStats } from "../sim/data/hearthBonuses";
 import { SIM_TICK_HZ } from "../sim/world/clock";
 import type { DataRegistry } from "../sim/data/registry";
 import type { InputWorldView } from "../input/types";
@@ -71,25 +75,41 @@ export function manualEntries(registry:DataRegistry,section:ManualSection,world?
   if(section==="First moves")return opening;
   if(section==="Controls")return controls;
   const civ=hearthOwner(world);
-  if(section==="Units")return registry.units.filter(u=>u.age===1).map(u=>{
-    const {hp,attack,range}=hearthUnitStats(registry,civ,u);
-    const quote=hearthTraining(registry,civ,u);
+  const learned=world?.report?.learned;
+  const discounts=trainingFlags(learned);
+  const age=world?.age??1;
+  if(section==="Units")return [...registry.units.filter(u=>u.age<=age).map(u=>{
+    const base=hearthUnitStats(registry,civ,u);
+    const effective=learned?.length ? advancedStats(registry,learned,lookupStats(registry,u.id)) : undefined;
+    const hp=base.hp+(effective?effective.hp-u.hp:0);
+    const attack=base.attack+(effective?effective.attack-u.attack:0);
+    const range=base.range+(effective?(effective.rangeFx-u.rangeTilesFx)/SCALE:0);
+    const quote=trainingQuote(registry,civ,u,discounts);
     return {
-      icon:u.id,name:u.name,description:uses[u.id]??u.role,
-      numbers:[registry.buildingsById.get(u.building_id)?.name,shownStat(quote.ticks/SIM_TICK_HZ)+"s",u.pop+" pop",hp+" HP",
-        attack?shownStat(attack)+" attack":"Healer",shownStat(range)+" range",u.vision_tiles+" sight"].join(" · "),
+      icon:u.id,name:u.name,description:uses[u.id]??[u.role,...u.special_abilities].join(" "),
+      numbers:[registry.buildingsById.get(u.building_id)?.name,shownStat(quote.ticks*tetherTime(registry,u,!!world?.era?.tether)/SIM_TICK_HZ)+"s",u.pop+" pop",hp+" HP",
+        attack?shownStat(attack)+" attack":(age===1?"Healer":"No attack"),shownStat(range)+" range",u.vision_tiles+" sight"].join(" · "),
       ...price(quote.cost),
     };
-  });
-  if(section==="Buildings")return registry.buildings.filter(b=>b.age===1).map(b=>{
-    const {hp,seconds}=hearthBuildingStats(registry,civ,b);
+  }),...availableMercenaries(registry,"mercenary_guild",age).map(m=>{
+    const quote=trainingQuote(registry,civ,m,discounts);
+    return {
+      icon:m.id,name:m.name,description:m.stealth_mechanic||m.line,
+      numbers:[registry.buildingsById.get("mercenary_guild")?.name,shownStat(quote.ticks/SIM_TICK_HZ)+"s",m.pop+" pop",m.hp+" HP",shownStat(m.attack)+" attack",shownStat(m.range_tiles)+" range",m.vision_tiles+" sight"].join(" · "),
+      ...price(quote.cost),
+    };
+  })];
+  if(section==="Buildings")return registry.buildings.filter(b=>b.age<=age && (world?.wonders!==false||b.category!=="wonder")).map(b=>{
+    const base=hearthBuildingStats(registry,civ,b);
+    const hp=base.hp+Math.round(b.hp*buildingHealthPct(registry,learned,b)/100);
+    const seconds=constructionSeconds(registry,learned,b.id,base.seconds);
     return {
       icon:b.id,name:b.name,description:uses[b.id]??b.function,
       numbers:[shownStat(seconds)+"s",b.footprint.replace("x"," × ")+" tiles",hp+" HP",
         ...(b.pop_provide?["+"+b.pop_provide+" pop"]:[])].join(" · "),...price(b.cost),
     };
   });
-  return registry.technologies.filter(t=>t.age===1).map(t=>{
+  return registry.technologies.filter(t=>t.age<=age).map(t=>{
     const learned=world?.report?.learned.includes(t.id);
     const queued=Object.values(world?.report?.workshops??{}).some(w=>w.queue.some(q=>q.id===t.id));
     return {icon:t.id,name:t.name,description:t.effect,
@@ -127,9 +147,10 @@ export function openManual(parent:HTMLElement,registry:DataRegistry,world:InputW
   const dialog=doc.createElement("dialog");
   dialog.className="lm-manual";
   dialog.dataset.testid="field-guide";
-  dialog.setAttribute("aria-label","Hearth Age field guide");
+  const title=(registry.agesById.get(world.age)?.name??"Long March")+" field guide";
+  dialog.setAttribute("aria-label",title);
   const head=doc.createElement("header");
-  line(head,"h2","Hearth Age field guide","lm-display");
+  line(head,"h2",title,"lm-display");
   const close=doc.createElement("button");
   close.type="button";
   close.textContent="Back";
@@ -156,6 +177,6 @@ export function openManual(parent:HTMLElement,registry:DataRegistry,world:InputW
   // Keep the match paused if Escape is used to dismiss the reference.
   dialog.addEventListener("keydown",ev=>ev.stopPropagation());
   parent.append(dialog);
-  show(sections[0]!);
+  show(world.age>1?"Units":sections[0]!);
   dialog.showModal();
 }

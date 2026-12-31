@@ -1757,6 +1757,10 @@
     "armor_class": "light_bio",
     "damage_class": "shock",
     "vision_tiles": 10,
+    "calamities": [
+      {"id": "tremor", "radius": 3, "damage": 145, "seconds": 0},
+      {"id": "blight", "radius": 3, "damage": 36, "seconds": 6}
+    ],
     "special_abilities": [
       "Casts original Calamities (100 Energy, 60s CD): Tremor (structure dmg) & Blight (bio DoT); blocked inside Grand Academy 16t shield"
     ],
@@ -1800,6 +1804,10 @@
     "armor_class": "light_bio",
     "damage_class": "shock",
     "vision_tiles": 11,
+    "calamities": [
+      {"id": "ashfall", "radius": 3, "damage": 110, "seconds": 0},
+      {"id": "gale", "radius": 4, "damage": 52, "seconds": 5}
+    ],
     "special_abilities": [
       "Unlocks Ashfall (volcanic AoE) & Gale (slows/damages armies); blocked by Grand Academy shield"
     ],
@@ -1842,6 +1850,10 @@
     "armor_class": "light_machine",
     "damage_class": "energy_singularity",
     "vision_tiles": 12,
+    "calamities": [
+      {"id": "ion", "radius": 4, "damage": 0, "seconds": 8},
+      {"id": "seismic", "radius": 3, "damage": 340, "seconds": 0}
+    ],
     "special_abilities": [
       "Casts Ion Storm (disables radar/shields 8s) & Seismic Surge; blocked by Grand Academy/Shield Anchor"
     ],
@@ -1884,6 +1896,10 @@
     "armor_class": "heavy_armor",
     "damage_class": "energy_singularity",
     "vision_tiles": 13,
+    "calamities": [
+      {"id": "flare", "radius": 4, "damage": 560, "seconds": 7},
+      {"id": "gravity", "radius": 4, "damage": 0, "seconds": 4}
+    ],
     "special_abilities": [
       "Casts Solar Flare (heavy area burn) & Gravity Well; blocked by Orbital Shield Anchor"
     ],

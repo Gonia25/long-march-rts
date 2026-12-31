@@ -18,6 +18,7 @@ export interface PowerSiloHudState {
   powerUsed: number;
   siloWarningRemainingS: number | null;
   siloOwner?: number;
+  wonder?:string;
 }
 
 export interface PowerSiloHudView {
@@ -49,7 +50,10 @@ const HUD_CSS = `
 }
 .lm-ps-power {
   position: absolute;
-  top: 2.35rem;
+  top: calc(3.5rem + env(safe-area-inset-top, 0px));
+  padding: 0.2rem 0.44rem;
+  background: #20180fd9;
+  border-radius: 3px;
   left: 0.7rem;
   display: flex;
   align-items: center;
@@ -72,7 +76,7 @@ const HUD_CSS = `
 .lm-ps-readout { font-variant-numeric: tabular-nums; font-size: 0.72rem; }
 .lm-ps-banner {
   position: absolute;
-  top: 2.4rem;
+  top: calc(3.5rem + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
   min-width: 16rem;
@@ -83,6 +87,7 @@ const HUD_CSS = `
   text-align: center;
   box-shadow: 0 0 18px rgba(240, 196, 25, 0.35);
 }
+.lm-ps-banner[data-hold="true"] { background: #20180fe8; border-color: #aa8351; padding: .18rem .6rem; min-width:0; }
 .lm-ps-banner strong { display: block; font-size: 0.95rem; }
 .lm-ps-banner span { font-variant-numeric: tabular-nums; font-size: 0.8rem; }
 `;
@@ -202,8 +207,11 @@ export class PowerSiloHud {
     }
     if (this.fillEl !== null) this.fillEl.style.width = `${Math.round(view.fillRatio * 100)}%`;
     if (this.readoutEl !== null) this.readoutEl.textContent = `${view.used}/${view.generated}`;
-    if (this.bannerEl !== null) this.bannerEl.dataset.visible = view.showSiloBanner ? "true" : "false";
-    if (this.bannerTextEl !== null) this.bannerTextEl.textContent = view.siloLabel;
+    if (this.bannerEl !== null) {
+      this.bannerEl.dataset.visible = String(view.showSiloBanner || !!state.wonder);
+      this.bannerEl.dataset.hold = String(!view.showSiloBanner && !!state.wonder);
+    }
+    if (this.bannerTextEl !== null) this.bannerTextEl.textContent = view.showSiloBanner ? view.siloLabel : state.wonder??"";
     return view;
   }
 

@@ -1,3 +1,7 @@
+import { commanderContact, commanderVolley, commandMultiplier, heroCooldown } from "./commanders";
+import { damageAfterDome } from "./shieldAnchor";
+import { getModernSim,isPoweredTurret } from "./powerGrid";
+import { situationalDamage } from "./advancement";
 /**
  * Deterministic combat pipeline: 10×10 matrix, cross-age, high ground,
  * ram-cart first-hit burst + knockback, assassin backstab / Twin Strike.
@@ -112,7 +116,8 @@ export function computeDamage(
   if (defStats === undefined) return 0;
 
   let dmg = fxFromInt(atk.attack);
-  dmg = fxMul(dmg, session.registry.damageMultiplierFx(atk.damageClass, defStats.armorClass));
+  const matrix = session.registry.damageMultiplierFx(atk.damageClass, defStats.armorClass);
+  dmg = fxMul(dmg, commandMultiplier(session, attacker, target, atk, defStats, matrix));
   const defOwner = targetIsBuilding
     ? (session.world.buildings.owner[target] ?? 0)
     : (session.world.entities.owner[target] ?? 0);
@@ -142,6 +147,7 @@ export function computeDamage(
     }
   }
 
+  dmg = situationalDamage(session,attacker,target,targetIsBuilding,dmg);
   dmg = fxMul(dmg, antiquityAttackFactorFx(session.world, attacker, target, targetIsBuilding));
   if (!targetIsBuilding) {
     dmg = fxMul(dmg, antiquityIncomingFactorFx(session.world, target, attacker));
@@ -150,7 +156,7 @@ export function computeDamage(
   const rounded = fxRoundToInt(dmg);
   const raw = rounded < 0 ? 0 : rounded;
   if (targetIsBuilding) return raw;
-  const shielded = applyHeroShield(session.world, target, raw);
+  const shielded = applyHeroShield(session.world, target, raw, atk.id);
   return applyMoraleToDamage(session.world, target, shielded);
 }
 
@@ -213,7 +219,7 @@ function resolveStones(session: CombatPathingSession): void {
     const { target, building } = shot;
     const table = building ? world.buildings : world.entities;
     if (!table.alive[target] || !arePlayersHostile(world, shot.owner, table.owner[target] ?? 0)) continue;
-    table.hp[target] = (table.hp[target] ?? 0) - shot.damage;
+    table.hp[target] = (table.hp[target] ?? 0) - damageAfterDome(world,-1,target,shot.building,shot.damage);
     if (!building) markCombat(session, target);
     if ((table.hp[target] ?? 0) <= 0) {
       if (building) killBuilding(session, target);
@@ -248,8 +254,9 @@ function applyTwinStrike(session: CombatPathingSession, attacker: number, primar
   if (best >= 0) killUnit(session, best);
 }
 
-function cooldownTicks(session: CombatPathingSession, stats: ContentCombatStats): number {
-  return Math.max(1, secondsFxToTicks(stats.cooldownFx, session.rules.ticksPerSecond));
+function cooldownTicks(session: CombatPathingSession, stats: ContentCombatStats, attacker?: number): number {
+  const ticks = Math.max(1, secondsFxToTicks(stats.cooldownFx, session.rules.ticksPerSecond));
+  return attacker !== undefined && stats.id.startsWith("hero_a") ? heroCooldown(session.world, attacker, ticks) : ticks;
 }
 
 function canSeeTarget(session: CombatPathingSession, attacker: number, target: number): boolean {
@@ -271,28 +278,29 @@ function fireAtUnit(session: CombatPathingSession, attacker: number, target: num
     markCombat(session, target);
     return;
   }
-  const dmg = computeDamage(session, attacker, target, false);
+  const dmg = commanderContact(session, attacker, target, computeDamage(session, attacker, target, false));
   e.facing[attacker] = fxAtan2(fxSub(e.posY[target] ?? 0, e.posY[attacker] ?? 0), fxSub(e.posX[target] ?? 0, e.posX[attacker] ?? 0));
   markCombat(session, attacker);
   if (stats.id === "rock_slinger") {
     releaseStone(session, attacker, target, false, dmg);
-    e.cooldown[attacker] = cooldownTicks(session, stats);
+    e.cooldown[attacker] = cooldownTicks(session, stats, attacker);
     return;
   }
-  e.hp[target] = (e.hp[target] ?? 0) - dmg;
+  e.hp[target] = (e.hp[target] ?? 0) - damageAfterDome(session.world,attacker,target,false,dmg);
   markCombat(session, target);
   if (stats.stealthCapable) breakStealth(session, attacker);
   if (stats.ramCharge && (session.firstHitReady[attacker] ?? 0) === 1) {
     applyKnockback(session, attacker, target);
     session.firstHitReady[attacker] = 0;
   }
-  e.cooldown[attacker] = cooldownTicks(session, stats);
+  e.cooldown[attacker] = cooldownTicks(session, stats, attacker);
   const killed = (e.hp[target] ?? 0) <= 0;
   if (killed) {
     killUnit(session, target);
     if (stats.damageClass === "assassin_blade") applyTwinStrike(session, attacker, target);
   }
   if (noteHeroStrike(session.world, attacker, target, killed)) applyKnockback(session, attacker, target);
+  if (stats.age >= 7) commanderVolley(session, attacker, target, false, killed);
 }
 
 function fireAtBuilding(session: CombatPathingSession, attacker: number, target: number): void {
@@ -302,21 +310,22 @@ function fireAtBuilding(session: CombatPathingSession, attacker: number, target:
     markCombat(session, attacker);
     return;
   }
-  const dmg = computeDamage(session, attacker, target, true);
+  const dmg = commanderContact(session, attacker, target, computeDamage(session, attacker, target, true), true);
   const b = session.world.buildings;
   markCombat(session, attacker);
   if (stats.id === "rock_slinger") {
     releaseStone(session, attacker, target, true, dmg);
-    session.world.entities.cooldown[attacker] = cooldownTicks(session, stats);
+    session.world.entities.cooldown[attacker] = cooldownTicks(session, stats, attacker);
     return;
   }
-  b.hp[target] = (b.hp[target] ?? 0) - dmg;
+  b.hp[target] = (b.hp[target] ?? 0) - damageAfterDome(session.world,attacker,target,true,dmg);
   if (stats.stealthCapable) breakStealth(session, attacker);
   if (stats.ramCharge) session.firstHitReady[attacker] = 0;
-  session.world.entities.cooldown[attacker] = cooldownTicks(session, stats);
+  session.world.entities.cooldown[attacker] = cooldownTicks(session, stats, attacker);
   if ((b.hp[target] ?? 0) <= 0) {
     killBuilding(session, target);
   }
+  if (stats.age >= 7) commanderVolley(session, attacker, target, true, !b.alive[target]);
 }
 
 /** Resolve attacks, cooldowns, deaths, ram charges, and stealth breaks. */
@@ -330,11 +339,12 @@ export function stepCombat(world: SimWorld): void {
     if (e.alive[slot] !== 1) continue;
     const stats = session.statsForSlot(slot);
     if (stats === undefined || stats.attack <= 0) continue;
-    // Air attack runs, AA infantry vs air, and powered-turret fire are resolved
-    // in stepAirUnits / stepPowerGrid so sortie, Low Power, and AA rules apply.
+    // stepAirUnits handles aircraft and gives mobile AA first refusal on
+    // airborne targets. Land AA already advanced this cooldown. When no
+    // aircraft was engaged, allow reduced ground damage per the matrix.
     if (stats.armorClass === "air_unit") continue;
-    if (stats.damageClass === "anti_air" && stats.armorClass !== "naval_hull") continue;
-    if ((e.cooldown[slot] ?? 0) > 0) e.cooldown[slot] = (e.cooldown[slot] ?? 0) - 1;
+    const mobileAa = stats.damageClass === "anti_air" && stats.armorClass !== "naval_hull";
+    if (!mobileAa && e.cooldown[slot]! > 0) e.cooldown[slot] = e.cooldown[slot]! - 1;
     if ((session.stunTicks[slot] ?? 0) > 0 || (e.cooldown[slot] ?? 0) > 0) continue;
     if ((e.orderType[slot] ?? 0) >= 10 || e.orderType[slot] === ORDER_PERSIST_MOVE) continue;
 
@@ -342,6 +352,7 @@ export function stepCombat(world: SimWorld): void {
     const target = e.orderTarget[slot] ?? -1;
 
     if (kind === TARGET_UNIT && target >= 0 && e.alive[target] === 1) {
+      if (mobileAa && session.statsForSlot(target)?.armorClass === "air_unit") continue;
       if (!arePlayersHostile(world, e.owner[slot] ?? 0, e.owner[target] ?? 0)) continue;
       if (!canSeeTarget(session, slot, target)) continue;
       const range = attackRange(session, slot, elevationOfUnit(session, target));
@@ -374,6 +385,10 @@ export function stepCombat(world: SimWorld): void {
     const stats = session.buildingStats(slot);
     if (stats === undefined || stats.buildingAttack <= 0) continue;
     if (tryGetAntiquity(world)?.economyAttached && !world.match.buildingComplete[slot]) continue;
+    // The powered fire-control pass owns their cooldown, domains and low
+    // power penalty. The ordinary tower pass must not produce a second hit.
+    const def=session.registry.buildingsById.get(stats.id);
+    if(def && getModernSim(world) && isPoweredTurret(def))continue;
     // Towers have a one-second reload, like the building combat definition.
     if ((world.tick + slot) % cooldownTicks(session, stats) !== 0) continue;
     // Towers auto-fire at the nearest visible enemy unit in range.
@@ -397,7 +412,7 @@ export function stepCombat(world: SimWorld): void {
       if (def !== undefined) {
         dmg = fxMul(dmg, session.registry.damageMultiplierFx(stats.damageClass, def.armorClass));
       }
-      e.hp[best] = (e.hp[best] ?? 0) - fxRoundToInt(dmg);
+      e.hp[best] = (e.hp[best] ?? 0) - damageAfterDome(world,-1,best,false,fxRoundToInt(dmg));
       markCombat(session, best);
       if ((e.hp[best] ?? 0) <= 0) killUnit(session, best);
     }

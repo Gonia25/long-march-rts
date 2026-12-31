@@ -109,6 +109,8 @@ function ramChargeFromUnit(unit: UnitDef): boolean {
 }
 
 export function statsFromUnit(unit: UnitDef): ContentCombatStats {
+  const cloak = unit.armor_class === "stealth_bio" || unit.id === "stealth_bomber";
+  const recloak = cloak ? parseFirstNumber(unit.special_abilities.join(" "), /(\d+(?:\.\d+)?)s OOC re-stealth/i) : undefined;
   return {
     id: unit.id,
     isMercenary: false,
@@ -123,8 +125,8 @@ export function statsFromUnit(unit: UnitDef): ContentCombatStats {
     armorClass: unit.armor_class,
     damageClass: unit.damage_class,
     age: unit.age,
-    stealthCapable: unit.armor_class === "stealth_bio",
-    restealthOocFx: 0,
+    stealthCapable: cloak,
+    restealthOocFx: recloak === undefined ? 0 : fxFromJsonNumber(recloak),
     backstabArcDeg: 0,
     backstabMultiplierFx: fxFromInt(1),
     escapeBoostPct: 0,
@@ -334,7 +336,15 @@ export function lookupStats(registry: DataRegistry, contentId: string): ContentC
 
 function resolveStats(registry: DataRegistry, contentId: string): ContentCombatStats {
   const unit = registry.unitsById.get(contentId);
-  if (unit !== undefined) return statsFromUnit(unit);
+  if (unit !== undefined) {
+    const stats = statsFromUnit(unit);
+    // The line's later entries abbreviate the same "invisible until firing"
+    // trait. Inherit its out-of-combat clock through the upgrade chain.
+    if (unit.upgrade_line === "stealth_sniper" && !stats.restealthOocFx && unit.upgrades_from) {
+      stats.restealthOocFx = lookupStats(registry, unit.upgrades_from).restealthOocFx;
+    }
+    return stats;
+  }
   const merc = registry.mercenariesById.get(contentId);
   if (merc !== undefined) return statsFromMercenary(merc);
   const building = registry.buildingsById.get(contentId);

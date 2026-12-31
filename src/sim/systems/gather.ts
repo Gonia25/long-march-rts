@@ -2,6 +2,9 @@
  * Gathering, drop-off bonuses, site caps, populate, and Persistent Gather Orders.
  */
 
+import { fortOrder, enterFort } from "./forts";
+import { wonderGatherBonusPct } from "./wonders";
+import { value } from "../data/advances";
 import { hearthCiv, hearthPct } from "../data/hearthBonuses";
 import {
   FX_HALF,
@@ -284,10 +287,9 @@ export function computeDeliveredLoad(
 ): number {
   const base = session.registry.resources.carry_load_base;
   const load = carried > 0 ? carried : base;
-  if (!siteWithinBonusRadius(session, buildingSlot, siteX, siteY)) {
-    return load;
-  }
-  const bonus = dropoffBonusPct(session, buildingSlot);
+  const owner=session.world.buildings.owner[buildingSlot]??0;
+  const global=playerHasTech(session,owner,"tech_a18_eco")?value(session.registry,"tech_a18_eco",1):0;
+  const bonus = global+(siteWithinBonusRadius(session, buildingSlot, siteX, siteY)?dropoffBonusPct(session, buildingSlot):0);
   return Math.floor((load * (100 + bonus) + 50) / 100);
 }
 
@@ -311,7 +313,15 @@ function carryCapacity(session: EconomySession, playerId: number, resourceIndex:
   return load;
 }
 
-function gatherRateFx(session: EconomySession, playerId: number, resourceIndex: number, siteKind: number): Fixed {
+const harvest:Record<string,readonly string[]>={
+  food:["tech_a11_eco","tech_a13_eco"],
+  water:["tech_a5_eco","tech_a9_eco","tech_a14_eco"],
+  stone:["tech_a6_eco","tech_a12_eco"],
+  gold:["tech_a6_eco","tech_a12_eco","tech_a15_eco"],
+  copper:["tech_a6_eco","tech_a7_eco","tech_a9_eco","tech_a12_eco","tech_a15_eco"],
+  wood:["tech_timber_biopolymer"],
+};
+export function gatherRateFx(session: EconomySession, playerId: number, resourceIndex: number, siteKind: number): Fixed {
   const type = resourceTypeAt(session.registry, resourceIndex);
   let rate = type.baseGatherRatePerSecFx;
   const apply = (techId: string, match: (effect: string) => boolean): void => {
@@ -333,6 +343,16 @@ function gatherRateFx(session: EconomySession, playerId: number, resourceIndex: 
   if (type.id === "stone") apply("tech_a2_eco", (e) => e.includes("Stone"));
   if (type.id === "gold" || type.id === "copper") apply("tech_a3_eco", (e) => e.includes("Gold") || e.includes("Copper"));
   if (type.id === "wood") apply("tech_timber_axes", (e) => e.includes("Wood"));
+  if((session.world.players.age[playerId]??1)>4) {
+    const known=session.researched[playerId];
+    let extra=(type.id==="food"||type.id==="water")?wonderGatherBonusPct(session,playerId,type.id):0;
+    for(const tech of harvest[type.id]??[])if(known?.has(tech))extra+=value(session.registry,tech);
+    if(type.id==="food" && siteKind===SiteKind.Farm && known?.has("tech_a8_eco"))extra+=value(session.registry,"tech_a8_eco");
+    // Matter Compilers specifies the five original resources. Composite
+    // timber has its own parallel Bio-Polymer technology.
+    if(type.id!=="wood" && known?.has("tech_a17_eco"))extra+=value(session.registry,"tech_a17_eco");
+    rate+=Math.floor(type.baseGatherRatePerSecFx*extra/100);
+  }
   const bonus = hearthPct(session.registry, hearthCiv(session.world, playerId), "gather_" + type.id);
   return bonus ? Math.round(rate * (100 + bonus) / 100) : rate;
 }
@@ -500,6 +520,7 @@ function processGatherCommands(session: EconomySession): void {
       continue;
     }
     if (command.type === "populate") {
+      if(fortOrder(session,command))continue;
       for (const id of command.entityIds) {
         const { entities: e, buildings: b } = session.world;
         const building = command.buildingSlot;
@@ -563,7 +584,31 @@ function unload(session: EconomySession, slot: number): void {
   else finishSite(session, slot);
 }
 
+/** Per-yard output after the last natural source is exhausted. Use the
+ * match clock for the remainder so there is nothing to lose on a save. */
+function synthesizeTimber(session:EconomySession){
+  const {world,registry}=session;
+  if(!world.tick || world.tick%SIM_TICK_HZ || !session.researched.some(known=>known.has("tech_timber_biopolymer")))return;
+  const wood=registry.resources.types.findIndex(r=>r.id==="wood");
+  if(wood<0)return;
+  const sites=world.resourceSites;
+  for(let i=0;i<sites.count;i++){
+    if(sites.alive[i] && sites.resourceIndex[i]===wood && sites.remaining[i]!>0)return;
+  }
+  const perMinute=value(registry,"tech_timber_biopolymer",1);
+  const t=world.tick/SIM_TICK_HZ;
+  const gain=Math.floor(t*perMinute/60)-Math.floor((t-1)*perMinute/60);
+  if(!gain)return;
+  const b=world.buildings;
+  for(let i=0;i<b.count;i++){
+    const owner=b.owner[i]!;
+    if(b.alive[i] && session.buildingComplete[i] && session.researched[owner]?.has("tech_timber_biopolymer")
+        && registry.buildings[b.typeIndex[i]!]?.id==="timber_yard") addStock(session,owner,wood,gain,i);
+  }
+}
+
 export function stepGather(session: EconomySession): void {
+  synthesizeTimber(session);
   const { entities: e, resourceSites: sites, buildings: b } = session.world;
   // Release stale reservations before evaluating this tick's site caps.
   for (let i = 0; i < e.count; i++) {
@@ -575,7 +620,11 @@ export function stepGather(session: EconomySession): void {
   processGatherCommands(session);
   for (let i = 0; i < e.count; i++) {
     const order = e.orderType[i]!;
-    if (!e.alive[i] || order < OrderKind.Gather || !isCivilian(session, i)) continue;
+    if(!e.alive[i] || order<OrderKind.Gather)continue;
+    if(!isCivilian(session,i)){
+      if(order===OrderKind.Populate)enterFort(session,i);
+      continue;
+    }
     if (order === OrderKind.Populate) {
       const building = e.orderTarget[i]!;
       const point = b.alive[building] && b.owner[building] === e.owner[i] &&

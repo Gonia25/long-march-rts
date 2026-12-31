@@ -1,3 +1,4 @@
+import { PeriodFoley } from "./periodFoley";
 /**
  * Gesture-unlocked game audio. Only the local, fog-filtered view drives the
  * world mix. Neither loading nor audio scheduling can delay a simulation tick.
@@ -34,6 +35,7 @@ export class AudioEngine {
   private score = new HearthScore();
   private village = new VillageFoley();
   private combat = new CombatFoley();
+  private period = new PeriodFoley();
   private time = 0;
   private civ = 0;
   private camera: Listener | undefined;
@@ -119,6 +121,7 @@ export class AudioEngine {
     this.score = new HearthScore();
     this.village = new VillageFoley();
     this.combat = new CombatFoley();
+    this.period = new PeriodFoley();
   }
 
   play(id: FoleyId): void {
@@ -199,7 +202,7 @@ export class AudioEngine {
       const visible = new Set(this.lastSnapshot.entities.map(u => u.slot));
       if (slots.some(slot => !visible.has(slot))) return;
     }
-    const cue = cueFromSelection(typeIds, slots);
+    const cue = cueFromSelection(typeIds, slots,this.catalog);
     if (cue) this.feedback(cue);
     else this.pending = undefined;
   }
@@ -214,7 +217,10 @@ export class AudioEngine {
   private feedback(cue: AudioCue): void {
     if (this.score.ended || this.paused) return;
     this.playUi(cue.sfx === "ui_click" ? "click" : "confirm");
-    if (!cue.voiceClass || !cue.voiceKind || !this.levels.voice) return;
+    if (!cue.voiceClass || !cue.voiceKind || !this.levels.voice) {
+      this.pending=undefined;
+      return;
+    }
     if (!this.isUnlocked || !this.recordings.buffers.has("voices")) {
       this.pending = { cue, expires: performance.now() + 700 };
       return;
@@ -285,7 +291,8 @@ export class AudioEngine {
     const sfx = this.levels.sfx > 0;
     const village = sfx && this.village.play(mix, cues, this.camera, this.score.battle.inCombat(this.time), voice);
     const combat = (sfx || voice) && this.combat.play(mix, cues, this.camera, snapshot.tick, sfx, voice);
-    this.lastCue = combat || village || this.lastCue;
+    const later=sfx && this.catalog.eraProfiles && this.period.play(mix,cues,this.camera);
+    this.lastCue = combat || later || village || this.lastCue;
     for (const [group, { cue, gain, pan }] of nearest) {
       const volume = TIMING[group].gain * gain;
       if (group === "trained") {

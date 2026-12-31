@@ -1,3 +1,5 @@
+import { wondersAllowed } from "../serialization/matchRules";
+import { buildingHealthPct } from "../data/advances";
 /**
  * Building placement, Multi-build queues, and tap-and-drag wall traces.
  */
@@ -119,6 +121,7 @@ export function validateBuildingPlacement(
   if (def === undefined) return { ok: false, reason: "unknown building" };
   const age = session.world.players.age[playerId] ?? 0;
   if (def.age > age) return { ok: false, reason: "age too low" };
+  if(def.category==="wonder" && !wondersAllowed(session.world))return {ok:false,reason:"wonders disabled"};
   const fp = parseFootprint(def.footprint);
   if (!inBounds(session.map, tileX, tileY) || !inBounds(session.map, tileX + fp.w - 1, tileY + fp.h - 1)) {
     return { ok: false, reason: "out of bounds" };
@@ -166,7 +169,8 @@ export function placeBuildingFoundation(
     typeIndex: buildingTypeIndex(session.registry, buildingId),
     tileX,
     tileY,
-    hp: hearthBuildingStats(session.registry, hearthCiv(session.world, playerId), def).hp,
+    hp: hearthBuildingStats(session.registry, hearthCiv(session.world, playerId), def).hp+
+      Math.round(def.hp*buildingHealthPct(session.registry,session.researched[playerId],def)/100),
   });
   if (slot < 0) return { ok: false, reason: "world full" };
   session.world.buildings.hp[slot] = 1;

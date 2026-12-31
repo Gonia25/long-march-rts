@@ -1,3 +1,4 @@
+import { availableMercenaries } from "../sim/data/mercenaryRoster";
 import type { DataRegistry } from "../sim/data/registry";
 import type { InputController } from "../input/InputController";
 import type { InputHudState, InputWorldView } from "../input/types";
@@ -156,7 +157,7 @@ export function openFieldMap(root:HTMLElement,registry:DataRegistry,controller:I
       const n=state.selectedUnits.length;
       const canMove=n>0 && !state.placement;
       const canRally=!!b && world.report?.workshops[b.slot]?.ready!==false &&
-        registry.units.some(u=>u.age<=world.age && u.building_id===b.typeId);
+        (registry.units.some(u=>u.age<=world.age && u.building_id===b.typeId)||availableMercenaries(registry,b.typeId,world.age).length>0);
       const text=state.placement?"Placing a building":n?n+" selected":
         b?registry.buildingsById.get(b.typeId)?.name??"Building":"No selection";
       if(text!==lastText){selection.textContent=text;lastText=text;}

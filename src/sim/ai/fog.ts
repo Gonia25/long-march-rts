@@ -10,6 +10,8 @@ import {
   fxFromInt,
   type Fixed,
 } from "../math/fixed";
+import { tryGetCombatPathing } from "../pathing/session";
+import { concealedFrom } from "../world/visibility";
 import { EntityFlag, type SimWorld } from "../worldState";
 import { buildingByTypeIndex, unitByTypeIndex } from "./content";
 import {
@@ -99,6 +101,9 @@ export function isEnemyUnitVisibleToAI(
   const y = entities.posY[slot] ?? 0;
   if (!isTileVisibleToPlayer(world, playerId, x, y)) return false;
   const cloaked = ((entities.stateFlags[slot] ?? 0) & EntityFlag.Stealthed) !== 0;
+  // Standalone AI scenarios provide explicit auras. A live match uses
+  // stamped detector coverage so a dark radar cannot reveal a unit.
+  if (cloaked && tryGetCombatPathing(world)) return !concealedFrom(world, playerId, slot);
   if (cloaked && !isInsideDetectorAura(x, y, auras)) return false;
   return true;
 }

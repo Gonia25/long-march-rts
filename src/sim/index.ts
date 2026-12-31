@@ -57,6 +57,8 @@ export type {
 
 export {
   SIM_WORLD_CAPACITY,
+  MAX_UNIT_SLOTS,
+  unitCapacity,
   COMMAND_QUEUE_CAPACITY,
   MAX_PLAYERS,
   RESOURCE_CHANNEL_COUNT,

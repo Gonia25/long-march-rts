@@ -19,7 +19,7 @@ function distanceSq(x: number, y: number, enemy: Point): number {
 /** Search likely settlement regions, not the coordinates of unseen units.
  * Two-player starts are opposed. Larger matches can have additional starts
  * on either bank, or spaced around the outside of an open land map. */
-function scoutZone(ctx: DirectorContext, hx: number, hy: number, elapsed: number): Point {
+export function scoutZone(ctx: DirectorContext, hx: number, hy: number, elapsed: number): Point {
   const { world, runtime } = ctx;
   const { mapWidth: width, mapHeight: height } = runtime;
   const count = world.players.count;

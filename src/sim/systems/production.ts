@@ -2,6 +2,9 @@
  * Construction, Multi-build / wall foundations, Auto-Continue Building, and unit queues.
  */
 
+import { trainsHere } from "../data/forts";
+import { enjoysWonder } from "../world/wonderBenefits";
+import { tetherTime } from "../data/advances";
 import {
   FX_HALF,
   fxAdd,
@@ -14,7 +17,8 @@ import {
   type Fixed,
 } from "../math/fixed";
 import { EntityFlag, getPlayerStock, RESOURCE_CHANNEL_COUNT, setPlayerStock, spawnEntity } from "../worldState";
-import { hearthBuildingStats, hearthCiv, hearthTraining, hearthUnitStats } from "../data/hearthBonuses";
+import { trainingQuote,trainingFlags,unitHealthPct,constructionSeconds,value } from "../data/advances";
+import { hearthBuildingStats, hearthCiv, hearthUnitStats } from "../data/hearthBonuses";
 import { SIM_TICK_HZ } from "../world/clock";
 import { autoContinueRadiusFx, costAmount, parseFootprint, unitDefAt, unitTypeIndex } from "../world/dataAccess";
 import {
@@ -169,12 +173,12 @@ function cancelLast(session: EconomySession, command: CancelLastCommand): void {
       b.queueCount[buildingSlot] !== expectedLength) return;
   const item = queue[expectedLength - 1];
   if (!item || item.kind === "age") return;
-  const def = item.kind === "unit" ? registry.unitsById.get(item.id) : registry.technologiesById.get(item.id);
-  if (!def || def.age !== 1) return;
+  const def = item.kind === "unit" ? registry.unitsById.get(item.id)??registry.mercenariesById.get(item.id) : registry.technologiesById.get(item.id);
+  if (!def || !("age" in def) || def.age!==1) return;
   queue.pop();
   b.queueCount[buildingSlot] = queue.length;
   // Reverse the exact faction price. A refund is not gathered income.
-  const cost = "train_time_s" in def ? hearthTraining(registry, hearthCiv(world, playerId), def).cost : def.cost;
+  const cost = "train_time_s" in def ? trainingQuote(registry, hearthCiv(world, playerId), def,item.trainingFlags??0).cost : def.cost;
   for (let r = 0; r < RESOURCE_CHANNEL_COUNT; r++) {
     const id = registry.resources.types[r]?.id;
     if (id === undefined) continue;
@@ -265,9 +269,10 @@ export function enqueueTrain(
     const pop = session.world.players.pop[playerId] ?? 0;
     const cap = session.world.players.popCap[playerId] ?? 0;
     if (pop + merc.pop > cap) return { ok: false, reason: "pop cap" };
-    if (!canAfford(session, playerId, merc.cost)) return { ok: false, reason: "cannot afford" };
-    deductCost(session, playerId, merc.cost);
-    const item: QueueItem = { kind: "unit", id: unitId, remainingFx: merc.trainTimeFx };
+    const {cost,ticks,applied}=trainingQuote(session.registry,-1,merc,trainingFlags(session.researched[playerId]));
+    if (!canAfford(session, playerId, cost)) return { ok: false, reason: "cannot afford" };
+    deductCost(session, playerId, cost);
+    const item: QueueItem = { kind: "unit", id: unitId, remainingFx: fxDiv(fxFromInt(ticks),ticksPerSecondFx()), ...(applied?{trainingFlags:applied}:{}) };
     const queue = session.queues[buildingSlot];
     if (queue === undefined) return { ok: false, reason: "missing queue" };
     queue.push(item);
@@ -275,7 +280,8 @@ export function enqueueTrain(
     return { ok: true };
   }
   if (building === undefined || unit === undefined) return { ok: false, reason: "unknown content" };
-  if (unit.building_id !== building.id) return { ok: false, reason: "wrong building" };
+  if (unit.building_id !== building.id && !trainsHere(session.registry,building.id,unit,session.world.players.age[playerId]!))
+    return {ok:false,reason:"wrong building"};
   if (unit.upgrade_line === "hero_warrior" && getLobbyMatch(session.world)?.config.gameModeId === "sovereign_hero") {
     // The one starting sovereign is the victory objective. A spare ruler
     // would keep a player alive when that sovereign is killed.
@@ -285,10 +291,10 @@ export function enqueueTrain(
   const pop = session.world.players.pop[playerId] ?? 0;
   const cap = session.world.players.popCap[playerId] ?? 0;
   if (pop + unit.pop > cap) return { ok: false, reason: "pop cap" };
-  const { cost, ticks } = hearthTraining(session.registry, hearthCiv(session.world, playerId), unit);
+  const { cost, ticks, applied } = trainingQuote(session.registry, hearthCiv(session.world, playerId), unit,trainingFlags(session.researched[playerId]));
   if (!canAfford(session, playerId, cost)) return { ok: false, reason: "cannot afford" };
   deductCost(session, playerId, cost);
-  const item: QueueItem = { kind: "unit", id: unitId, remainingFx: fxDiv(fxFromInt(ticks), ticksPerSecondFx()) };
+  const item: QueueItem = { kind: "unit", id: unitId, remainingFx: fxDiv(fxFromInt(ticks), ticksPerSecondFx()), ...(applied?{trainingFlags:applied}:{}) };
   const queue = session.queues[buildingSlot];
   if (queue === undefined) return { ok: false, reason: "missing queue" };
   queue.push(item);
@@ -323,7 +329,8 @@ function spawnTrainedUnit(session: EconomySession, buildingSlot: number, unitId:
   const def = session.registry.unitsById.get(unitId) ?? session.registry.mercenariesById.get(unitId);
   if (!def || (session.world.players.pop[ownerId] ?? 0) + def.pop > (session.world.players.popCap[ownerId] ?? 0)) return false;
   const box = footprint(session, buildingSlot);
-  const exit = perimeterPoint(session.world, box, fxFromInt(box.x), fxFromInt(box.y + box.h), true);
+  const spawn = def.armor_class === "naval_hull" ? "ship" : true;
+  const exit = perimeterPoint(session.world, box, fxFromInt(box.x), fxFromInt(box.y + box.h), spawn);
   if (!exit) return false;
   const merc = session.registry.mercenariesById.get(unitId);
   if (merc !== undefined) {
@@ -362,7 +369,8 @@ function spawnTrainedUnit(session: EconomySession, buildingSlot: number, unitId:
     x: exit.x,
     y: exit.y,
     facing: 0,
-    hp: hearthUnitStats(session.registry, hearthCiv(session.world, owner), unit).hp,
+    hp: hearthUnitStats(session.registry, hearthCiv(session.world, owner), unit).hp+
+      Math.round(unit.hp*unitHealthPct(session.registry,session.researched[owner],unit)/100),
   });
   if (slot >= 0) {
     applyRally(session, buildingSlot, slot);
@@ -370,7 +378,9 @@ function spawnTrainedUnit(session: EconomySession, buildingSlot: number, unitId:
     const combat = tryGetCombatPathing(session.world);
     if (combat) {
       combat.entityContentId[slot] = unitId;
-      combat.firstHitReady[slot] = combat.statsForSlot(slot)?.ramCharge ? 1 : 0;
+      const stats = combat.statsForSlot(slot);
+      combat.firstHitReady[slot] = stats?.ramCharge ? 1 : 0;
+      if (stats?.stealthCapable) session.world.entities.stateFlags[slot] = session.world.entities.stateFlags[slot]! | EntityFlag.Stealthed;
     }
   }
   return slot >= 0;
@@ -418,7 +428,10 @@ function stepConstruction(session: EconomySession): void {
       if ((b.hp[slot] ?? 0) < (b.hpMax[slot] ?? 0) && session.world.tick % SIM_TICK_HZ === 0) {
         const n = buildersOn(session, slot);
         const max = b.hpMax[slot] ?? 0;
-        if (n > 0) b.hp[slot] = Math.min(max, (b.hp[slot] ?? 0) + Math.max(1, Math.trunc(max / 100)) * n);
+        if (n > 0) {
+          const pct=session.researched[b.owner[slot]!]!.has("tech_a18_eco")?value(session.registry,"tech_a18_eco"):0;
+          b.hp[slot] = Math.min(max, (b.hp[slot] ?? 0) + Math.round(Math.max(1, Math.trunc(max / 100)) * n*(100+pct)/100));
+        }
       }
       continue;
     }
@@ -427,7 +440,7 @@ function stepConstruction(session: EconomySession): void {
     const def = session.registry.buildings[b.typeIndex[slot] ?? 0];
     if (def === undefined) continue;
     const { seconds } = hearthBuildingStats(session.registry, hearthCiv(session.world, b.owner[slot]!), def);
-    const totalTicks = Math.round(seconds * SIM_TICK_HZ);
+    const totalTicks = Math.max(1,Math.round(constructionSeconds(session.registry,session.researched[b.owner[slot]!],def.id,seconds) * SIM_TICK_HZ));
     const progressPerTick = fxDiv(fxFromInt(builders), fxFromInt(totalTicks));
     const old = b.buildProgress[slot] ?? 0;
     const progress = Math.min(fxFromInt(1), fxAdd(old, progressPerTick));
@@ -468,7 +481,10 @@ function stepQueues(session: EconomySession): void {
     if (queue === undefined || queue.length === 0) continue;
     const head = queue[0];
     if (head === undefined || head.kind !== "unit") continue;
-    head.remainingFx = Math.max(0, head.remainingFx - dt);
+    const owner=b.owner[slot]!;
+    const troop=(session.world.players.age[owner]??0)>=16 ? session.registry.unitsById.get(head.id):undefined;
+    const rate=troop?tetherTime(session.registry,troop,enjoysWonder(session,owner,"wonder_orbital_elevator")):1;
+    head.remainingFx = Math.max(0, head.remainingFx - Math.round(dt/rate));
     if (head.remainingFx === 0 && spawnTrainedUnit(session, slot, head.id)) {
       if (session.prologue && b.owner[slot] === 0 && head.id === "spiked_ram_cart") session.prologue.ram = true;
       queue.shift();

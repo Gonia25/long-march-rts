@@ -137,6 +137,8 @@ export interface SnapshotEntity {
 export interface SnapshotBuilding {
   slot: number;
   owner: number;
+  /** Presentation-only current age; absent/zero in legacy LMR1 records. */
+  ownerAge?: number;
   typeIndex: number;
   flags: number;
   tileX: number;
@@ -166,6 +168,9 @@ export interface SlingRelease {
 }
 
 export interface RenderSnapshot {
+  impacts?:readonly import("../sim/world/fieldEvents").ImpactEvent[];
+  /** Presentation time between snapshots, never serialized or used by the sim. */
+  displayTick?: number;
   slingReleases?: readonly SlingRelease[];
   tick: number;
   /** Local to a fog-filtered view. Omitted on full worker snapshots. */

@@ -1,11 +1,16 @@
 /**
- * Age 1 battlefield VFX: fire/smoke, walk dust, projectiles, hit puffs, death fade,
+ * Battlefield VFX: fire/smoke, walk dust, projectiles, hit puffs, death fade,
  * construction scaffolds, team-color selection rings, health bars, and order markers.
  * Reads render snapshots and client selection; never mutates simulation state.
  */
 
+import { fieldImpact } from "./fieldEvents";
 import * as THREE from "three";
+import { capitalVisualKey } from "../era2/capitals";
+import { evolutionVisualKey } from "../era5_6/evolutionVisual";
 import { selectionBand } from "./selectionBand";
+import { EraEffects } from "./eraEffects";
+import type { EraProfile } from "../../sim/data/presentation";
 import { SCALE } from "../../sim/math/fixed";
 import { teamColorRgb } from "../teamColors";
 import type { RenderCatalog, RenderSnapshot, SnapshotEntity } from "../types";
@@ -90,6 +95,8 @@ export class VfxLayer {
   private readonly rings: THREE.InstancedMesh;
   private readonly bars: THREE.InstancedMesh;
   private readonly barFill: THREE.InstancedMesh;
+  private readonly barFillRatio=new Float32Array(MAX_BARS);
+  private readonly barOrientation=new THREE.Matrix4();
   private readonly heals: THREE.InstancedMesh;
   private readonly healed = new Map<number,number>();
   private readonly healBars = new Map<number,number>();
@@ -113,6 +120,30 @@ export class VfxLayer {
   private unitRanges: number[] = [];
   private readonly lowQuality: boolean;
   private slingerIndex = -1;
+  private era?: EraEffects;
+  private prior=new Map<number,SnapshotEntity>();
+  private living=new Map<number,SnapshotEntity>();
+  private readonly roofs=new Map<string,number>();
+  private overlay:RenderSnapshot|null=null;
+  private overlayDirty=false;
+  private readonly showContact=(type:number,x:number,z:number)=>
+    !this.era?.units[type] || this.era.nearby(x,z);
+
+  /** Keep completed structures clear even when a spire or mast is
+   * substantially taller than the generic footprint estimate. */
+  setBuildingBounds(visualKey:string,box:THREE.Box3):void {
+    // Regional roof pitches differ slightly. One upper bound covers every
+    // palette seen for this visual, independent of batch insertion order.
+    if(!box.isEmpty())this.roofs.set(visualKey,Math.max(this.roofs.get(visualKey)??0,box.max.y+.32));
+  }
+
+  setUnitBounds(id:string,box:THREE.Box3):void {
+    this.era?.fit(id,box);
+  }
+
+  setProfiles(definitions: ReadonlyMap<string,EraProfile>): void {
+    if(this.catalog)this.era=new EraEffects(this.catalog,definitions,this.particles,this.debris,this.lowQuality);
+  }
 
   constructor(qualityLow: boolean) {
     this.lowQuality = qualityLow;
@@ -264,8 +295,10 @@ export class VfxLayer {
 
   /** A time jump is not a simultaneous death or impact for every missing unit. */
   resetPlayback():void {
-    this.prev=this.previousTick=null;
+    this.prev=this.previousTick=this.overlay=null;
+    this.overlayDirty=false;
     this.contacts.clear();
+    this.era?.reset();this.prior.clear();this.living.clear();
     this.arrivals.clear();
     this.strides.clear();this.healed.clear();this.healBars.clear();
     this.pendingMarkers.length=this.liveMarkers.length=0;
@@ -291,6 +324,22 @@ export class VfxLayer {
       // Retire stones at the authoritative tick, before processing damage.
       // The target might have died early or disappeared into fog.
       this.arrivals.clear();
+      this.era?.beginTick();
+      if(this.era && snapshot.impacts && this.previousTick){
+        let budget=3;
+        for(const hit of snapshot.impacts){
+          if(hit.tick<=this.previousTick.tick || hit.tick>snapshot.tick)continue;
+          fieldImpact(this.particles,hit);
+          if(--budget===0)break;
+        }
+      }
+      // The previous worker packet was already indexed. Swap instead of
+      // rebuilding its lookup for every event class or interpolated frame.
+      const reuse=this.prior;
+      this.prior=this.living;
+      this.living=reuse;
+      this.living.clear();
+      for(const e of snapshot.entities)this.living.set(e.slot,e);
       for (const shot of this.shotPool) {
         const flight = shot.flight;
         if (!shot.alive || !flight) continue;
@@ -301,12 +350,12 @@ export class VfxLayer {
           shot.alive = false;
         }
       }
-      const strikes = swings(this.previousTick, snapshot, ranges, this.slingerIndex);
+      const strikes = swings(this.previousTick, snapshot, ranges, this.slingerIndex,this.prior);
       if (this.previousTick) this.buildingWork(this.previousTick, snapshot, strikes);
       const slingTargets = new Set<number>();
       const offset = (e: SnapshotEntity) => age1IdleSpread(catalog?.unitIdByTypeIndex[e.typeIndex] ?? "",
         e.slot, e.orderType ?? 0, e.animBits ?? 0);
-      for (const shot of detectSlingShots(this.previousTick, snapshot, this.slingerIndex,catalog?.buildings)) {
+      for (const shot of detectSlingShots(this.previousTick,snapshot,this.slingerIndex,catalog?.buildings,this.living,this.prior)) {
         const shift = offset(shot.from);
         const destination = shot.victim ? offset(shot.victim) : undefined;
         const origin = slingOrigin(shot.from.posX / SCALE + shift.dx,
@@ -314,22 +363,29 @@ export class VfxLayer {
         this.spawnShot(origin.x, origin.z, shot.x + (destination?.dx ?? 0), shot.z + (destination?.dz ?? 0), true, shot.from.slot,shot.flight);
         if (!shot.flight && shot.victim) slingTargets.add(shot.victim.slot);
       }
-      for (const hit of detectHits(this.previousTick, snapshot, ranges, strikes)) {
+      for (const hit of detectHits(this.previousTick,snapshot,ranges,strikes,this.prior,this.era?this.showContact:undefined)) {
         if (slingTargets.has(hit.target.slot)) continue;
         const shift = offset(hit.target);
         const x = hit.x + shift.dx, z = hit.z + shift.dz;
         const stone = this.arrivals.get(hit.target.slot);
         const source = catalog?.unitIdByTypeIndex[hit.sourceType];
         const cart = catalog?.unitIdByTypeIndex[hit.target.typeIndex] === "spiked_ram_cart";
+        if(this.era?.impact(hit.target.typeIndex,x,z,stone?undefined:hit.swing,snapshot.tick+hit.target.slot*37))continue;
         this.contacts.strike(x, z, hit.x - (stone?.x ?? hit.fromX), hit.z - (stone?.z ?? hit.fromZ),
           snapshot.tick + hit.target.slot * 37, cart, !!stone, source === "spiked_ram_cart" || source === "hero_a1");
-        // Keep the generic ranged fallback for later ages. A nearby shaman
-        // or unfired sling is not evidence that a stone was launched.
-        if (!stone && hit.ranged && hit.sourceType !== this.slingerIndex &&
+        // Retain the legacy fallback for unknown catalogs only. Profiled
+        // actors have already exposed this tick's contact in the shared batch.
+        if (!this.era?.units[hit.sourceType] && !stone && hit.ranged && hit.sourceType !== this.slingerIndex &&
           catalog?.unitIdByTypeIndex[hit.sourceType] !== "hearth_shaman") this.spawnShot(hit.fromX, hit.fromZ, x, z, true);
       }
-      for (const death of detectDeaths(this.previousTick, snapshot)) {
+      for (const death of detectDeaths(this.previousTick, snapshot,this.living)) {
         const id = catalog?.unitIdByTypeIndex[death.typeIndex] ?? catalog?.units[death.typeIndex]?.id;
+        if(this.era?.units[death.typeIndex]){
+          if(!this.era.nearby(death.x,death.z))continue;
+          const source=this.arrivals.has(death.entity.slot)?undefined:swingAt(strikes,death.owner,death.x,death.z);
+          this.era.impact(death.typeIndex,death.x,death.z,source,snapshot.tick+death.entity.slot*37,true);
+          continue;
+        }
         if (!id || !isAge1RenderedUnit(id)) {
           this.particles.spawn("dust", death.x, .15, death.z, 3, .45);
           this.spawnGhost(death.x, death.z, death.owner);
@@ -340,7 +396,9 @@ export class VfxLayer {
         const cart = id === "spiked_ram_cart";
         const seed = snapshot.tick + death.entity.slot * 37;
         const stone = this.arrivals.get(death.entity.slot);
-        const source = stone ?? swingAt(strikes, death.owner, death.x, death.z);
+        const swing=stone?undefined:swingAt(strikes,death.owner,death.x,death.z);
+        const source=stone??swing;
+        if(swing)this.era?.impact(death.typeIndex,x,z,swing,seed,true);
         if (!slingTargets.has(death.entity.slot)) {
           this.contacts.strike(x, z, death.x - (source?.x ?? death.x), death.z - (source?.z ?? death.z),
             seed, cart, !!stone, true);
@@ -348,13 +406,22 @@ export class VfxLayer {
         this.contacts.fall(death.entity, x, z, cart, seed);
       }
       // Compare worker poses only, never the interpolated subframes between them.
-      const dust = detectWalkDust(this.previousTick, snapshot, this.strides, this.lowQuality ? 1.55 : 0.775);
-      for (const step of dust) this.particles.spawn("dust", step.x, 0.11, step.z, 1, 0.12);
+      const dust = detectWalkDust(this.previousTick, snapshot, this.strides, this.lowQuality ? 1.55 : 0.775,this.prior,this.living);
+      for (const step of dust) {
+        if(this.era?.motion(step,snapshot.tick+step.entity.slot*37))continue;
+        this.particles.spawn("dust", step.x, 0.11, step.z, 1, 0.12);
+      }
       this.previousTick = snapshot;
     }
 
     this.prev = snapshot;
-    if(draw) this.rebuildOverlays(snapshot);
+    if(draw){
+      if(this.era){
+        // Match culling to the actual drawing camera, including interpolation.
+        this.overlay=snapshot;
+        this.overlayDirty=true;
+      }else this.rebuildOverlays(snapshot);
+    }
   }
 
   showSigns(on:boolean):void {
@@ -365,6 +432,11 @@ export class VfxLayer {
 
   update(dtMs: number, camera: THREE.Camera): void {
     const dt = dtMs / 1000;
+    const moved=this.era?.view(camera);
+    if(this.overlay && (this.overlayDirty || moved)){
+      this.rebuildOverlays(this.overlay);
+      this.overlayDirty=false;
+    }
     this.fireAcc += dt;
     const snap = this.prev;
     if (snap !== null && this.fireAcc >= (this.lowQuality ? 0.12 : 0.06)) {
@@ -408,12 +480,21 @@ export class VfxLayer {
       const r=.5*Math.max(width,depth);
       if(destroyed){
         const seed=now.tick+old.slot*37;
-        this.debris.collapse(x,z,r,seed);
+        const surface=this.era?.material(old)??"wood";
+        if(this.era){
+          const source=swingAt(strikes,old.owner,old.tileX,old.tileY,width,depth);
+          if(source && !this.arrivals.has(-1-old.slot)){
+            const wall=wallPoint(source.x,source.z,old,width,depth);
+            this.era.wall(surface,wall.x,wall.z,source,seed);
+          }
+        }
+        this.debris.collapse(x,z,r,seed,surface);
         for(let i=0;i<6;i++) {
           const a=i*Math.PI/3,px=x+Math.sin(a)*r*.58,pz=z+Math.cos(a)*r*.58;
           this.particles.spawn("dust",px,.07,pz,3,r);
           this.particles.spawn("smoke",px,.24,pz,2,.61);
-          this.particles.spawn("splinter",px,.47,pz,2,.7);
+          if(surface==="wood")this.particles.spawn("splinter",px,.47,pz,2,.7);
+          else this.particles.scatter(surface==="metal"?"alloy":"mortar",px,.47,pz,0,0,2,seed+i,1.48);
           if(!this.lowQuality)this.particles.spawn("ember",px,.37,pz,1,.48);
         }
       } else if(current) {
@@ -424,14 +505,20 @@ export class VfxLayer {
           const swing = swingAt(strikes, old.owner, old.tileX, old.tileY, width, depth);
           const ram = swing && catalog.unitIdByTypeIndex[swing.source.typeIndex] === "spiked_ram_cart";
           const seed = now.tick + old.slot * 37;
-          if (ram && swing) {
+          const surface=this.era?.material(old)??"wood";
+          if(this.era){
+            const aim=stone??swing;
+            const wall=aim?wallPoint(aim.x,aim.z,old,width,depth):{x:px,z:pz};
+            this.era.wall(surface,wall.x,wall.z,stone?undefined:swing,seed);
+          }
+          if (surface==="wood" && ram && swing) {
             // The collision box starts under the cart's hood. The authored
             // spike extends to 1.84 tiles at contact, its collar to 1.45.
             const e = swing.source;
             const shift = age1IdleSpread("spiked_ram_cart", e.slot, e.orderType ?? 0, e.animBits ?? 0);
             this.contacts.timber(swing.x + shift.dx + 1.52 * swing.dx, swing.z + shift.dz + 1.52 * swing.dz,
               -swing.dx, -swing.dz, seed, true, false);
-          } else {
+          } else if(surface==="wood") {
             const source = stone ?? swing;
             const wall = source ? wallPoint(source.x, source.z, old, width, depth) : { x: px, z: pz };
             this.contacts.timber(wall.x, wall.z, source ? source.x - wall.x : px - x,
@@ -443,41 +530,56 @@ export class VfxLayer {
             this.particles.spawn("dust",x,.09,z,12,r*2.15);
           } else if((now.tick+old.slot)%(this.lowQuality?6:3)===0) {
             this.particles.spawn("dust",px,.10,pz,2,.45);
-            this.particles.spawn("splinter",px,.30,pz,1,.24);
+            if(this.era?.material(old)==="metal")this.particles.scatter("slag",px,.3,pz,0,0,1,now.tick+old.slot);
+          else this.particles.spawn("splinter",px,.30,pz,1,.24);
           }
         }
       }
     }
-    // HP recovery is authoritative. A nearby shaman provides context, a
-    // friendly unit merely standing beside a priest does not light up.
-    for(const [slot,tick] of this.healed) if(now.tick-tick>14)this.healed.delete(slot);
-    const healers=now.entities.filter(e=>catalog.unitIdByTypeIndex[e.typeIndex]==="hearth_shaman");
-    if(!healers.length)return;
-    const allied=new Map(before.entities.map(e=>[e.slot,e]));
+    // HP gain remains authoritative. Evaluate healer proximity only on a
+    // recovery, never by inspecting hidden orders, active abilities or AI.
+    for(const [slot,tick] of this.healed)if(now.tick-tick>14 || !this.living.has(slot))this.healed.delete(slot);
+    let healers:SnapshotEntity[]|undefined;
     for(const e of now.entities) {
-      const old=allied.get(e.slot);
-      if(!old || old.typeIndex!==e.typeIndex || old.owner!==e.owner || e.hp<=old.hp) continue;
-      const p=entityTile(e);
-      if(healers.some(h=>h.slot!==e.slot && h.owner===e.owner && (h.posX-e.posX)**2+(h.posY-e.posY)**2<=(SCALE*7.6)**2)) {
-        const last=this.healed.get(e.slot);
-        if(last===undefined || now.tick-last>=8) {
-          this.healed.set(e.slot,now.tick);
-          this.particles.spawn("heal",p.x,1.1,p.z,this.lowQuality?1:3,.52);
-        }
+      const old=this.prior.get(e.slot);
+      if(!old || old.owner!==e.owner || old.typeIndex!==e.typeIndex || old.hpMax!==e.hpMax){
+        this.healed.delete(e.slot);
+        continue;
       }
+      if(e.hp<=old.hp)continue;
+      const last=this.healed.get(e.slot);
+      if(last!==undefined && now.tick-last<8)continue;
+      healers??=now.entities.filter(h=>catalog.unitIdByTypeIndex[h.typeIndex]==="hearth_shaman" ||
+        this.era?.units[h.typeIndex]?.strike==="heal");
+      const healer=healers.find(h=>h.slot!==e.slot && h.owner===e.owner &&
+        (!this.era || this.era.compatible(h.typeIndex,e.typeIndex)) &&
+        (h.posX-e.posX)**2+(h.posY-e.posY)**2<=(SCALE*(this.era?.units[h.typeIndex]?.range??7.6))**2);
+      const p=entityTile(e),era=this.era;
+      const clinic=era && !healer && era.clinicRadius>0 && now.buildings.some(b=>{
+        if(b.typeIndex!==era.clinic || b.owner!==e.owner || isConstructing(b))return false;
+        const def=catalog.buildings[b.typeIndex]!;
+        const pt=buildingCenter(b,def.footprintW,def.footprintH);
+        return (pt.x-p.x)**2+(pt.z-p.z)**2<=era.clinicRadius**2;
+      });
+      if(!healer && !clinic)continue;
+      this.healed.set(e.slot,now.tick);
+      if(era && (clinic || healer && era.units[healer.typeIndex])){
+        era.recovery(e.typeIndex,p.x,p.z,now.tick+e.slot*37);
+      }else this.particles.spawn("heal",p.x,1.1,p.z,this.lowQuality?1:3,.52);
     }
   }
 
   private emitAmbient(snapshot: RenderSnapshot): void {
     const catalog = this.catalog;
     for (const building of snapshot.buildings) {
-      const id = catalog?.buildingIdByTypeIndex[building.typeIndex] ?? catalog?.buildings[building.typeIndex]?.id;
-      const def = catalog?.buildings.find((b) => b.id === id);
-      const pose = buildingCenter(building, def?.footprintW ?? 2, def?.footprintH ?? 2);
       // The Hearth already has a vent plume and doorway fire. Save the
       // particle budget for the construction perimeter and actual damage.
       const ratio = building.hpMax <= 0 ? 1 : building.hp / building.hpMax;
       if (ratio < .45 && !isConstructing(building)) {
+        const id = catalog?.buildingIdByTypeIndex[building.typeIndex] ?? catalog?.buildings[building.typeIndex]?.id;
+        const def = catalog?.buildings[building.typeIndex];
+        const pose = buildingCenter(building, def?.footprintW ?? 2, def?.footprintH ?? 2);
+        if(this.era && !this.era.nearby(pose.x,pose.z,7))continue;
         const extent=Math.max(1,def?.footprintW??1);
         const x=pose.x+extent*.21, z=pose.z-extent*.10;
         if (!id || !isAge1BuildingId(id)) {
@@ -498,10 +600,14 @@ export class VfxLayer {
     const catalog = this.catalog;
 
     for (const entity of snapshot.entities) {
+      const selected = selectedUnits.size!==0 && selectedUnits.has(entity.slot);
+      const healed = this.healed.size!==0 ? this.healed.get(entity.slot) : undefined;
+      if(!selected && healed===undefined && entity.hp>=entity.hpMax)continue;
       const pose = entityTile(entity);
+      // Preserve the finite sign budget for units in the current lens.
+      if(this.era && !this.era.nearby(pose.x,pose.z,4))continue;
       const unitId = catalog?.unitIdByTypeIndex[entity.typeIndex] ?? catalog?.units[entity.typeIndex]?.id ?? "";
       const spread = age1IdleSpread(unitId, entity.slot, entity.orderType ?? 0, entity.animBits ?? 0);
-      const selected = selectedUnits.has(entity.slot);
       if (selected && ringN < MAX_RINGS) {
         this.dummy.position.set(pose.x + spread.dx, 0.04, pose.z + spread.dz);
         this.dummy.rotation.set(0, 0, 0);
@@ -514,10 +620,9 @@ export class VfxLayer {
         this.rings.setColorAt(ringN, this.color);
         ringN += 1;
       }
-      const healed=this.healed.get(entity.slot);
       if ((selected || entity.hp < entity.hpMax || healed!==undefined) && barN < MAX_BARS) {
         if(healed!==undefined)this.healBars.set(barN,Math.max(0,snapshot.tick-healed));
-        const height = unitId === "spiked_ram_cart" ? 1.5 : isAge1RenderedUnit(unitId) ? 1.96 : 1.15;
+        const height = unitId === "spiked_ram_cart" ? 1.5 : isAge1RenderedUnit(unitId) ? 1.96 : this.era?.units[entity.typeIndex]?.top ?? 1.15;
         this.writeBar(barN, pose.x + spread.dx, height, pose.z + spread.dz, entity.hp, entity.hpMax);
         barN += 1;
       }
@@ -525,12 +630,14 @@ export class VfxLayer {
 
     let scaffoldN = 0;
     for (const building of snapshot.buildings) {
+      const selected = selectedBuildings.size!==0 && selectedBuildings.has(building.slot);
+      if(!selected && building.hp>=building.hpMax && !isConstructing(building))continue;
       const id = catalog?.buildingIdByTypeIndex[building.typeIndex] ?? catalog?.buildings[building.typeIndex]?.id;
-      const def = catalog?.buildings.find((b) => b.id === id);
+      const def = catalog?.buildings[building.typeIndex];
       const fw = def?.footprintW ?? 2;
       const fh = def?.footprintH ?? 2;
       const pose = buildingCenter(building, fw, fh);
-      const selected = selectedBuildings.has(building.slot);
+      if(this.era && !this.era.nearby(pose.x,pose.z,7))continue;
       if (selected && ringN < MAX_RINGS) {
         this.dummy.position.set(pose.x, 0.05, pose.z);
         this.dummy.scale.set(Math.max(fw, fh) * 0.85, 1, Math.max(fw, fh) * 0.85);
@@ -545,7 +652,10 @@ export class VfxLayer {
       if ((selected || building.hp < building.hpMax) && barN < MAX_BARS) {
         // Keep the meter just clear of the roof as the structure rises.
         const height=id==="home_base"?4.4:id==="farm_plot"?.9:Math.min(3.55,1.05+Math.max(fw,fh)*.5);
-        this.writeBar(barN,pose.x,.46+height*Math.min(1,building.buildProgress/SCALE),pose.z,building.hp,building.hpMax);
+        const roof=id && !isConstructing(building)
+          ? this.roofs.get(capitalVisualKey(id,building.ownerAge)??evolutionVisualKey(id,building.ownerAge)??id)
+          : undefined;
+        this.writeBar(barN,pose.x,roof??(.46+height*Math.min(1,building.buildProgress/SCALE)),pose.z,building.hp,building.hpMax);
         barN += 1;
       }
       if (isConstructing(building) && scaffoldN + 4 <= MAX_SCAFFOLD) {
@@ -569,31 +679,34 @@ export class VfxLayer {
 
     this.rings.count = ringN;
     this.rings.visible = ringN > 0;
-    this.rings.instanceMatrix.needsUpdate = true;
-    if (this.rings.instanceColor !== null) this.rings.instanceColor.needsUpdate = true;
+
     this.bars.count = barN;
     this.barFill.count = barN;
     this.bars.visible = barN > 0;
     this.barFill.visible = barN > 0;
-    this.bars.instanceMatrix.needsUpdate = true;
-    this.barFill.instanceMatrix.needsUpdate = true;
-    if (this.barFill.instanceColor !== null) this.barFill.instanceColor.needsUpdate = true;
+
     this.scaffold.count = scaffoldN;
     this.scaffold.visible = scaffoldN > 0;
-    this.scaffold.instanceMatrix.needsUpdate = true;
+    for(const mesh of [this.rings,this.barFill,this.scaffold]){
+      if(!mesh.count)continue;
+      // faceBars updates the two bar matrices after camera alignment.
+      for(const attr of [mesh===this.barFill?null:mesh.instanceMatrix,mesh.instanceColor]){
+        if(!attr)continue;
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(0,mesh.count*attr.itemSize);
+        attr.needsUpdate=true;
+      }
+    }
   }
 
   private writeBar(index: number, x: number, y: number, z: number, hp: number, hpMax: number): void {
     const ratio = hpMax <= 0 ? 0 : Math.max(0, Math.min(1, hp / hpMax));
-    this.dummy.position.set(x, y, z);
-    this.dummy.rotation.set(0, 0, 0);
-    this.dummy.scale.set(1, 1, 1);
-    this.dummy.updateMatrix();
-    this.bars.setMatrixAt(index, this.dummy.matrix);
-    this.dummy.position.set(x - 0.43 * (1 - ratio), y, z + 0.01);
-    this.dummy.scale.set(Math.max(0.04, ratio), 1, 1);
-    this.dummy.updateMatrix();
-    this.barFill.setMatrixAt(index, this.dummy.matrix);
+    const offset=index*16+12;
+    const centers=this.bars.instanceMatrix.array;
+    centers[offset]=x;
+    centers[offset+1]=y;
+    centers[offset+2]=z;
+    this.barFillRatio[index]=Math.max(.04,ratio);
     if (ratio > 0.55) this.color.setRGB(0.35, 0.78, 0.32);
     else if (ratio > 0.28) this.color.setRGB(0.9, 0.72, 0.22);
     else this.color.setRGB(0.82, 0.22, 0.18);
@@ -602,32 +715,34 @@ export class VfxLayer {
 
   private faceBars(camera: THREE.Camera): void {
     this.heals.count=0;
-    // Local right must remain parallel to the screen, even during map yaw.
+    // Every sign has the same camera basis. Build its rotation once, then
+    // offset the fill in local right / forward and the recovery cross in up.
+    // Avoid decomposing and recomposing hundreds of matrices during a drag.
+    const basis=this.barOrientation.makeRotationFromQuaternion(camera.quaternion);
+    const right=basis.elements;
+    const centers=this.bars.instanceMatrix.array;
+    const mark=this.dummy.matrix;
     for (let i = 0; i < this.bars.count; i++) {
-      this.barFill.getMatrixAt(i, this.dummy.matrix);
-      const ratio = Math.hypot(this.dummy.matrix.elements[0]!, this.dummy.matrix.elements[1]!, this.dummy.matrix.elements[2]!);
-      this.bars.getMatrixAt(i, this.dummy.matrix);
-      this.dummy.position.setFromMatrixPosition(this.dummy.matrix);
-      this.dummy.quaternion.copy(camera.quaternion);
-      this.dummy.scale.setScalar(1);
-      this.dummy.updateMatrix();
-      this.bars.setMatrixAt(i, this.dummy.matrix);
+      const offset=i*16+12;
+      const x=centers[offset]!,y=centers[offset+1]!,z=centers[offset+2]!;
+      this.bars.setMatrixAt(i,basis.setPosition(x,y,z));
       const age=this.healBars.get(i);
       if(age!==undefined && this.heals.count<32) {
-        this.dummy.translateX(.59);
-        this.dummy.translateY(age*.009);
-        this.dummy.scale.setScalar(.28-.005*age);
-        this.dummy.updateMatrix();
-        this.heals.setMatrixAt(this.heals.count++,this.dummy.matrix);
-        this.bars.getMatrixAt(i,this.dummy.matrix);
-        this.dummy.position.setFromMatrixPosition(this.dummy.matrix);
-        this.dummy.scale.setScalar(1);
+        mark.copy(basis).setPosition(
+          x+.59*right[0]+age*.009*right[4],
+          y+.59*right[1]+age*.009*right[5],
+          z+.59*right[2]+age*.009*right[6]);
+        mark.scale(this.dummy.scale.setScalar(.28-.005*age));
+        this.heals.setMatrixAt(this.heals.count++,mark);
       }
-      this.dummy.translateX(-.43 * (1 - ratio));
-      this.dummy.translateZ(.012);
-      this.dummy.scale.x = ratio;
-      this.dummy.updateMatrix();
-      this.barFill.setMatrixAt(i, this.dummy.matrix);
+      const ratio=this.barFillRatio[i]!;
+      const shift=-.43*(1-ratio);
+      mark.copy(basis).setPosition(
+        x+shift*right[0]+.012*right[8],
+        y+shift*right[1]+.012*right[9],
+        z+shift*right[2]+.012*right[10]);
+      mark.scale(this.dummy.scale.set(ratio,1,1));
+      this.barFill.setMatrixAt(i,mark);
     }
     this.heals.visible=this.heals.count>0;
     for (const mesh of [this.bars, this.barFill, this.heals]) {

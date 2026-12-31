@@ -1,5 +1,8 @@
+import { trainsHere,footSoldier,fortCapacity } from "../sim/data/forts";
+import { ACTION_NAMES, ACTION_DETAILS, type SpecialAction } from "../sim/data/actions";
 import { watchBanner } from "./firstWatch";
-import { hearthTraining, hearthUnitStats, hearthBuildingStats } from "../sim/data/hearthBonuses";
+import { tetherTime, trainingQuote, trainingFlags, constructionSeconds } from "../sim/data/advances";
+import { hearthUnitStats, hearthBuildingStats } from "../sim/data/hearthBonuses";
 import { SIM_TICK_HZ } from "../sim/world/clock";
 /**
  * Age 1 carved-wood HUD: illustrated resource icons, Hearth Age emblem,
@@ -7,6 +10,7 @@ import { SIM_TICK_HZ } from "../sim/world/clock";
  * Layout copy and control labels come from DataRegistry / controls.json.
  */
 
+import { availableMercenaries } from "../sim/data/mercenaryRoster";
 import type { DataRegistry } from "../sim/data/registry";
 import type { InputController } from "../input/InputController";
 import { idleCivilians, powerUnlockAge, selectedCivilians } from "../input/classify";
@@ -64,6 +68,7 @@ export class GameHUD {
   private watch:ReturnType<typeof watchBanner>|undefined;
   private objective:ObjectiveRibbon|undefined;
   private village: ((world:InputWorldView)=>boolean)|undefined;
+  private lastAbilityTick=-1;
   private commandSignature = "";
   private queueSignature = "";
   private topSignature = "";
@@ -551,6 +556,27 @@ export class GameHUD {
       confirm.disabled=!state.queuedFoundations.length;
     }
     this.syncCommandPanel(root,world,state);
+    const result=world.era?.result;
+    if(result && this.lastAbilityTick!==result.tick){
+      this.lastAbilityTick=result.tick;
+      this.notice(result.text);
+    }
+    for(const button of root.querySelectorAll<HTMLButtonElement>("button[data-ability]")){
+      const action=button.dataset.ability as SpecialAction;
+      const timer=world.era?.cooldowns[button.dataset.source!]??0;
+      const armed=state.armedAction===action;
+      const caption=timer?timer+"s":ACTION_NAMES[action];
+      const label=button.querySelector("span");
+      if(label && label.textContent!==caption)label.textContent=caption;
+      if(button.getAttribute("aria-disabled")!==String(!!timer)){
+        button.setAttribute("aria-disabled",String(!!timer));
+        button.style.opacity=timer?"0.75":"";
+      }
+      if(button.dataset.armed!==String(armed)){
+        button.dataset.armed=String(armed);
+        button.setAttribute("aria-pressed",String(armed));
+      }
+    }
     // Both existing attack-move controls represent a single pending order.
     for(const attack of root.querySelectorAll<HTMLElement>('[data-testid="btn_attack_move"],[data-testid="cmd-attack-move"]')){
       if(attack.dataset.armed===String(state.attackMoveArmed))continue;
@@ -665,7 +691,7 @@ export class GameHUD {
     age.addEventListener("click",()=>this.controller.hudAction({type:"home"}));
     age.className = "lm-age-chip";
     age.dataset.testid = "hud-age";
-    age.append(createAgeEmblem(this.doc));
+    age.append(createAgeEmblem(this.doc,world.age));
     const ageLabel = this.doc.createElement("span");
     ageLabel.textContent = ageDef?.name ?? String(world.age);
     age.append(ageLabel);
@@ -804,7 +830,7 @@ export class GameHUD {
         inspected=false;
         origin={x:event.clientX,y:event.clientY,id:event.pointerId};
         this.peekTimer=window.setTimeout(()=>{
-          if(!btn.isConnected || !this.root || this.getWorld().age!==1) return;
+          if(!btn.isConnected || !this.root) return;
           const entry=manualEntries(this.registry,section,this.getWorld()).find(r=>r.icon===iconId);
           if(!entry) return;
           inspected=true;
@@ -841,6 +867,25 @@ export class GameHUD {
     this.root.querySelectorAll<HTMLButtonElement>(".lm-cmd > button")[index]?.click();
   }
 
+  private abilityButton(action:SpecialAction,source:number,typeId:string):HTMLButtonElement{
+    const key=(action==="launch"?"b":"u")+source;
+    const name=ACTION_NAMES[action];
+    const spec=this.registry.unitsById.get(typeId)?.calamities?.find(c=>c.id===action);
+    const detail=spec ? [ACTION_DETAILS[action],spec.radius+"t radius",spec.damage?spec.damage+" dmg":"",
+      spec.seconds?spec.seconds+"s":""].filter(Boolean).join(" · ") :
+      this.registry.buildingsById.get(typeId)?.function??ACTION_DETAILS[action];
+    const button=this.iconButton("cmd-"+action,"order-"+action,name,()=>{
+      const era=this.getWorld().era;
+      if(action!=="launch" && era?.calamities===false)return this.notice("Calamities disabled in this match");
+      if(era?.cooldowns[key])return this.notice(name+" · "+era.cooldowns[key]+"s remaining");
+      this.controller.hudAction({type:"ability",source,action});
+      this.notice(this.controller.getState().armedAction ? name+" · tap a target" : name+" · cancelled");
+    },detail,name);
+    button.dataset.ability=action;
+    button.dataset.source=key;
+    return button;
+  }
+
   private syncCommandPanel(root:HTMLElement,world:InputWorldView,state:InputHudState):void {
     const visible=state.commandPanelVisible;
     const panel=root.querySelector<HTMLElement>("[data-testid='hud-command-panel']");
@@ -857,10 +902,24 @@ export class GameHUD {
     // under a finger or reset a command grid the player just scrolled.
     const civilians=selectedCivilians(this.registry,world,state.selectedUnits);
     const mixed=civilians.length>0 && civilians.length<state.selectedUnits.length;
+    const discounts=trainingFlags(world.report?.learned);
+    const caster=world.age>=2 && ids.size===1 ? world.entities.find(e=>ids.has(e.slot)) : undefined;
+    const actions=caster && this.registry.unitsById.get(caster.typeId)?.calamities;
+    const aboard=caster ? world.era?.cargo[caster.slot]??0 : 0;
+    const sheltered=slot!==undefined?world.era?.garrison[slot]??0:0;
+    const fort=world.age>=3 && ids.size && world.entities.some(u=>ids.has(u.slot) && footSoldier(this.registry.unitsById.get(u.typeId)))?
+      world.buildings.find(b=>b.owner===world.playerId && b.alive && world.report?.workshops[b.slot]?.ready!==false &&
+        fortCapacity(this.registry,b.typeId)>0):undefined;
+    const transport=ids.size && world.age>1 && !aboard && world.entities.some(e=>{
+      if(!ids.has(e.slot))return false;
+      const def=this.registry.unitsById.get(e.typeId)??this.registry.mercenariesById.get(e.typeId);
+      return def && def.armor_class!=="air_unit" && def.armor_class!=="naval_hull";
+    }) ? world.entities.find(e=>e.alive && e.owner===world.playerId && !ids.has(e.slot) &&
+      this.registry.unitsById.get(e.typeId)?.upgrade_line==="naval_transport") : undefined;
     const selection=!civilians.length && ids.size ? "army" : state.selectedUnits.join(",");
     const signature=[
-      civIndex,defending,home?.slot,visible,world.age,selection,state.selectedBuildings.join(","),
-      this.layout,workshop?.ready,building?.typeId,
+      civIndex,defending,home?.slot,visible,world.age,world.era?.tether,selection,state.selectedBuildings.join(","),
+      this.layout,discounts,workshop?.ready,building?.typeId,actions && caster?.slot,actions && caster?.typeId,sheltered,fort?.typeId,aboard,transport?.typeId,aboard && caster?.slot,
     ].join("|");
     dock?.classList.toggle("lm-hidden",!visible);
     if(signature===this.commandSignature) {
@@ -879,10 +938,23 @@ export class GameHUD {
     if(!visible) return;
     const grid=this.doc.createElement("div");
     grid.className="lm-cmd";
+    const passage=()=>{
+      if(transport || (aboard && caster)){
+        const action=transport?"embark":"land";
+        const name=transport?"Board":"Land · "+aboard;
+        const detail=transport?"Tap a friendly transport":"Tap the landing shore";
+        grid.append(this.iconButton("cmd-"+action,"order-"+action,name,()=>{
+          const source=this.controller.getState().selectedUnits[0];
+          if(source===undefined)return;
+          this.controller.hudAction({type:"ability",source,action});
+          this.notice(this.controller.getState().armedAction ? detail : name+" · cancelled");
+        },detail,name));
+      }
+    };
     this.pressedUntil=0;
     if(civilians.length>0 && !mixed){
       grid.dataset.mode="build";
-      for(const b of this.registry.buildings.filter(b=>b.age<=world.age && (!home || b.id!=="home_base"))){
+      for(const b of this.registry.buildings.filter(b=>b.age<=world.age && (world.wonders!==false||b.category!=="wonder") && (!home || b.id!=="home_base"))){
         grid.append(this.iconButton("build-"+b.id,b.id,b.name,()=>{
           const now=this.getWorld();
           if(b.id==="farm_plot" && !now.buildings.some(x=>x.typeId==="granary_silo" &&
@@ -892,7 +964,7 @@ export class GameHUD {
           const missing=blocked(now,undefined,b.cost);
           if(missing) return this.notice(missing);
           this.controller.hudAction({type:"beginPlace",buildingId:b.id});
-        },costLine(b.cost)+" · "+shownStat(hearthBuildingStats(this.registry,civIndex,b).seconds)+"s"));
+        },costLine(b.cost)+" · "+shownStat(constructionSeconds(this.registry,world.report?.learned,b.id,hearthBuildingStats(this.registry,civIndex,b).seconds))+"s"));
       }
       const multi=this.iconButton("multi-build-toggle","multi","Multi-build",()=>this.controller.hudAction({type:"toggleMultiBuild"}),"Place several foundations, then confirm","Multi");
       multi.dataset.active=String(state.multiBuild);
@@ -908,16 +980,29 @@ export class GameHUD {
       },"Permanently settle the selected workers at the Hearth","Populate");
       grid.append(multi);
       if(home) grid.append(settle);
+      passage();
     } else if (building && slot!==undefined) {
       grid.dataset.mode="produce";
       if(workshop?.ready!==false){
-        for(const u of this.registry.units.filter(u=>u.building_id===building.typeId && u.age<=world.age && !(world.sovereign && u.upgrade_line==="hero_warrior"))){
-          const quote=hearthTraining(this.registry,civIndex,u);
+        if(sheltered)grid.append(this.iconButton("cmd-sortie","order-sortie","Deploy infantry",()=>{
+          this.controller.hudAction({type:"sortie",slot});
+        },"Release the garrison onto free ground","Deploy · "+sheltered));
+        if(building.typeId==="strategic_silo") grid.append(this.abilityButton("launch",slot,building.typeId));
+        for(const u of this.registry.units.filter(u=>trainsHere(this.registry,building.typeId,u,world.age) && !(world.sovereign && u.upgrade_line==="hero_warrior"))){
+          const quote=trainingQuote(this.registry,civIndex,u,discounts);
           grid.append(this.iconButton("train-"+u.id,u.id,"Train "+u.name,()=>{
             const warning=blocked(this.getWorld(),slot,quote.cost,u.pop);
             if(warning) return this.notice(warning);
             this.controller.hudAction({type:"train",unitId:u.id});
-          },costLine(quote.cost)+" · "+shownStat(quote.ticks/SIM_TICK_HZ)+"s",shortName(u.id,u.name)));
+          },costLine(quote.cost)+" · "+shownStat(quote.ticks*tetherTime(this.registry,u,!!world.era?.tether)/SIM_TICK_HZ)+"s",shortName(u.id,u.name)));
+        }
+        for(const merc of availableMercenaries(this.registry,building.typeId,world.age)){
+          const quote=trainingQuote(this.registry,civIndex,merc,discounts);
+          grid.append(this.iconButton("train-"+merc.id,merc.id,"Recruit "+merc.name,()=>{
+            const warning=blocked(this.getWorld(),slot,quote.cost,merc.pop);
+            if(warning) return this.notice(warning);
+            this.controller.hudAction({type:"train",unitId:merc.id});
+          },costLine(quote.cost)+" · "+shownStat(quote.ticks/SIM_TICK_HZ)+"s",shortName(merc.id,merc.name)));
         }
         for(const t of this.registry.technologies.filter(t=>t.building_id===building.typeId && t.age<=world.age)){
           const btn=this.iconButton("research-"+t.id,t.id,"Research "+t.name,()=>{
@@ -959,6 +1044,14 @@ export class GameHUD {
       }
     } else if(state.selectedUnits.length>0){
       grid.dataset.mode="orders";
+      if(fort)grid.append(this.iconButton("cmd-garrison","order-garrison","Garrison",()=>{
+        const source=this.controller.getState().selectedUnits[0];
+        if(source===undefined)return;
+        this.controller.hudAction({type:"ability",source,action:"garrison"});
+        this.notice(this.controller.getState().armedAction?"Tap a friendly fort":"Garrison · cancelled");
+      },"Shelter infantry inside a fort. They are lost if the fort falls.","Garrison"));
+      passage();
+      if(caster && actions)for(const spec of actions)grid.append(this.abilityButton(spec.id,caster.slot,caster.typeId));
       if(mixed) {
         grid.append(
           this.iconButton("cmd-military","clubman","Select soldiers",()=>this.controller.hudAction({type:"keepSelection",filter:"Military"}),"Keep only the selected soldiers","Soldiers · "+(state.selectedUnits.length-civilians.length)),
@@ -1010,11 +1103,11 @@ export class GameHUD {
     grid.querySelector('[data-testid="queue-cancel"]')?.remove();
     const tail=workshop?.queue.at(-1);
     if(workshop && tail && (tail.kind==="unit" || tail.kind==="tech")){
-      const unit=tail.kind==="unit"?this.registry.unitsById.get(tail.id):undefined;
+      const unit=tail.kind==="unit"?this.registry.unitsById.get(tail.id)??this.registry.mercenariesById.get(tail.id):undefined;
       const order=unit??this.registry.technologiesById.get(tail.id);
-      const refund=unit?hearthTraining(this.registry,civIndex,unit).cost:order?.cost;
+      const refund=unit?trainingQuote(this.registry,civIndex,unit,tail.trainingFlags??0).cost:order?.cost;
       const expectedLength=workshop.queue.length;
-      if(order && refund) {
+      if(order && "age" in order && order.age===1 && refund) {
         const refundButton=this.iconButton("queue-cancel","cancelLast","Cancel "+order.name,()=>{
           this.controller.hudAction({type:"cancelLast",expectedLength});
         },"Cancel "+order.name+" · Refund "+costLine(refund),"Refund");
@@ -1037,7 +1130,7 @@ export class GameHUD {
       card.classList.toggle("lm-hidden",!target);
       if(marker && target) {
         const unit=marker.kind==="unit"?this.registry.unitsById.get(marker.typeId):undefined;
-        const def=unit??this.registry.buildingsById.get(marker.typeId);
+        const def=unit??this.registry.mercenariesById.get(marker.typeId)??this.registry.buildingsById.get(marker.typeId);
         const label=def?.name??marker.typeId;
         const civ=this.registry.civilizations[world.playerCivs?.[marker.owner]??-1]?.name??"Player "+(marker.owner+1);
         const identity=[marker.kind,marker.slot,marker.typeId,marker.owner].join("/");
@@ -1099,7 +1192,7 @@ export class GameHUD {
         for(const u of world.entities) {
           if(!u.alive || u.owner!==world.playerId) continue;
           if(this.lastTick>=0 && this.previousUnits.get(u.slot)!==u.typeId){
-            const name=this.registry.unitsById.get(u.typeId)?.name;
+            const name=this.registry.unitsById.get(u.typeId)?.name??this.registry.mercenariesById.get(u.typeId)?.name;
             if(name) this.notice(name+" ready");
           }
           current.set(u.slot,u.typeId);
@@ -1122,6 +1215,8 @@ export class GameHUD {
         : (n>1?n+" × ":"")+(def?.name??"Build");
       status=state.placementError||(label+" · "+costLine(state.placement.total??def?.cost??{}));
     }else if(this.help) status=this.help;
+    else if(state.armedAction) status=state.armedAction==="embark"?"Board · tap a transport":
+      state.armedAction==="land"?"Land · tap the shore":state.armedAction==="garrison"?"Garrison · tap a fort":ACTION_NAMES[state.armedAction]+" · tap a target";
     else if(state.attackMoveArmed) status="Advance · choose a destination";
     else if(b && w && !w.ready) {
       progress=b.progress??0;
@@ -1133,7 +1228,7 @@ export class GameHUD {
         (waiting.length?" · Next "+waiting.slice(0,2).join(", ")+(waiting.length>2?" +"+(waiting.length-2):""):"");
     }else if(b){
       const detail=b.hp+" / "+b.hpMax+" HP";
-      const train=this.registry.units.some(u=>u.age<=world.age && u.building_id===b.typeId);
+      const train=this.registry.units.some(u=>trainsHere(this.registry,b.typeId,u,world.age))||availableMercenaries(this.registry,b.typeId,world.age).length>0;
       const site=w?.rally && b.typeId==="home_base" ? world.resources.find(r=>r.alive &&
         r.tileX+.5===w.rally!.x && r.tileY+.5===w.rally!.y):undefined;
       const rally=site ? " · New workers → "+siteName(site) : w?.rally ? " · Rally set"
@@ -1144,8 +1239,11 @@ export class GameHUD {
     }else if(state.selectedUnits.length===1){
       const unit=world.entities.find(u=>u.slot===state.selectedUnits[0]);
       const cargo=unit?.carryAmount??0;
-      const verb=({10:"Gathering",11:"Building",12:"Delivering",13:"Settling",1:"Moving",2:"Attacking",3:"Advancing",4:"Holding"} as Record<number,string>)[unit?.orderType??0];
+      const passengers=unit && world.era?.cargo[unit.slot];
+      const fishing=unit && this.registry.unitsById.get(unit.typeId)?.upgrade_line==="naval_eco";
+      const verb=({10:"Gathering",11:"Building",12:"Delivering",13:"Settling",15:"Boarding",17:"Landing",18:"Fishing",19:"Delivering fish",1:"Moving",2:"Attacking",3:"Advancing",4:"Holding"} as Record<number,string>)[unit?.orderType??0];
       if(unit)status=unit.hp+" / "+unit.hpMax+" HP · "+(verb??(unit.idle?"Idle":"Active"))+
+        (passengers?" · "+passengers+" aboard":fishing && unit?.idle?" · Move to open water to fish":"")+
         (cargo?" · "+cargo+" "+(this.registry.resources.types[unit.carryResource??-1]?.name??""):"");
     }else status=state.selectedUnits.length+" selected";
     const signature=status+"|"+Math.floor(progress*100);
@@ -1184,7 +1282,7 @@ export class GameHUD {
       }
       grid.dataset.single=String(roster.size===1);
       for(const [typeId,{first,count}] of roster){
-        const name=this.registry.unitsById.get(typeId)?.name??typeId;
+        const name=this.registry.unitsById.get(typeId)?.name??this.registry.mercenariesById.get(typeId)?.name??typeId;
         const btn=this.doc.createElement("button");
         btn.type="button";
         btn.dataset.testid="pick-"+typeId;
@@ -1202,7 +1300,7 @@ export class GameHUD {
     if (units.length === 1) {
       const unit = units[0];
       if (unit === undefined) return;
-      const def = this.registry.units.find((u) => u.id === unit.typeId);
+      const def = this.registry.unitsById.get(unit.typeId) ?? this.registry.mercenariesById.get(unit.typeId);
       portrait.append(createPortrait(this.doc, unit.typeId, def?.name ?? unit.typeId, unit.slot));
       const name = this.doc.createElement("div");
       name.className = "lm-portrait-name";

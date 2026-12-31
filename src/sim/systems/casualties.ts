@@ -1,11 +1,12 @@
 /** Remove combat losses before the allocator can reuse their entity or building slots. */
-import { TARGET_BUILDING, TARGET_UNIT, type CombatPathingSession } from "../pathing/session";
+import { TARGET_BUILDING, TARGET_UNIT, tryGetCombatPathing, type CombatPathingSession } from "../pathing/session";
 import { buildingBox } from "../pathing/perimeter";
+import { embarked, fortTarget, NavalOrder } from "../world/navalOrders";
 import { refreshHutBlockers } from "../world/hutBlockers";
-import { SiteKind, type EconomySession } from "../world/session";
-import { despawnEntity, type SimWorld } from "../worldState";
+import { OrderKind, SiteKind, type EconomySession } from "../world/session";
+import { EntityFlag, despawnEntity, type SimWorld } from "../worldState";
 
-function forgetTarget(world: SimWorld, slot: number, building: boolean): void {
+export function forgetTarget(world: SimWorld, slot: number, building: boolean): void {
   const { entities: e, match } = world;
   const kind = building ? TARGET_BUILDING : TARGET_UNIT;
   for (let id = 0; id < e.count; id++) {
@@ -26,6 +27,22 @@ export function killUnit(session: CombatPathingSession, slot: number): void {
   session.onLoss?.(owner, false);
   const i = e.typeIndex[slot] ?? 0;
   const unit = registry.units[i] ?? registry.mercenaries[i - registry.units.length];
+  if (unit?.upgrade_line === "naval_transport") {
+    for (let id = 0; id < e.count; id++) {
+      if (e.orderTarget[id] !== slot) continue;
+      if (embarked(e, id)) {
+        // Restore the occupant for normal loss accounting exactly once.
+        e.alive[id] = 1;
+        e.orderType[id] = 0;
+        e.orderTarget[id] = -1;
+        killUnit(session, id);
+      } else if (e.orderType[id] === NavalOrder.Embark) {
+        e.orderType[id] = 0;
+        e.orderTarget[id] = -1;
+        e.stateFlags[id] = e.stateFlags[id]! | EntityFlag.Idle;
+      }
+    }
+  }
   players.pop[owner] = Math.max(0, (players.pop[owner] ?? 0) - (unit?.pop ?? 0));
   const site = m.assignedSite[slot] ?? -1;
   if (site >= 0) sites.gatherers[site] = Math.max(0, (sites.gatherers[site] ?? 0) - 1);
@@ -42,6 +59,21 @@ export function killBuilding(session: CombatPathingSession, slot: number): void 
   const owner = b.owner[slot] ?? 0;
   session.onLoss?.(owner, true);
   const def = session.buildingStats(slot);
+  if(def && registry.buildingsById.get(def.id)?.function.startsWith("Garrisonable")){
+    const e=world.entities;
+    for(let i=0;i<e.count;i++){
+      if(embarked(e,i) && e.orderTarget[i]===fortTarget(slot)){
+        e.alive[i]=1;
+        e.orderType[i]=OrderKind.None;
+        e.orderTarget[i]=-1;
+        killUnit(session,i);
+      }else if(e.alive[i] && e.orderType[i]===OrderKind.Populate && e.orderTarget[i]===slot){
+        e.orderType[i]=OrderKind.None;
+        e.orderTarget[i]=-1;
+        e.stateFlags[i]=e.stateFlags[i]! | EntityFlag.Idle;
+      }
+    }
+  }
   const box = buildingBox(world, slot, def?.footprintW ?? 1, def?.footprintH ?? 1);
   b.hp[slot] = 0;
   b.alive[slot] = 0;
@@ -82,9 +114,27 @@ export function killBuilding(session: CombatPathingSession, slot: number): void 
   // A replacement in the same slot cannot claim an earlier delivery.
   for (let i = 0; i < world.entities.count; i++) {
     if (m.dropoffSlot[i] === slot) m.dropoffSlot[i] = -1;
+    if (world.entities.orderType[i] === NavalOrder.FishDropoff && world.entities.orderTarget[i] === slot) {
+      world.entities.orderTarget[i] = -1;
+    }
   }
   refreshHutBlockers(world, registry);
   forgetTarget(world, slot, true);
+}
+
+/** Optional systems can also run in a standalone economy fixture with
+ * no attached combat session. Live losses always use the full pipeline. */
+export function resolveLoss(world: SimWorld, slot: number, building: boolean): void {
+  const combat = tryGetCombatPathing(world);
+  if (combat) {
+    if (building) killBuilding(combat, slot);
+    else killUnit(combat, slot);
+  } else if (building) {
+    world.buildings.hp[slot] = world.buildings.alive[slot] = 0;
+  } else {
+    world.entities.hp[slot] = 0;
+    despawnEntity(world, slot);
+  }
 }
 
 export function discardDestroyedQueues(session: EconomySession): void {

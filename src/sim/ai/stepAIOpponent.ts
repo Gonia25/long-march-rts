@@ -5,6 +5,8 @@
  * Staggered director ticks: one director per 4 sim ticks (GDD §12).
  */
 
+import { OrderKind } from "../world/session";
+import { getLobbyMatch } from "../serialization/matchRules";
 import { SIM_TICK_HZ } from "../world/clock";
 import { leadHearth } from "./hearthTactics";
 import { staffHearth, buildHearth, trainHearth } from "./hearthEconomy";
@@ -80,6 +82,21 @@ export function stepAIOpponent(
   // Runs every AI tick so Low Power recovery is not delayed by director stagger.
   runModernTacticsDirector(ctx);
 
+  // Later directors could issue conflicting construction every tick,
+  // pulling the same worker off incomplete foundations indefinitely.
+  // In a skirmish, accept just one real task per free construction crew.
+  if(getLobbyMatch(world)){
+    let busy=perception.civilians.some(i=>world.entities.orderType[i]===OrderKind.Build);
+    let kept=0;
+    for(const order of commands){
+      if(order.type==="build"){
+        if(busy || slot!==0)continue;
+        busy=true;
+      }
+      commands[kept++]=order;
+    }
+    commands.length=kept;
+  }
   // Easy plays a thinner command stream; Hard/Brutal keep full director output.
   // Income multipliers are exposed separately so Normal stays zero-cheat.
   if (resolved === "easy" && commands.length > 1) {

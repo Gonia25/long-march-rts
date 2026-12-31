@@ -1,0 +1,300 @@
+import { Frustum, Matrix4, Sphere, type Box3, type Camera } from "three";
+import { EntityFlag } from "../../sim/worldState";
+import type { EraProfile } from "../../sim/data/presentation";
+import type { RenderCatalog, SnapshotBuilding } from "../types";
+import type { DustEvent, Swing } from "./detect";
+import type { ParticlePool } from "./particles";
+import type { BuildingDebris, DebrisMaterial } from "./debris";
+
+interface Envelope extends EraProfile {
+  top:number;
+  body:number;
+  nose:number;
+  girth:number;
+  depth:number;
+}
+
+function envelope(profile:EraProfile):Envelope {
+  const air=profile.travel==="fly", ship=profile.travel==="wake";
+  return {...profile,top:air?2.6:1.56,body:air?2.03:ship?.42:.91,
+    nose:ship?.92:profile.machine?.756:.38,girth:ship?.43:.295,depth:ship?1.17:.53};
+}
+
+const clamp=(x:number,lo:number,hi:number)=>Math.max(lo,Math.min(x,hi));
+
+/** Feedback only. Never consult live world state, target orders or hidden
+ * occupancy. Every input is from the same filtered snapshot as the actors.
+ * Trajectories below are very short exposures of instantaneous contacts.
+ * They do not predict future HP changes or dispatch a second hit on arrival. */
+export class EraEffects {
+  readonly units: (Envelope|undefined)[];
+  private readonly buildings: (EraProfile|undefined)[];
+  readonly clinic:number;
+  readonly clinicRadius:number;
+  private readonly fired=new Set<number>();
+  private readonly lens=new Frustum();
+  private readonly projection=new Matrix4();
+  private readonly previousView=new Matrix4();
+  private readonly sphere=new Sphere();
+  private ready=false;
+  private allowance=0;
+  private wakes=0;
+
+  constructor(
+    private readonly catalog:RenderCatalog,
+    profiles:ReadonlyMap<string,EraProfile>,
+    private readonly particles:ParticlePool,
+    private readonly debris:BuildingDebris,
+    private readonly low:boolean,
+  ) {
+    this.units=catalog.unitIdByTypeIndex.map(id=>{
+      const profile=profiles.get(id);
+      return profile && envelope(profile);
+    });
+    this.buildings=catalog.buildingIdByTypeIndex.map(id=>profiles.get(id));
+    this.clinic=catalog.buildingIdByTypeIndex.indexOf("field_clinic");
+    this.clinicRadius=this.buildings[this.clinic]?.range??0;
+  }
+
+  /** Consume the cached visible kit bounds, in their local +Z-forward frame.
+   * No duplicate mesh construction. These dimensions affect only feedback. */
+  fit(id:string,bounds:Box3):void {
+    const unit=this.units[this.catalog.unitIdByTypeIndex.indexOf(id)];
+    if(!unit || bounds.isEmpty())return;
+    const {min,max}=bounds;
+    const air=unit.travel==="fly", ship=unit.travel==="wake";
+    unit.top=max.y+.28;
+    unit.body=air?.068+.5*(min.y+max.y):ship?clamp(max.y*.35,.283,.734):clamp(max.y*.614,.341,2.44);
+    unit.depth=clamp((max.z-min.z)*.5,.32,2.1);
+    unit.girth=clamp((max.x-min.x)*.39,.173,.787);
+    unit.nose=clamp(max.z*.86,.319,1.63);
+  }
+
+  /** Include panning while paused. The projection alone misses yaw and
+   * minimap jumps and can leave status signs at the previous camera. */
+  view(camera:Camera):boolean {
+    const wasReady=this.ready;
+    this.ready="isOrthographicCamera" in camera;
+    if(!this.ready)return wasReady;
+    this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+    if(wasReady && this.previousView.equals(this.projection))return false;
+    this.previousView.copy(this.projection);
+    this.lens.setFromProjectionMatrix(this.projection);
+    return true;
+  }
+
+  nearby(x:number,z:number,margin=3):boolean {
+    if(!this.ready)return true;
+    this.sphere.center.set(x,1.32,z);
+    this.sphere.radius=margin;
+    return this.lens.intersectsSphere(this.sphere);
+  }
+
+  reset():void {
+    this.ready=false;
+    this.beginTick();
+  }
+
+  beginTick():void {
+    this.fired.clear();
+    this.allowance=this.low?122:326;
+    this.wakes=0;
+  }
+
+  /** Reserve space in the common particle batch for Hearth, work and damage
+   * signs. Movement marks yield first when many units cross the same view. */
+  private reserve(count:number):boolean {
+    if(this.allowance<count || this.particles.liveCount()+count>this.particles.capacity*.86)return false;
+    this.allowance-=count;
+    return true;
+  }
+
+  motion(step:DustEvent,seed:number):boolean {
+    const body=this.units[step.entity.typeIndex];
+    if(!body)return false;
+    const {x,z,dx,dz}=step;
+    if(step.entity.flags & EntityFlag.Stealthed)return true;
+    if(body.travel==="fly" || body.travel==="hover")return true;
+    if(!this.nearby(x,z) || this.particles.liveCount()>this.particles.capacity*.57)return true;
+    const boat=body.travel==="wake";
+    if(!boat && body.travel!=="wheel" && body.travel!=="track"){
+      if(!this.reserve(1))return true;
+      if(body.travel==="horse" || body.machine){
+        this.particles.scatter("grit",x,.065,z,-dx,-dz,1,seed,.686);
+        return true;
+      }
+      return false;
+    }
+    if(this.wakes++ >= (this.low?22:54) || !this.reserve(3))return true;
+    const length=boat?clamp(body.depth*1.14,this.low?1.86:1.18,1.98):this.low?1.47:.816;
+    const width=body.girth*(boat?.942:.928);
+    const back=body.depth*(boat?.17:.374);
+    for(const side of [-1,1]){
+      const X=x-dx*back-dz*width*side,Z=z-dz*back+dx*width*side;
+      // Let each crest spread at the matching speed of the moving hull.
+      // An older sample then meets the tail of its successor at the turn.
+      const flare=boat?side*.157:0;
+      const drift=flare*clamp(step.tilesPerTick*20,0,7);
+      const y=boat?.093:.049;
+      this.particles.ribbon(boat?"wake":"track",X-(dx+dz*flare)*length,y,Z-(dz-dx*flare)*length,
+        X,y,Z,body.travel==="wheel"?.493:1,drift);
+    }
+    if(!this.low){
+      if(boat)this.particles.scatter("spray",x-dx*back,.118,z-dz*back,-dx,-dz,1,seed,.376);
+      else this.particles.scatter("grit",x-dx*back,.069,z-dz*back,-dx,-dz,1,seed,.763);
+    }
+    return true;
+  }
+
+  /** Match the source categories in stepPriests. This only chooses whether
+   * to annotate a visible HP gain. It cannot select or heal a patient. */
+  compatible(healer:number,patient:number):boolean {
+    const body=this.units[patient];
+    if(!body?.machine && this.catalog.unitIdByTypeIndex[patient]!=="spiked_ram_cart")return true;
+    if(body?.travel==="wake" || body?.travel==="fly")return false;
+    const id=this.catalog.unitIdByTypeIndex[healer];
+    return id==="psi_splicer" || id==="singularity_harmonizer" || id==="nano_medic" || id==="bio_restorer";
+  }
+
+  recovery(type:number,x:number,z:number,seed:number):void {
+    const count=this.low?1:3;
+    if(!this.nearby(x,z) || !this.reserve(count))return;
+    this.particles.scatter("recovery",x,this.units[type]?.body??1.1,z,0,0,count,seed,.942);
+  }
+
+  /** A single reset can damage several occupants. Spend one trace per visible
+   * attacker, and let each distinct confirmed victim take its own response. */
+  private exposure(swing:Swing|undefined,x:number,y:number,z:number,seed:number):void {
+    if(!swing || this.fired.has(swing.source.slot))return;
+    const source=this.units[swing.source.typeIndex];
+    if(!source || source.strike==="none" || source.strike==="heal")return;
+    // Short-range battering engines hit the wall directly. A low pass by
+    // a bomber is still an aerial strike even with a very short range.
+    const strike=source.travel==="fly" && source.strike==="blade" ? "shell" : source.strike;
+    if(strike==="blade" || strike==="siege" && source.range<=2)return;
+    const dx=x-swing.x,dz=z-swing.z;
+    const distance=Math.hypot(dx,dz);
+    if(distance<.24 || !this.reserve(4))return;
+    this.fired.add(swing.source.slot);
+    const reach=Math.min(.49,source.nose/distance);
+    const X=swing.x+dx*reach,Y=source.body,Z=swing.z+dz*reach;
+    const span=strike==="siege"?1.416:strike==="pulse"?1.54:strike==="bow"?1.174:.898;
+    const tail=Math.min(1-reach,span/distance);
+    const px=x-dx*tail,py=y+(Y-y)*tail,pz=z-dz*tail;
+    const pool=this.particles;
+    switch(strike){
+      case "bow":
+        pool.ribbon("bolt",px,py+.25,pz,x,y,z);
+        pool.ribbon("streak",px,py+.25,pz,px+dx*tail*.31,py+.174,pz+dz*tail*.31,1.32);
+        break;
+      case "siege":
+        pool.ribbon("scree",px,py+.68,pz,x,y,z);
+        pool.scatter("mortar",x,y,z,-dx,-dz,1,seed,1.36);
+        pool.scatter("grit",x,y,z,-dx,-dz,2,seed,1.54);
+        break;
+      case "rifle": {
+        // Powder and ball leave a brief streak, never a continuous laser.
+        const start=.176+.374*((seed*13 & 31)/31);
+        const end=start+Math.min(.41,1.76/distance);
+        pool.scatter("flash",X,Y,Z,dx,dz,1,seed,.566);
+        if(source.age<10 && !this.low)pool.scatter("soot",X,Y,Z,dx,dz,1,seed,.654);
+        pool.ribbon("streak",X+(x-X)*start,Y+(y-Y)*start,Z+(z-Z)*start,
+          X+(x-X)*end,Y+(y-Y)*end,Z+(z-Z)*end);
+        break;
+      }
+      case "shell":
+        pool.scatter("flash",X,Y,Z,dx,dz,1,seed,1.231);
+        if(!this.low)pool.scatter("soot",X,Y,Z,dx,dz,1,seed,.79);
+        pool.ribbon("streak",px,py+.057,pz,x,y,z,1.94);
+        pool.scatter("flash",x,y,z,-dx,-dz,1,seed,1.78);
+        break;
+      case "pulse":
+        pool.ribbon("pulse",px,py,pz,x,y,z,1.41);
+        pool.ribbon("filament",px,py,pz,x,y,z);
+        pool.scatter("plasma",X,Y,Z,dx,dz,1,seed,.63);
+        break;
+      case "beam":
+        pool.ribbon("beam",X,Y,Z,x,y,z);
+        pool.ribbon("filament",X,Y,Z,x,y,z);
+        pool.scatter("plasma",x,y,z,-dx,-dz,1,seed,1.21);
+        break;
+      case "arc": {
+        const midX=(x+X)*.5,midZ=(z+Z)*.5,midY=Math.max(y,Y)+.656;
+        pool.ribbon("pulse",X,Y,Z,midX,midY,midZ,.871);
+        pool.ribbon("pulse",midX,midY,midZ,x,y,z,.871);
+        pool.scatter("plasma",x,y,z,0,0,1,seed,1.036);
+        break;
+      }
+    }
+  }
+
+  /** Return true when a non-flesh response replaces the original hit. */
+  impact(type:number,x:number,z:number,swing:Swing|undefined,seed:number,lethal=false):boolean {
+    const body=this.units[type],source=swing && this.units[swing.source.typeIndex];
+    if(!body && !source)return false;
+    const metal=!!body?.machine;
+    if(!this.nearby(x,z))return !!body;
+    const dx=(swing?.x??x)-x,dz=(swing?.z??z)-z;
+    const y=body?.body??.866;
+    const radius=Math.min(.69,(body?.girth??.24)/(Math.hypot(dx,dz)||1));
+    const X=x+dx*radius,Z=z+dz*radius;
+    this.exposure(swing,X,y,Z,seed);
+    if(!body)return false;
+    const p=this.particles;
+    const energy=source?.strike==="pulse" || source?.strike==="beam" || source?.strike==="arc";
+    const sea=body.travel==="wake", airborne=body.travel==="fly";
+    // Cover the entire burst, including the shared contact puff for a person
+    // and the extra splash at sea. Never partially emit an expensive burst.
+    const contact=lethal?(this.low?6:10):metal?(this.low?3:5):(this.low?4:8);
+    const water=sea?(this.low?3:5):0;
+    const ions=energy?(this.low?1:3):0;
+    if(!this.reserve(contact+water+ions))return true;
+    if(sea){
+      p.scatter("spray",X,.264,Z,dx,dz,this.low?2:4,seed,lethal?1.74:1.04);
+      p.ribbon("wake",X-.52,.093,Z-.21,X+.52,.093,Z+.21,lethal?3.75:1.64);
+    }
+    if(energy)p.scatter("ion",X,y,Z,dx,dz,this.low?1:3,seed,1.32);
+    if(metal){
+      const timber=body.age<8;
+      p.scatter(timber?"wood":"alloy",X,y,Z,dx,dz,this.low?1:2,seed,lethal?1.71:1.08);
+      if(!timber && !energy)p.scatter("slag",X,y,Z,dx,dz,this.low?2:3,seed,1.401);
+      if(lethal){
+        p.scatter(timber?"powder":"soot",x,y,z,0,0,this.low?1:3,seed,2.38);
+        if(!timber)p.scatter("flash",x,y,z,0,0,1,seed,2.52);
+        if(!airborne && !sea){
+          p.ribbon("scuff",x-.491,.052,z-.221,x+.491,.052,z+.221,1.618);
+          this.debris.chips(x,y,z,0,0,this.low?2:5,seed,timber?"wood":"metal");
+        }
+      }
+      return true;
+    }
+    if(lethal){
+      p.scatter("powder",X,y,Z,dx,dz,2,seed,1.052);
+      p.scatter("fibre",X,y,Z,-dx,-dz,this.low?2:4,seed,1.44);
+      p.scatter("grit",x,.053,z,0,0,this.low?2:4,seed,1.38);
+      return true;
+    }
+    return false;
+  }
+
+  material(b:SnapshotBuilding):DebrisMaterial {
+    const id=this.catalog.buildingIdByTypeIndex[b.typeIndex];
+    const profile=this.buildings[b.typeIndex];
+    const age=b.ownerAge??0;
+    if((id==="home_base" || id==="dwelling") && age>=4)return age<13?"stone":"metal";
+    if(id==="farm_plot" && age>=9 || id==="field_clinic" && age>=14)return "metal";
+    if(!profile || id==="watchtower" || id==="timber_fort" || id==="wall_gate" || id==="dockyard" ||
+        id==="field_clinic" || id==="corral_stables")return "wood";
+    return profile.machine ? "metal" : "stone";
+  }
+
+  wall(material:DebrisMaterial,x:number,z:number,swing:Swing|undefined,seed:number):void {
+    if(!this.nearby(x,z))return;
+    this.exposure(swing,x,.853,z,seed);
+    if(material==="wood" || !this.reserve(7))return;
+    const dx=(swing?.x??x)-x,dz=(swing?.z??z)-z;
+    const metal=material==="metal";
+    this.particles.scatter(metal?"alloy":"mortar",x,.868,z,dx,dz,this.low?2:4,seed,1.479);
+    this.particles.scatter(metal?"slag":"powder",x,.759,z,dx,dz,this.low?1:3,seed,1.207);
+  }
+}

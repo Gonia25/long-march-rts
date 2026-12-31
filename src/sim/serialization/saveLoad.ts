@@ -31,8 +31,8 @@ export function saveWorldBinary(world: SimWorld): ArrayBuffer {
   return serializeSimWorld(world);
 }
 
-export function loadWorldBinary(buffer: ArrayBuffer, world: SimWorld): void {
-  deserializeSimWorld(buffer, world);
+export function loadWorldBinary(buffer: ArrayBuffer, world: SimWorld, registry?: DataRegistry): void {
+  deserializeSimWorld(buffer, world, registry);
 }
 
 export function saveWorldJson(world: SimWorld): string {
@@ -65,9 +65,9 @@ export function parseJsonSave(text: string): JsonSaveGame {
   };
 }
 
-export function loadWorldJson(text: string, world: SimWorld): void {
+export function loadWorldJson(text: string, world: SimWorld, registry?: DataRegistry): void {
   const save = parseJsonSave(text);
-  deserializeSimWorld(base64ToBytes(save.binaryBase64), world);
+  deserializeSimWorld(base64ToBytes(save.binaryBase64), world, registry);
 }
 
 export function restoreWorldFromBinary(
@@ -77,13 +77,13 @@ export function restoreWorldFromBinary(
   seed: number,
 ): SimWorld {
   const world = createSimWorld({ seed, playerCount, registry });
-  deserializeSimWorld(buffer, world);
+  deserializeSimWorld(buffer, world, registry);
   return world;
 }
 
 export function restoreWorldFromJson(text: string, registry: DataRegistry): SimWorld {
   const save = parseJsonSave(text);
   const world = createSimWorld({ seed: save.seed, playerCount: save.playerCount, registry });
-  deserializeSimWorld(base64ToBytes(save.binaryBase64), world);
+  deserializeSimWorld(base64ToBytes(save.binaryBase64), world, registry);
   return world;
 }

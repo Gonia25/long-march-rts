@@ -62,6 +62,9 @@ export const CommandTypeCode = {
   stance: 14,
   cancelLast: 15,
   deliver: 16,
+  ability: 17,
+  embark: 18,
+  land: 19,
 } as const;
 
 export const EntityKindCode = {

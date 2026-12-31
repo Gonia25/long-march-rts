@@ -1,8 +1,10 @@
+import { buildHearth, staffHearth } from "./hearthEconomy";
 /**
  * EconomyDirector: 40–50% Civilians, hub populate within drop-off radius,
  * Granary Silo + Farm Plots, gather assignment, Age-1 production buildings.
  */
 
+import { ageBuildingPrerequisiteAge } from "../data/agePrerequisite";
 import type { ResourceCost } from "../data/schema";
 import { fxDistSq, fxFromInt } from "../math/fixed";
 import { getPlayerStock } from "../worldState";
@@ -121,7 +123,7 @@ function issueBuild(ctx: DirectorContext, buildingId: string): boolean {
   if (def.age > ctx.perception.age) return false;
   const currentAgeBuildings = ctx.perception.ownBuildings.filter((slot) => {
     const building = buildingByTypeIndex(registry, ctx.world.buildings.typeIndex[slot] ?? 0);
-    return building?.age === ctx.perception.age;
+    return building?.age === ageBuildingPrerequisiteAge(registry, ctx.perception.age);
   }).length;
   const nextAge = registry.agesById.get(ctx.perception.age + 1);
   const neededForAge = nextAge !== undefined && currentAgeBuildings < nextAge.req_buildings;
@@ -261,6 +263,12 @@ function populateHubs(ctx: DirectorContext): void {
 
 function ensureEconomyBuildings(ctx: DirectorContext): void {
   const registry = ctx.runtime.registry;
+  if (ctx.perception.age === 17 && ageBuildingPrerequisiteAge(registry, 17) === 16) {
+    const next = registry.agesById.get(18);
+    const prereq = ctx.perception.ownBuildings.filter(slot =>
+      buildingByTypeIndex(registry, ctx.world.buildings.typeIndex[slot] ?? 0)?.age === 16).length;
+    if (next && prereq < next.req_buildings && issueBuild(ctx, "shield_anchor")) return;
+  }
   const silo = registry.buildingsById.get("granary_silo");
   if (silo !== undefined && countOwnBuildings(ctx, "granary_silo") === 0) {
     if (issueBuild(ctx, "granary_silo")) return;
@@ -296,6 +304,15 @@ export function runEconomyDirector(ctx: DirectorContext): void {
   const civCount = ctx.perception.civilians.length;
   const ratioPct = Math.trunc((civCount * PCT_DENOM) / pop);
   const band = desiredCivilianCount(ctx);
+  if(ctx.perception.age>=4 && ctx.world.match.mapWidth && ctx.runtime.fogByPlayer[ctx.playerId]){
+    // Six workers were assigned to the first deficient channel forever.
+    // A fresh late start also has no army to seed a proportional worker
+    // target. Reuse the actual (fog-aware) opening jobs and terrain pads.
+    if(civCount<Math.max(2*ctx.runtime.registry.resources.types.length,band.min))trainCivilian(ctx);
+    buildHearth(ctx);
+    staffHearth(ctx);
+    return;
+  }
   if (civCount < band.min || ratioPct < CIVILIAN_RATIO_MIN_PCT) {
     trainCivilian(ctx);
   } else if (civCount < band.max && ratioPct < CIVILIAN_RATIO_MAX_PCT) {

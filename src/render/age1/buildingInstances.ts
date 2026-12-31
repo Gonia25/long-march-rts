@@ -27,10 +27,10 @@ export class BuildingInstances {
     }
     for(let i=0;i<buildings.length;i++){
       const old=this.previous[i], b=buildings[i]!;
-      if(!old || old.slot!==b.slot || old.owner!==b.owner || old.typeIndex!==b.typeIndex ||
+      if(!old || old.slot!==b.slot || old.owner!==b.owner || old.ownerAge!==b.ownerAge || old.typeIndex!==b.typeIndex ||
          old.tileX!==b.tileX || old.tileY!==b.tileY || old.buildProgress!==b.buildProgress ||
          old.hp!==b.hp || old.hpMax!==b.hpMax || old.flags!==b.flags) {
-        if(old) Object.assign(old,b);
+        if(old) { Object.assign(old,b); if(b.ownerAge===undefined) delete old.ownerAge; }
         else this.previous.push({...b});
         dirty=true;
       }
