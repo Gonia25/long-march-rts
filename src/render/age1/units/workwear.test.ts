@@ -62,14 +62,14 @@ describe("worker clothing on the Hearth animation rig",()=>{
       const pos=prim.getAttribute("POSITION")!, flags=prim.getAttribute("_SURFACE")!;
       for(let i=0;i<pos.getCount();i++) {
         const y=pos.getElement(i,[])[1]!;
-        const [,skin,hair]=flags.getElement(i,[]);
+        const [,skin,hair]=flags.getElement(i,[] as number[]);
         const cut=workPanel(mesh,i,y,skin!,hair!,.24,0)>>4;
         counts[cut]=counts[cut]!+1;
         if(mesh.name==="Portrait"&&(skin!>0||y<.1)) expect(cut).toBe(0);
         if(indices&&skeleton.bones[indices.getElement(i,[])[0]!]!.name.startsWith("Hand")) expect(cut).toBe(0);
       }
       geometry.dispose();
-      mesh.material.dispose();
+      for(const material of [mesh.material].flat()) material.dispose();
     }
     for(const zone of [1,2,3,4,5,6,7,8,10]) expect(counts[zone]).toBeGreaterThan(5);
     skeleton.dispose();
