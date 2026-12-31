@@ -174,7 +174,7 @@ export async function watchDuel(root:HTMLElement,registry:DataRegistry,tape:Duel
     const healer=registry.unitsById.get("hearth_shaman");
     const resetSound=()=>{
       audio.resetMatch();
-      audio.setCatalog({unitIdByTypeIndex:catalog.unitIdByTypeIndex,
+      audio.setCatalog({buildings:catalog.buildings,unitIdByTypeIndex:catalog.unitIdByTypeIndex,
         hearthCivilizations:registry.civilizations.map(c=>c.id),
         healingRanges:registry.civilizations.map((_,i)=>healer?hearthUnitStats(registry,i,healer).range:6),
         buildingIdByTypeIndex:catalog.buildingIdByTypeIndex,resourceIdByIndex:catalog.resources.map(x=>x.id)});
@@ -242,7 +242,6 @@ export async function watchDuel(root:HTMLElement,registry:DataRegistry,tape:Duel
     };
     const renderSound=()=>{
       const target=camera.getTarget();
-      audio.observeSnapshot(current,0);
       audio.startMatchAudio();
       audio.updateAmbience(target.x,target.z,camera.getZoomTiles(),current,camera.getYawDeg());
     };
@@ -290,10 +289,12 @@ export async function watchDuel(root:HTMLElement,registry:DataRegistry,tape:Duel
           r.observeTick(current,revealed);
           search=-1;
           resetSound();
+          audio.observeSnapshot(current,0);
           message.textContent="";
           delete box.dataset.verified;
           if(game.world.tick===total)finished();
           else play(priorPlay&&!document.hidden);
+          if(running)renderSound();
           paint=true;
         }else if(running) {
           carry+=elapsed*speed*SIM_TICK_HZ/1000;
@@ -305,6 +306,9 @@ export async function watchDuel(root:HTMLElement,registry:DataRegistry,tape:Duel
             advanced=true;
             previous=current;
             current=decode(previous);
+            // A frame may span several ticks. Observe each visible release
+            // and HP change once, even if a slower renderer skips its pose.
+            audio.observeSnapshot(current,0);
             const incident=lens.inspect(current,previous);
             if(incident&&following){
               const centre=camera.getTarget();
@@ -345,9 +349,11 @@ export async function watchDuel(root:HTMLElement,registry:DataRegistry,tape:Duel
     await Promise.race([r.prepareOpening(),new Promise(resolve=>window.setTimeout(resolve,3800))]);
     if(!alive)return;
     resetSound();resetAge1Spread();
+    audio.observeSnapshot(current,0);
     r.observeTick(current,revealed);
     running=!document.hidden;
     play(running);nowTime();message.textContent="";
+    if(running)renderSound();
     box.dataset.ready="true";
     if(checkpoint) {
       const hint=document.createElement("aside");

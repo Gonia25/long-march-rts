@@ -5,32 +5,21 @@
 import type { PlayerCommand } from "../sim/types";
 import { SIM_TICK_HZ } from "../sim/world/clock";
 import type { RenderSnapshot } from "../render/types";
-import { pick, type SfxId, type VoiceAction, type VoiceClass, type VoiceKind } from "./catalog";
+import type { SfxId, VoiceAction, VoiceClass, VoiceKind } from "./catalog";
 import { playFoley, type FoleyId } from "./foley";
 import { loadMixerLevels, sanitizeLevels, saveMixerLevels, type MixerLevels } from "./mixerSettings";
-import { cueFromSelection, cuesFromCommands, cuesFromSnapshots, type AudioCue, type CueGroup, type ObserverCatalog } from "./observer";
+import { cueFromSelection, cuesFromCommands, cuesFromSnapshots, type AudioCue, type ObserverCatalog } from "./observer";
 import { AudioOptionsPanel } from "./optionsPanel";
 import { VoiceBank } from "./voiceBank";
 import { EFFECTS, VOICES } from "./recordings";
 import { HearthMix, RecordingLibrary, type Playing } from "./mix";
 import { ElderCalls, regionOf, type VillageReport } from "./elders";
 import { HearthScore } from "./score";
+import { VillageFoley } from "./village";
+import { CombatFoley } from "./combat";
 import { place, type Listener } from "./soundscape";
 
-/** Seconds between nearby effects. One audible representative per class keeps
- * a large selection from producing hundreds of simultaneous identical hits. */
-const TIMING: Record<CueGroup, { gap: number; gain: number }> = {
-  step: { gap: .18, gain: .16 },
-  cart: { gap: .68, gain: .38 },
-  tree: { gap: .90, gain: .54 },
-  wildlife: { gap: .60, gain: .42 },
-  work: { gap: .24, gain: .43 },
-  build: { gap: .38, gain: .47 },
-  hit: { gap: .14, gain: .37 },
-  impact: { gap: .10, gain: .76 },
-  fall: { gap: .31, gain: .46 },
-  deposit: { gap: .74, gain: .33 },
-  complete: { gap: 1.4, gain: .41 },
+const TIMING = {
   heal: { gap: 16, gain: .57 },
   trained: { gap: 5, gain: .32 },
 };
@@ -43,13 +32,15 @@ export class AudioEngine {
   private started = false;
   private paused = false;
   private score = new HearthScore();
+  private village = new VillageFoley();
+  private combat = new CombatFoley();
   private time = 0;
   private civ = 0;
   private camera: Listener | undefined;
   private lastSnapshot: RenderSnapshot | undefined;
   private lastSelectionKey = "";
   private readonly strides = new Map<number, number>();
-  private readonly last = new Map<CueGroup, number>();
+  private readonly last = new Map<keyof typeof TIMING, number>();
   private lastUiTime = -Infinity;
   private lastSelectionAt = -Infinity;
   private lastVoiceEnd = -Infinity;
@@ -126,6 +117,8 @@ export class AudioEngine {
     this.elderPlayingUntil=-Infinity;
     this.regionLoaded=false;
     this.score = new HearthScore();
+    this.village = new VillageFoley();
+    this.combat = new CombatFoley();
   }
 
   play(id: FoleyId): void {
@@ -183,10 +176,7 @@ export class AudioEngine {
     if (!line) return;
     if (this.speech && this.lastVoiceEnd > now) mix.stop(this.speech, .016);
     const slice = VOICES[line.id];
-    // The older scout and wagon crew recordings are more forward in the
-    // midrange. Sit them just behind their movement and equipment effects.
-    const crew = unitClass === "scout" || unitClass === "ram";
-    const level = crew ? .72 : line.id === "shaman_2" || line.id === "clubman_3" ? .78 : .92;
+    const level = line.id === "shaman_2" || line.id === "clubman_3" ? .78 : .92;
     if (kind === "select") this.lastSelectionAt = now;
     const current = mix.start("voices", "voice", {
       slice, gain: level * gain, rate: line.rate, pan,
@@ -230,13 +220,18 @@ export class AudioEngine {
       return;
     }
     const now = this.mix?.ctx.currentTime ?? 0;
-    if (cue.voiceKind === "command" && now - this.lastSelectionAt < .25) {
-      // A quick two-tap order gets one short acknowledgement after the first syllable.
-      this.pending = { cue, expires: performance.now() + 430 };
+    if (cue.voiceKind === "command" && (now < this.responseAt() || now < this.elderPlayingUntil)) {
+      // Retain only the most recent order during a short selection or elder line.
+      this.pending = { cue, expires: performance.now() + 840 };
       return;
     }
     this.pending = undefined;
     this.playVoice(cue.voiceClass, cue.voiceKind, cue.slot, cue.action);
+  }
+
+  private responseAt(): number {
+    return Math.max(this.elderPlayingUntil, this.lastSelectionAt + .25,
+      Math.min(this.lastVoiceEnd + .035, this.lastSelectionAt + .6));
   }
 
   observeHearth(selected:boolean):void {
@@ -264,18 +259,18 @@ export class AudioEngine {
       if(report)this.elder.observe(report,t);
     }
     if (!mix || !previous || previous.tick === snapshot.tick) return;
-    const cues = cuesFromSnapshots(previous, snapshot, this.catalog, localPlayer, this.strides);
+    const cues = cuesFromSnapshots(previous, snapshot, this.catalog, localPlayer, this.strides, this.village);
     let contacts = 0;
     let threat = false;
-    const nearest = new Map<CueGroup, { cue: AudioCue; gain: number; pan: number }>();
+    const nearest = new Map<keyof typeof TIMING, { cue: AudioCue; gain: number; pan: number }>();
     for (const cue of cues) {
       if (cue.combat) contacts++;
       if (cue.alert) threat = true;
-      if (!cue.group) continue;
+      if (cue.group !== "heal" && cue.group !== "trained") continue;
       const group = cue.group;
       if (mix.ctx.currentTime - (this.last.get(group) ?? -Infinity) < TIMING[group].gap) continue;
       const pos = cue.at && this.camera ? place(this.camera, cue.at) : { gain: 1, pan: 0 };
-      if (group === "complete" || group === "trained") pos.gain = Math.max(.62, pos.gain);
+      if (group === "trained") pos.gain = Math.max(.62, pos.gain);
       if (pos.gain < .04 || (nearest.get(group)?.gain ?? 0) >= pos.gain) continue;
       nearest.set(group, { cue, ...pos });
     }
@@ -286,26 +281,18 @@ export class AudioEngine {
       if(call)this.elder.offer(call,mix.ctx.currentTime);
       else if(horn)this.elder.offer("warning",mix.ctx.currentTime);
     }
+    const voice = this.levels.voice > 0;
+    const sfx = this.levels.sfx > 0;
+    const village = sfx && this.village.play(mix, cues, this.camera, this.score.battle.inCombat(this.time), voice);
+    const combat = (sfx || voice) && this.combat.play(mix, cues, this.camera, snapshot.tick, sfx, voice);
+    this.lastCue = combat || village || this.lastCue;
     for (const [group, { cue, gain, pan }] of nearest) {
       const volume = TIMING[group].gain * gain;
       if (group === "trained") {
         this.score.signal(mix, this.civ, this.time, volume);
-      } else if (group === "heal") {
+      } else {
         if (mix.ctx.currentTime < this.lastVoiceEnd + 2 || gain < .3) continue;
         this.playVoice("shaman", "command", cue.slot, "heal", volume, pan);
-      } else if (cue.sfx && this.levels.sfx > 0) {
-        const sample = cue.sfx === "water_scoop"
-          ? pick<SfxId>(["water_scoop", "water_scoop_2", "water_scoop_3", "water_scoop_4"]) : cue.sfx;
-        const rate = group === "complete" ? 1 : .9 + Math.random() * .18;
-        const level = sample === "sling_snap_3" || sample === "step_1" || sample === "axe_chop_1" ? .78 : 1;
-        if (sample === "split_wood") {
-          mix.start("effects", "sfx", { slice: EFFECTS.falling_tree, gain: volume * .68, pan, rate, delay: .33 });
-        }
-        if (mix.start("effects", "sfx", { slice: EFFECTS[sample], gain: volume * level, pan, rate })) {
-          this.lastCue = sample;
-        } else if (group === "impact") {
-          this.play(sample.startsWith("ram") ? "ramCrunch" : sample.startsWith("sling") ? "slingSnap" : "clubThud");
-        }
       }
       this.last.set(group, mix.ctx.currentTime);
     }
@@ -361,6 +348,7 @@ export class AudioEngine {
     if (this.score.ended) return this.score.playEnding(this.mix);
     if (this.paused || !this.started) return;
     this.score.sync(this.mix, this.time, this.civ);
+    if (this.pending && this.pending.expires <= performance.now()) this.pending = undefined;
     const elder=this.elder;
     if(elder && this.levels.voice>0) {
       const now=this.mix.ctx.currentTime;
@@ -381,7 +369,7 @@ export class AudioEngine {
         }
       }
     }
-    if (this.pending && this.recordings.buffers.has("voices") && this.mix.ctx.currentTime - this.lastSelectionAt >= .25) {
+    if (this.pending && this.recordings.buffers.has("voices") && this.mix.ctx.currentTime >= this.responseAt()) {
       const { cue, expires } = this.pending;
       this.pending = undefined;
       if (expires > performance.now() && cue.voiceClass && cue.voiceKind) {
