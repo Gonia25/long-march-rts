@@ -39,7 +39,7 @@ import {
 import { bindAIRuntime, createEmptyRuntime } from "./ai/runtime";
 import type { AIDifficulty, AIRuntime } from "./ai/types";
 import { addHearthFords, openHillApproaches } from "./world/maps/hearthFords";
-import { prepareHearthObjective } from "./serialization/matchRules";
+import { prepareHearthObjective, refreshFriendlyGates } from "./serialization/matchRules";
 import { updateHearthObjective } from "./world/hearthObjectives";
 import { prologueStatus } from "./world/hearthPrologue";
 import { copyPrologue, validPrologue } from "./systems/firstWatch";
@@ -752,6 +752,7 @@ export function restoreDawnGame(runtime: DawnRuntime, save: ArrayBuffer, history
       lobby.holdTicks.set(rules.holdTicks.slice(0,lobby.holdTicks.length));
       lobby.firedTriggers=new Set(rules.firedTriggers);
       lobby.config.slots.forEach((slot,index)=>{slot.stance=rules.stances[index]??slot.stance;});
+      refreshFriendlyGates(world);
     }
     history.totals?.slice(0,world.players.count).forEach((row,index)=>{
       log.players[index]={...row,delivered:row.delivered.slice()};

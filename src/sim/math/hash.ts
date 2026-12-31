@@ -26,27 +26,37 @@ export function createFnv1a64(): {
 
   const hashByte = (b: number): void => {
     lo ^= b & 0xff;
-    const lo0 = lo & 0xffff;
-    const lo1 = lo >>> 16;
-    const hi0 = hi & 0xffff;
-    const hi1 = hi >>> 16;
-    const p0 = lo0 * 0x1b3;
-    const p1 = lo1 * 0x1b3 + (p0 >>> 16);
-    const p2 = hi0 * 0x1b3 + (p1 >>> 16);
-    const p3 = hi1 * 0x1b3 + (p2 >>> 16);
-    const nlo = ((p1 & 0xffff) << 16) | (p0 & 0xffff);
-    let nhi = ((p3 & 0xffff) << 16) | (p2 & 0xffff);
-    nhi = (nhi + ((lo << 8) >>> 0)) >>> 0;
-    hi = nhi;
-    lo = nlo >>> 0;
+    const p0 = (lo & 0xffff) * 0x1b3;
+    const p1 = (lo >>> 16) * 0x1b3 + (p0 >>> 16);
+    // High-word multiply needs only its low 32 bits. The two lower
+    // half-word products above supply the exact carry from the low word;
+    // the FNV prime's 2^40 term contributes the low word shifted by 8.
+    hi = (Math.imul(hi, 0x1b3) + (p1 >>> 16) + (lo << 8)) >>> 0;
+    lo = ((p1 << 16) | (p0 & 0xffff)) >>> 0;
   };
 
   return {
     hashBytes(bytes: ArrayLike<number>): void {
-      for (let i = 0; i < bytes.length; i++) {
-        const v = bytes[i];
-        hashByte(v === undefined ? 0 : v);
+      // Preserve the generic ArrayLike behavior (including sparse arrays).
+      // Match snapshots themselves always supply a contiguous byte view.
+      if (!(bytes instanceof Uint8Array)) {
+        for (let i = 0; i < bytes.length; i++) hashByte(bytes[i] ?? 0);
+        return;
       }
+      // Keep hot limbs local throughout long contiguous table hashes.
+      // Only publish them once after the loop; per-byte closure state
+      // otherwise creates a dependency and generic function call in the
+      // largest multiplayer checkpoint workload.
+      let h = hi, l = lo;
+      for (let i = 0; i < bytes.length; i++) {
+        l ^= bytes[i]!;
+        const p0 = (l & 0xffff) * 0x1b3;
+        const p1 = (l >>> 16) * 0x1b3 + (p0 >>> 16);
+        h = (Math.imul(h, 0x1b3) + (p1 >>> 16) + (l << 8)) >>> 0;
+        l = ((p1 << 16) | (p0 & 0xffff)) >>> 0;
+      }
+      hi = h;
+      lo = l;
     },
     hashU32(value: number): void {
       const v = value >>> 0;

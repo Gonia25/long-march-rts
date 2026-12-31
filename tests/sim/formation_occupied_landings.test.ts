@@ -7,6 +7,8 @@ import { attachCombatPathing, spawnCatalogUnit, stepPathing } from "../../src/si
 import { ORDER_NONE } from "../../src/sim/pathing/session";
 import { stepAttackMove } from "../../src/sim/systems/attackMove";
 import { duelFingerprint } from "../../src/sim/serialization/duelTape";
+import { bindLobbyMatch } from "../../src/sim/serialization/matchRules";
+import { defaultSkirmishLobbyConfig } from "../../src/sim/serialization/lobbySettings";
 const registry=DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(name=>[name.slice(0,-5),JSON.parse(readFileSync(`data/${name}`,"utf8"))])) as DataBundleInput);
 const docs={gameDesignDocument:readFileSync("docs/GAME_DESIGN_DOCUMENT.md","utf8"),buildPlan:readFileSync("docs/BUILD_PLAN.md","utf8")};
 const fx=(x:number)=>Math.round(x*SCALE);
@@ -35,6 +37,20 @@ describe("crowded formation landing allocation",()=>{
   // Existing formation semantics remain: everyone reaches the rally area,
   // not a distant alternative destination or the tile under other bodies.
   expect(ids.every(id=>Math.hypot(e.posX[id]!/SCALE-68,e.posY[id]!/SCALE-48)<10)).toBe(true);
+ });
+ it("allocates vacant formation landings around stationary locked teammates too",()=>{
+  const {world,session,ids,held}=stage(48,48),e=world.entities;
+  const lobby=defaultSkirmishLobbyConfig(registry,321);
+  lobby.lockTeams=true;lobby.slots[0]!.team=lobby.slots[1]!.team=1;
+  bindLobbyMatch(world,lobby);
+  for(const id of held)e.owner[id]=1;
+  tick(world);
+  for(const id of ids){const cell=world.match.formationCell[id]!;expect(cell).toBeGreaterThanOrEqual(0);const x=(cell%96+.5)*SCALE,y=(Math.floor(cell/96)+.5)*SCALE;
+    for(const friend of held)expect((x-e.posX[friend]!)**2+(y-e.posY[friend]!)**2).toBeGreaterThanOrEqual((.76*SCALE)**2);
+  }
+  for(let t=0;t<500&&!ids.every(id=>e.orderType[id]===ORDER_NONE);t++)tick(world);
+  expect(ids.every(id=>e.orderType[id]===ORDER_NONE)).toBe(true);
+  expect(ids.every(id=>session.grid.isWalkable(e.posX[id]!>>16,e.posY[id]!>>16,0))).toBe(true);
  });
  it("keeps exact original open-ground and simultaneous counter-march fingerprints",()=>{
   for(const n of [48]){const r=stage(n,0);for(let t=0;t<350;t++)tick(r.world);expect(duelFingerprint(r.world)).toBe("13921005579155348227");}
