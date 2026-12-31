@@ -16,6 +16,7 @@ This file covers every asset present on `main` plus the Era V–VI procedural ki
 | Team-color palette | `src/render/teamColors.ts` | Original 8-color presentation palette | Original work, project license |
 | Terrain plane and hemisphere/sun lighting | `src/render/IsometricRenderer.ts` | Original runtime Three.js scene setup | Original work, project license |
 | Age 1 splat terrain, water, scatter, and lighting | `src/render/terrain/`, `src/render/lighting/` | Original shaders, layout, and procedural tree/rock/fern/reed meshes | Original work, project license |
+| Age 1 ground relief and current | `src/render/terrain/groundDetail.ts`, `ripples.ts`, `riverProfile.ts` | Original, code-generated grass, flaked shale, fallen stems, terrain relief, surface gradients, wave heights and river profiles. Reuses the existing licensed materials below. | Original work, project license |
 | Hearth canopy, berry and wildflower atlases | `public/assets/age1/env/hearth_{canopy,berries,flora}.webp` | Original procedural geometry and orthographic shading, baked with Three.js vectors and sharp by `node tools/woodland.mjs` | Original work, project license |
 | Age 1 heraldry and civilization portraits | `src/render/age1/emblems.ts`, `public/assets/age1/regions/` | Fifteen original line emblems and WebGL renders of the six in-game Hearth traditions with their standards, via `node tools/region-portraits.mjs` | Original work, project license |
 | Age 1 trees and stumps | `public/assets/age1/env/nature/` | Quaternius Ultimate Nature Pack (`CommonTree_3`, `PineTree_1`, `TreeStump`), restyled at runtime | CC0 1.0 |
@@ -30,7 +31,7 @@ This file covers every asset present on `main` plus the Era V–VI procedural ki
 | Age 1 carved-wood HUD icons and portraits | `src/ui/hud/icons.ts`, `src/ui/GameHUD.ts`, `src/ui/hudStyles.ts` | Original procedural SVG glyphs and CSS frames | Original work, project license |
 | Age 1 carved command panel, portrait frame, and minimap chrome | `src/ui/carvedPanel.ts` | Original CSS wood-grain, bevel, and carved-corner frames | Original work, project license |
 | Age 1 settlement props (palisade, log/stone piles, berry bushes, hide rack, rocks, ferns, grass) | `src/render/age1/props/` | Original procedural Three.js geometry, instanced | Original work, project license |
-| Age 1 lodge fire pit, glow, and smoke | `src/render/age1/hearthFire.ts` | Original procedural pit mesh, point light, and instanced smoke | Original work, project license |
+| Age 1 lodge fire pit, glow, and smoke | `src/render/age1/hearthFire.ts` | Original procedural pit mesh, local firelight, instanced smoke and embers | Original work, project license |
 | Age 1 visual hut cluster dressing | `src/render/age1/villageDressing.ts`, `src/render/age1/villageLayout.ts` | Instanced Age 1 dwelling kits placed around the lodge; visual only | Original work, project license |
 | Age 1 warm sun, AO-leaning fill, and color grade | `src/render/lighting/lightingRig.ts`, `src/render/lighting/colorGrade.ts` | Original lighting rig and fullscreen grade shader | Original work, project license |
 | Age 1 battlefield VFX | `src/render/vfx/` | Original instanced Three.js particles, rings, bars, scaffolds, and markers | Original work, project license |
