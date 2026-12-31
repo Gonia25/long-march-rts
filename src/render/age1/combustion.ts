@@ -8,6 +8,19 @@ varying float vSeed;
 varying float vSoot;
 void main(){
   vec4 origin = modelViewMatrix * instanceMatrix * vec4(0.,0.,0.,1.);
+  #ifdef OPEN_FLAME
+    // Second quad in the same instance. Depth-test the faint pool of
+    // light against feet, walls and stones. Roof fires never cast a pool.
+    if(position.z > .5){
+      vLocal=uv;
+      vSeed=dot(instanceMatrix[3].xz, vec2(.17, .114));
+      vSoot=-1.;
+      vec3 poolPos=instanceMatrix[3].xyz+vec3(position.x-.053,-.427,position.y-.053);
+      gl_Position = instanceMatrix[1][1]>1.5 ? vec4(2.,2.,2.,1.) :
+        projectionMatrix * modelViewMatrix * vec4(poolPos,1.);
+      return;
+    }
+  #endif
   origin.xy += position.xy*instanceMatrix[0][0];
   vSoot=clamp(instanceMatrix[1][1]-1.,0.,1.);
   vLocal = uv;
@@ -37,6 +50,14 @@ float noise2(vec2 uv) {
 const flame = noise + /* glsl */ `
 void main(){
   float t=uTime+vSeed;
+  if(vSoot<0.){
+    vec2 r=vLocal*2.-1.;
+    float pulse=1.+.11*sin(uTime*9.3)+.066*sin(uTime*16.1);
+    float spill=1.-smoothstep(.0,.96,dot(r,r));
+    gl_FragColor=vec4(vec3(.145,.043,.006)*pulse*spill*spill,1.);
+    #include <colorspace_fragment>
+    return;
+  }
   vec2 p=vec2((vLocal.x-.5)*2., vLocal.y*1.63-.48);
   float heat=noise2(vec2(p.x*8., p.y*3.-t*3.4));
   float bend=sin(t*5.7+p.y*8.)*.057 + .037*sin(t*9.-p.y*14.);
@@ -75,26 +96,41 @@ void main(){
   float t = uTime*.57+vSeed;
   float y=vLocal.y;
   float x=(vLocal.x-.5)*1.83;
-  float wind=.38*y*y+.14*y*sin(t*1.36+y*6.)+.042*sin(t*3.-y*8.);
+  float wind=.52*y*y+.17*y*sin(t*1.36-y*6.)+.028*sin(t*3.-y*8.);
   vec2 flow=vec2(x*4.7,y*5.-t*1.78);
   float n=noise2(flow);
-  float density=.51*n+.3*noise2(flow*2.19+n)+.19*noise2(flow*4.37);
-  float width=.068+.54*y+vSoot*(.078+.14*y);
+  // Warped, rising rolls of smoke above each vent. Let clear air
+  // break through as the plume widens and cools.
+  vec2 eddy=flow*2.14+1.37*vec2(n,noise2(flow+.82));
+  float roll=noise2(eddy);
+  float density=.46*n+.36*roll+.18*noise2(eddy*2.28+roll);
+  float width=.063+.62*y+vSoot*(.078+.14*y);
   float lateral=(x-wind-(n-.5)*width*1.2)/width;
   float mask=exp(-lateral*lateral*1.9);
   mask*=smoothstep(.0,.125,y)*(1.-smoothstep(.39,1.,y));
   mask*=smoothstep(0.,.17,min(vLocal.x,1.-vLocal.x));
-  vec3 rgb=mix(vec3(.31,.294,.284),vec3(.84,.86,.92),density);
+  float backlight=smoothstep(.07,.89,density-.31*lateral);
+  vec3 rgb=mix(vec3(.173,.174,.177),vec3(.72,.656,.54),backlight);
   rgb=mix(rgb,vec3(.047,.031,.023)*(.52+density*1.32),vSoot);
-  gl_FragColor=vec4(rgb,mask*(.47+.61*density)*smoothstep(.12,.53,density));
+  gl_FragColor=vec4(rgb,mask*(.31+.62*density+.19*vSoot)*smoothstep(.18,.61,density));
   #include <colorspace_fragment>
 }
 `;
 
 export function hearthEffect(smoke:boolean, capacity:number) {
-  const geo = smoke ? new THREE.PlaneGeometry(3.19,3.36) : new THREE.PlaneGeometry(1.62,1.38);
-  geo.translate(0, smoke ? 1.58 : .322,0);
+  const geo = smoke ? new THREE.PlaneGeometry(3.19,3.36).translate(0,1.58,0)
+                    : new THREE.BufferGeometry();
+  if (!smoke) {
+    // Upright .81 half-width flame and a horizontal light of radius 1.48.
+    geo.setAttribute("position", new THREE.Float32BufferAttribute([
+      -.81,-.368,0, .81,-.368,0, -.81,1.012,0, .81,1.012,0,
+      -1.48,-1.48,1, 1.48,-1.48,1, -1.48,1.48,1, 1.48,1.48,1,
+    ],3));
+    geo.setAttribute("uv",new THREE.Float32BufferAttribute([0,0,1,0,0,1,1,1, 0,0,1,0,0,1,1,1],2));
+    geo.setIndex([0,1,2,2,1,3, 4,6,5,5,6,7]);
+  }
   const material = new THREE.ShaderMaterial({
+    defines:smoke ? {} : {OPEN_FLAME:1},
     uniforms:{uTime:{value:0}},vertexShader,fragmentShader:smoke ? plume : flame,
     transparent:true,depthWrite:false,blending:smoke?THREE.NormalBlending:THREE.AdditiveBlending,
     toneMapped:false,

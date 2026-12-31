@@ -20,7 +20,7 @@ import { entityWorldPosition } from "../../snapshot";
 import type { ArchitectureSetId, GraphicsQualityPreset, LodConfig, LodTier, RenderCatalog, RenderSnapshot, SnapshotEntity } from "../../types";
 import { bakeVat, poseStart, type BakedVat } from "./bake";
 import { AGE1_FRAMES_PER_CLIP, Age1Clip, clipInfo, clipRowStart } from "./clips";
-import { createAge1ImpostorMaterial, createAge1VatMaterial } from "./material";
+import { createAge1ImpostorMaterial, createAge1VatMaterial, posedShadow } from "./material";
 import { age1GltfVisualIds, loadAge1GltfKit } from "./gltfKits";
 import { buildAge1UnitKit, isAge1RenderedUnit, type Age1MeshKit } from "./meshes";
 import { ORDER_POPULATE, selectAge1Clip } from "./selectAnim";
@@ -79,6 +79,7 @@ function releaseBatch(batch: VatBatch): void {
     mesh.dispose();
   }
   for (const geo of new Set([batch.kit.close, batch.kit.combat, batch.kit.strategic, ...batch.kit.formations ?? []])) geo.dispose();
+  batch.opaque.customDepthMaterial?.dispose();
   batch.vat.texture.dispose();
   batch.vat.normalTexture.dispose();
   batch.vat.hearth?.atlas.dispose();
@@ -220,6 +221,7 @@ export class Age1UnitLayer {
     private readonly quality: GraphicsQualityPreset = "high",
   ) {
     this.scene = scene;
+    this.contacts.mesh.material.uniforms.uFoot!.value = quality === "low" ? 0 : .036;
     scene.add(this.contacts.mesh);
     // Sheep are sculpted here. For everyone else defer the temporary rig
     // until the first time we draw them ahead of a download or after an error.
@@ -500,9 +502,21 @@ export class Age1UnitLayer {
       for (const mesh of posed) {
         mesh.geometry.setAttribute("instancePoseMix", instanceData(vat.hearth ? 4 : 2));
       }
-      // Animated meshes use oriented contact patches, since their vertex
-      // texture is unavailable to the default depth-only material.
-      opaque.castShadow = false;
+      // Reuse the existing sun map on High. Mobile and distant groups
+      // retain the oriented analytic shadow in the contact batch.
+      opaque.castShadow = this.quality === "high";
+      if (opaque.castShadow) {
+        opaque.customDepthMaterial = posedShadow(vatMaterial);
+        // Distance kits collapse triangle lists, preserving vertex indices.
+        // Borrow that outline only for depth, never for the colour pass.
+        // Sheep use a separate topology and must keep their own indices.
+        const full = opaque.geometry.index, outline = impostorOpaque.geometry.index;
+        if (outline && (vat.hearth || kit.animatedDistance && visualId !== "sheep") &&
+            kit.close.getAttribute("position").count === kit.strategic.getAttribute("position").count) {
+          opaque.onBeforeShadow = () => { opaque.geometry.setIndex(outline); };
+          opaque.onAfterShadow = () => { opaque.geometry.setIndex(full); };
+        }
+      }
       stealth.castShadow = false;
     }
     impostorOpaque.castShadow = false;
@@ -687,7 +701,7 @@ export class Age1UnitLayer {
       const stride = clip === Age1Clip.Walk || clip === Age1Clip.Run || clip === Age1Clip.Carry
         ? .22 * Math.cos((normalized ?? 0) * 2 * Math.PI) : 0;
       this.contacts.add(pose.x, pose.z, entity.owner,
-        facing, stride, unitId === "spiked_ram_cart");
+        facing, stride, unitId === "spiked_ram_cart", false, !!mesh.customDepthMaterial);
     }
     mesh.setMatrixAt(mesh.count, this.dummy.matrix);
     if (batch.vat.hearth) mesh.geometry.getAttribute("instancePoseMix").setXYZW(mesh.count, from, weight, seed,
@@ -776,7 +790,7 @@ export class Age1UnitLayer {
       }
       mesh.count += 1;
       const neutral = 7;
-      this.contacts.add(actor.x, actor.z, neutral, Math.PI / 2 - actor.facing, Math.max(0, actor.fall), false, true);
+      this.contacts.add(actor.x, actor.z, neutral, Math.PI / 2 - actor.facing, Math.max(0, actor.fall), false, true, !!mesh.customDepthMaterial);
       batch.opaqueOwners.push(neutral);
     }
   }

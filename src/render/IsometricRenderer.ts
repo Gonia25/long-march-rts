@@ -201,7 +201,7 @@ export class IsometricRenderer {
 
     this.opaqueMaterial = createGraphicRimOutlineMaterial();
     this.stealthMaterial = createStealthTranslucentMaterial();
-    this.age1Material = createAge1BuildingMaterial();
+    this.age1Material = createAge1BuildingMaterial(this.quality !== "low");
     const baseUrl = typeof import.meta !== "undefined" && import.meta.env?.BASE_URL ? import.meta.env.BASE_URL : "/";
     loadAge1BuildingAtlas(this.age1Material, baseUrl, (texture) => {
       this.age1Atlas = texture;
@@ -356,7 +356,7 @@ export class IsometricRenderer {
     );
     if (this.snapshot !== null) this.age1Units.applySnapshot(this.snapshot, this.catalog);
     const target = this.cameraController.getTarget();
-    this.lighting.follow(target.x, target.z, this.cameraController.getZoomTiles());
+    this.lighting.follow(target.x, target.z, this.cameraController.getZoomTiles(), this.cameraController.groundCorners());
     this.environment.update(
       this.elapsedSec,
       this.cameraController.getZoomTiles(),

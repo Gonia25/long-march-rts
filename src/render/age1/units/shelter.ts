@@ -33,8 +33,12 @@ void main() {
 
 function silhouette(source:THREE.InstancedMesh) {
   const mat = source.material as THREE.ShaderMaterial;
+  // The occlusion cue shares the animated pose only. Never sample or
+  // publish the sun map through a roof.
+  const defines = {...mat.defines};
+  delete defines.DAYLIGHT;
   const shader = new THREE.ShaderMaterial({
-    vertexShader:mat.vertexShader, defines:{...mat.defines}, uniforms:mat.uniforms,
+    vertexShader:mat.vertexShader, defines, uniforms:mat.uniforms,
     fragmentShader, transparent:true, depthWrite:false, depthFunc:THREE.GreaterDepth,
   });
   const geometry=new THREE.BufferGeometry();

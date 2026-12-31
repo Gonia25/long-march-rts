@@ -62,14 +62,17 @@ vec3 cloudLight(vec3 rgb){
   vec2 field=(plane-wind)/82.;
   float cloud=texture2D(uClouds,field).r;
   cloud+=.24*(texture2D(uClouds,field.yx*2.7+.3).r-.5);
-  float veil=smoothstep(.49,.81,cloud);
+  float veil=smoothstep(.398,.793,cloud);
   float light=lightness(rgb);
   float warmth=clamp(smoothstep(.018,.26,light),0.,1.);
   // Keep the fire and golden highlights luminous even in passing shade.
   float flame=smoothstep(.35,.76,rgb.r-rgb.b)*smoothstep(.41,.84,rgb.r);
-  vec3 sky=mix(vec3(1.055,1.023,.986),vec3(.765,.807,.918),veil);
+  vec3 sky=mix(vec3(1.114,1.058,.976),vec3(.665,.735,.823),veil);
   vec3 color=rgb*mix(vec3(1.),sky,1.-flame);
-  color+=vec3(.006,.009,.014)*(1.-warmth)*.29;
+  // Atmospheric depth depends on visible ground span. Keep it subtle
+  // when the view is tight and keep hidden terrain fully occluded.
+  float air=smoothstep(.16,1.07,vUv.y)*smoothstep(13.,68.,length(uAcross));
+  color=mix(color,vec3(.234,.260,.289),air*.094*smoothstep(.004,.045,light));
   // These two moods are only used by the player's still camera.
   vec3 amber=color*mix(vec3(.86,.74,.77),vec3(1.18,.92,.72),warmth);
   vec3 dusk=rgb*mix(vec3(.27,.40,.65),vec3(.45,.63,.94),warmth)+vec3(.002,.003,.009);
