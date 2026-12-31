@@ -32,21 +32,21 @@ void main() {
   float green = smoothstep(.007,.086,linear.g-max(linear.r*.91,linear.b));
   float sun = smoothstep(.038,.39,lum);
   float shade = 1.-smoothstep(.006,.082,lum);
-  float strength = .925 - .13*green;
+  float strength = .883 - .097*green;
   c = mix(vec3(lum),linear,strength);
   // A cool reflected sky in open shade, straw and clay in direct light.
   // Keep the reference point achromatic for the player's team colours.
-  c *= mix(vec3(.953,.984,1.047),vec3(1.078,1.015,.936),sun);
-  c *= mix(.905,1.19,smoothstep(.008,.205,lum));
+  c *= mix(vec3(.949,.981,1.048),vec3(1.094,1.003,.905),sun);
+  c *= mix(.897,1.154,smoothstep(.006,.175,lum));
   c += vec3(.0028,.0031,.0038)*shade;
-  c += green * vec3(.019,-.004,.002);
+  c += green * vec3(.022,-.005,.001);
   #ifndef PLAIN
     c=cloudLight(max(c,vec3(0.)));
   #endif
   // Ease bright metal, pale hides and sunlit reeds into the display
   // range. The existing fire can still reach full luminance.
-  vec3 hot = max(vec3(0.), c-.52);
-  c -= hot*hot/(hot+.97);
+  vec3 hot = max(vec3(0.), c-.46);
+  c -= hot*hot/(hot+.88);
   float vig = 1.0 - smoothstep(0.37, 0.77, length(vUv - 0.5));
   c *= mix(1.0, vig, uVignette+uLens*.19);
   gl_FragColor = vec4(c, src.a);

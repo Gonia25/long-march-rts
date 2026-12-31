@@ -125,17 +125,33 @@ void main() {
     relief = .022*straw.g + bundles*mix(.023,.008,t.y);
     albedo=mix(straw,worn,.205)*vec3(1.118,1.037,.947);
     albedo *= (.995+.118*bundles)*mix(.89,1.15,fibre);
-    albedo*=mix(.49,1.,smoothstep(.03,.24,t.y));
-    albedo*=mix(1.,.37,smoothstep(.68,1.,t.y));
+    // Burnished stems catch light at the loose ends. A variable
+    // rain-line breaks up the repeated rings in each course.
+    float edge=t.y-.13*(fibre-.38)-.068*bundles;
+    albedo*=mix(.48,1.,smoothstep(.0,.197,edge));
+    albedo*=mix(1.,.37,smoothstep(.645,1.,edge));
+    albedo*=mix(vec3(.923,.842,.761),vec3(1.16,1.18,1.14),smoothstep(.875,1.026,vGrain));
   } else if(id==1 || id==13) {
     albedo=craft(t,vec4(512.,768.,256.,256.));
+    // Uneven tension in the stretched hide between supporting poles.
+    float tension=sin(6.283*t.x)*sin(3.142*t.y);
+    relief=.028*albedo.r+.046*tension;
   } else if(id==2) {
     albedo=craft(t,vec4(0.,512.,256.,512.));
-    relief=albedo.r*.017;
+    relief=albedo.r*.031;
+    fibre=smoothstep(.10,.46,albedo.g);
+    // The end grain bleaches in the sun. Splashed soil collects on
+    // uprights and lashings near the sill.
+    float cap=smoothstep(.78,.995,N.y);
+    albedo*=mix(vec3(.891,.935,.984),vec3(1.19,1.16,1.12),cap+.15*fibre);
+    albedo*=mix(.68,1.,smoothstep(.02,.54,vLocal.y+.12*fibre));
     albedo=mix(albedo,vec3(dot(albedo,vec3(.34,.52,.14))),.13);
   } else if(id==3) {
     albedo=craft(t,vec4(256.,512.,256.,256.));
-    relief=albedo.g*.031;
+    relief=albedo.g*.043;
+    // A subdued damp line with irregular rising stains at stone bases.
+    float wet=1.-smoothstep(.035,.34,vLocal.y+.21*albedo.r);
+    albedo*=mix(vec3(1.),vec3(.56,.62,.54),wet);
   } else if(id==4) {
     // Clay floors take a little of the surrounding soil. Break up the
     // edge of a work yard so the training rack sits on the earth.
@@ -149,8 +165,10 @@ void main() {
     float fringe=1.-smoothstep(.12,.38,t.y);
     vec3 wool=mix(vec3(.33,.21,.13),dye*.78+vec3(.018,.013,.009),vTeamMask);
     wool=mix(wool,vec3(.36,.217,.097),selvage*.73+fringe*.41);
+    float crease=cos(37.7*t.x+.66*sin(t.y*4.6+vGrain*36.));
+    wool*=.945+.15*crease;
     albedo=linen*wool;
-    relief=linen.g*.027;
+    relief=linen.g*.027+.009*crease;
     fibre=.29*linen.g;
   } else if(id==7) {
     albedo=craft(t,vec4(768.,768.,128.,128.));
@@ -177,6 +195,7 @@ void main() {
     }
   } else if(id==15) {
     albedo=craft(t,vec4(256.,768.,256.,256.));
+    relief=.019*albedo.g;
   } else {
     if(uHasAtlas>.5) albedo=texture2D(uAtlas,vAtlasUv).rgb;
   }

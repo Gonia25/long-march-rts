@@ -233,7 +233,7 @@ void main() {
     float up = clamp(N.y * .5 + .5, 0., 1.);
     float sun = ndotl * visibility;
     float edge = pow(1. - abs(dot(N,V)), 3.);
-    vec3 sky = mix(vec3(.32,.27,.245), vec3(.735,.815,.95), up);
+    vec3 sky = mix(vec3(.345,.29,.261), vec3(.798,.861,.957), up);
     vec3 lit = max(base, vec3(0.)) * (sky + vec3(1.57,1.32,.97) * sun);
     // Grazing light describes the shoulder and weapon on the sunward
     // side. Keep a weaker blue reflection on the silhouette in shade.
@@ -241,7 +241,10 @@ void main() {
     lit += mix(vec3(.035,.047,.065),vec3(.269,.176,.084),edgeSun) * edge * up;
     vec3 H = normalize(V+uSunDir);
     float sheen = pow(max(0.,dot(N,H)),15.) * visibility;
-    lit += vec3(1.,.78,.56) * sheen * (.061 + .057*skin + .03*hair);
+    lit += vec3(1.,.78,.56) * sheen * (.071 + .068*skin + .03*hair);
+    // Warm transmission through thin exposed skin along the lit edge.
+    float wrap=max(.0,(.42+dot(N,uSunDir))*.71);
+    lit+=vec3(.091,.042,.025)*skin*visibility*wrap*(.24+edge+up*.42);
     lit *= mix(vec3(.82,.86,.95),vec3(1.),visibility);
     lit *= mix(.46,1.,vSurface.r) * mix(.58,1.,smoothstep(.06,.68,vWorldPos.y));
     #ifdef HEARTH_LIGHTS
