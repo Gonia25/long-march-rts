@@ -123,13 +123,18 @@ describe("Hearth continuation", () => {
     expect(played.world.buildings.hpMax[1]).toBe(registry.buildingsById.get("home_base")!.hp * 1.25);
   });
 
-  it("counts occupied seats in replay headers, including the original open-seat lobby", () => {
+  it.each([1, 2] as const)("counts occupied seats and preserves the layout %i in replay headers, including the original open-seat lobby", (layout) => {
     const lobby = setup(1);
+    lobby.mapLayoutVersion = layout;
     const header = { seed: 1, playerCount: 2, mapTypeId: "archipelago", mapSizeId: "tiny",
       popCap: lobby.populationCap, durationTicks: 1, lobby };
     expect(lobby.slots.length).toBeGreaterThan(header.playerCount);
     const replay = { header, commands: [] };
-    expect(decodeReplay(encodeReplay(replay))).toEqual(replay);
+    const bytes = encodeReplay(replay);
+    expect(new DataView(bytes).getUint16(4, true)).toBe(layout === 2 ? 3 : 2);
+    expect(decodeReplay(bytes)).toEqual({ ...replay, header: {
+      ...header, ...(layout === 2 ? { mapLayoutVersion: 2 } : {}),
+    } });
     lobby.slots[1]!.occupied = false;
     expect(() => decodeReplay(encodeReplay(replay))).toThrow("Invalid replay lobby");
     lobby.slots[1]!.occupied = true;
