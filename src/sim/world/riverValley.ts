@@ -5,6 +5,7 @@
 
 import type { DataRegistry } from "../data/registry";
 import { establishOpenings } from "./maps/openings";
+import { DEFAULT_MAP_LAYOUT_VERSION, type MapLayoutVersion } from "./maps/types";
 import { DeterministicRng } from "../math/rng";
 import { foragePatchRange, resourceIndexOf } from "./dataAccess";
 import {
@@ -36,6 +37,7 @@ export interface GeneratedRiverValleyMap {
   seed: number;
   sizeId: string;
   typeId: string;
+  mapLayoutVersion?: MapLayoutVersion;
   width: number;
   height: number;
   map: TileMap;
@@ -50,6 +52,7 @@ export interface RiverValleyOptions {
   sizeId?: string;
   playerCount?: number;
   typeId?: string;
+  mapLayoutVersion?: MapLayoutVersion;
 }
 
 function requireSize(registry: DataRegistry, sizeId: string | undefined) {
@@ -293,6 +296,7 @@ export function generateRiverValleyMap(
     seed: seed >>> 0,
     sizeId: size.id,
     typeId: mapType.id,
+    mapLayoutVersion: options.mapLayoutVersion ?? DEFAULT_MAP_LAYOUT_VERSION,
     width,
     height,
     map,

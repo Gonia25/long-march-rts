@@ -61,6 +61,7 @@ export class DuelCapture {
       const data=readDuel(prior);
       if(data.header.durationTicks!==tick||data.header.seed!==lobby.seed ||
         data.header.mapTypeId!==lobby.mapTypeId || data.header.mapSizeId!==lobby.mapSizeId ||
+        (data.header.mapLayoutVersion??data.header.lobby?.mapLayoutVersion??1)!==(lobby.mapLayoutVersion??1) ||
         lobby.slots.some((s,i)=>s.civId!==data.header.lobby?.slots[i]?.civId))return;
       for(const row of data.commands)tape.commands.push(row);
       for(const n of prior.late)tape.late.push(n);

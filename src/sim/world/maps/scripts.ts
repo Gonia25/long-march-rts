@@ -37,6 +37,7 @@ export function generateRiverValleyScript(
     ...(options.sizeId !== undefined ? { sizeId: options.sizeId } : {}),
     ...(options.playerCount !== undefined ? { playerCount: options.playerCount } : {}),
     typeId: "river_valley",
+    ...(options.mapLayoutVersion !== undefined ? { mapLayoutVersion: options.mapLayoutVersion } : {}),
   });
 }
 
@@ -78,8 +79,13 @@ export function generateTwinContinents(
     const left = p % 2 === 0;
     const band = Math.floor(p / 2);
     const bands = Math.max(1, Math.ceil(canvas.playerCount / 2));
-    const x = left ? Math.floor(canvas.width / 5) : Math.floor((canvas.width * 4) / 5);
-    const y = Math.floor(((band + 1) * canvas.height) / (bands + 1));
+    // A horizontal channel separates north/south, not west/east. The old
+    // two-seat horizontal layout placed both on the same continent.
+    const horizontal = !vertical && canvas.mapLayoutVersion !== 1;
+    const x = horizontal ? Math.floor(((band + 1) * canvas.width) / (bands + 1))
+      : left ? Math.floor(canvas.width / 5) : Math.floor((canvas.width * 4) / 5);
+    const y = horizontal ? (left ? Math.floor(canvas.height / 5) : Math.floor((canvas.height * 4) / 5))
+      : Math.floor(((band + 1) * canvas.height) / (bands + 1));
     const land = findLandNear(canvas, x, y, footprint);
     canvas.starts.push({ playerId: p, tileX: land.tileX, tileY: land.tileY });
   }
@@ -155,32 +161,45 @@ export function generateLargeIslands(
   const canvas = createCanvas(seed, registry, "large_islands", options);
   fillWater(canvas);
   const footprint = homeFootprint(registry);
-  const radius = Math.max(
-    10,
-    Math.floor(Math.min(canvas.width, canvas.height) / (canvas.playerCount <= 2 ? 4 : 6)),
-  );
+  const dimensions = Math.min(canvas.width, canvas.height);
+  let radius = Math.max(10, Math.floor(dimensions / (canvas.playerCount <= 2 ? 4 : 6)));
   const cx = Math.floor(canvas.width / 2);
   const cy = Math.floor(canvas.height / 2);
-  const ring = Math.floor(Math.min(canvas.width, canvas.height) / 2) - radius - 4;
-  for (let p = 0; p < canvas.playerCount; p++) {
+  function islandCenters(r: number) {
+    const ring = Math.floor(dimensions / 2) - r - 4;
     const perimeter = Math.max(8, ring * 8);
-    const pos = Math.floor((p * perimeter) / Math.max(1, canvas.playerCount));
     const side = Math.floor(perimeter / 4);
-    let x = cx;
-    let y = cy;
-    if (pos < side) {
-      x = cx - ring + Math.floor((pos * (ring * 2)) / Math.max(1, side));
-      y = cy - ring;
-    } else if (pos < side * 2) {
-      x = cx + ring;
-      y = cy - ring + Math.floor(((pos - side) * (ring * 2)) / Math.max(1, side));
-    } else if (pos < side * 3) {
-      x = cx + ring - Math.floor(((pos - side * 2) * (ring * 2)) / Math.max(1, side));
-      y = cy + ring;
-    } else {
-      x = cx - ring;
-      y = cy + ring - Math.floor(((pos - side * 3) * (ring * 2)) / Math.max(1, side));
+    return Array.from({ length: canvas.playerCount }, (_, p) => {
+      const pos = Math.floor((p * perimeter) / canvas.playerCount);
+      let x = cx, y = cy;
+      if (pos < side) {
+        x = cx - ring + Math.floor((pos * (ring * 2)) / side);
+        y = cy - ring;
+      } else if (pos < side * 2) {
+        x = cx + ring;
+        y = cy - ring + Math.floor(((pos - side) * (ring * 2)) / side);
+      } else if (pos < side * 3) {
+        x = cx + ring - Math.floor(((pos - side * 2) * (ring * 2)) / side);
+        y = cy + ring;
+      } else {
+        x = cx - ring;
+        y = cy + ring - Math.floor(((pos - side * 3) * (ring * 2)) / side);
+      }
+      return { x, y };
+    });
+  }
+  let centers = islandCenters(radius);
+  if (canvas.mapLayoutVersion !== 1) {
+    // With six/eight seats the former disk diameter exceeded the shortest
+    // centre separation, merging intended islands into one landmass. Keep
+    // the largest radius that leaves at least four tiles of water between
+    // every pair; current map-size caps still leave roomy local openings.
+    while (radius > 10 && centers.some((a, i) => centers.slice(i + 1).some(b =>
+      (a.x - b.x) ** 2 + (a.y - b.y) ** 2 < (2 * radius + 4) ** 2))) {
+      centers = islandCenters(--radius);
     }
+  }
+  for (const [p, { x, y }] of centers.entries()) {
     paintDisk(canvas, x, y, radius, Terrain.Grass, 1);
     const land = findLandNear(canvas, x - Math.floor(footprint.w / 2), y - Math.floor(footprint.h / 2), footprint);
     canvas.starts.push({ playerId: p, tileX: land.tileX, tileY: land.tileY });

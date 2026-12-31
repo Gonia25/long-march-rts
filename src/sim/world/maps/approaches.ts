@@ -78,20 +78,140 @@ export function connectLand(g: GeneratedMap, centers: readonly Point[]): void {
   if (centers.length < 2) return;
   const { map } = g;
   const spawns = centers.map(c => tileIndex(map, c.x + 2, c.y - 1));
-  const open = flood(map, spawns[0]!, false);
-  if (spawns.every(i => open.from[i] !== -1)) return;
-  const land = flood(map, spawns[0]!, true);
-  for (const goal of spawns) {
-    if (open.from[goal] !== -1 || land.from[goal] === -1) continue;
-    // Backtrack only to the already reachable portion of the map.
-    let i = goal;
-    while (open.from[i] === -1) {
-      if (map.tiles[i] === Terrain.Forest) map.tiles[i] = Terrain.Grass;
-      if (g.typeId === "tournament") {
-        const opposite = i + map.width - 1 - 2 * (i % map.width);
-        if (map.tiles[opposite] === Terrain.Forest) map.tiles[opposite] = Terrain.Grass;
+  const handled = new Set<number>();
+  // Earlier layouts only repaired the first player's landmass. There may
+  // be multiple starts on a different continent, also separated by timber.
+  for (const origin of g.mapLayoutVersion === 1 ? spawns.slice(0, 1) : spawns) {
+    if (handled.has(origin)) continue;
+    const open = flood(map, origin, false);
+    if (spawns.every(i => open.from[i] !== -1)) return;
+    const land = flood(map, origin, true);
+    for (const goal of spawns) {
+      if (land.from[goal] === -1) continue;
+      handled.add(goal);
+      if (open.from[goal] !== -1) continue;
+      // Backtrack only to the already reachable portion of the map.
+      let i = goal;
+      while (open.from[i] === -1) {
+        if (map.tiles[i] === Terrain.Forest) map.tiles[i] = Terrain.Grass;
+        if (g.typeId === "tournament") {
+          const opposite = i + map.width - 1 - 2 * (i % map.width);
+          if (map.tiles[opposite] === Terrain.Forest) map.tiles[opposite] = Terrain.Grass;
+        }
+        i = land.from[i]!;
       }
-      i = land.from[i]!;
+    }
+  }
+}
+
+/** A launch pond is not access to the shared sea. Label the largest
+ * connected body using the same water/ford mask as naval movement. */
+function largestSea(map:TileMap,excluded?:Uint8Array):Uint8Array {
+  const {width,tiles,occupied}=map;
+  const group=new Int32Array(tiles.length).fill(-1),queue=new Int32Array(tiles.length);
+  let label=0,largest=-1,largestCount=0;
+  const water=(i:number)=>!excluded?.[i]&&!occupied[i]&&(tiles[i]===Terrain.Water||tiles[i]===Terrain.Ford);
+  for(let root=0;root<tiles.length;root++){
+    if(group[root]!==-1||!water(root))continue;
+    queue[0]=root;group[root]=label;let count=1;
+    for(let cursor=0;cursor<count;cursor++){
+      const i=queue[cursor]!;
+      for(const j of [i-1,i+1,i-width,i+width]){
+        if(j<0||j>=tiles.length||Math.abs(j%width-i%width)>1||group[j]!==-1||!water(j))continue;
+        queue[count++]=j;group[j]=label;
+      }
+    }
+    if(count>largestCount){largestCount=count;largest=label;}
+    label++;
+  }
+  return Uint8Array.from(group,id=>Number(id===largest&&largest>=0));
+}
+
+interface ShoreSite { x:number; y:number; entry:number; exit:number }
+/** Locate a free shore-straddling dock footprint with a usable path from
+ * the village and room to launch a boat. Trees have not been indexed yet,
+ * so a candidate may optionally allow brush to be cleared. */
+function shoreSite(map:TileMap, route:ReturnType<typeof flood>, w:number,h:number, allowTrees:boolean, mainSea:Uint8Array):ShoreSite|undefined {
+  const {width,height,tiles,occupied}=map;
+  let best=Infinity,chosen:ShoreSite|undefined;
+  for(let y=1;y+h<height;y++)for(let x=1;x+w<width;x++){
+    let wet=false,dry=false,valid=true,wood=0;
+    for(let fy=0;fy<h&&valid;fy++)for(let fx=0;fx<w;fx++){
+      const i=(y+fy)*width+x+fx,t=tiles[i];
+      if(occupied[i]||(!allowTrees&&t===Terrain.Forest)){valid=false;break;}
+      if(t===Terrain.Water)wet=true;
+      else if(t!==Terrain.Ford){dry=true;if(t===Terrain.Forest)wood++;}
+    }
+    if(!valid||!wet||!dry)continue;
+    let entry=-1,exit=-1;
+    // These are the same outside rim cells used by dock construction and
+    // ship spawning. Include corners, not a fictional path through water.
+    for(let fy=-1;fy<=h;fy++)for(let fx=-1;fx<=w;fx++){
+      if(fx>=0&&fx<w&&fy>=0&&fy<h)continue;
+      const i=(y+fy)*width+x+fx,t=tiles[i];
+      if(occupied[i])continue;
+      if(mainSea[i])exit=i;
+      else if(t!==Terrain.Water&&t!==Terrain.Ford&&route.from[i]!==-1&&(entry<0||route.steps[i]!<route.steps[entry]!))entry=i;
+    }
+    if(exit<0||entry<0)continue;
+    const cost=route.steps[entry]!*4+wood*12;
+    if(cost<best){best=cost;chosen={x,y,entry,exit};}
+  }
+  return chosen;
+}
+
+/** Rare archipelagos can have two large seas joined only by diagonally
+ * touching cells. Open one empty, remote shore tile as a navigable strait
+ * only if a home would otherwise be confined to the other sea. */
+function openSeaStrait(map:TileMap,source:number,mainSea:Uint8Array,centers:readonly Point[]):boolean {
+  const {width,tiles,occupied,elevation}=map;
+  const wet=(i:number)=>!occupied[i]&&(tiles[i]===Terrain.Water||tiles[i]===Terrain.Ford);
+  const neighbors=(i:number)=>[i-1,i+1,i-width,i+width].filter(j=>j>=0&&j<tiles.length&&Math.abs(j%width-i%width)<=1);
+  const local=new Uint8Array(tiles.length),queue=[source];local[source]=1;
+  for(const i of queue)for(const j of neighbors(i))if(!local[j]&&wet(j)){local[j]=1;queue.push(j);}
+  let best=-1,score=15*15;
+  for(let i=0;i<tiles.length;i++){
+    if(occupied[i]||(tiles[i]!==Terrain.Grass&&tiles[i]!==Terrain.Riverbank))continue;
+    const near=neighbors(i);
+    if(!near.some(j=>local[j])||!near.some(j=>mainSea[j]))continue;
+    const x=i%width,y=Math.floor(i/width);
+    const distance=Math.min(...centers.map(c=>(x-c.x)**2+(y-c.y)**2));
+    if(distance>score){best=i;score=distance;}
+  }
+  if(best<0)return false;
+  tiles[best]=Terrain.Water;elevation[best]=0;return true;
+}
+
+/** Naval maps should provide a viable route to the shore without making
+ * sailors chop an entire belt of timber. Only repair homes that have no
+ * usable reachable dock. Keep water, deposits and other terrain intact. */
+export function ensureNavalAccess(g:GeneratedMap,centers:readonly Point[],w:number,h:number):void {
+  if(g.mapLayoutVersion===1||!["archipelago","large_islands","twin_continents","inland_sea"].includes(g.typeId))return;
+  const {map}=g;
+  let sea=largestSea(map);
+  for(const c of centers){
+    const origin=tileIndex(map,c.x+2,c.y-1);
+    const open=flood(map,origin,false);
+    if(shoreSite(map,open,w,h,false,sea))continue;
+    const land=flood(map,origin,true);
+    let shore=shoreSite(map,land,w,h,true,sea);
+    if(!shore&&g.typeId==="archipelago"){
+      const secondSea=largestSea(map,sea);
+      const anySea=Uint8Array.from(map.tiles,t=>Number(t===Terrain.Water||t===Terrain.Ford));
+      const local=shoreSite(map,open,w,h,false,secondSea)??shoreSite(map,land,w,h,true,secondSea)??
+        shoreSite(map,open,w,h,false,anySea)??shoreSite(map,land,w,h,true,anySea);
+      if(local&&openSeaStrait(map,local.exit,sea,centers)){
+        sea=largestSea(map);
+        const revisedOpen=flood(map,origin,false);
+        if(shoreSite(map,revisedOpen,w,h,false,sea))continue;
+        shore=shoreSite(map,flood(map,origin,true),w,h,true,sea);
+      }
+    }
+    if(!shore)continue;
+    clearTrail(map,flood(map,origin,true).from,shore.entry);
+    for(let y=shore.y;y<shore.y+h;y++)for(let x=shore.x;x<shore.x+w;x++){
+      const i=tileIndex(map,x,y);
+      if(map.tiles[i]===Terrain.Forest)map.tiles[i]=Terrain.Grass;
     }
   }
 }

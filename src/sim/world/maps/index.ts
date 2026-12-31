@@ -19,7 +19,7 @@ import {
 } from "./scripts";
 import { MAP_SCRIPT_IDS, type GeneratedMap, type MapGenerateOptions, type MapScriptId } from "./types";
 
-export type { GeneratedMap, GeneratedSite, GeneratedStart, MapGenerateOptions, MapScriptId } from "./types";
+export type { GeneratedMap, GeneratedSite, GeneratedStart, MapGenerateOptions, MapLayoutVersion, MapScriptId } from "./types";
 export { MAP_SCRIPT_IDS } from "./types";
 export { hashGeneratedMap } from "./common";
 export {

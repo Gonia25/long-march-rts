@@ -4,6 +4,7 @@
  */
 
 import type { DataRegistry } from "../data/registry";
+import { DEFAULT_MAP_LAYOUT_VERSION, type MapLayoutVersion } from "../world/maps/types";
 import { MAX_PLAYERS } from "../worldState";
 
 export interface LobbyAgeBound {
@@ -53,6 +54,8 @@ export interface SkirmishLobbyConfig {
   slots: SkirmishSlotConfig[];
   mapTypeId: string;
   mapSizeId: string;
+  /** Original geography for pre-v2 saves and recorded matches. */
+  mapLayoutVersion?: MapLayoutVersion;
   populationCap: number;
   startAge: number;
   endAge: number;
@@ -194,6 +197,7 @@ export function defaultSkirmishLobbyConfig(registry: DataRegistry, seed = 1): Sk
     slots,
     mapTypeId: registry.maps.types[0]?.id ?? "",
     mapSizeId: defaultSize?.id ?? "",
+    mapLayoutVersion: DEFAULT_MAP_LAYOUT_VERSION,
     populationCap: parsed.populationDefault,
     startAge: parsed.startAge.default,
     endAge: parsed.endAge.default,

@@ -5,10 +5,10 @@
  */
 import type { DataRegistry } from "../../data/registry";
 import { DeterministicRng } from "../../math/rng";
-import { foragePatchRange, resourceIndexOf } from "../dataAccess";
+import { foragePatchRange, parseFootprint, resourceIndexOf } from "../dataAccess";
 import { HUT_BLOCKER, Terrain, terrainAt, tileIndex, type TileMap } from "../tileMap";
 import { clearHutBlockers, markHutBlockers } from "../hutBlockers";
-import { workTrails, homeMask, connectLand } from "./approaches";
+import { workTrails, homeMask, connectLand, ensureNavalAccess } from "./approaches";
 import type { GeneratedMap, GeneratedSite, GeneratedStart } from "./types";
 import { SHEEP_FOOD, DEER_FOOD } from "../herds";
 
@@ -357,6 +357,8 @@ export function establishOpenings(g: GeneratedMap, registry: DataRegistry): Gene
   }
   if (g.typeId === "tournament") mirrorTournament(g);
   connectLand(g, centers);
+  const dock = registry.buildingsById.get("dockyard");
+  if (dock) { const fp = parseFootprint(dock.footprint); ensureNavalAccess(g, centers, fp.w, fp.h); }
   clearHutBlockers(map);
   homeMask(map, centers, 0);
   g.fordTiles = g.fordTiles.filter(t => terrainAt(map, t.tileX, t.tileY) === Terrain.Ford);

@@ -17,7 +17,7 @@ import {
   tileIndex,
   type TileMap,
 } from "../tileMap";
-import type { GeneratedMap, GeneratedSite, GeneratedStart, MapGenerateOptions } from "./types";
+import { DEFAULT_MAP_LAYOUT_VERSION, type GeneratedMap, type GeneratedSite, type GeneratedStart, type MapGenerateOptions } from "./types";
 
 export function clampInt(value: number, min: number, max: number): number {
   if (value < min) return min;
@@ -75,6 +75,7 @@ export interface MapCanvas {
   size: MapSizeDef;
   mapType: MapTypeDef;
   playerCount: number;
+  mapLayoutVersion: NonNullable<MapGenerateOptions["mapLayoutVersion"]>;
   width: number;
   height: number;
   rng: DeterministicRng;
@@ -103,6 +104,7 @@ export function createCanvas(
     size,
     mapType,
     playerCount,
+    mapLayoutVersion: options.mapLayoutVersion ?? DEFAULT_MAP_LAYOUT_VERSION,
     width,
     height,
     rng: new DeterministicRng(seed >>> 0),
@@ -410,6 +412,7 @@ export function toGeneratedMap(canvas: MapCanvas, registry: DataRegistry): Gener
     seed: canvas.seed,
     sizeId: canvas.size.id,
     typeId: canvas.mapType.id,
+    mapLayoutVersion: canvas.mapLayoutVersion,
     width: canvas.width,
     height: canvas.height,
     map: canvas.map,

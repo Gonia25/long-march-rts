@@ -1,3 +1,4 @@
+import { DEFAULT_MAP_LAYOUT_VERSION } from "./sim/world/maps/types";
 import { presentation } from "./sim/data/presentation";
 import { HEARTH_PROLOGUE, prologueLobby } from "./sim/world/hearthPrologue";
 import { briefWatch } from "./ui/firstWatch";
@@ -469,7 +470,7 @@ function difficultyId(label: string): string {
 }
 
 function optionsFromLobby(settings: SkirmishLobbyConfig): SkirmishOptions {
-  settings=compactLobby(settings);
+  settings=compactLobby({...settings,mapLayoutVersion:settings.mapLayoutVersion??DEFAULT_MAP_LAYOUT_VERSION});
   const ai = settings.slots.find((slot) => slot.kind === "ai");
   const occupied = settings.slots.filter((slot) => slot.occupied && slot.kind !== "closed");
   return {
@@ -491,7 +492,7 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: Dat
     lastMatch().catch(()=>null),lastMatch("recovery").catch(()=>null),lastDuel().catch(()=>null)
   ]);
   const resume = (state: LocalMatch): SkirmishOptions => ({
-    ...optionsFromLobby(state.lobby),
+    ...optionsFromLobby({...state.lobby,mapLayoutVersion:state.lobby.mapLayoutVersion??1}),
     ...(state.scenarioJson !== undefined ? {scenarioJson: state.scenarioJson} : {}),
     restore: state,
     ...(state.training ? {training:state.training}:{}),

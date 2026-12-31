@@ -15,7 +15,7 @@ import { occupiedPlayerCount, type SkirmishLobbyConfig } from "./lobbySettings";
 import { getLobbyMatch } from "./matchRules";
 
 export const REPLAY_MAGIC = 0x4c4d5250; // 'LMRP'
-export const REPLAY_VERSION = 2;
+export const REPLAY_VERSION = 3;
 export const REPLAY_BUDGET_BYTES_PER_HOUR = 200 * 1024;
 
 export const REPLAY_SPEEDS = [1, 2, 4, 8] as const;
@@ -28,6 +28,8 @@ export interface ReplayHeader {
   mapSizeId: string;
   popCap: number;
   durationTicks: number;
+  /** Explicit map layout for recordings without lobby metadata. */
+  mapLayoutVersion?: import("../world/maps/types").MapLayoutVersion;
   /** Required to reconstruct the same factions, objectives, starting units
    * and Hearth-only map crossings during command playback. */
   lobby?: SkirmishLobbyConfig;
@@ -88,8 +90,14 @@ export function encodeReplay(replay: RecordedReplay): ArrayBuffer {
   const writer = new ByteWriter(1024);
   // Preserve the original wire format for logs that need neither lobby
   // metadata nor a selection wider than one byte.
-  const version = replay.header.lobby || replay.commands.some(c => "entityIds" in c && c.entityIds.length > 255)
-    ? REPLAY_VERSION : 1;
+  const layout = replay.header.mapLayoutVersion ?? replay.header.lobby?.mapLayoutVersion ?? 1;
+  if (replay.header.mapLayoutVersion !== undefined && replay.header.lobby?.mapLayoutVersion !== undefined &&
+      replay.header.mapLayoutVersion !== replay.header.lobby.mapLayoutVersion) throw new Error("Conflicting replay layout versions");
+  // Old clients must reject changed geography rather than silently play
+  // the command log against the wrong starting map. Legacy layouts keep
+  // their original reader-compatible wire encoding.
+  const version = layout === 2 ? REPLAY_VERSION
+    : replay.header.lobby || replay.commands.some(c => "entityIds" in c && c.entityIds.length > 255) ? 2 : 1;
   writer.u32(REPLAY_MAGIC);
   writer.u16(version);
   writer.u32(replay.header.seed);
@@ -98,7 +106,8 @@ export function encodeReplay(replay: RecordedReplay): ArrayBuffer {
   writer.utf8(replay.header.mapSizeId);
   writer.u16(replay.header.popCap);
   writer.u32(replay.header.durationTicks);
-  if (version === 2) writer.utf8(replay.header.lobby ? JSON.stringify(replay.header.lobby) : "");
+  if (version >= 3) writer.u8(layout);
+  if (version >= 2) writer.utf8(replay.header.lobby ? JSON.stringify(replay.header.lobby) : "");
   writer.u32(replay.commands.length);
   for (const command of replay.commands) {
     writer.u8(typeIndex(command.type));
@@ -189,7 +198,7 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
   const magic = reader.u32();
   if (magic !== REPLAY_MAGIC) throw new Error("Invalid replay magic");
   const version = reader.u16();
-  if (version !== 1 && version !== REPLAY_VERSION) throw new Error(`Unsupported replay version ${version}`);
+  if (version !== 1 && version !== 2 && version !== REPLAY_VERSION) throw new Error(`Unsupported replay version ${version}`);
   const header: ReplayHeader = {
     seed: reader.u32(),
     playerCount: reader.u8(),
@@ -198,13 +207,23 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
     popCap: reader.u16(),
     durationTicks: reader.u32(),
   };
-  if (version === 2) {
+  if (version >= 3) {
+    const layout = reader.u8();
+    if (layout !== 1 && layout !== 2) throw new Error("Invalid replay layout version");
+    header.mapLayoutVersion = layout;
+  }
+  if (version >= 2) {
     const setup = reader.utf8();
     if (setup) {
       const lobby = JSON.parse(setup) as SkirmishLobbyConfig;
       if (!Array.isArray(lobby?.slots) || occupiedPlayerCount(lobby) !== header.playerCount) {
         throw new Error("Invalid replay lobby");
       }
+      if (lobby.mapLayoutVersion !== undefined && lobby.mapLayoutVersion !== 1 && lobby.mapLayoutVersion !== 2)
+        throw new Error("Invalid replay layout version");
+      if ((version===2&&lobby.mapLayoutVersion===2) ||
+          (version>=3&&lobby.mapLayoutVersion!==undefined&&lobby.mapLayoutVersion!==header.mapLayoutVersion))
+        throw new Error("Conflicting replay layout versions");
       header.lobby = lobby;
     }
   }
@@ -348,6 +367,7 @@ export interface RecordedMatchResult {
 function headerFromRuntime(runtime: DawnRuntime, durationTicks: number): ReplayHeader {
   const lobby = getLobbyMatch(runtime.world)?.config;
   return {
+    ...(runtime.economy.generated?.mapLayoutVersion === 2 ? {mapLayoutVersion: 2 as const} : {}),
     ...(lobby ? { lobby: {
       ...lobby,
       ...(lobby.startAge > 1 && /skirmish army/i.test(lobby.startingUnits)
@@ -372,6 +392,7 @@ export function recordHeadlessMatch(
     playerCount?: number;
     mapSize?: string;
     mapType?: string;
+    mapLayoutVersion?: import("../world/maps/types").MapLayoutVersion;
     popCap?: number;
     lobby?: Partial<SkirmishLobbyConfig>;
     difficulty?: string;
@@ -404,6 +425,7 @@ export function playReplay(
     mapSize: replay.header.mapSizeId,
     mapType: replay.header.mapTypeId,
     popCap: replay.header.popCap,
+    mapLayoutVersion: replay.header.mapLayoutVersion ?? replay.header.lobby?.mapLayoutVersion ?? 1,
     ...(replay.header.lobby ? { lobby: {
       ...replay.header.lobby,
       // Unmarked pre-upgrade records encoded the old clubman start.
