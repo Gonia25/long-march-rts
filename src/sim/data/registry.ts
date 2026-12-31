@@ -1,3 +1,4 @@
+import { ACTIONS, type CalamityDef } from "./actions";
 /**
  * DataRegistry loads and strictly validates all 13 `/data/*.json` files.
  * Fractional gameplay numbers are converted to Fixed 16.16 at load time.
@@ -388,6 +389,25 @@ function parseUnits(
     const damage = expectString(issues, `${path}.damage_class`, rec.damage_class);
     const vision = expectNumber(issues, `${path}.vision_tiles`, rec.vision_tiles);
     const abilities = expectStringArray(issues, `${path}.special_abilities`, rec.special_abilities);
+    const calamities: CalamityDef[] = [];
+    if (rec.calamities !== undefined) {
+      const list = expectArray(issues, path+".calamities", rec.calamities) ?? [];
+      for (const [index, value] of list.entries()) {
+        const location = path+".calamities["+index+"]";
+        const spec = expectRecord(issues,location,value);
+        if (!spec) continue;
+        const action = ACTIONS.find(key => key === spec.id);
+        const radius = expectInt(issues,location+".radius",spec.radius);
+        const damage = expectInt(issues,location+".damage",spec.damage);
+        const seconds = expectInt(issues,location+".seconds",spec.seconds);
+        if (line !== "calamity_seer" || !action || action === "launch" || radius === undefined ||
+            damage === undefined || seconds === undefined || radius <= 0 || damage < 0 || seconds < 0 ||
+            (["blight","gale","ion","flare","gravity"].includes(action) && seconds===0) ||
+            calamities.some(row => row.id===action)) {
+          pushIssue(issues,location,"invalid seer action");
+        } else calamities.push({id:action,radius,damage,seconds});
+      }
+    }
     const counters = expectStringArray(issues, `${path}.counters`, rec.counters);
     const counteredBy = expectStringArray(issues, `${path}.countered_by`, rec.countered_by);
     if (
@@ -462,6 +482,7 @@ function parseUnits(
       vision_tiles: vision,
       visionTilesFx: fxFromJsonNumber(vision),
       special_abilities: abilities,
+      ...(calamities.length ? {calamities} : {}),
       counters,
       countered_by: counteredBy,
     });

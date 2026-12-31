@@ -116,6 +116,7 @@ export class VillageFoley {
     const nearest = new Map<string, Source>();
     let secondFoot: Source | undefined;
     for (const cue of cues) {
+      if(cue.era)continue;
       const group = cue.group;
       if (!isVillageCue(group)) continue;
       const key = group === "work" ? cue.hunting ? "hunt" : cue.resource ?? "work" : group;

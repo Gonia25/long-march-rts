@@ -3,6 +3,7 @@
  * from `/data/ages.json` are met.
  */
 
+import { ageBuildingPrerequisiteAge } from "../data/agePrerequisite";
 import { canAfford } from "./content";
 import { cmdTick, pushCommand } from "./commands";
 import type { DirectorContext } from "./types";
@@ -71,7 +72,7 @@ function tryAgeUp(ctx: DirectorContext): void {
   if ((ctx.runtime.ageUpInProgress[ctx.playerId] ?? 0) !== 0) return;
   const next = registry.agesById.get(ctx.perception.age + 1);
   if (next === undefined) return;
-  if (completedAgeBuildings(ctx, ctx.perception.age) < next.req_buildings) return;
+  if (completedAgeBuildings(ctx, ageBuildingPrerequisiteAge(registry, ctx.perception.age)) < next.req_buildings) return;
   if (!canAfford(ctx.world, registry, ctx.playerId, next.cost)) return;
   let home: number | undefined;
   for (const slot of ctx.perception.ownBuildings) {

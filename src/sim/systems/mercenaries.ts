@@ -6,6 +6,7 @@
  * technologies.json, buildings.json, and civilizations.json.
  */
 
+import { killBuilding, killUnit } from "./casualties";
 import type { MercenaryDef, ResourceCost } from "../data/schema";
 import {
   fxAdd,
@@ -18,7 +19,6 @@ import {
 import { fxRoundToInt } from "../pathing/fxUtil";
 import {
   EntityFlag,
-  despawnEntity,
   getPlayerStock,
   setPlayerStock,
   spawnEntity,
@@ -282,7 +282,7 @@ function piercingRound(world: SimWorld, session: CombatPathingSession, attacker:
   }
   if (best >= 0) {
     e.hp[best] = 0;
-    despawnEntity(world, best);
+    killUnit(session, best);
   }
 }
 
@@ -349,7 +349,7 @@ export function handleMercenaryStrike(
   return false;
 }
 
-function stepPoison(world: SimWorld): void {
+function stepPoison(world: SimWorld, session: CombatPathingSession): void {
   const runtime = getAntiquity(world);
   const e = world.entities;
   for (let slot = 0; slot < e.count; slot++) {
@@ -366,7 +366,7 @@ function stepPoison(world: SimWorld): void {
     e.hp[slot] = (e.hp[slot] ?? 0) - chunk;
     runtime.poisonRemainDmg[slot] = remain - chunk;
     runtime.poisonTicksLeft[slot] = left - 1;
-    if ((e.hp[slot] ?? 0) <= 0) despawnEntity(world, slot);
+    if ((e.hp[slot] ?? 0) <= 0) killUnit(session, slot);
   }
 }
 
@@ -412,11 +412,11 @@ function stepGraceAndPlants(world: SimWorld, session: CombatPathingSession): voi
           if ((runtime.fuseIsBuilding[slot] ?? 0) === 1) {
             if (world.buildings.alive[target] === 1) {
               world.buildings.hp[target] = (world.buildings.hp[target] ?? 0) - dmg;
-              if ((world.buildings.hp[target] ?? 0) <= 0) world.buildings.alive[target] = 0;
+              if ((world.buildings.hp[target] ?? 0) <= 0) killBuilding(session, target);
             }
           } else if (e.alive[target] === 1) {
             e.hp[target] = (e.hp[target] ?? 0) - dmg;
-            if ((e.hp[target] ?? 0) <= 0) despawnEntity(world, target);
+            if ((e.hp[target] ?? 0) <= 0) killUnit(session, target);
           }
         }
         runtime.fuseTarget[slot] = -1;
@@ -457,7 +457,7 @@ export function stepMercenaries(world: SimWorld): void {
   syncWarCrucibleFlags(world);
   if (runtime.lastMercTick === world.tick) return;
   runtime.lastMercTick = world.tick;
-  stepPoison(world);
+  stepPoison(world, session);
   stepGraceAndPlants(world, session);
   stepRaiderPillage(world, session);
 }

@@ -5,8 +5,10 @@
 
 import * as THREE from "three";
 
-type ContactKind = "fibre" | "wood" | "fleck" | "powder" | "grit";
-export type ParticleKind = "fire" | "smoke" | "dust" | "spark" | "blood" | "ember" | "heal" | "splinter" | "droplet" | "chaff" | "trace" | ContactKind;
+type ContactKind = "fibre" | "wood" | "fleck" | "powder" | "grit" | "alloy" | "mortar" |
+  "slag" | "soot" | "spray" | "ion" | "flash" | "plasma" | "recovery";
+export type RibbonKind = "streak" | "bolt" | "scree" | "pulse" | "beam" | "filament" | "wake" | "track" | "scuff";
+export type ParticleKind = "fire" | "smoke" | "dust" | "spark" | "blood" | "ember" | "heal" | "splinter" | "droplet" | "chaff" | "trace" | ContactKind | RibbonKind;
 
 interface Particle {
   alive: boolean;
@@ -19,6 +21,7 @@ interface Particle {
   vz: number;
   life: number;
   scale: number;
+  drift: number;
 }
 
 interface ParticleStyle {
@@ -26,9 +29,30 @@ interface ParticleStyle {
   opacity: number;
   size: number;
   life: number;
+  /** -3 camera-facing line, -4 foam, -5 tread, -6 ground disturbance. */
+  ribbon?: number;
+  motion?: "chip" | "cloud";
 }
 
 const STYLE: Record<ParticleKind, ParticleStyle> = {
+  streak: { color: [1.93, .96, .32], opacity: .89, size: .058, life: .105, ribbon:-3 },
+  bolt: { color: [.30, .138, .031], opacity: .98, size: .089, life: .137, ribbon:-3 },
+  scree: { color: [.384, .311, .226], opacity: .86, size: .238, life: .17, ribbon:-3 },
+  pulse: { color: [.17, 1.08, 1.95], opacity: .928, size: .111, life: .144, ribbon:-3 },
+  beam: { color: [.63, .36, 1.91], opacity: .74, size: .157, life: .133, ribbon:-3 },
+  filament: { color: [1.4, 1.67, 2.], opacity: .95, size: .034, life: .12, ribbon:-3 },
+  wake: { color: [.432, .668, .751], opacity: .45, size: .27, life: .81, ribbon:-4 },
+  track: { color: [.019, .013, .009], opacity: .416, size: .195, life: 1.24, ribbon:-5 },
+  scuff: { color: [.047, .033, .025], opacity: .53, size: .68, life: 2.84, ribbon:-6 },
+  alloy: { color: [.63, .614, .565], opacity: .976, size: .117, life: .513, motion:"chip" },
+  mortar: { color: [.473, .39, .294], opacity: .987, size: .142, life: .47, motion:"chip" },
+  slag: { color: [1.91, .737, .159], opacity: 1, size: .083, life: .238, motion:"chip" },
+  spray: { color: [.49, .799, 1.06], opacity: .87, size: .074, life: .483, motion:"chip" },
+  ion: { color: [.177, 1.119, 1.946], opacity: .958, size: .105, life: .234, motion:"chip" },
+  soot: { color: [.157, .135, .118], opacity: .57, size: .75, life: .747, motion:"cloud" },
+  flash: { color: [2.273, 1.17, .362], opacity: 1, size: .458, life: .119, motion:"cloud" },
+  plasma: { color: [.257, 1.297, 2.377], opacity: 1, size: .416, life: .174, motion:"cloud" },
+  recovery: { color: [.136, 1.077, .531], opacity: .67, size: .256, life: .484, motion:"cloud" },
   trace: { color: [.95, .83, .64], opacity: .58, size: .12, life: 1 },
   fibre: { color: [.87, .58, .28], opacity: .94, size: .102, life: .26 },
   wood: { color: [.91, .51, .185], opacity: .98, size: .145, life: .44 },
@@ -51,8 +75,7 @@ export class ParticlePool {
   readonly mesh: THREE.InstancedMesh;
   private readonly particles: Particle[];
   private readonly edge: THREE.InstancedBufferAttribute;
-  private readonly dummy = new THREE.Object3D();
-  private readonly color = new THREE.Color();
+  private population = 0;
   private cursor = 0;
   readonly capacity: number;
 
@@ -75,7 +98,12 @@ export class ParticlePool {
           vec4 center = modelViewMatrix * instanceMatrix[3];
           // Spare matrix column carries world motion. Rotate with the lens
           // so fragments and the stone's short exposure follow their travel.
-          if (particleEdge.y < 0.) {
+          if (particleEdge.y < -3.5) {
+            // Foam and treads stay on the horizontal plane while the camera turns.
+            vec3 axis = instanceMatrix[2].xyz;
+            vec3 side = vec3(-axis.z,0.,axis.x) * (instanceMatrix[0].x/max(.0001,length(axis.xz)));
+            center += modelViewMatrix * vec4(side * position.x - (1.-uv.y) * axis, 0.);
+          } else if (particleEdge.y < 0.) {
             vec2 v = (modelViewMatrix * vec4(instanceMatrix[2].xyz, 0.)).xy;
             float speed = max(.00001, length(v));
             vec2 dir = v / speed;
@@ -99,7 +127,20 @@ export class ParticlePool {
           float coverage = 1.0 - smoothstep(vCore < 0. ? .48 : vCore, 1.0, length(vLocal));
           if (vCore < -1.5) {
             float u = vLocal.y * .5 + .5;
-            coverage = u * (1. - smoothstep(.0, .26 + .74 * u, abs(vLocal.x)));
+            if (vCore < -5.5) coverage = 1.-smoothstep(.23,.94,length(vLocal));
+            else if (vCore < -4.5) {
+              float tread = .63+.37*smoothstep(.11,.28,abs(fract(u*6.)-.5));
+              coverage = tread*(1.-smoothstep(.63,1.,abs(vLocal.x)))*(1.-smoothstep(.78,1.,abs(vLocal.y)));
+            } else if (vCore < -3.5) {
+              // Irregular, foamy crests. Adjacent samples taper into each other.
+              vec2 cell = floor(vec2(vLocal.x*6.,u*27.+vLocal.x*1.7));
+              float bubbles = fract((cell.x*.187+cell.y*.331)*(cell.y*.19+cell.x*.151+1.4));
+              float swell = sin(13.*u+vLocal.x*.7);
+              float d = abs(vLocal.x+.16*swell+.09*bubbles);
+              coverage = (.21+.79*bubbles)*(1.-smoothstep(.06,1.-.19*u,d))*(1.-smoothstep(.55,1.,abs(vLocal.y)));
+            } else if (vCore < -2.5) {
+              coverage = (1.-smoothstep(.19,1.,abs(vLocal.x)))*(.44+.56*u)*(1.-smoothstep(.82,1.,abs(vLocal.y)));
+            } else coverage = u * (1. - smoothstep(.0, .26 + .74 * u, abs(vLocal.x)));
           }
           gl_FragColor = vec4(vTint.rgb, vTint.a * coverage);
           #include <tonemapping_fragment>
@@ -113,7 +154,7 @@ export class ParticlePool {
     this.mesh.count = 0;
     this.mesh.renderOrder = 4;
     const colors = new Float32Array(this.capacity * 3);
-    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
+    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(colors, 3).setUsage(THREE.DynamicDrawUsage);
     this.particles = Array.from({ length: this.capacity }, () => ({
       alive: false,
       kind: "dust" as ParticleKind,
@@ -125,13 +166,12 @@ export class ParticlePool {
       vz: 0,
       life: 0,
       scale: 1,
+      drift: 0,
     }));
   }
 
   liveCount(): number {
-    let n = 0;
-    for (const p of this.particles) if (p.alive) n += 1;
-    return n;
+    return this.population;
   }
 
   spawn(kind: ParticleKind, x: number, y: number, z: number, count: number, spread = 0.25): void {
@@ -180,13 +220,27 @@ export class ParticlePool {
     p.vx = head.x - tail.x; p.vy = head.y - tail.y; p.vz = head.z - tail.z;
   }
 
+  /** A short-lived path at a confirmed contact or movement step.
+   * The endpoints are local samples, never tracked target positions. Only
+   * foam can drift outwards as it fades, in tiles per second. */
+  ribbon(kind:RibbonKind,x:number,y:number,z:number,X:number,Y:number,Z:number,scale=1,drift=0):void {
+    const p=this.alloc();
+    p.alive=true;
+    p.kind=kind;
+    p.x=X;p.y=Y;p.z=Z;
+    p.vx=X-x;p.vy=Y-y;p.vz=Z-z;
+    p.scale=scale;
+    p.drift=drift;
+    p.life=STYLE[kind].life;
+  }
+
   /** Throw individual chips in a cone about the impulse. Cosmetic hashes
    * keep the burst stable across replays without touching the game RNG. */
   scatter(kind: ContactKind, x: number, y: number, z: number, dx: number, dz: number,
     count: number, seed: number, force = 1): void {
     let state = (seed ^ (kind.charCodeAt(0) << 21) ^ (kind.charCodeAt(1) << 9) ^ kind.length) >>> 0;
     const roll = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296);
-    const cloud = kind === "powder" || kind === "grit";
+    const cloud = kind === "powder" || kind === "grit" || STYLE[kind].motion==="cloud";
     const direction = Math.atan2(dz, dx);
     for (let i = 0; i < count; i++) {
       const p = this.alloc();
@@ -200,27 +254,43 @@ export class ParticlePool {
       p.vx = Math.cos(angle) * speed;
       p.vz = Math.sin(angle) * speed;
       p.vy = cloud ? .12 + roll() * .33 : (roll() * 2.76 - .73) * force;
+      if(kind==="spray")p.vy=Math.abs(p.vy)+.94;
       p.scale = (.72 + roll() * .56) * Math.sqrt(force);
       p.life = STYLE[kind].life;
     }
   }
 
   step(dt: number): void {
+    if(!this.population){
+      this.mesh.count=0;
+      this.mesh.visible=false;
+      return;
+    }
     // Bound the physics step, but let stale effects expire on slow frames.
     const elapsed = Math.max(0, dt);
     const clamped = Math.min(0.05, elapsed);
     let written = 0;
+    this.population=0;
+    const matrix=this.mesh.instanceMatrix.array;
+    const colors=this.mesh.instanceColor!.array;
     for (const p of this.particles) {
       if (!p.alive) continue;
       const trace = p.kind === "trace";
-      const chip = p.kind === "wood" || p.kind === "fibre" || p.kind === "fleck";
-      const cloud = p.kind === "grit" || p.kind === "powder";
-      if (!trace) p.life -= elapsed;
+      const style = STYLE[p.kind];
+      const ribbon = style.ribbon;
+      const chip = p.kind === "wood" || p.kind === "fibre" || p.kind === "fleck" || style.motion==="chip";
+      const cloud = p.kind === "grit" || p.kind === "powder" || style.motion==="cloud";
+      if (!trace) {
+        // Show even a sub-frame tracer once on a slow display. Time jumps
+        // and replay resets still flush the pool immediately.
+        const fresh=(ribbon || style.motion) && p.life===style.life && elapsed<.49;
+        p.life -= fresh ? Math.min(elapsed,.035) : elapsed;
+      }
       if (p.life <= 0) {
         p.alive = false;
         continue;
       }
-      if (!trace) {
+      if (!trace && !ribbon) {
         p.x += p.vx * clamped;
         p.y += p.vy * clamped;
         p.z += p.vz * clamped;
@@ -239,35 +309,42 @@ export class ParticlePool {
           p.alive = false;
           continue;
         }
-      } else p.vy -= (p.kind==="splinter"?4.9:0.35) * clamped;
-      const style = STYLE[p.kind];
+      } else if(!ribbon)p.vy -= (p.kind==="splinter"?4.9:0.35) * clamped;
+      if(p.alive)this.population++;
       const fade = p.life / style.life;
       const size = style.size * (p.kind === "smoke" ? 1.4 - fade * 0.4 : 0.45 + fade * 0.55);
-      this.dummy.position.set(p.x, p.y, p.z);
-      if (trace || chip) {
-        this.dummy.scale.set(trace ? style.size : size * .58 * p.scale, size * 1.85 * p.scale, 1);
+      // The only non-identity entries consumed by the shader are scale,
+      // translation and the line vector. Avoid a fresh transform per mote.
+      let sx:number, sy:number;
+      if(ribbon){
+        sx = style.size*p.scale*(ribbon===-4?1.76-.76*fade:ribbon===-3?.5+.5*fade:1);
+        sy = 1;
+      } else if (trace || chip) {
+        sx=trace ? style.size : size * .58 * p.scale;
+        sy=size * 1.85 * p.scale;
       } else if (cloud) {
-        const diameter = style.size * p.scale * (1.65 - 1.05 * fade);
-        this.dummy.scale.set(diameter, diameter * (p.kind === "grit" ? .48 : .84), 1);
+        sx=style.size * p.scale * (1.65 - 1.05 * fade);
+        sy=sx * (p.kind === "grit" ? .48 : .84);
       } else if (p.kind === "dust") {
-        const diameter = style.size * (1.35 - 0.55 * fade);
-        this.dummy.scale.set(diameter, diameter * 0.6, 1);
+        sx=style.size * (1.35 - 0.55 * fade); sy=sx*.6;
       } else if (p.kind === "droplet" || p.kind === "chaff" || p.kind === "splinter") {
-        this.dummy.scale.set(size * .78, size * (1.1 + .28 * Math.abs(p.vy)), 1);
-      } else {
-        this.dummy.scale.setScalar(Math.max(0.02, size));
+        sx=size*.78;sy=size*(1.1+.28*Math.abs(p.vy));
+      } else sx=sy=Math.max(.02,size);
+      const at=written*16, directional=trace || chip || ribbon;
+      matrix[at]=sx;matrix[at+5]=sy;
+      matrix[at+8]=directional?p.vx:0;
+      matrix[at+9]=directional?p.vy:0;
+      matrix[at+10]=directional?p.vz:1;
+      matrix[at+12]=p.x;matrix[at+13]=p.y;matrix[at+14]=p.z;
+      if(ribbon===-4 && p.drift){
+        const offset=p.drift*(style.life-p.life)/(Math.hypot(p.vx,p.vz)||1);
+        matrix[at+12]=p.x-p.vz*offset;
+        matrix[at+14]=p.z+p.vx*offset;
       }
-      this.dummy.rotation.set(0, 0, 0);
-      this.dummy.updateMatrix();
-      if (trace || chip) {
-        const m = this.dummy.matrix.elements;
-        m[8] = p.vx; m[9] = p.vy; m[10] = p.vz;
-      }
-      this.mesh.setMatrixAt(written, this.dummy.matrix);
-      this.color.setRGB(...style.color);
-      const alpha = style.opacity * fade;
-      this.edge.setXY(written, alpha, trace ? -2 : chip ? -1 : p.kind === "droplet" ? .66 : p.kind === "spark" || p.kind === "ember" || p.kind === "splinter" ? 0.48 : 0);
-      this.mesh.setColorAt(written, this.color);
+      colors[written*3]=style.color[0];colors[written*3+1]=style.color[1];colors[written*3+2]=style.color[2];
+      const edge=trace ? -2 : chip ? -1 : p.kind === "droplet" ? .66 :
+        p.kind === "spark" || p.kind === "ember" || p.kind === "splinter" ? .48 : 0;
+      this.edge.setXY(written,style.opacity*fade,ribbon??edge);
       written += 1;
     }
     this.mesh.count = written;
@@ -288,10 +365,11 @@ export class ParticlePool {
   }
 
   private alloc(): Particle {
-    for (let i = 0; i < this.capacity; i++) {
+    for (let i = 0; this.population<this.capacity && i < this.capacity; i++) {
       const idx = (this.cursor + i) % this.capacity;
       const p = this.particles[idx];
       if (p !== undefined && !p.alive) {
+        this.population++;
         this.cursor = (idx + 1) % this.capacity;
         return p;
       }

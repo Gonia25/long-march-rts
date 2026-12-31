@@ -111,6 +111,7 @@ export interface UnitDef {
   vision_tiles: number;
   visionTilesFx: Fixed;
   special_abilities: string[];
+  calamities?: readonly import("./actions").CalamityDef[];
   counters: string[];
   countered_by: string[];
 }

@@ -1,3 +1,6 @@
+import { fieldEvents,resetFieldEvents,type ImpactEvent } from "./world/fieldEvents";
+import { enjoysWonder } from "./world/wonderBenefits";
+import { embarked, fortTarget } from "./world/navalOrders";
 /**
  * 20 Hz deterministic simulation worker.
  * Posts Transferable LMR1 snapshot buffers for 60 FPS main-thread interpolation.
@@ -7,12 +10,20 @@
  * Wires Wave 1B combat/pathing, Wave 1C economy/map, and Wave 1E AI.
  */
 
+import { refreshResearch } from "./systems/advancement";
+import { localAbilityResult } from "./systems/eraActions";
+import { tryGetAntiquity } from "./systems/morale";
+import { getModernSim } from "./systems/powerGrid";
+import { calamitiesEnabled } from "./serialization/matchRules";
 import type { SlingRelease } from "../render/types";
 import { ledgerFor, playerReport, restoreProduction, startLedger, type MatchHistory, type PlayerReport } from "./world/playerLedger";
-import { countSiteWorkers, ObservedTiles, packEntityAnimWord } from "./world/siteDisplay";
+import { ObservedTiles } from "./world/siteDisplay";
+import { encodeLmr1Snapshot } from "./serialization/renderSnapshot";
+import { readableEraHistory, restoreEraHistory, saveEraHistory } from "./serialization/eraHistory";
+import { unitCapacity } from "./world/capacity";
 import { DataRegistry, DATA_FILE_NAMES, type DataFileName } from "./data/index";
 import type { PlayerCommand } from "./types";
-import { fxFromInt } from "./math/fixed";
+import { fxFromInt,SCALE } from "./math/fixed";
 import { unitTypeIndex } from "./world/dataAccess";
 import {
   computeSimStateHash64,
@@ -65,14 +76,8 @@ export const SIM_TICK_HZ = 20;
 /** Milliseconds per simulation tick (`1000 / SIM_TICK_HZ`). */
 export const SIM_TICK_MS = 50;
 
-/** LMR1 snapshot magic shared with `src/render/snapshot.ts`. */
-export const SNAPSHOT_MAGIC = 0x4c4d5231;
-export const SNAPSHOT_VERSION = 1;
+export { encodeLmr1Snapshot, SNAPSHOT_MAGIC, SNAPSHOT_VERSION } from "./serialization/renderSnapshot";
 
-const HEADER_BYTES = 24;
-const ENTITY_BYTES = 32;
-const BUILDING_BYTES = 32;
-const RESOURCE_BYTES = 20;
 const RESOURCE_KEYS = ["food", "water", "wood", "stone", "gold", "copper"] as const;
 
 /**
@@ -97,7 +102,23 @@ export const AudioEventCode = {
   AlertPing: 5,
 } as const;
 
+export interface EraReadout {
+  impacts?:ImpactEvent[];
+  danger?:{x:number;y:number;radius:number;remaining:number}[];
+  tether?:boolean;
+  generated:number;
+  used:number;
+  warning:number;
+  wonder?:string;
+  cargo:Record<number,number>;
+  garrison:Record<number,number>;
+  cooldowns: Record<string,number>;
+  calamities:boolean;
+  result?:{tick:number;text:string};
+}
+
 export interface HudPayload {
+  era?:EraReadout;
   tick: number;
   age: number;
   pop: number;
@@ -323,6 +344,7 @@ export function createDawnRuntime(
   const economy = createEconomySession({
     seed,
     playerCount: resolvedPlayers,
+    populationCap: popCap,
     registry,
     sizeId: setup.mapSize ?? scenario?.sizeId ?? lobby?.mapSizeId ?? twoPlayerSizeId(registry),
     typeId: setup.mapType ?? scenario?.typeId ?? lobby?.mapTypeId ?? "river_valley",
@@ -330,7 +352,6 @@ export function createDawnRuntime(
     applyStandardStart: false,
     ...(scenario !== undefined ? { generated: scenario } : {}),
   });
-  economy.world.match.lobbyPopCap = popCap;
   economy.world.match.mapTypeId = economy.generated?.typeId ?? setup.mapType ?? lobby?.mapTypeId ?? "river_valley";
   let hill: { x: number; y: number } | undefined;
   if (economy.generated !== undefined) {
@@ -415,7 +436,7 @@ function collectCombatAudio(runtime: DawnRuntime): void {
   for (let i = 0; i < world.entities.count; i++) {
     const hp = world.entities.alive[i] === 1 ? (world.entities.hp[i] ?? 0) : 0;
     const prev = runtime.lastHp[i] ?? 0;
-    if (hp < prev) {
+    if (hp < prev && !embarked(world.entities, i)) {
       damaged = true;
       const unit = registry.units[world.entities.typeIndex[i] ?? 0];
       runtime.pendingEvents.push(audioForDamageClass(unit?.damage_class ?? "melee_blunt"));
@@ -486,6 +507,56 @@ export function stepDawnRuntime(
   collectCombatAudio(runtime);
 }
 
+/** Compact local status only. A strategic warning is public. Enemy research,
+ * cooldowns and wonder locations stay in the simulation. */
+function eraReadout({world,registry,economy,session}:DawnRuntime):EraReadout {
+  const power=getModernSim(world);
+  const status=tryGetAntiquity(world);
+  const out:EraReadout={generated:power?.powerGenerated[0]??0,used:power?.powerUsed[0]??0,
+    warning:0,garrison:{},cargo:{},cooldowns:{},calamities:calamitiesEnabled(world)};
+  if((world.players.age[0]??1)>=16)out.tether=enjoysWonder(economy,0,"wonder_orbital_elevator");
+  const result=localAbilityResult(world);
+  const impacts=fieldEvents(world,0,session.fog[0]);
+  if(impacts)out.impacts=impacts;
+  if(result && world.tick-result.tick<SIM_TICK_HZ) out.result=result;
+  const b=world.buildings;
+  let soonest=Infinity;
+  if(power) for(let i=0;i<b.count;i++){
+    if(!b.alive[i])continue;
+    const warning=power.siloWarning[i]??0;
+    if(warning>0 && (out.danger?.length??0)<12){
+      (out.danger??=[]).push({x:power.siloTargetX[i]!/SCALE,y:power.siloTargetY[i]!/SCALE,
+        radius:power.config.siloBlastFx/SCALE,remaining:Math.ceil(warning/SIM_TICK_HZ)});
+    }
+    if(warning>0 && (!out.warning||warning<out.warning))out.warning=warning;
+    if(b.owner[i]!==0)continue;
+    const cooldown=warning||power.siloCooldown[i];
+    if(cooldown)out.cooldowns["b"+i]=Math.ceil(cooldown/SIM_TICK_HZ);
+    const time=power.wonderTicks[i]??0;
+    if(time>0 && time<soonest){
+      soonest=time;
+      const seconds=Math.ceil(time/SIM_TICK_HZ);
+      out.wonder=(registry.buildings[b.typeIndex[i]??0]?.name??"Wonder")+" · "+
+        Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
+    }
+  }
+  out.warning=Math.ceil(out.warning/SIM_TICK_HZ);
+  const e=world.entities;
+  for(let i=0;i<e.count;i++){
+    if(e.owner[i]!==0)continue;
+    if(embarked(e,i)){
+      const boat=e.orderTarget[i]!;
+      if(boat< -1){
+        const fort=fortTarget(boat);
+        out.garrison[fort]=(out.garrison[fort]??0)+1;
+      }else out.cargo[boat]=(out.cargo[boat]??0)+1;
+    }
+    const ticks=status?.calamityCooldown[i];
+    if(ticks && e.alive[i] && e.owner[i]===0)out.cooldowns["u"+i]=Math.ceil(ticks/SIM_TICK_HZ);
+  }
+  return out;
+}
+
 function hudPayload(runtime: DawnRuntime): HudPayload {
   const { world } = runtime;
   const stocks: Record<string, number> = {};
@@ -507,6 +578,7 @@ function hudPayload(runtime: DawnRuntime): HudPayload {
     winner: world.match.winner,
     idleCivilians: countIdleCivilians(runtime),
     report: playerReport(runtime.economy),
+    ...(world.players.age.some(age=>age>1) ? {era:eraReadout(runtime)} : {}),
   };
 }
 
@@ -520,115 +592,6 @@ function countIdleCivilians(runtime: DawnRuntime): number {
     if (((runtime.world.entities.stateFlags[i] ?? 0) & 8) !== 0) count += 1;
   }
   return count;
-}
-
-export function encodeLmr1Snapshot(world: SimWorld): ArrayBuffer {
-  const entities: number[] = [];
-  const buildings: number[] = [];
-  const resources: number[] = [];
-  for (let i = 0; i < world.entities.count; i++) {
-    if (world.entities.alive[i] === 1) entities.push(i);
-  }
-  for (let i = 0; i < world.buildings.count; i++) {
-    if (world.buildings.alive[i] === 1) buildings.push(i);
-  }
-  for (let i = 0; i < world.resourceSites.count; i++) {
-    if (world.resourceSites.alive[i] === 1) resources.push(i);
-  }
-  const playerCount = world.players.count;
-  const bytes =
-    HEADER_BYTES +
-    entities.length * ENTITY_BYTES +
-    buildings.length * BUILDING_BYTES +
-    resources.length * RESOURCE_BYTES +
-    playerCount;
-  const buffer = new ArrayBuffer(bytes);
-  const view = new DataView(buffer);
-  let o = 0;
-  view.setUint32(o, SNAPSHOT_MAGIC, true);
-  o += 4;
-  view.setUint32(o, SNAPSHOT_VERSION, true);
-  o += 4;
-  view.setUint32(o, world.tick, true);
-  o += 4;
-  view.setUint32(o, entities.length, true);
-  o += 4;
-  view.setUint32(o, buildings.length, true);
-  o += 4;
-  view.setUint32(o, resources.length, true);
-  o += 4;
-
-  for (const i of entities) {
-    view.setUint16(o, i, true);
-    o += 2;
-    view.setUint8(o, world.entities.owner[i] ?? 0);
-    o += 1;
-    // LMR1 entity byte +3 was padding. Keep the 32-byte stride and trailer intact.
-    view.setUint8(o, Math.min(255, Math.max(0, world.entities.cooldown[i] ?? 0)));
-    o += 1;
-    view.setUint16(o, world.entities.typeIndex[i] ?? 0, true);
-    o += 2;
-    view.setUint16(o, (world.entities.stateFlags[i] ?? 0) & 0xffff, true);
-    o += 2;
-    view.setInt32(o, world.entities.posX[i] ?? 0, true);
-    o += 4;
-    view.setInt32(o, world.entities.posY[i] ?? 0, true);
-    o += 4;
-    view.setInt32(o, world.entities.facing[i] ?? 0, true);
-    o += 4;
-    view.setInt32(o, world.entities.hp[i] ?? 0, true);
-    o += 4;
-    view.setInt32(o, world.entities.hpMax[i] ?? 0, true);
-    o += 4;
-    view.setInt32(o, packEntityAnimWord(world, i), true);
-    o += 4;
-  }
-  for (const i of buildings) {
-    view.setUint16(o, i, true);
-    o += 2;
-    view.setUint8(o, world.buildings.owner[i] ?? 0);
-    o += 1;
-    view.setUint8(o, 0);
-    o += 1;
-    view.setUint16(o, world.buildings.typeIndex[i] ?? 0, true);
-    o += 2;
-    view.setUint16(o, (world.buildings.stateFlags[i] ?? 0) & 0xffff, true);
-    o += 2;
-    view.setInt32(o, world.buildings.tileX[i] ?? 0, true);
-    o += 4;
-    view.setInt32(o, world.buildings.tileY[i] ?? 0, true);
-    o += 4;
-    view.setInt32(o, world.buildings.hp[i] ?? 0, true);
-    o += 4;
-    view.setInt32(o, world.buildings.hpMax[i] ?? 0, true);
-    o += 4;
-    view.setInt32(o, world.buildings.buildProgress[i] ?? 0, true);
-    o += 4;
-    view.setInt32(o, 0, true);
-    o += 4;
-  }
-  const gatherers = countSiteWorkers(world);
-  for (const i of resources) {
-    view.setUint16(o, i, true);
-    o += 2;
-    view.setUint8(o, world.resourceSites.resourceIndex[i] ?? 0);
-    o += 1;
-    view.setUint8(o, world.match.siteKind[i] ?? 0);
-    o += 1;
-    view.setInt32(o, world.resourceSites.tileX[i] ?? 0, true);
-    o += 4;
-    view.setInt32(o, world.resourceSites.tileY[i] ?? 0, true);
-    o += 4;
-    view.setInt32(o, world.resourceSites.remaining[i] ?? 0, true);
-    o += 4;
-    view.setInt32(o, gatherers[i] ?? 0, true);
-    o += 4;
-  }
-  for (let p = 0; p < playerCount; p++) {
-    view.setUint8(o, world.players.civIndex[p] ?? 0);
-    o += 1;
-  }
-  return buffer;
 }
 
 const hashes = new WeakMap<DawnRuntime, {tick:number;hash:bigint}>();
@@ -647,7 +610,7 @@ export function serializeSnapshot(runtime: DawnRuntime): SnapshotPacket {
     tick: runtime.world.tick,
     hashLo,
     hashHi,
-    snapshot: encodeLmr1Snapshot(runtime.world),
+    snapshot: encodeLmr1Snapshot(runtime.world, 0),
     events: Uint8Array.from(runtime.pendingEvents),
     hud: hudPayload(runtime),
   };
@@ -687,7 +650,9 @@ async function loadRegistryFromNetwork(baseUrl: string): Promise<DataRegistry> {
 
 export function saveHistory(runtime: DawnRuntime, observed?: ObservedTiles): MatchHistory {
   const lobby=getLobbyMatch(runtime.world);
+  const eras = saveEraHistory(runtime.economy);
   return {
+    ...(eras ? { eras } : {}),
     ...(runtime.economy.prologue ? { prologue: copyPrologue(runtime.economy.prologue) } : {}),
     ...(lobby ? {rules:{
       holdTicks:Array.from(lobby.holdTicks),
@@ -717,21 +682,30 @@ function readableHistory(history: MatchHistory): boolean {
 /** Load into a freshly initialized session using the saved map and lobby settings.
  * Rebuild derived indices before any input, sound or AI observes the restored tick. */
 export function restoreDawnGame(runtime: DawnRuntime, save: ArrayBuffer, history?: MatchHistory): void {
+  resetFieldEvents(runtime.world);
   const {world,session}=runtime;
   const header = new DataView(save);
   if (save.byteLength < 48 || header.getInt32(32, true)!==runtime.mapWidth ||
     header.getInt32(36, true)!==runtime.mapHeight || header.getInt32(28,true)!==world.players.count) {
     throw new Error("Save and map dimensions differ.");
   }
+  if (unitCapacity(world.players.count, header.getInt32(40, true)) > world.entities.capacity) {
+    throw new Error("Save requires a larger population setting.");
+  }
   if (history && !readableHistory(history)) throw new Error("Invalid match history");
+  if (history?.eras !== undefined && !readableEraHistory(runtime.economy, history.eras, header)) {
+    throw new Error("Invalid era history");
+  }
   const watch = history?.prologue;
   if (!!runtime.economy.prologue !== !!watch ||
       (watch && !validPrologue(watch, header.getInt32(4, true), header.getInt32(16, true)))) {
     throw new Error("Invalid First Watch history");
   }
-  loadWorldBinary(save,world);
+  loadWorldBinary(save, world, runtime.registry);
   if (watch) runtime.economy.prologue = copyPrologue(watch);
   restoreProduction(runtime.economy);
+  for(let p=0;p<runtime.world.players.count;p++)refreshResearch(runtime.economy,p);
+  restoreEraHistory(runtime.economy, history?.eras);
   const rules = getLobbyMatch(world);
   const opening = runtime.economy.generated?.map;
   if (rules?.objective?.mode === "king_of_the_hill" && opening) {
@@ -749,7 +723,7 @@ export function restoreDawnGame(runtime: DawnRuntime, save: ArrayBuffer, history
   session.buildingContentId.fill("");
   // Do not re-arm an already discharged ram on restore.
   for(let i=0;i<world.entities.count;i++) {
-    if (world.entities.alive[i]) session.entityContentId[i]=contentIdForUnit(runtime.registry,world.entities.typeIndex[i]??0);
+    if (world.entities.alive[i] || embarked(world.entities, i)) session.entityContentId[i]=contentIdForUnit(runtime.registry,world.entities.typeIndex[i]??0);
   }
   runtime.lastHp.set(world.entities.hp);
   runtime.lastAge.set(world.players.age);

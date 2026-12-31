@@ -6,6 +6,7 @@
 
 import type { BuildingDef, MercenaryDef, ResourceCost, TechnologyDef, UnitDef } from "../data/schema";
 import { fxDistSq, fxDistSqLessOrEqual, fxFromInt, fxFromJsonNumber, type Fixed } from "../math/fixed";
+import { embarked } from "../world/navalOrders";
 import type { SimWorld } from "../worldState";
 import {
   buildingByTypeIndex,
@@ -344,7 +345,7 @@ export function observeVisibleAssassinKills(ctx: DirectorContext): number {
   const memory = memoryFor(ctx.world, ctx.playerId);
   for (const previous of memory.lastOwnUnits) {
     if (memory.countedVictimSlots.has(previous.slot)) continue;
-    if ((ctx.world.entities.alive[previous.slot] ?? 0) === 1) continue;
+    if (ctx.world.entities.alive[previous.slot] || embarked(ctx.world.entities, previous.slot)) continue;
     if (!isTileVisibleToPlayer(ctx.world, ctx.playerId, previous.x, previous.y)) continue;
     if (!visibleAssassinNear(ctx, previous.x, previous.y)) continue;
     memory.countedVictimSlots.add(previous.slot);

@@ -115,6 +115,8 @@ export interface InputWorldView {
   popCap: number;
   stocks: Readonly<Record<string, number>>;
   incomePerMin: Readonly<Record<string, number>>;
+  era?:import("../sim/simWorker").EraReadout;
+  wonders?:boolean;
   powerGenerated: number;
   powerUsed: number;
   entities: readonly InputEntityView[];
@@ -184,11 +186,13 @@ export type HudAction =
   | { type:"staff"; buildingSlot:number; entitySlot:number }
   | { type:"assignIdle"; siteId:number; workerSlot?:number }
   | { type:"populate" }
+  | { type:"sortie";slot:number }
   | { type:"deliver" }
   | { type:"home" }
   | { type:"focusUnit"; slot:number }
   | { type:"dismissSite" }
   | { type:"locate"; resourceId:string }
+  | { type:"ability"; action:TargetedAction; source:number }
   | { type: "attackMove" }
   | { type: "idleCiv" }
   | { type: "idleMil" }
@@ -230,6 +234,7 @@ export interface InputHudState {
   lassoMode: boolean;
   multiSelectIdle: boolean;
   multiBuild: boolean;
+  armedAction?:TargetedAction;
   attackMoveArmed: boolean;
   selectedUnits: readonly number[];
   selectedBuildings: readonly number[];
@@ -262,3 +267,5 @@ export function toFixed(n: number): Fixed {
 }
 
 export type { EntityKind, PlayerCommand };
+
+export type TargetedAction = import("../sim/data/actions").SpecialAction | "embark" | "land" | "garrison";

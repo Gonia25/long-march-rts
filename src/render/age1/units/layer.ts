@@ -4,6 +4,7 @@
  */
 
 import { ClubmanMotion, fallDuration, travelClip, usesStrikeTiming } from "./clubmanMotion";
+import { Workwear, enableWorkwear } from "./workwear";
 import { LOADS, LoadMesh, type Load } from "./loads";
 import { PoseBlend, HearthTriage, WorkSites, isWork, settleWeight, workDirection } from "./poseBlend";
 import type { HearthFireLayer } from "../hearthFire";
@@ -95,6 +96,7 @@ interface LivePose {
   seen: number;
   movingHint: boolean;
   gameMeat: boolean;
+  workwear: number;
   spread: { dx: number; dz: number };
   rawX: number;
   rawZ: number;
@@ -107,6 +109,7 @@ interface LivePose {
 }
 
 interface Corpse {
+  workwear: number;
   slot: number;
   visualId: string;
   owner: number;
@@ -169,6 +172,7 @@ export class Age1UnitLayer {
   private readonly stitching: number[] = [];
   private readonly triage = new HearthTriage();
   private readonly workSites = new WorkSites();
+  private readonly workwear = new Workwear();
 
   setCivilization(owner: number, id: string | undefined): void {
     if (this.civilizations[owner] === id) return;
@@ -341,6 +345,7 @@ export class Age1UnitLayer {
     prepareAge1Spread(snapshot.entities, catalog);
     this.triage.prepare(snapshot, catalog, this.civilizations);
     this.workSites.begin();
+    this.workwear.read(snapshot.buildings);
     // Refresh render positions once. Keep the off-camera entries to
     // distinguish movement and disappearances from a camera pan.
     const serial = ++this.serial;
@@ -356,10 +361,11 @@ export class Age1UnitLayer {
         this.blend.forget(slot);
         this.motion.forget(slot);
         pose = { entity, owner, unitId, visualId: visualIdFor(unitId, slot), spread,
-          seen: serial, movingHint: false, gameMeat: false, facing: p.facingRad, x: 0, z: 0, rawX: p.x, rawZ: p.z };
+          seen: serial, movingHint: false, gameMeat: false, workwear: 0, facing: p.facingRad, x: 0, z: 0, rawX: p.x, rawZ: p.z };
         this.live.set(slot, pose);
       }
       pose.seen = serial;
+      if(unitId==="civilian") pose.workwear=this.workwear.forOwner(owner);
       pose.entity = entity;
       pose.spread = spread;
       // The last cut can deplete the site and clear its assignment before
@@ -387,6 +393,7 @@ export class Age1UnitLayer {
       this.corpses.push({
         slot,
         visualId: pose.visualId,
+        workwear: pose.workwear,
         owner: pose.owner,
         x: pose.x,
         z: pose.z,
@@ -618,6 +625,14 @@ export class Age1UnitLayer {
     attr.setXYZW(index, rowStart ?? range.start, THREE.MathUtils.clamp(phase, 0, 1) * (range.frames - 1), opacity, range.frames - 1);
   }
 
+  private dressWorker(batch:VatBatch,owner:number,workwear:number):number {
+    if(workwear && !batch.vatMaterial.defines.WORK_CREW && batch.kit.close.hasAttribute("workPanel")) {
+      enableWorkwear(batch.vatMaterial);
+      enableWorkwear(batch.vatStealth);
+    }
+    return this.costume(owner)+workwear;
+  }
+
   private pushEntity(pose: LivePose, catalog: RenderCatalog, snapshot: RenderSnapshot): void {
     const { entity, unitId, visualId, movingHint, spread } = pose;
     const batch = this.batchFor(visualId);
@@ -749,7 +764,7 @@ export class Age1UnitLayer {
     }
     mesh.setMatrixAt(mesh.count, this.dummy.matrix);
     if (batch.vat.hearth) mesh.geometry.getAttribute("instancePoseMix").setXYZW(mesh.count, from, weight, seed,
-      this.costume(entity.owner));
+      this.dressWorker(batch,entity.owner,pose.workwear));
     this.writePose(batch, anim, mesh.count, clip, 1, entity.slot * 0.17, normalized, rowStart);
     mesh.count += 1;
     (stealthed ? batch.stealthOwners : batch.opaqueOwners).push(entity.owner);
@@ -796,7 +811,7 @@ export class Age1UnitLayer {
     const anim = instanceAnim(mesh);
     mesh.setMatrixAt(mesh.count, this.dummy.matrix);
     if (batch.vat.hearth) mesh.geometry.getAttribute("instancePoseMix").setXYZW(mesh.count, corpse.fromRow,
-      corpse.fromRow < 0 ? 0 : settleWeight(corpse.age), seed, this.costume(corpse.owner));
+      corpse.fromRow < 0 ? 0 : settleWeight(corpse.age), seed, this.dressWorker(batch,corpse.owner,corpse.workwear));
     this.writePose(batch, anim, mesh.count, Age1Clip.Death, fade, deathT, deathT);
     if (batch.vat.hearth) this.contacts.addFallen(corpse.x, corpse.z, facing, deathT, fade,
       corpse.visualId === "spiked_ram_cart");

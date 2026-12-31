@@ -10,6 +10,7 @@ import type { RenderSnapshot, SnapshotBuilding, SnapshotEntity } from "../types"
 export interface HitEvent {
   target: SnapshotEntity;
   sourceType: number;
+  swing?: Swing | undefined;
   x: number;
   z: number;
   ranged: boolean;
@@ -28,6 +29,10 @@ export interface DeathEvent {
 export interface DustEvent {
   x: number;
   z: number;
+  entity: SnapshotEntity;
+  dx: number;
+  dz: number;
+  tilesPerTick: number;
 }
 
 function fxToTiles(fixed: number): number {
@@ -62,9 +67,10 @@ export interface Swing {
 /** A neighbouring warrior is not evidence of a strike. Only a fresh recovery
  * timer on the same visible unit can supply a direction. Sling shots have
  * their own target and impact tick and must never stand in for melee. */
-export function swings(prev: RenderSnapshot | null, curr: RenderSnapshot, ranges: readonly number[], slinger = -1): Swing[] {
+export function swings(prev: RenderSnapshot | null, curr: RenderSnapshot, ranges: readonly number[], slinger = -1,
+  prior?:ReadonlyMap<number,SnapshotEntity>): Swing[] {
   if (!prev) return [];
-  const before = new Map(prev.entities.map(e => [e.slot, e]));
+  const before = prior ?? new Map(prev.entities.map(e => [e.slot, e]));
   const out: Swing[] = [];
   for (const source of curr.entities) {
     if (source.typeIndex === slinger || !source.cooldownTicks) continue;
@@ -91,8 +97,8 @@ export function swingAt(swings: readonly Swing[], owner: number, x: number, z: n
   let score = Infinity;
   for (const swing of swings) {
     if (swing.source.owner === owner) continue;
-    const dx = Math.max(x, Math.min(x + w, swing.x)) - swing.x;
-    const dz = Math.max(z, Math.min(z + h, swing.z)) - swing.z;
+    const dx = (w ? Math.max(x, Math.min(x + w, swing.x)) : x) - swing.x;
+    const dz = (h ? Math.max(z, Math.min(z + h, swing.z)) : z) - swing.z;
     const along = dx * swing.dx + dz * swing.dz;
     const across = Math.abs(dx * swing.dz - dz * swing.dx);
     if (along < -.04 || along > swing.reach + .4 || across > .44) continue;
@@ -102,15 +108,40 @@ export function swingAt(swings: readonly Swing[], owner: number, x: number, z: n
   return best;
 }
 
+/** A synchronized volley can have thousands of releases. Bin the swept
+ * segments, preserving original order within each bucket for ties. The
+ * margin contains swingAt's .44 sideways and .04 rear tolerances. The
+ * exact heading and reach checks are still applied to every candidate. */
+const sector=(x:number)=>Math.floor(x/6);
+const bucket=(x:number,z:number)=>z*65536+x;
+function shotIndex(strikes:readonly Swing[]):Map<number,Swing[]> {
+  const lookup=new Map<number,Swing[]>();
+  for(const s of strikes){
+    const x=s.x+s.dx*(s.reach+.4),z=s.z+s.dz*(s.reach+.4);
+    const minX=sector(Math.min(s.x,x)-.5),maxX=sector(Math.max(s.x,x)+.5);
+    const minZ=sector(Math.min(s.z,z)-.5),maxZ=sector(Math.max(s.z,z)+.5);
+    for(let i=minX;i<=maxX;i++)for(let j=minZ;j<=maxZ;j++){
+      const id=bucket(i,j);
+      const list=lookup.get(id);
+      if(list)list.push(s);
+      else lookup.set(id,[s]);
+    }
+  }
+  return lookup;
+}
+
 export function detectHits(
   prev: RenderSnapshot | null,
   curr: RenderSnapshot,
   rangeByTypeIndex: readonly number[],
   strikes = swings(prev, curr, rangeByTypeIndex),
+  prior?:ReadonlyMap<number,SnapshotEntity>,
+  visible?:(type:number,x:number,z:number)=>boolean,
 ): HitEvent[] {
   if (prev === null) return [];
-  const before = new Map(prev.entities.map(e => [e.slot, e]));
+  const before = prior ?? new Map(prev.entities.map(e => [e.slot, e]));
   const hits: HitEvent[] = [];
+  let index:Map<number,Swing[]>|undefined;
   for (const entity of curr.entities) {
     const old = before.get(entity.slot);
     if (!old || old.owner !== entity.owner || old.typeIndex !== entity.typeIndex ||
@@ -118,9 +149,13 @@ export function detectHits(
     // Strike before knockback, at the position the rendered body recoils from.
     const pushed = (old.posX - entity.posX) ** 2 + (old.posY - entity.posY) ** 2 > (.5 * SCALE) ** 2;
     const victim = entityTile(pushed ? old : entity);
-    const best = swingAt(strikes, entity.owner, victim.x, victim.z);
+    if(visible && !visible(entity.typeIndex,victim.x,victim.z))continue;
+    // Skip indexing entirely for small fights and mostly offscreen salvos.
+    if(strikes.length>128 && hits.length===24)index=shotIndex(strikes);
+    const local=index ? index.get(bucket(sector(victim.x),sector(victim.z))) : strikes;
+    const best=local && swingAt(local,entity.owner,victim.x,victim.z);
     hits.push({
-      target: entity, sourceType: best?.source.typeIndex ?? -1,
+      target: entity, sourceType: best?.source.typeIndex ?? -1, swing:best,
       ...victim, ranged: (best?.reach ?? 1) > 1.4,
       fromX: best?.x ?? victim.x, fromZ: best?.z ?? victim.z,
     });
@@ -128,9 +163,12 @@ export function detectHits(
   return hits;
 }
 
-export function detectDeaths(prev: RenderSnapshot | null, curr: RenderSnapshot): DeathEvent[] {
+type VisibleSlots = Pick<ReadonlySet<number>,"has">;
+
+export function detectDeaths(prev: RenderSnapshot | null, curr: RenderSnapshot,
+  living?: VisibleSlots): DeathEvent[] {
   if (prev === null) return [];
-  const live = new Set(curr.entities.map((entity) => entity.slot));
+  const live = living ?? new Set(curr.entities.map((entity) => entity.slot));
   const deaths: DeathEvent[] = [];
   for (const entity of prev.entities) {
     if (entity.orderType === OrderKind.Populate || live.has(entity.slot) || (curr.confirmedDeaths && !curr.confirmedDeaths.has(entity.slot))) continue;
@@ -146,19 +184,21 @@ export function detectWalkDust(
   curr: RenderSnapshot,
   strides = new Map<number, number>(),
   stepTiles = 0.775,
+  prior?:ReadonlyMap<number,SnapshotEntity>,living?:VisibleSlots,
 ): DustEvent[] {
   if (prev === null || curr.tick < prev.tick) {
     strides.clear();
     return [];
   }
-  const last = new Map(prev.entities.map(entity => [entity.slot, entity]));
+  const last = prior ?? new Map(prev.entities.map(entity => [entity.slot, entity]));
+  const present = living ?? new Set(curr.entities.map(e=>e.slot));
   const dust: DustEvent[] = [];
   for (const entity of curr.entities) {
     const before = last.get(entity.slot);
     if (!before) continue;
-    last.delete(entity.slot);
     const dx = (entity.posX - before.posX) / SCALE;
     const dz = (entity.posY - before.posY) / SCALE;
+    if (!dx && !dz && before.owner===entity.owner && before.typeIndex===entity.typeIndex)continue;
     const distance = Math.hypot(dx, dz);
     if (distance > 1.5 || before.owner !== entity.owner || before.typeIndex !== entity.typeIndex) {
       strides.delete(entity.slot);
@@ -169,9 +209,13 @@ export function detectWalkDust(
     strides.set(entity.slot, progress % stepTiles);
     if (progress < stepTiles) continue;
     const back = (progress % stepTiles) / distance;
-    dust.push({ x: entity.posX / SCALE - dx * back, z: entity.posY / SCALE - dz * back });
+    dust.push({
+      x:entity.posX/SCALE-dx*back, z:entity.posY/SCALE-dz*back,
+      entity, dx:dx/distance, dz:dz/distance,
+      tilesPerTick:distance/Math.max(1,curr.tick-prev.tick),
+    });
   }
-  for (const slot of last.keys()) strides.delete(slot);
+  for (const slot of strides.keys()) if(!present.has(slot))strides.delete(slot);
   return dust;
 }
 
@@ -204,13 +248,14 @@ export interface SlingShot {
 export function detectSlingShots(
   prev: RenderSnapshot | null, curr: RenderSnapshot, slingerIndex: number,
   definitions?:readonly {footprintW:number;footprintH:number}[],
+  current?:ReadonlyMap<number,SnapshotEntity>, prior?:ReadonlyMap<number,SnapshotEntity>,
 ): SlingShot[] {
   if (curr.slingReleases) {
     const result:SlingShot[]=[];
     for (const flight of curr.slingReleases) {
       if (flight.tick > curr.tick || flight.tick <= (prev?.tick ?? curr.tick - 1) || flight.due <= curr.tick) continue;
-      const from=curr.entities.find(e=>e.slot===flight.from && e.typeIndex===slingerIndex);
-      if(!from) continue;
+      const from=current ? current.get(flight.from) : curr.entities.find(e=>e.slot===flight.from);
+      if(!from || from.typeIndex!==slingerIndex)continue;
       if(flight.building) {
         const b=curr.buildings.find(b=>b.slot===flight.target && b.owner!==from.owner);
         if(b){
@@ -219,15 +264,15 @@ export function detectSlingShots(
           result.push({flight,from,victim:undefined,...wall});
         }
       } else {
-        const victim=curr.entities.find(e=>e.slot===flight.target && e.owner!==from.owner);
-        if(victim) result.push({flight,from,victim,...entityTile(victim)});
+        const victim=current ? current.get(flight.target) : curr.entities.find(e=>e.slot===flight.target);
+        if(victim && victim.owner!==from.owner) result.push({flight,from,victim,...entityTile(victim)});
       }
     }
     return result;
   }
   if (!prev || curr.tick <= prev.tick || slingerIndex < 0 ||
       !curr.entities.some(e => e.typeIndex === slingerIndex && (e.cooldownTicks ?? 0) > 0)) return [];
-  const previous = new Map(prev.entities.map(e => [e.slot, e]));
+  const previous = prior ?? new Map(prev.entities.map(e => [e.slot, e]));
   const victims = curr.entities.filter(e => (previous.get(e.slot)?.hp ?? 0) > e.hp);
   for (const id of curr.confirmedDeaths ?? []) {
     const dead = previous.get(id);

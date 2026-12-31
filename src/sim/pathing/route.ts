@@ -1,6 +1,6 @@
 import { fxFromInt, type Fixed } from "../math/fixed";
 import { tileCenter, tileOf } from "./avoidance";
-import { sampleFlow } from "./flowField";
+import { marchStep } from "./flowField";
 import { landingCell, regionAt } from "./regions";
 import type { NavGrid } from "./navgrid";
 import type { CombatPathingSession } from "./session";
@@ -36,7 +36,7 @@ export function clearRoute(
  * For longer paths aim at the furthest reachable waypoint in the next few
  * cells. This removes most of the visible zig-zagging on diagonal marches. */
 export function routeStep(
-  session: CombatPathingSession, owner: number, px: Fixed, py: Fixed, x: Fixed, y: Fixed,
+  session: Pick<CombatPathingSession, "grid">, owner: number, px: Fixed, py: Fixed, x: Fixed, y: Fixed,
 ): { x: Fixed; y: Fixed } {
   const grid = session.grid;
   let gx = tileOf(x), gy = tileOf(y);
@@ -52,14 +52,16 @@ export function routeStep(
     y = tileCenter(gy);
     if (clearRoute(grid, owner, px, py, x, y)) return { x, y };
   }
-  const flow = session.flowCache.get(grid, gx, gy, owner, grid.index(tx, ty));
+  const goal = grid.index(gx, gy);
+  let cell = grid.index(tx, ty);
   let wx = tx, wy = ty;
   let goalX = tileCenter(tx), goalY = tileCenter(ty);
   for (let i = 0; i < 5; i++) {
-    const step = sampleFlow(grid, flow, wx, wy);
-    if (!step.dx && !step.dy) break;
-    wx += step.dx;
-    wy += step.dy;
+    const next = marchStep(grid, owner, cell, goal);
+    if (next === cell) break;
+    cell = next;
+    wx = cell % grid.width;
+    wy = Math.floor(cell / grid.width);
     const nextX = tileCenter(wx), nextY = tileCenter(wy);
     if (!clearRoute(grid, owner, px, py, nextX, nextY)) break;
     goalX = nextX;

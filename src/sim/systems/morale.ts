@@ -7,7 +7,9 @@
  * into this module; gameplay numbers never live in those hooks.
  */
 
+import { registerEraColumns } from "../world/eraColumns";
 import type { DataRegistry } from "../data/registry";
+import { value } from "../data/advances";
 import { hearthCiv } from "../data/hearthBonuses";
 import {
   fxAdd,
@@ -21,7 +23,8 @@ import {
 } from "../math/fixed";
 import { fxRoundToInt, secondsFxToTicks } from "../pathing/fxUtil";
 import { getCombatPathing, tryGetCombatPathing, type CombatPathingSession } from "../pathing/session";
-import { SIM_WORLD_CAPACITY, type SimWorld } from "../worldState";
+import type { SimWorld } from "../worldState";
+import { catalogIndices } from "../world/dataAccess";
 import { SIM_TICK_HZ } from "../world/clock";
 
 export interface MoraleRules {
@@ -34,6 +37,7 @@ export interface MoraleRules {
   clinicRadiusFx: Fixed;
   clinicHealBonusFx: Fixed;
   wonderGlobalMorale: number;
+  chaplainMorale: number;
 }
 
 export interface AntiquityRuntime {
@@ -50,6 +54,17 @@ export interface AntiquityRuntime {
   convertTicks: Int32Array;
   calamityEnergy: Int32Array;
   calamityCooldown: Int32Array;
+  blightTicks: Int32Array;
+  burnTicks: Int32Array;
+  slowTicks: Int32Array;
+  commanderReady: Int32Array;
+  frontalHits: Uint8Array;
+  pressureTicks: Uint8Array;
+  suppressionTicks: Uint8Array;
+  focusTicks: Uint8Array;
+  focusOwner: Uint8Array;
+  breachTicks: Uint8Array;
+  inspired: Uint8Array;
   detonatorCd: Int32Array;
   plantTicks: Int32Array;
   plantTarget: Int32Array;
@@ -94,6 +109,7 @@ export function parseMoraleRules(registry: DataRegistry): MoraleRules {
   const clinic = registry.buildingsById.get("field_clinic");
   if (clinic === undefined) throw new Error("buildings.json missing field_clinic");
   const wonder = registry.buildingsById.get("wonder_iron_spire");
+  const chaplain = registry.unitsById.get("field_chaplain");
   const triage = registry.technologiesById.get("tech_a5_util");
   const moralePerDwelling = requireCapturedNumber(dwelling.function, /grants \+(\d+) Morale/i, "morale per dwelling");
   const reductionPct = requireCapturedNumber(dwelling.function, /-(\d+(?:\.\d+)?)% dmg taken/i, "morale damage reduction");
@@ -116,11 +132,12 @@ export function parseMoraleRules(registry: DataRegistry): MoraleRules {
     clinicRadiusFx: fxFromJsonNumber(clinicRadius),
     clinicHealBonusFx: fxFromJsonNumber(clinicBonusPct / 100),
     wonderGlobalMorale: wonderMorale,
+    chaplainMorale: chaplain ? requireCapturedNumber(chaplain.special_abilities.join(" "), /\+(\d+) Morale/i, "chaplain aura") : 0,
   };
 }
 
 function createRuntime(world: SimWorld, registry: DataRegistry): AntiquityRuntime {
-  const cap = SIM_WORLD_CAPACITY;
+  const cap = world.entities.capacity;
   return {
     registry,
     rules: parseMoraleRules(registry),
@@ -135,6 +152,17 @@ function createRuntime(world: SimWorld, registry: DataRegistry): AntiquityRuntim
     convertTicks: new Int32Array(cap),
     calamityEnergy: new Int32Array(cap),
     calamityCooldown: new Int32Array(cap),
+    blightTicks: new Int32Array(cap),
+    burnTicks: new Int32Array(cap),
+    slowTicks: new Int32Array(cap),
+    commanderReady: new Int32Array(cap),
+    frontalHits: new Uint8Array(cap),
+    pressureTicks: new Uint8Array(cap),
+    suppressionTicks: new Uint8Array(cap),
+    focusTicks: new Uint8Array(cap),
+    focusOwner: new Uint8Array(cap),
+    breachTicks: new Uint8Array(cap),
+    inspired: new Uint8Array(cap),
     detonatorCd: new Int32Array(cap),
     plantTicks: new Int32Array(cap),
     plantTarget: new Int32Array(cap).fill(-1),
@@ -162,6 +190,13 @@ export function attachAntiquity(world: SimWorld, registry: DataRegistry): Antiqu
   if (existing !== undefined) return existing;
   const runtime = createRuntime(world, registry);
   runtimes.set(world, runtime);
+  registerEraColumns(world, "units", [
+    "morale", "lastAlive", "poisonStacks", "poisonRemainDmg", "poisonTicksLeft", "poisonTickPeriod",
+    "stealthGraceTicks", "convertTarget", "convertTicks", "calamityEnergy", "calamityCooldown",
+    "commanderReady", "frontalHits", "pressureTicks", "suppressionTicks", "focusTicks", "focusOwner", "breachTicks", "inspired",
+    "blightTicks", "burnTicks", "slowTicks", "detonatorCd", "plantTicks", "plantTarget",
+    "plantIsBuilding", "fuseTicks", "fuseTarget", "fuseIsBuilding", "fuseDamage",
+  ], runtime);
   (world as SimWorld & { antiquityRuntime?: AntiquityRuntime }).antiquityRuntime = runtime;
   return runtime;
 }
@@ -191,7 +226,7 @@ export function markEconomyAttached(world: SimWorld, researched: Set<string>[]):
 export function playerHasTech(world: SimWorld, playerId: number, techId: string): boolean {
   const runtime = getAntiquity(world);
   if (runtime.researched[playerId]?.has(techId) === true) return true;
-  const techIndex = runtime.registry.technologies.findIndex((tech) => tech.id === techId);
+  const techIndex = catalogIndices(runtime.registry).technologies.get(techId) ?? -1;
   if (techIndex < 0 || techIndex >= 64) return false;
   const bitIndex = playerId * 64 + techIndex;
   const byte = world.match.researchedBits[bitIndex >> 3] ?? 0;
@@ -201,7 +236,7 @@ export function playerHasTech(world: SimWorld, playerId: number, techId: string)
 export function grantTech(world: SimWorld, playerId: number, techId: string): void {
   const runtime = getAntiquity(world);
   runtime.researched[playerId]?.add(techId);
-  const techIndex = runtime.registry.technologies.findIndex((tech) => tech.id === techId);
+  const techIndex = catalogIndices(runtime.registry).technologies.get(techId) ?? -1;
   if (techIndex < 0 || techIndex >= 64) return;
   const bitIndex = playerId * 64 + techIndex;
   const byte = bitIndex >> 3;
@@ -311,16 +346,20 @@ function applyClinicHealing(world: SimWorld, session: CombatPathingSession, runt
     if (playerHasTech(world, owner, "tech_a5_util")) {
       rate = fxAdd(rate, fxMul(rate, runtime.rules.clinicHealBonusFx));
     }
+    const repair=playerHasTech(world,owner,"tech_a14_util") ?
+      fxDiv(fxFromInt(value(runtime.registry,"tech_a14_util")),fxFromInt(SIM_TICK_HZ)):0;
     const center = buildingCenterFx(session, clinic);
     for (let slot = 0; slot < e.count; slot++) {
       if (e.alive[slot] !== 1) continue;
       if ((e.owner[slot] ?? 0) !== owner) continue;
       const stats = session.statsForSlot(slot);
-      if (stats === undefined || !isBiologicalArmor(stats.armorClass)) continue;
+      if (!stats)continue;
+      const recovery=isBiologicalArmor(stats.armorClass)?rate:repair;
+      if(!recovery)continue;
       if (!withinRadius(center.x, center.y, e.posX[slot] ?? 0, e.posY[slot] ?? 0, runtime.rules.clinicRadiusFx)) {
         continue;
       }
-      runtime.healFracFx[slot] = fxAdd(runtime.healFracFx[slot] ?? 0, rate);
+      runtime.healFracFx[slot] = fxAdd(runtime.healFracFx[slot] ?? 0, recovery);
       const whole = fxRoundToInt(runtime.healFracFx[slot] ?? 0);
       if (whole <= 0) continue;
       runtime.healFracFx[slot] = fxSub(runtime.healFracFx[slot] ?? 0, fxFromInt(whole));
@@ -365,6 +404,7 @@ function applyTemperedAndCivHp(world: SimWorld, session: CombatPathingSession, r
       if (bonus.effect.stat === "hp_time" && isHero) pct += bonus.effect.pct;
       if (bonus.effect.stat === "hp_speed" && unit?.armor_class === "naval_hull") pct += bonus.effect.pct;
     }
+    if (unit?.id === "hover_dreadnought") runtime.heroShieldHp[slot] = dreadnoughtShield(runtime.registry);
     runtime.hpBonusApplied[slot] = 1;
     if (pct === 0) continue;
     const boosted = fxRoundToInt(fxMul(fxFromInt(e.hpMax[slot] ?? 0), fxAdd(fxFromInt(1), fxFromJsonNumber(pct / 100))));
@@ -372,6 +412,11 @@ function applyTemperedAndCivHp(world: SimWorld, session: CombatPathingSession, r
     e.hpMax[slot] = boosted;
     e.hp[slot] = (e.hp[slot] ?? 0) + delta;
   }
+}
+
+export function dreadnoughtShield(registry: DataRegistry): number {
+  const unit = registry.unitsById.get("hover_dreadnought");
+  return requireCapturedNumber(unit?.special_abilities.join(" ") ?? "", /(\d+)-HP shield/i, "Dreadnought shield");
 }
 
 function isInfantry(upgradeLine: string): boolean {
@@ -404,6 +449,13 @@ export function stepMorale(world: SimWorld): void {
       if (morale) homes.push({ ...buildingCenterFx(session, i), owner, morale });
     }
   }
+  // Like Home Base morale, overlapping Chaplain auras do not stack.
+  let chaplains: number[] | undefined;
+  if (world.players.age.some(age => age >= 7)) {
+    for (let id = 0; id < e.count; id++) {
+      if (e.alive[id] && runtime.registry.units[e.typeIndex[id]!]?.id === "field_chaplain") (chaplains ??= []).push(id);
+    }
+  }
   for (let slot = 0; slot < e.count; slot++) {
     runtime.morale[slot] = 0;
     runtime.lastHp[slot] = e.hp[slot] ?? 0;
@@ -416,6 +468,13 @@ export function stepMorale(world: SimWorld): void {
       if (withinRadius(home.x, home.y, e.posX[slot]!, e.posY[slot]!, runtime.rules.auraRadiusFx)) best = home.morale;
     }
     if (wonders.has(owner)) best += runtime.rules.wonderGlobalMorale;
+    if (chaplains && best < runtime.rules.moraleMax) for (const id of chaplains) {
+      if (e.owner[id] !== owner) continue;
+      const reach = runtime.registry.units[e.typeIndex[id]!]!.rangeTilesFx;
+      if ((e.posX[id]! - e.posX[slot]!) ** 2 + (e.posY[id]! - e.posY[slot]!) ** 2 > reach * reach) continue;
+      best += runtime.rules.chaplainMorale;
+      break;
+    }
     runtime.morale[slot] = best > runtime.rules.moraleMax ? runtime.rules.moraleMax : best;
   }
   applyClinicHealing(world, session, runtime);

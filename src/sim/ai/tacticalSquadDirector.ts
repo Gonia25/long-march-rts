@@ -1,3 +1,5 @@
+import { scoutZone } from "./hearthTactics";
+import { SIM_TICK_HZ } from "../world/clock";
 /**
  * TacticalSquadDirector: attack-move waves using leash values from
  * `/data/controls.json`, integer flanking offsets, and HP-based retreat.
@@ -125,8 +127,12 @@ export function runTacticalSquadDirector(ctx: DirectorContext): void {
       targetY = building.y;
     }
   } else {
-    // No scouted contact: do not invent unseen targets. Hold / idle.
-    return;
+    // A late start has no previously scouted contact. Reuse the original
+    // terrain-only search route, without looking up any opponent positions.
+    if(ctx.perception.age<4 || military.length<3 || ctx.world.tick%(5*SIM_TICK_HZ)!==3)return;
+    const zone=scoutZone(ctx,home.x,home.y,Math.floor(ctx.world.tick/SIM_TICK_HZ));
+    targetX=zone.x;
+    targetY=zone.y;
   }
 
   pushCommand(ctx, {

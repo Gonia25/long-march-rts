@@ -9,8 +9,15 @@
  * after fog. Radar fog reads `radarDetectRadiusFx`.
  */
 
+import { recordImpact } from "../world/fieldEvents";
+import { SCALE } from "../math/fixed";
+import { resolveLoss } from "./casualties";
+import { registerEraColumns } from "../world/eraColumns";
+import { buildingHealthPct } from "../data/advances";
+import { damageAfterDome,indexDomes,tryGetShieldRuntime } from "./shieldAnchor";
+import { arePlayersHostile } from "../serialization/matchRules";
 import type { DataRegistry } from "../data/registry";
-import type { BuildingDef, UnitDef } from "../data/schema";
+import type { BuildingDef, MercenaryDef, UnitDef } from "../data/schema";
 import {
   FX_HALF,
   fxAdd,
@@ -22,13 +29,13 @@ import {
   fxMul,
   type Fixed,
 } from "../math/fixed";
-import { fxLen, fxRoundToInt, secondsFxToTicks, speedPerTick } from "../pathing/fxUtil";
+import { fxRoundToInt, secondsFxToTicks } from "../pathing/fxUtil";
 import { SIM_TICK_HZ } from "../world/clock";
 import { parseFootprint } from "../world/dataAccess";
 import type { EconomySession } from "../world/session";
 import {
+  EntityFlag,
   SIM_WORLD_CAPACITY,
-  despawnEntity,
   type SimWorld,
 } from "../worldState";
 
@@ -187,15 +194,15 @@ function createState(session: EconomySession): ModernSimState {
     siloTargetX: new Int32Array(SIM_WORLD_CAPACITY),
     siloTargetY: new Int32Array(SIM_WORLD_CAPACITY),
     siloPending: new Uint8Array(SIM_WORLD_CAPACITY),
-    airSorties: new Uint8Array(SIM_WORLD_CAPACITY),
-    airRearmTicks: new Int32Array(SIM_WORLD_CAPACITY),
-    airHome: new Int32Array(SIM_WORLD_CAPACITY).fill(-1),
-    airReturning: new Uint8Array(SIM_WORLD_CAPACITY),
+    airSorties: new Uint8Array(session.world.entities.capacity),
+    airRearmTicks: new Int32Array(session.world.entities.capacity),
+    airHome: new Int32Array(session.world.entities.capacity).fill(-1),
+    airReturning: new Uint8Array(session.world.entities.capacity),
     hangarUsed: new Int32Array(SIM_WORLD_CAPACITY),
-    subMerged: new Uint8Array(SIM_WORLD_CAPACITY),
+    subMerged: new Uint8Array(session.world.entities.capacity),
     wonderTicks: new Int32Array(SIM_WORLD_CAPACITY),
     wonderArmed: new Uint8Array(SIM_WORLD_CAPACITY),
-    lastHp: new Int32Array(SIM_WORLD_CAPACITY),
+    lastHp: new Int32Array(session.world.entities.capacity),
     config: loadPowerGridConfig(session.registry),
   };
 }
@@ -210,6 +217,16 @@ export function bindModernSim(session: EconomySession): ModernSimState {
   }
   const state = createState(session);
   world.modernSim = state;
+  registerEraColumns(world, "players", [
+    "powerGenerated", "powerUsed", "lowPower", "turretFireRateFx", "radarRangeFx",
+  ], state);
+  registerEraColumns(world, "units", [
+    "airSorties", "airRearmTicks", "airHome", "airReturning", "subMerged",
+  ], state);
+  registerEraColumns(world, "buildings", [
+    "turretCooldown", "siloCooldown", "siloWarning", "siloTargetX", "siloTargetY", "siloPending",
+    "hangarUsed", "wonderTicks", "wonderArmed",
+  ], state);
   return state;
 }
 
@@ -228,6 +245,12 @@ export function buildingDefAtSlot(session: EconomySession, slot: number): Buildi
 export function unitDefAtSlot(session: EconomySession, slot: number): UnitDef | undefined {
   const typeIndex = session.world.entities.typeIndex[slot] ?? 0;
   return session.registry.units[typeIndex];
+}
+
+export function troopAt(session: EconomySession, slot: number): UnitDef | MercenaryDef | undefined {
+  const index = session.world.entities.typeIndex[slot]!;
+  const { units, mercenaries } = session.registry;
+  return units[index] ?? mercenaries[index - units.length];
 }
 
 export function isBuildingComplete(session: EconomySession, slot: number): boolean {
@@ -294,8 +317,9 @@ export function playerPowerSnapshot(session: EconomySession, playerId: number): 
   };
 }
 
-export function radarDetectRadiusFx(world: SimWorld, playerId: number, buildingId: string): Fixed | undefined {
+export function radarDetectRadiusFx(world: SimWorld, playerId: number, buildingId: string, slot?:number): Fixed | undefined {
   if (buildingId !== "radar_array") return undefined;
+  if(slot!==undefined && tryGetShieldRuntime(world)?.disableTicks[slot]) return 0;
   const state = getModernSim(world);
   if (state === undefined) return undefined;
   return state.radarRangeFx[playerId] ?? state.config.radarRangeFx;
@@ -303,6 +327,8 @@ export function radarDetectRadiusFx(world: SimWorld, playerId: number, buildingI
 
 function recomputePower(session: EconomySession, state: ModernSimState): void {
   const config = state.config;
+  const domes=indexDomes(session);
+  let observatories=0;
   state.powerGenerated.fill(0);
   state.powerUsed.fill(0);
   const b = session.world.buildings;
@@ -311,6 +337,8 @@ function recomputePower(session: EconomySession, state: ModernSimState): void {
     const def = buildingDefAtSlot(session, slot);
     if (def === undefined) continue;
     const owner = b.owner[slot] ?? 0;
+    if (def.id==="shield_anchor")domes?.push(slot);
+    if(def.id==="wonder_world_observatory")observatories|=1<<owner;
     if (def.id === config.plantId) {
       state.powerGenerated[owner] = (state.powerGenerated[owner] ?? 0) + plantOutputFor(session, owner, def, config);
     }
@@ -329,6 +357,8 @@ function recomputePower(session: EconomySession, state: ModernSimState): void {
     if (playerHasTech(session, p, config.earlyWarningTechId)) {
       radar = fxAdd(radar, fxFromInt(config.earlyWarningBonusTiles));
     }
+    if (playerHasTech(session,p,"tech_a13_util"))radar=fxAdd(radar,fxFromInt(3));
+    if(observatories&(1<<p))radar*=2;
     if (low === 1) radar = fxMul(radar, half);
     state.radarRangeFx[p] = radar;
   }
@@ -405,31 +435,39 @@ function firePoweredTurrets(session: EconomySession, state: ModernSimState): voi
     if (dedicatedAa && age < firstAirAge) continue;
     const center = buildingCenterFx(session, slot);
     const rangeFx = dedicatedAa ? guns.aaRangeFx || guns.rangeFx : guns.rangeFx;
+    const antiAirBonus=aaBonusPct(session,owner,state);
+    const airRange=Math.round((guns.aaRangeFx||rangeFx)*(100+antiAirBonus)/100);
     if (rangeFx <= 0) continue;
     let best = -1;
-    let bestSq = BigInt(rangeFx) * BigInt(rangeFx) + 1n;
+    // In-range fixed-point squared lengths are exact at all map sizes.
+    let bestSq = Math.max(rangeFx*rangeFx,airRange*airRange) + 1;
     let bestIsAir = false;
     for (let u = 0; u < e.count; u++) {
       if (e.alive[u] !== 1) continue;
-      if ((e.owner[u] ?? 0) === owner) continue;
-      const unit = unitDefAtSlot(session, u);
+      if (!arePlayersHostile(session.world, owner, e.owner[u] ?? 0)) continue;
+      const dx = center.x - e.posX[u]!, dy = center.y - e.posY[u]!;
+      const dSq = dx * dx + dy * dy;
+      if (dSq >= bestSq) continue;
+      const unit = troopAt(session, u);
       if (unit === undefined) continue;
       const isAir = unit.armor_class === "air_unit";
       if (dedicatedAa && !isAir) continue;
       if (!dedicatedAa && !dual && isAir) continue;
-      const dSq = fxDistSq(center.x, center.y, e.posX[u] ?? 0, e.posY[u] ?? 0);
-      if (dSq <= BigInt(rangeFx) * BigInt(rangeFx) && dSq < bestSq) {
-        best = u;
-        bestSq = dSq;
-        bestIsAir = isAir;
+      if (dSq>(isAir?airRange*airRange:rangeFx*rangeFx))continue;
+      if ((e.stateFlags[u]! & EntityFlag.Stealthed)!==0) {
+        const cell=(e.posY[u]!>>16)*session.world.match.mapWidth+(e.posX[u]!>>16);
+        if(!session.world.match.detectors[owner*session.world.match.tiles.length+cell])continue;
       }
+      best = u;
+      bestSq = dSq;
+      bestIsAir = isAir;
     }
     if (best < 0) continue;
-    const target = unitDefAtSlot(session, best);
+    const target = troopAt(session, best);
     if (target === undefined) continue;
     let attack = dedicatedAa ? guns.aaAttack || guns.attack : guns.attack;
     if (attack <= 0) continue;
-    const bonus = dedicatedAa || bestIsAir ? aaBonusPct(session, owner, state) : 0;
+    const bonus = dedicatedAa || bestIsAir ? antiAirBonus : 0;
     if (bonus > 0) attack = Math.trunc((attack * (100 + bonus)) / 100);
     let dmg = fxFromInt(attack);
     const damageClass = dedicatedAa ? "anti_air" : bestIsAir ? "ranged_arrow" : "ballistic";
@@ -438,8 +476,8 @@ function firePoweredTurrets(session: EconomySession, state: ModernSimState): voi
       const reduced = optionalMatch(def.function, /(\d+)% air damage/i);
       if (reduced !== undefined) dmg = fxMul(dmg, fxFromJsonNumber(reduced / 100));
     }
-    e.hp[best] = (e.hp[best] ?? 0) - fxRoundToInt(dmg);
-    if ((e.hp[best] ?? 0) <= 0) despawnEntity(session.world, best);
+    e.hp[best] = (e.hp[best] ?? 0) - damageAfterDome(session.world,-1,best,false,fxRoundToInt(dmg));
+    if ((e.hp[best] ?? 0) <= 0) resolveLoss(session.world, best, false);
     const baseCd = secondsFxToTicks(fxFromInt(1), SIM_TICK_HZ);
     const rate = state.turretFireRateFx[owner] ?? fxFromInt(1);
     const scaled = rate <= 0 ? baseCd * 2 : fxRoundToInt(fxDiv(fxFromInt(baseCd), rate));
@@ -489,7 +527,7 @@ export function siloWarningRemainingS(session: EconomySession): number {
     const ticks = state.siloWarning[i] ?? 0;
     if ((state.siloPending[i] ?? 0) === 1 && ticks > maxTicks) maxTicks = ticks;
   }
-  return Math.trunc(maxTicks / SIM_TICK_HZ);
+  return Math.ceil(maxTicks / SIM_TICK_HZ);
 }
 
 function stepSilos(session: EconomySession, state: ModernSimState): void {
@@ -521,30 +559,34 @@ function detonateSilo(session: EconomySession, state: ModernSimState, slot: numb
   ).futureShieldIntercept;
   if (intercept !== undefined) {
     for (let p = 0; p < session.world.players.count; p++) {
-      if (p === owner) continue;
-      if (intercept(session, p, tx, ty)) return;
+      if (!arePlayersHostile(session.world,owner,p)) continue;
+      if (intercept(session, p, tx, ty)) {
+        recordImpact(session.world,owner,"intercept",tx,ty,state.config.siloBlastFx/SCALE);
+        return;
+      }
     }
   }
   const blast = state.config.siloBlastFx;
+  recordImpact(session.world,owner,"warhead",tx,ty,blast/SCALE);
   const blastSq = BigInt(blast) * BigInt(blast);
   const e = session.world.entities;
   for (let u = 0; u < e.count; u++) {
     if (e.alive[u] !== 1) continue;
-    if ((e.owner[u] ?? 0) === owner) continue;
+    if (!arePlayersHostile(session.world,owner,e.owner[u]??0)) continue;
     const dSq = fxDistSq(tx, ty, e.posX[u] ?? 0, e.posY[u] ?? 0);
     if (dSq > blastSq) continue;
     e.hp[u] = (e.hp[u] ?? 0) - state.config.siloDamage;
-    if ((e.hp[u] ?? 0) <= 0) despawnEntity(session.world, u);
+    if ((e.hp[u] ?? 0) <= 0) resolveLoss(session.world, u, false);
   }
   const b = session.world.buildings;
   for (let i = 0; i < b.count; i++) {
     if (b.alive[i] !== 1) continue;
-    if ((b.owner[i] ?? 0) === owner) continue;
+    if (!arePlayersHostile(session.world,owner,b.owner[i]??0)) continue;
     const center = buildingCenterFx(session, i);
     const dSq = fxDistSq(tx, ty, center.x, center.y);
     if (dSq > blastSq) continue;
     b.hp[i] = (b.hp[i] ?? 0) - state.config.siloDamage;
-    if ((b.hp[i] ?? 0) <= 0) b.alive[i] = 0;
+    if ((b.hp[i] ?? 0) <= 0) resolveLoss(session.world, i, true);
   }
 }
 
@@ -570,7 +612,8 @@ function stepDefenseScaling(session: EconomySession): void {
     const owner = b.owner[slot] ?? 0;
     const age = session.world.players.age[owner] ?? 0;
     if (def.id === "stone_wall" || def.id === "palisade_wall" || def.id === "concrete_wall" || def.id === "energy_wall") {
-      const hp = wallHpForAge(session, Math.max(age, def.age));
+      const tier=wallHpForAge(session,Math.max(age,def.age));
+      const hp=tier && Math.round(tier*(100+buildingHealthPct(session.registry,session.researched[owner],def))/100);
       if (hp !== undefined && (b.hpMax[slot] ?? 0) < hp) {
         const gained = hp - (b.hpMax[slot] ?? 0);
         b.hpMax[slot] = hp;
@@ -580,25 +623,11 @@ function stepDefenseScaling(session: EconomySession): void {
   }
 }
 
-function stepGarrisons(session: EconomySession): void {
-  const b = session.world.buildings;
-  for (let slot = 0; slot < b.count; slot++) {
-    if (!isBuildingComplete(session, slot)) continue;
-    const def = buildingDefAtSlot(session, slot);
-    if (def === undefined) continue;
-    if (def.category !== "defense") continue;
-    const garrison = optionalMatch(def.function, /Garrison(?:able)?[^\d]*(\d+)/i) ?? optionalMatch(def.function, /(\d+)\s+infantry/i);
-    if (garrison === undefined) continue;
-    void garrison;
-  }
-}
-
 /** Recompute generation vs demand and apply Low Power multipliers. */
 export function stepPowerGrid(session: EconomySession): void {
   const state = requireModernSim(session);
   recomputePower(session, state);
   stepDefenseScaling(session);
-  stepGarrisons(session);
   firePoweredTurrets(session, state);
   stepSilos(session, state);
 }
@@ -613,7 +642,7 @@ export function applyPowerGridDetection(session: EconomySession): void {
   for (let slot = 0; slot < b.count; slot++) {
     if (!isBuildingComplete(session, slot)) continue;
     const def = buildingDefAtSlot(session, slot);
-    if (def?.id !== "radar_array") continue;
+    if (def?.id !== "radar_array" || tryGetShieldRuntime(session.world)?.disableTicks[slot]) continue;
     const owner = b.owner[slot] ?? 0;
     const radius = state.radarRangeFx[owner] ?? state.config.radarRangeFx;
     const det = combat.detectors[owner];
@@ -628,7 +657,7 @@ export function applyPowerGridDetection(session: EconomySession): void {
         if (!combat.grid.inBounds(x, y)) continue;
         const dx = fxFromInt(x) - center.x;
         const dy = fxFromInt(y) - center.y;
-        if (fxDistSq(0, 0, dx, dy) > BigInt(radius) * BigInt(radius)) continue;
+        if (dx * dx + dy * dy > radius * radius) continue;
         const idx = combat.grid.index(x, y);
         det[idx] = 1;
         if (fog !== undefined) fog[idx] = 2;
@@ -637,29 +666,5 @@ export function applyPowerGridDetection(session: EconomySession): void {
   }
 }
 
-export function moveTowardPoint(
-  world: SimWorld,
-  slot: number,
-  targetX: Fixed,
-  targetY: Fixed,
-  speedFx: Fixed,
-): boolean {
-  const e = world.entities;
-  const x = e.posX[slot] ?? 0;
-  const y = e.posY[slot] ?? 0;
-  const step = speedPerTick(speedFx, SIM_TICK_HZ);
-  const dx = targetX - x;
-  const dy = targetY - y;
-  const dist = fxLen(dx, dy);
-  if (dist <= step || dist === 0) {
-    e.posX[slot] = targetX;
-    e.posY[slot] = targetY;
-    return true;
-  }
-  e.posX[slot] = fxAdd(x, fxDiv(fxMul(dx, step), dist));
-  e.posY[slot] = fxAdd(y, fxDiv(fxMul(dy, step), dist));
-  e.facing[slot] = e.facing[slot] ?? 0;
-  return false;
-}
-
+export { moveTowardPoint } from "../pathing/domainRoutes";
 export { FX_HALF, fxFromInt, fxFromJsonNumber };

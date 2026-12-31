@@ -4,6 +4,8 @@
  * Emits lockstep `PlayerCommand[]`; selection and camera stay client-side.
  */
 
+import { trainsHere,footSoldier,fortCapacity } from "../sim/data/forts";
+import { availableMercenaries } from "../sim/data/mercenaryRoster";
 import type { DataRegistry } from "../sim/data/registry";
 import type { PlayerCommand } from "../sim/types";
 import { isHerdSite } from "../sim/world/siteDisplay";
@@ -75,6 +77,7 @@ export class InputController {
   private lassoMode = false;
   private multiSelectIdle = false;
   private multiBuild = false;
+  private aiming:{action:import("./types").TargetedAction;source:number}|null=null;
   private attackMoveArmed = false;
   private selectedUnits: number[] = [];
   private selectedBuildings: number[] = [];
@@ -157,6 +160,7 @@ export class InputController {
   };
 
   cancelGesture(): void {
+    this.aiming=null;
     this.cameraPending=false;
     this.pointers.clear();
     this.keysDown.clear();
@@ -187,9 +191,10 @@ export class InputController {
         target.closest("input,select,textarea,[role=textbox],[role=slider]") ||
         (ev.code==="Space" && target.closest("button,[role=button]")))) return;
     if (ev.key === "Escape" && !ev.repeat) {
-      if (!this.pausedMenu && (this.placingBuildingId !== null || this.multiBuild || this.attackMoveArmed)) {
+      if (!this.pausedMenu && (this.placingBuildingId !== null || this.multiBuild || this.attackMoveArmed || this.aiming)) {
         this.cancelGesture();
         this.cancelPlacement();
+        this.aiming=null;
         this.attackMoveArmed=false;
       } else {
         this.hudAction({ type: "pauseMenu" });
@@ -306,6 +311,8 @@ export class InputController {
         for (let i=0;i<this.groups.length;i++) if (this.groups[i]?.length) this.groups[i]=this.groups[i]!.filter(s=>living.has(s));
       }
       this.selectedBuildings=this.selectedBuildings.filter(s=>world.buildings.some(b=>b.slot===s && b.alive && b.owner===this.playerId));
+      if (this.aiming && !(this.aiming.action==="launch"?this.selectedBuildings:this.selectedUnits).includes(this.aiming.source))
+        this.aiming=null;
       if (!this.selectedUnits.length) {
         this.attackMoveArmed=false;
         this.showCancelDeselect=false;
@@ -333,6 +340,7 @@ export class InputController {
       lassoMode: this.lassoMode,
       multiSelectIdle: this.multiSelectIdle,
       multiBuild: this.multiBuild,
+      ...(this.aiming?{armedAction:this.aiming.action}:{}),
       attackMoveArmed: this.attackMoveArmed,
       selectedUnits: [...this.selectedUnits],
       selectedBuildings: [...this.selectedBuildings],
@@ -409,9 +417,10 @@ export class InputController {
     }
     this.groupPress=null;
     this.lastGroupTap=this.lastKeyGroupTap=null;
-    if(sample.pointerType==="mouse" && sample.button===2 && (this.placingBuildingId!==null || this.multiBuild || this.attackMoveArmed)){
+    if(sample.pointerType==="mouse" && sample.button===2 && (this.placingBuildingId!==null || this.multiBuild || this.attackMoveArmed || this.aiming)){
       this.cancelGesture();
       this.cancelPlacement();
+      this.aiming=null;
       this.attackMoveArmed=false;
       return;
     }
@@ -425,6 +434,7 @@ export class InputController {
     this.pointers.set(sample.pointerId, pointer);
 
     if (this.touchPointerCount() >= 2) {
+      this.aiming=null;
       this.beginTwoFingerCamera();
       return;
     }
@@ -464,6 +474,7 @@ export class InputController {
         pointer.subject={owner:hit.owner,typeId:hit.typeId};
       } else if(target)pointer.subject={owner:target.owner,typeId:target.typeId};
     }
+    if(this.aiming){ this.dragKind="none"; return; }
     if (sample.pointerType !== "mouse" || sample.button === 0) {
       this.dragKind = "select";
       this.dragPath = [pointer.start];
@@ -662,6 +673,7 @@ export class InputController {
       if(group.length) {
         this.selectedUnits=group;
         this.selectedBuildings=[];
+        this.aiming=null;
         this.attackMoveArmed=false;
         this.selectedSite=null;
       }else {
@@ -680,6 +692,7 @@ export class InputController {
     if (this.selectedUnits.length > 0) {
       if (matchHotkey(hotkeys.attackMove, sample)) {
         this.cancelPlacement();
+        this.aiming=null;
         this.attackMoveArmed = true;
         return;
       }
@@ -713,6 +726,7 @@ export class InputController {
     if (this.pausedMenu && action.type!=="pauseMenu" && action.type!=="toggleLasso")return;
     if(this.pointers.size && action.type!=="filter" && action.type!=="toggleLasso")this.cancelGesture();
     this.lastUnitTap=null;
+    if(action.type!=="ability")this.aiming=null;
     if (action.type!=="groupDown" && action.type!=="groupUp") this.lastGroupTap=this.lastKeyGroupTap=null;
     switch (action.type) {
       case "cancelGroupPress":
@@ -727,6 +741,7 @@ export class InputController {
           this.selectedBuildings=[];
           this.selectedSite=null;
           this.cancelPlacement();
+          this.aiming=null;
           this.attackMoveArmed=false;
           if(matches.length===ids.size){
             const sx=matches.reduce((n,u)=>n+u.x,0),sy=matches.reduce((n,u)=>n+u.y,0);
@@ -779,6 +794,7 @@ export class InputController {
         this.observed=null;
         this.selectedSite=null;
         this.cancelPlacement();
+        this.aiming=null;
         this.attackMoveArmed=false;
         this.selectedUnits=[];
         this.selectedBuildings=[b.slot];
@@ -788,6 +804,9 @@ export class InputController {
       }
       case "deliver":
         this.issueDelivery();
+        break;
+      case "sortie":
+        if(this.selectedBuildings.includes(action.slot))this.emitPopulate([],action.slot);
         break;
       case "populate":
         this.issuePopulateSelected();
@@ -853,13 +872,23 @@ export class InputController {
         this.observed=null;
         this.selectedSite=null;
         this.cancelPlacement();
+        this.aiming=null;
         this.attackMoveArmed=false;
         this.selectedUnits = [];
         this.selectedBuildings = [];
         this.showCancelDeselect = false;
         break;
+      case "ability": {
+        const {source,action:key}=action;
+        if(!(key==="launch"?this.selectedBuildings:this.selectedUnits).includes(source))break;
+        this.cancelPlacement();
+        this.attackMoveArmed=false;
+        this.aiming=this.aiming?.action===key && this.aiming.source===source ? null : {action:key,source};
+        break;
+      }
       case "attackMove":
         this.cancelPlacement();
+        this.aiming=null;
         this.attackMoveArmed = this.selectedUnits.length > 0 && !this.attackMoveArmed;
         break;
       case "idleCiv":
@@ -938,6 +967,7 @@ export class InputController {
           this.rally(x,y);
         } else if(this.selectedUnits.length) {
           this.emitDestination(action.order,x,y);
+          this.aiming=null;
           this.attackMoveArmed=false;
           this.selectedSite=null;
         }
@@ -977,7 +1007,7 @@ export class InputController {
     for (const slot of this.selectedBuildings) {
       const b=world.buildings.find(b=>b.slot===slot && b.owner===this.playerId && b.alive);
       if(!b || (workersOnly && b.typeId!=="home_base") || world.report?.workshops[slot]?.ready===false ||
-         !this.registry.units.some(u=>u.age<=world.age && u.building_id===b.typeId))continue;
+         !(this.registry.units.some(u=>trainsHere(this.registry,b.typeId,u,world.age))||availableMercenaries(this.registry,b.typeId,world.age).length>0))continue;
       this.emit({type:"rally",tick:world.tick,playerId:this.playerId,buildingSlot:slot,...point});
       sent=true;
     }
@@ -1003,8 +1033,24 @@ export class InputController {
     this.selectedSite=null;
     this.observed=null;
     if (context || hit.kind!=="unit" || this.attackMoveArmed) this.lastUnitTap=null;
+    if (this.aiming) {
+      const target=this.aiming;
+      this.aiming=null;
+      const world=this.getWorld();
+      const point=orderPoint(hit.x,hit.y,world);
+      const stamp={tick:world.tick,playerId:this.playerId};
+      if(target.action==="garrison"){
+        if(hit.kind==="building")this.garrison(world,hit.slot);
+      }else if(target.action==="embark"){
+        if(hit.kind==="unit")this.board(world,hit.slot);
+      }else if(target.action==="land"){
+        if(point)this.emit({type:"land",transport:target.source,...stamp,...point});
+      }else if(point)this.emit({type:"ability",action:target.action,source:target.source,...stamp,...point});
+      return;
+    }
     if (this.attackMoveArmed && this.selectedUnits.length > 0) {
       this.emitDestination("attackMove",hit.x,hit.y);
+      this.aiming=null;
       this.attackMoveArmed = false;
       return;
     }
@@ -1118,6 +1164,25 @@ export class InputController {
         r.tileX>=building.tileX && r.tileX<building.tileX+2 && r.tileY>=building.tileY && r.tileY<building.tileY+2)?.slot;
   }
 
+  private garrison(world:InputWorldView,slot:number):boolean{
+    const fort=world.buildings.find(b=>b.alive && b.slot===slot && b.owner===this.playerId);
+    if(!fort || !fortCapacity(this.registry,fort.typeId) || world.report?.workshops[slot]?.ready===false)return false;
+    const selection=new Set(this.selectedUnits);
+    const troops=world.entities.filter(u=>selection.has(u.slot) && u.owner===this.playerId &&
+      footSoldier(this.registry.unitsById.get(u.typeId)));
+    if(!troops.length)return false;
+    this.emitPopulate(troops.map(u=>u.slot),slot);
+    return true;
+  }
+
+  private board(world:InputWorldView,transport:number):boolean {
+    const boat=world.entities.find(e=>e.slot===transport && e.alive && e.owner===this.playerId);
+    if(!boat || this.registry.unitsById.get(boat.typeId)?.upgrade_line!=="naval_transport" ||
+      this.selectedUnits.includes(transport))return false;
+    this.emit({type:"embark",transport,entityIds:[...this.selectedUnits],tick:world.tick,playerId:this.playerId});
+    return true;
+  }
+
   private handleContext(sample: PointerSample, hit:PickHit): void {
     const world = this.getWorld();
     if (this.selectedBuildings.length > 0 && this.selectedUnits.length === 0) {
@@ -1133,6 +1198,7 @@ export class InputController {
 
     if (hit.kind === "unit") {
       const entity = world.entities.find((e) => e.slot === hit.slot && e.alive);
+      if (entity?.owner===this.playerId && this.board(world,hit.slot)) return;
       if (entity !== undefined && entity.owner !== this.playerId) {
         this.emitAttack(hit.slot, "unit");
         return;
@@ -1145,6 +1211,7 @@ export class InputController {
         return;
       }
       if (building !== undefined && building.owner === this.playerId) {
+        if(this.garrison(world,building.slot))return;
         const civilians = selectedCivilians(this.registry, world, this.selectedUnits);
         if (civilians.length > 0 && buildingDamaged(building)) {
           this.emitRepair(civilians, building.slot);
@@ -1241,6 +1308,7 @@ export class InputController {
   }
 
   private applySelection(selected:number[],additive:boolean):void {
+    this.aiming=null;
     this.attackMoveArmed=false;
     this.observed=null;
     this.selectedSite=null;
@@ -1303,6 +1371,7 @@ export class InputController {
     if (!group?.length) return;
     this.cancelPlacement();
     this.selectedSite=null;
+    this.aiming=null;
     this.attackMoveArmed=false;
     this.selectedUnits = [...group];
     this.selectedBuildings = [];
@@ -1338,6 +1407,7 @@ export class InputController {
     this.cancelPlacement();
     this.observed=null;
     this.selectedSite=null;
+    this.aiming=null;
     this.attackMoveArmed=false;
     this.selectedBuildings=[];
     this.selectedUnits=[slot];
@@ -1351,6 +1421,7 @@ export class InputController {
     const list = kind === "civ" ? idleCivilians(this.registry, world) : idleMilitary(this.registry, world);
     if (list.length === 0) return;
     this.cancelPlacement();
+    this.aiming=null;
     this.attackMoveArmed=false;
     this.observed=null;
     this.selectedSite=null;
@@ -1386,6 +1457,7 @@ export class InputController {
 
   private beginPlacement(buildingId: string): void {
     if(!selectedCivilians(this.registry,this.getWorld(),this.selectedUnits).length)return;
+    this.aiming=null;
     this.attackMoveArmed=false;
     this.selectedSite=null;
     this.lastUnitTap=null;
@@ -1516,9 +1588,10 @@ export class InputController {
       const building = world.buildings.find((b) => b.slot === this.selectedBuildings[0] && b.alive && b.owner===this.playerId);
       if (!building || world.report?.workshops[building.slot]?.ready===false) return;
       const trainable = this.registry.units.filter(
-        (u) => u.building_id === building.typeId && u.age <= world.age && !(world.sovereign && u.upgrade_line==="hero_warrior"),
+        (u) => trainsHere(this.registry,building.typeId,u,world.age) && !(world.sovereign && u.upgrade_line==="hero_warrior"),
       );
-      const unit = trainable[index];
+      const recruits = [...trainable, ...availableMercenaries(this.registry,building.typeId,world.age)];
+      const unit = recruits[index];
       if (unit !== undefined) {
         this.emitTrain(unit.id);
         return;
@@ -1526,7 +1599,7 @@ export class InputController {
       const techs = this.registry.technologies.filter(
         (t) => t.building_id === building.typeId && t.age <= world.age,
       );
-      const tech = techs[index - trainable.length];
+      const tech = techs[index - recruits.length];
       if (tech !== undefined) this.emitResearch(tech.id);
       return;
     }
@@ -1642,6 +1715,7 @@ export class InputController {
 
   private emitStop(): void {
     if (this.selectedUnits.length === 0) return;
+    this.aiming=null;
     this.attackMoveArmed=false;
     const world = this.getWorld();
     this.emit({
@@ -1654,6 +1728,7 @@ export class InputController {
 
   private emitHold(): void {
     if (this.selectedUnits.length === 0) return;
+    this.aiming=null;
     this.attackMoveArmed=false;
     const world = this.getWorld();
     this.emit({

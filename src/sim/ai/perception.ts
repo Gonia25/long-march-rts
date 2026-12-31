@@ -3,6 +3,7 @@
  * Unseen, shrouded, and undetected cloaked enemies are omitted.
  */
 
+import { tryGetCombatPathing } from "../pathing/session";
 import { arePlayersHostile } from "../serialization/matchRules";
 import { EntityFlag, type SimWorld } from "../worldState";
 import {
@@ -22,7 +23,7 @@ import type { AIPerception, ScoutedEnemy } from "./types";
 export function perceiveWorld(world: SimWorld, playerId: number): AIPerception {
   const runtime = getAIRuntime(world);
   const registry = runtime.registry;
-  const auras = collectDetectorAuras(world, playerId);
+  const auras = tryGetCombatPathing(world) ? [] : collectDetectorAuras(world, playerId);
 
   const civilians: number[] = [];
   const military: number[] = [];

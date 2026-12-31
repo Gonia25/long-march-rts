@@ -17,6 +17,7 @@ import {
 import { refreshHutBlockers } from "../world/hutBlockers";
 import { openingArmy } from "../world/maps/approaches";
 import { markOccupiedRect } from "../world/tileMap";
+import { embarked } from "../world/navalOrders";
 import { SIM_TICK_HZ } from "../world/clock";
 import { riverTargets, updateHearthObjective, type HearthObjective, type HearthTarget } from "../world/hearthObjectives";
 import { HEARTH_PROLOGUE } from "../world/hearthPrologue";
@@ -315,7 +316,7 @@ export function applyTribute(
 function playerHasHero(session: EconomySession, playerId: number): boolean {
   const e = session.world.entities;
   for (let i = 0; i < e.count; i++) {
-    if (e.alive[i] !== 1 || (e.owner[i] ?? 0) !== playerId) continue;
+    if ((!e.alive[i] && !embarked(e, i)) || (e.owner[i] ?? 0) !== playerId) continue;
     const def = session.registry.units[e.typeIndex[i] ?? 0];
     if (def?.upgrade_line === "hero_warrior") return true;
   }
@@ -620,8 +621,11 @@ export function processTributeCommands(session: EconomySession): void {
 
 export function despawnOwnedUnits(world: SimWorld, playerId: number): void {
   for (let i = 0; i < world.entities.count; i++) {
-    if (world.entities.alive[i] === 1 && (world.entities.owner[i] ?? 0) === playerId) {
-      despawnEntity(world, i);
-    }
+    if (world.entities.owner[i] !== playerId) continue;
+    if (embarked(world.entities, i)) {
+      world.entities.orderType[i] = 0;
+      world.entities.orderTarget[i] = -1;
+    } else if (!world.entities.alive[i]) continue;
+    despawnEntity(world, i);
   }
 }

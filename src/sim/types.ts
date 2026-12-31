@@ -40,6 +40,9 @@ export type PlayerCommand =
   | HoldPositionCommand
   | TrainCommand
   | ResearchCommand
+  | EmbarkCommand
+  | LandCommand
+  | AbilityCommand
   | AgeUpCommand
   | RallyCommand
   | CancelLastCommand
@@ -93,6 +96,7 @@ export interface RepairCommand extends CommandBase {
   buildingSlot: number;
 }
 
+/** At a fort an empty selection means deploy the sheltered infantry. */
 export interface PopulateCommand extends CommandBase {
   type: "populate";
   entityIds: readonly number[];
@@ -126,6 +130,27 @@ export interface ResearchCommand extends CommandBase {
   type: "research";
   buildingSlot: number;
   techId: ContentId;
+}
+
+export interface EmbarkCommand extends CommandBase {
+  type:"embark";
+  transport:number;
+  entityIds:readonly number[];
+}
+export interface LandCommand extends CommandBase {
+  type:"land";
+  transport:number;
+  x:Fixed;
+  y:Fixed;
+}
+
+export interface AbilityCommand extends CommandBase {
+  type: "ability";
+  action: import("./data/actions").SpecialAction;
+  /** A building slot for Launch, a unit slot for a seer. */
+  source: number;
+  x: Fixed;
+  y: Fixed;
 }
 
 export interface AgeUpCommand extends CommandBase {

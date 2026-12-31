@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { crowdPanel } from "./workwear";
 import type { Sample } from "./skin";
 
 interface Stream {
@@ -17,7 +18,7 @@ interface Stream {
  * the *same* bake. Three crowd resolutions share its vertices. The GPU only
  * switches an index buffer when the number of people on screen changes.
  */
-export function appendFormation(root: THREE.Object3D, role: string, stream: Stream, whiteU: number, whiteV: number) {
+export function appendFormation(root: THREE.Object3D, role: string, stream: Stream, whiteU: number, whiteV: number, panels?: number[]) {
   const { samples, positions, normals, paint, teams, ids, uvs } = stream;
   const start = ids.length;
   const proxy = new THREE.BufferGeometry();
@@ -40,6 +41,7 @@ export function appendFormation(root: THREE.Object3D, role: string, stream: Stre
       paint.push(color.r, color.g, color.b);
       teams.push(team * (team < 0 ? (sx < 0 ? -1 : -.04) : (sx > 0 ? 1 : .15)));
       uvs.push(whiteU, whiteV);
+      panels?.push(crowdPanel(name,y));
     }
     return vertices;
   }

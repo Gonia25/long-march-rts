@@ -1,9 +1,10 @@
 import * as THREE from "three";
+import { MAX_UNIT_SLOTS } from "../../../sim/world/capacity";
 
 // Most unit/visibility/LOD combinations aren't drawn in a given match.
 // Reserve a small squad per mesh. Grow only the ones the player actually sees.
 export const INITIAL_INSTANCES = 16;
-export const MAX_INSTANCES = 4096;
+export const MAX_INSTANCES = MAX_UNIT_SLOTS;
 
 /** Give each pass independent WebGL attribute lifetimes. All static
  * vertex arrays are immutable after baking, so avoid cloning the CPU data. */

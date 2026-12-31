@@ -14,7 +14,7 @@ export function buildingFinish(b:SnapshotBuilding,emblem:number):number {
  * The low four bits still select the seal. No separate light or draw. */
 export function buildingLight(b:SnapshotBuilding,id:string|undefined):number {
   if(b.buildProgress<SCALE) return 0;
-  if(id==="home_base") return 16;
+  if(id==="home_base" && (b.ownerAge??1)<4) return 16;
   if(id==="sanctuary" && (b.hpMax<=0 || b.hp/b.hpMax>.64)) return 32;
   return 0;
 }

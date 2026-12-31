@@ -1,3 +1,5 @@
+import { orderSeal } from "./orderSeals";
+import { eraPortrait } from "./eraPortraits";
 /**
  * Age 1 HUD glyphs: command icons, portraits, population, and the Hearth Age emblem.
  * Drawn as original SVG so the in-game bar matches the carved-wood concept HUD.
@@ -18,6 +20,7 @@ function wrap(doc: Document, title: string, size: number, children: SVGElement[]
   svg.setAttribute("height", String(size));
   svg.setAttribute("aria-hidden", "true");
   svg.classList.add("lm-icon");
+  svg.setAttribute("overflow","hidden");
   const titleEl = svgEl(doc, "title", {});
   titleEl.textContent = title;
   svg.append(titleEl);
@@ -33,7 +36,22 @@ export function createPopIcon(doc: Document): SVGSVGElement {
   ]);
 }
 
-export function createAgeEmblem(doc: Document): SVGSVGElement {
+/** Inlaid silhouettes keep the round Hearth badge and its footprint.
+ * Age names are always printed alongside it in the HUD. */
+export function createAgeEmblem(doc: Document, age=1): SVGSVGElement {
+  if(age>1){
+    const glyph=age<=3 ? "M12 44L20 27L18 25L33 13L46 25L43 28L50 44H37V32H28V44Z" :
+      age<=5 ? "M12 25L32 12L52 25ZM16 28H22V43H16ZM29 28H35V43H29ZM42 28H48V43H42ZM13 46H51V50H13Z" :
+      age<=7 ? "M13 47V19H19V24H25V19H30V30H35V19H40V24H46V19H51V47H37V37H27V47Z" :
+      age<=10 ? "M11 46V30L23 24V30L35 24V31L42 28L43 12H49L51 46ZM17 36V41H23V36ZM30 36V41H36V36Z" :
+      age<=13 ? "M32 9L36 15L37 26L52 39V44L36 38L35 46L40 50V53L32 51L24 53V50L29 46L28 38L12 44V39L27 26L28 15Z" :
+      age<=16 ? "M31 10H34V23L46 16L49 21L37 28L52 31V35L37 37L49 44L46 48L34 41V54H30V41L18 48L15 44L27 37L12 35V31L27 28L15 21L18 16L30 23Z" :
+      "M32 8L38 25L55 32L38 38L32 55L26 38L9 32L26 25ZM32 22L22 32L32 42L42 32Z";
+    return wrap(doc,"Age "+age,28,[
+      svgEl(doc,"circle",{cx:"32",cy:"32",r:"27",fill:age>10?"#152c3b":"#392719",stroke:"#c4a46a","stroke-width":"2.4"}),
+      svgEl(doc,"path",{d:glyph,fill:age>13?"#a9e5ea":"#ebc884","fill-rule":"evenodd"}),
+    ]);
+  }
   return wrap(doc, "Hearth Age", 28, [
     svgEl(doc, "circle", { cx: "32", cy: "32", r: "26", fill: "#3a2414", stroke: "#c4a46a", "stroke-width": "2.4" }),
     svgEl(doc, "ellipse", { cx: "32", cy: "44", rx: "14", ry: "5", fill: "#5a3a22" }),
@@ -64,6 +82,8 @@ export function createPortrait(doc: Document, typeId: string, title: string, slo
     svgEl(doc, "rect", { x: "1", y: "1", width: "62", height: "62", rx: "5", fill: "#21190e", stroke: "#bf9757", "stroke-width": "1.5" }),
     likeness(doc,file),
   ]);
+  const later=eraPortrait(doc,typeId);
+  if(later)return wrap(doc,title,72,[later]);
   const military = /club|spear|sling|bow|scout|hunter|ram|hero|shaman/i.test(typeId);
   const fur = military ? "#6a4a32" : "#8a6a42";
   const band = military ? "#8a3b22" : "#2f6bff";
@@ -233,12 +253,45 @@ function fallback(doc: Document): SVGElement[] {
 }
 
 export function createCommandIcon(doc: Document, id: string, title: string): SVGSVGElement {
+  const mark=orderSeal(id);
+  if(mark){
+    const [ink,shape,line]=mark;
+    return wrap(doc,title,32,[
+      svgEl(doc,"circle",{cx:"32",cy:"32",r:"30",fill:"#191f22",stroke:"#977148","stroke-width":"2"}),
+      svgEl(doc,"path",{d:shape,fill:ink}),
+      svgEl(doc,"path",{d:line,fill:"none",stroke:"#fff0cc","stroke-width":"3.6","stroke-linecap":"round","stroke-linejoin":"round"}),
+    ]);
+  }
   const file = likenesses[id];
   if (file) return wrap(doc, title, 32, [likeness(doc,file)]);
+  const later=eraPortrait(doc,id);
+  if(later)return wrap(doc,title,32,[later]);
   const draw = COMMAND_DRAW[id] ?? fallback;
+  if(draw===fallback && id.startsWith("tech_"))return researchSeal(doc,id,title);
   return wrap(doc, title, 28, draw(doc));
 }
 
 export function commandIconIds(): readonly string[] {
   return Object.keys(COMMAND_DRAW);
+}
+
+/** Economy, force and utility use a crop, a shield and a compass.
+ * Specializations inherit their discipline and carry the actual tier. */
+function researchSeal(doc:Document,id:string,title:string):SVGSVGElement {
+  const tier=/^tech_a(\d+)_/.exec(id)?.[1];
+  const economy=/eco|timber/.test(id);
+  const military=/mil|crucible|flak/.test(id);
+  const pigment=economy?"#dbcb7c":military?"#e69a67":"#a2cbd1";
+  const d=economy?"M30 51V38Q13 36 14 21Q28 22 30 32V26Q22 17 32 9Q42 17 34 26V34Q38 22 50 22Q50 36 34 39V51Z":
+    military?"M32 11L49 17V31Q47 43 32 51Q17 43 15 31V17ZM32 17V44Q42 39 43 30V21Z":
+    "M32 9L39 25L54 32L39 39L32 54L25 39L10 32L25 25ZM32 23L23 32L32 41L41 32Z";
+  const children=[svgEl(doc,"circle",{cx:"30",cy:"30",r:"27",stroke:"#a98954","stroke-width":"2",fill:"#261f1a"}),
+    svgEl(doc,"path",{d,fill:pigment,"fill-rule":"evenodd",transform:"translate(-3 -2)"})];
+  if(tier){
+    children.push(svgEl(doc,"rect",{x:"35",y:"39",width:"28",height:"23",rx:"4",fill:"#191714"}));
+    const number=svgEl(doc,"text",{x:"49",y:"57","font-size":"19","font-weight":"700","text-anchor":"middle",fill:"#ffe4ab"});
+    number.textContent=tier;
+    children.push(number);
+  }
+  return wrap(doc,title,32,children);
 }

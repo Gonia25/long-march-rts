@@ -1,5 +1,5 @@
 import { SCALE } from "../sim/math/fixed";
-import { fxToTiles } from "./snapshot";
+import { fxToTiles, type DecodedSnapshot } from "./snapshot";
 import type { RenderSnapshot, SnapshotEntity } from "./types";
 
 const FOG_VISIBLE = 2;
@@ -27,7 +27,7 @@ export function interpolateSnapshots(prev: RenderSnapshot | undefined, curr: Ren
       facing: impact ? entity.facing : Math.round(before.facing + shortest * SCALE * alpha),
     };
   });
-  return { ...curr, entities };
+  return { ...curr, entities, displayTick: lerp(prev.tick, curr.tick, alpha) };
 }
 
 function fogAt(fog: Uint8Array | undefined, width: number, tileX: number, tileY: number): number {
@@ -37,24 +37,25 @@ function fogAt(fog: Uint8Array | undefined, width: number, tileX: number, tileY:
 }
 
 export function applyFogToSnapshot(
-  snapshot: RenderSnapshot,
+  snapshot: DecodedSnapshot,
   fog: Uint8Array | undefined,
   mapWidth: number,
   localPlayer: number,
   previousVisible?: RenderSnapshot,
 ): RenderSnapshot {
-  if (fog === undefined) return snapshot;
+  if (fog === undefined && !snapshot.concealedSlots) return snapshot;
   // A slot that was visible can die or simply leave sight. Subtract every
   // living slot before filtering. Only deaths of previously visible units
   // cross this boundary, never hidden positions or a list of hidden units.
   const confirmedDeaths = new Set(previousVisible?.entities.map(entity => entity.slot));
   for (const entity of snapshot.entities) confirmedDeaths.delete(entity.slot);
+  if (snapshot.concealedSlots) for (const slot of snapshot.concealedSlots) confirmedDeaths.delete(slot);
   const destroyedBuildings=new Set(previousVisible?.buildings.map(b=>b.slot));
   for(const b of snapshot.buildings) destroyedBuildings.delete(b.slot);
   for (const b of previousVisible?.buildings??[]) {
     if (b.owner!==localPlayer && fogAt(fog,mapWidth,b.tileX,b.tileY)!==FOG_VISIBLE) destroyedBuildings.delete(b.slot);
   }
-  const visible:RenderSnapshot = {
+  const visible: DecodedSnapshot = {
     ...snapshot,
     confirmedDeaths, destroyedBuildings,
     entities: snapshot.entities.filter((entity) => {
@@ -69,6 +70,7 @@ export function applyFogToSnapshot(
     }),
     resources: snapshot.resources.filter((site) => fogAt(fog, mapWidth, site.tileX, site.tileY) === FOG_VISIBLE),
   };
+  if (visible.concealedSlots) delete visible.concealedSlots;
   if(snapshot.slingReleases?.length){
     const units=new Set(visible.entities.map(e=>e.slot));
     const buildings=new Set(visible.buildings.map(b=>b.slot));

@@ -74,8 +74,9 @@ export class HearthFireLayer {
         continue;
       }
       const hall=id==="home_base";
+      const ancient=(building.ownerAge??1)<4;
       const region=HOMELAND[regions[building.owner]??"Hearth-Timber"];
-      if(hall && pits<MAX_HEARTHS) {
+      if(hall && ancient && pits<MAX_HEARTHS) {
         this.radiance.uPits.value[pits]!.set(x+PIT_OFFSET,.57,z+PIT_OFFSET);
         this.pits.setMatrixAt(pits++,this.matrix.makeTranslation(x+PIT_OFFSET,.16,z+PIT_OFFSET));
         this.flame.setMatrixAt(flames++,this.matrix.makeTranslation(x+PIT_OFFSET+.053,.454,z+PIT_OFFSET+.053));

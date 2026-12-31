@@ -375,7 +375,8 @@ export function stepAttackMove(world: SimWorld): void {
     const stats = session.statsForSlot(slot);
     // A selected healer accompanies a focus order, even before conversion
     // unlocks. It must release that target on death like the rest of the squad.
-    if (!stats || (stats.attack <= 0 && !(order === ORDER_ATTACK && stats.id === "hearth_shaman"))) continue;
+    if (!stats || (stats.attack <= 0 && !(order === ORDER_ATTACK &&
+        session.registry.units[e.typeIndex[slot]!]?.upgrade_line === "mystic_priest"))) continue;
     const stance = e.stance[slot] ?? STANCE_AGGRESSIVE;
 
     if (order === ORDER_ATTACK) {

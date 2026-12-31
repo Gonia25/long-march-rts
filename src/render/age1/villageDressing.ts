@@ -9,7 +9,7 @@ import { buildAge1BuildingKit } from "./buildings";
 import { villageHutsForHomes, type VillageHome, type VillageHut } from "./villageLayout";
 import { writeInstanceTeamColors } from "../shaders";
 import { ScatterWindow } from "../terrain/scatterWindow";
-type ObservedHome = VillageHome & { lit: boolean };
+type ObservedHome = VillageHome & { lit: boolean; town: boolean };
 type Placed = VillageHut & {x:number;z:number};
 const MAX_HUTS = 64;
 
@@ -30,6 +30,7 @@ export class VillageDressingLayer {
   private mapView: TerrainMapView | null = null;
   private homes: ObservedHome[] = [];
   private placed: VillageHut[] = [];
+  private readonly towns = new Set<number>();
   private regions:ArchitectureSetId[]=[];
   private tier:LodTier="close";
 
@@ -65,21 +66,31 @@ export class VillageDressingLayer {
   }
 
   applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog, regions:readonly ArchitectureSetId[]=[]):void {
-    const next: ObservedHome[]=[];
+    // This runs on every simulation packet. Reuse unchanged observations
+    // (including foundations) without searching the catalogue or laying
+    // out hundreds of roofs as individual units move.
+    let changed=this.regions.length!==regions.length ||
+      this.regions.some((v,i)=>v!==regions[i]);
+    let count=0;
     for(const building of snapshot.buildings){
-      const id=catalog.buildingIdByTypeIndex[building.typeIndex]??catalog.buildings[building.typeIndex]?.id;
+      const {owner,typeIndex,tileX,tileY}=building;
+      const entry=catalog.buildings[typeIndex];
+      const id=catalog.buildingIdByTypeIndex[typeIndex]??entry?.id;
       if(id===undefined)continue;
-      const def=catalog.buildings.find(b=>b.id===id);
-      next.push({id,owner:building.owner,lit:id==="home_base" && building.buildProgress>=SCALE,tileX:building.tileX,tileY:building.tileY,
-        footprintW:def?.footprintW??1,footprintH:def?.footprintH??1});
+      const town=id==="home_base" && (building.ownerAge??1)>=4;
+      const lit=id==="home_base" && !town && building.buildProgress>=SCALE;
+      const prior=this.homes[count++];
+      if(prior && prior.owner===owner && prior.lit===lit && prior.town===town &&
+        prior.id===id && prior.tileX===tileX && prior.tileY===tileY)continue;
+      const def=entry?.id===id ? entry : catalog.buildings.find(b=>b.id===id);
+      this.homes[count-1]={id,owner,lit,town,tileX,tileY,footprintW:def?.footprintW??1,footprintH:def?.footprintH??1};
+      changed=true;
     }
-    if(this.regions.length===regions.length && this.regions.every((v,i)=>v===regions[i]) &&
-      next.length===this.homes.length && next.every((h,i)=>{
-        const old=this.homes[i]!;
-        return h.owner===old.owner && h.lit===old.lit && h.id===old.id && h.tileX===old.tileX && h.tileY===old.tileY;
-      }))return;
+    if(!changed && count===this.homes.length)return;
+    this.homes.length=count;
+    this.towns.clear();
+    for(const home of this.homes)if(home.town)this.towns.add(home.owner??0);
     this.regions=regions.slice();
-    this.homes=next;
     this.rebuild();
   }
 
@@ -152,6 +163,7 @@ export class VillageDressingLayer {
     }
     for(const hut of visible){
       const owner=hut.owner??0;
+      if(this.towns.has(owner))continue; // rendered with the owner’s dwellings
       const {mesh,owners}=this.cluster(this.regions[owner]??"Hearth-Timber");
       if(mesh.count>=MAX_HUTS)continue;
       owners.push(owner);

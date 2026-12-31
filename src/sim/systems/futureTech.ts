@@ -8,6 +8,8 @@
  * are invented here.
  */
 
+import { killUnit } from "./casualties";
+import { registerEraColumns } from "../world/eraColumns";
 import type { DataRegistry } from "../data/registry";
 import type { BuildingDef, MercenaryDef, TechnologyDef, UnitDef } from "../data/schema";
 import {
@@ -32,7 +34,7 @@ import {
 } from "../pathing/session";
 import { lookupStats } from "../pathing/rules";
 import { breakStealth } from "./stealth";
-import { SIM_WORLD_CAPACITY, despawnEntity, type SimWorld } from "../worldState";
+import type { SimWorld } from "../worldState";
 import type { EconomySession } from "../world/session";
 import {
   attachShieldAnchors,
@@ -165,9 +167,10 @@ export function attachFutureEra(
       disableSecondsFx: requireFx(disableS, "Void Corsair EMP disable seconds"),
       cooldownSecondsFx: requireFx(empCd, "Void Corsair EMP cooldown"),
     },
-    empCooldown: new Int32Array(SIM_WORLD_CAPACITY),
+    empCooldown: new Int32Array(world.entities.capacity),
   };
   sessions.set(world, runtime);
+  registerEraColumns(world, "units", ["empCooldown"], runtime);
   return runtime;
 }
 
@@ -336,7 +339,7 @@ export function applyFutureAssassinAttack(
   if (stats?.stealthCapable) breakStealth(combat, attacker);
   const cooldownFx = stats?.cooldownFx ?? fxFromInt(1);
   e.cooldown[attacker] = Math.max(1, secondsFxToTicks(cooldownFx, combat.rules.ticksPerSecond));
-  if ((e.hp[target] ?? 0) <= 0) despawnEntity(world, target);
+  if ((e.hp[target] ?? 0) <= 0) killUnit(combat, target);
   return {
     mode,
     damage,

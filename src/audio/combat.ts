@@ -24,6 +24,7 @@ type Variation = keyof typeof variations;
 interface Source extends Placement { cue: AudioCue; lane: Lane }
 
 function laneFor(cue: AudioCue): Lane | undefined {
+  if(cue.era)return;
   switch (cue.group) {
     case "cart": case "charge": case "windup": return cue.group;
     case "impact":

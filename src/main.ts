@@ -1,3 +1,4 @@
+import { presentation } from "./sim/data/presentation";
 import { HEARTH_PROLOGUE, prologueLobby } from "./sim/world/hearthPrologue";
 import { briefWatch } from "./ui/firstWatch";
 import { openPhoto } from "./ui/photo";
@@ -19,6 +20,7 @@ import { MapPlacementValidator, type MapPlacementView } from "./input/placement"
 import { groundProjection, unitPickScore } from "./input/targeting";
 import type { CameraAdapter, InputWorldView, PickAdapter, PickHit, PointerKind, SelectionFrame, InputEntityView } from "./input/types";
 import { catalogFromRegistry, IsometricRenderer } from "./render/index";
+import { airAnchor } from "./render/eraUnits/air";
 import { age1IdleSpread, resetAge1Spread, tickAge1Spread } from "./render/age1/units/spread";
 import { registerLockstepNet } from "./sim/net/index";
 import { mountPowerSiloHud } from "./ui/powerSiloHud";
@@ -200,7 +202,7 @@ class RendererPickAdapter implements PickAdapter {
         const unitId = this.catalog.unitIdByTypeIndex[entity.typeIndex] ?? "";
         const spread = age1IdleSpread(unitId, entity.slot, entity.orderType ?? 0, entity.animBits ?? 0);
         const x=fxToTiles(entity.posX)+spread.dx, y=fxToTiles(entity.posY)+spread.dz;
-        const score=unitPickScore(projection.x(x,y),projection.y(x,y),px,vertical,pointer,unitId==="spiked_ram_cart");
+        const score=unitPickScore(projection.x(x,y),projection.y(x,y),px,vertical,pointer,unitId==="spiked_ram_cart",airAnchor(unitId));
         if(score<(best?.score??Infinity))best={hit:{kind:"unit",slot:entity.slot,x,y,owner:entity.owner,typeId:unitId},score};
       }
       // No non-unit has a priority below -.03.
@@ -261,7 +263,9 @@ class RendererPickAdapter implements PickAdapter {
     const camera=this.renderer.cameraController;
     const rect=this.canvas.getBoundingClientRect();
     const view=camera.getViewSize();
-    const projection=groundProjection(camera.worldToScreen(0,0,0),camera.worldToScreen(1,0,0),
+    const anchor=camera.worldToScreen(0,0,0);
+    const vertical=(anchor.y-camera.worldToScreen(0,1,0).y)*rect.height/view.height;
+    const projection=groundProjection(anchor,camera.worldToScreen(1,0,0),
       camera.worldToScreen(0,0,1),rect.width/view.width,rect.height/view.height,rect.left,rect.top);
     const poses=new Map(this.getSnapshot()?.entities.map(e=>[e.slot,e]));
     const point=(unit:InputEntityView)=>{
@@ -269,7 +273,7 @@ class RendererPickAdapter implements PickAdapter {
       if(!pose || pose.owner!==unit.owner || this.catalog.unitIdByTypeIndex[pose.typeIndex]!==unit.typeId)return;
       const offset=age1IdleSpread(unit.typeId,unit.slot,pose.orderType??0,pose.animBits??0);
       const x=fxToTiles(pose.posX)+offset.dx,z=fxToTiles(pose.posY)+offset.dz;
-      return {x:projection.x(x,z),y:projection.y(x,z)};
+      return {x:projection.x(x,z),y:projection.y(x,z)-airAnchor(unit.typeId)*vertical};
     };
     return {point,visible:unit=>{
       const p=point(unit);
@@ -393,8 +397,9 @@ function buildWorldView(
     popCap: hud?.popCap ?? 0,
     stocks: hud?.stocks ?? {},
     incomePerMin: hud?.incomePerMin ?? {},
-    powerGenerated: 0,
-    powerUsed: 0,
+    powerGenerated: hud?.era?.generated??0,
+    powerUsed: hud?.era?.used??0,
+    ...(hud?.era ? {era:hud.era} : {}),
     entities,
     buildings,
     resources,
@@ -789,6 +794,7 @@ async function boot(): Promise<void> {
 
   const healer=registry.unitsById.get("hearth_shaman");
   audio.setCatalog({
+    ...(options.lobby.endAge>1 ? {eraProfiles:presentation(registry)}:{}),
     buildings:catalog.buildings,
     buildingIdByTypeIndex:catalog.buildingIdByTypeIndex,
     ...(options.lobby.endAge===1 ? {
@@ -822,6 +828,7 @@ async function boot(): Promise<void> {
       worldSource = snapshot;
       if (hud?.report) cachedWorld.report = hud.report;
       cachedWorld.endAge = options.lobby.endAge;
+      cachedWorld.wonders=options.lobby.wonders;
       cachedWorld.sovereign=options.lobby.gameModeId==="sovereign_hero";
       cachedWorld.gameModeId=options.lobby.gameModeId;
       if (exploration) {
@@ -842,7 +849,7 @@ async function boot(): Promise<void> {
     pick,
     camera,
     placement: new MapPlacementValidator(registry, () => mapView),
-    requestSettlement:()=>hudHost.querySelector<HTMLButtonElement>("[data-testid='cmd-populate']")?.click(),
+    requestSettlement:()=>hudHost.querySelector<HTMLButtonElement>("[data-testid='cmd-populate'],[data-testid='cmd-garrison'],[data-testid='cmd-sortie']")?.click(),
     requestCommandSlot:index=>gameHud.activateCommandSlot(index),
     onOrders:submitOrders,
   });
@@ -1098,15 +1105,17 @@ async function boot(): Promise<void> {
     const frame=decodeRenderSnapshot(buffer);
     frame.slingReleases=(message["slingReleases"] as SlingRelease[] | undefined)??[];
     curr = applyFogToSnapshot(frame, fog, mapWidth, 0, prev);
+    hud = message["hud"] as HudPayload;
+    if(hud.era?.impacts)curr.impacts=hud.era.impacts;
     renderer.observeTick(curr,fog);
     exploration?.update(curr, prev, fog);
     snapshot = curr;
-    hud = message["hud"] as HudPayload;
     powerHud.update({
       age: hud.age,
-      powerGenerated: 0,
-      powerUsed: 0,
-      siloWarningRemainingS: null,
+      powerGenerated: hud.era?.generated??0,
+      powerUsed: hud.era?.used??0,
+      siloWarningRemainingS: hud.era?.warning||null,
+      ...(hud.era?.wonder ? {wonder:hud.era.wonder} : {}),
     });
     snapshotAt = performance.now();
     audio.playEventCodes(events);
@@ -1313,7 +1322,7 @@ async function boot(): Promise<void> {
       for (const command of commands) {
         if (command.type === "move") {
           renderer.pushOrderMarker({ x: command.x / SCALE, z: command.y / SCALE, kind: "move" });
-        } else if (command.type === "attackMove") {
+        } else if (command.type === "attackMove" || command.type === "ability") {
           renderer.pushOrderMarker({ x: command.x / SCALE, z: command.y / SCALE, kind: "attack" });
         }
       }
@@ -1338,10 +1347,10 @@ async function boot(): Promise<void> {
           options.scenarioJson?"Scenario  ·  "+matchClock(worldView().tick):
           (registry.maps.types.find(t=>t.id===options.mapType)?.name??options.mapType)+
             "  ·  Seed "+options.seed+"  ·  "+matchClock(worldView().tick),
-        ...(worldView().age===1 ? {onManual(){
+        onManual(){
           const screen=root.querySelector<HTMLElement>("[data-testid='screen-pause']");
           if(screen) openManual(screen,registry,worldView());
-        },onPhoto(){
+        },...(worldView().age===1 ? {onPhoto(){
           openPhoto(root,renderer,renderScale,worldView().tick);
         }}:{}),
         onResume() {

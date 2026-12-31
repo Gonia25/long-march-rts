@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { Age1Clip, AGE1_CLIP_COUNT } from "./clips";
 import { poseSampler, type Sample } from "./skin";
+import { workPanel } from "./workwear";
 import { appendFormation } from "./formation";
 import { drawPins, fastenPin } from "./costume";
 import { watchfulGuard } from "./bearing";
@@ -121,6 +122,7 @@ function assemble(parts: Surface[], maps: Map<THREE.Texture, Rect>, white: Rect,
   const uvs: number[] = [], teams: number[] = [], indices: number[] = [], ids: number[] = [];
   const samples: Sample[] = [];
   const surfaces: number[] = [];
+  const panels: number[]|undefined = role?.startsWith("civilian") ? [] : undefined;
   const variants = new Map<number,number>();
   for (const part of parts) {
     const g = part.geometry, mat = part.material;
@@ -180,13 +182,15 @@ function assemble(parts: Surface[], maps: Map<THREE.Texture, Rect>, white: Rect,
       else if (mat.name === "ram_hide") surfaces.push(.88,0,0,.64);
       else surfaces.push(surface?.getX(i) ?? 1, skin, surface?.getZ(i) ?? 0, surface?.getW(i) ?? 0);
       teams.push(tint);
+      panels?.push(workPanel(part,i,y,skin,surface?.getZ(i)??0,r,tint));
     }
     if (g.index) for (let i = 0; i < g.index.count; i++) indices.push(start + g.index.getX(i));
     else for (let i = 0; i < p.count; i++) indices.push(start + i);
   }
-  const formation = role ? appendFormation(root, role, { samples, positions, normals, paint, teams, ids, uvs }, white.x / SIZE, white.y / SIZE) : undefined;
+  const formation = role ? appendFormation(root, role, { samples, positions, normals, paint, teams, ids, uvs }, white.x / SIZE, white.y / SIZE, panels) : undefined;
   while (surfaces.length < ids.length * 4) surfaces.push(.89, 0, 0, .35);
   const geo = new THREE.BufferGeometry();
+  if(panels) geo.setAttribute("workPanel",new THREE.Uint8BufferAttribute(panels,1));
   geo.setAttribute("surface", new THREE.Uint8BufferAttribute(surfaces.map(v => Math.round(v * 255)), 4, true));
   geo.setIndex(indices);
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));

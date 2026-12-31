@@ -35,12 +35,14 @@ import { stepTech } from "./systems/tech";
 import { stepVictory } from "./systems/victory";
 import { finishFirstWatchTick, orderFirstWatch } from "./systems/firstWatch";
 import { applyPowerGridDetection, bindModernSim, stepPowerGrid } from "./systems/powerGrid";
+import { stepFerries, finishFerries } from "./systems/ferries";
 import { stepAirUnits, stepNavalUnits } from "./systems/airNaval";
 import { stepWonders } from "./systems/wonders";
 import { getLobbyMatch, processTributeCommands, stepLobbyMatchRules } from "./serialization/matchRules";
 import { stepFutureEra } from "./systems/futureTech";
 import { syncSessionQueuesToMatch, type EconomySession } from "./world/session";
 import { attachAntiquity, markEconomyAttached, stepMorale } from "./systems/morale";
+import { stepEraActions } from "./systems/eraActions";
 import { stepHeroes } from "./systems/heroes";
 import { stepMercenaries } from "./systems/mercenaries";
 import { tryGetCombatPathing } from "./pathing/session";
@@ -98,6 +100,7 @@ export function stepMatch(session: EconomySession, options: StepMatchOptions): v
   else issueAiCommands(session.world, options.aiMode, options.difficulty ?? "normal");
   options.beforeOrders?.(session.world);
   processTributeCommands(session);
+  stepFerries(session);
   stepGather(session);
   // Standalone systems persist their own queues. In a combined step we
   // serialize once after all production, research and casualty updates.
@@ -107,6 +110,7 @@ export function stepMatch(session: EconomySession, options: StepMatchOptions): v
   stepAgeUp(session, false);
   bindModernSim(session);
   stepPowerGrid(session);
+  stepEraActions(session);
   if (tryGetCombatPathing(session.world) !== undefined) {
     stepMorale(session.world);
   }
@@ -115,6 +119,7 @@ export function stepMatch(session: EconomySession, options: StepMatchOptions): v
   stepPathing(session.world, true);
   stepAirUnits(session);
   stepNavalUnits(session);
+  finishFerries(session);
   stepCombat(session.world);
   stepStealthAndFog(session.world);
   applyPowerGridDetection(session);

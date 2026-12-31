@@ -1,3 +1,4 @@
+import { ACTIONS, decodeAction } from "../data/actions";
 /**
  * Compact binary codec for PlayerCommand batches and lockstep control packets.
  */
@@ -107,6 +108,9 @@ const TYPE_BY_CODE: Record<number, PlayerCommand["type"]> = {
   14: "stance",
   15: "cancelLast",
   16: "deliver",
+  17: "ability",
+  18: "embark",
+  19: "land",
 };
 
 const KIND_BY_CODE: Record<number, EntityKind> = {
@@ -189,6 +193,21 @@ export function encodeCommand(writer: ByteWriter, command: PlayerCommand): void 
     case "ageUp":
       writer.i32(command.buildingSlot);
       break;
+    case "embark":
+      writer.i32(command.transport);
+      writeEntityIds(writer, command.entityIds);
+      break;
+    case "land":
+      writer.i32(command.transport);
+      writer.i32(command.x);
+      writer.i32(command.y);
+      break;
+    case "ability":
+      writer.u8(ACTIONS.indexOf(command.action));
+      writer.i32(command.source);
+      writer.i32(command.x);
+      writer.i32(command.y);
+      break;
     case "rally":
       writer.i32(command.buildingSlot);
       writer.i32(command.x);
@@ -251,6 +270,12 @@ export function decodeCommand(reader: ByteReader): PlayerCommand {
       return { type, tick, playerId, buildingSlot: reader.i32(), techId: reader.utf8() };
     case "ageUp":
       return { type, tick, playerId, buildingSlot: reader.i32() };
+    case "embark":
+      return { type, tick, playerId, transport: reader.i32(), entityIds: readEntityIds(reader) };
+    case "land":
+      return { type, tick, playerId, transport: reader.i32(), x: reader.i32(), y: reader.i32() };
+    case "ability":
+      return { type, tick, playerId, action: decodeAction(reader.u8()), source: reader.i32(), x: reader.i32(), y: reader.i32() };
     case "rally":
       return {
         type,

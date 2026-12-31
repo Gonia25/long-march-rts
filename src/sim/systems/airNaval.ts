@@ -1,12 +1,12 @@
 /**
- * Ages 7–12 air and naval simulation: Airfield hangars, bomber sorties,
+ * Air and naval simulation: Airfield hangars, bomber sorties,
  * helicopters, submerged submarines, Aegis sonar, and anti-air counters.
  * Gameplay numbers come from `/data/*.json`. Air units ignore land pathing;
  * naval hulls travel on water/ford tiles.
  */
 
 import {
-  fxDistSq,
+  fxAtan2,
   fxFromInt,
   fxFromJsonNumber,
   fxMul,
@@ -14,24 +14,40 @@ import {
 } from "../math/fixed";
 import { fxRoundToInt, secondsFxToTicks } from "../pathing/fxUtil";
 import { SIM_TICK_HZ } from "../world/clock";
-import { Terrain, terrainAt } from "../world/tileMap";
+import type { MercenaryDef, UnitDef } from "../data/schema";
+import { airRoutes, moveTowardPoint, waterRoutes } from "../pathing/domainRoutes";
+import type { NavGrid } from "../pathing/navgrid";
+import { buildingBox, nearestWall } from "../pathing/perimeter";
+import {
+  markCombat, ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_HOLD, ORDER_MOVE, ORDER_NONE,
+  ORDER_PERSIST_MOVE, STANCE_HOLD, STANCE_STAND_GROUND, TARGET_BUILDING, TARGET_NONE,
+  TARGET_UNIT, tryGetCombatPathing,
+} from "../pathing/session";
+import { arePlayersHostile } from "../serialization/matchRules";
+import { parseFootprint } from "../world/dataAccess";
+import { concealedFrom } from "../world/visibility";
+import { NavalOrder } from "../world/navalOrders";
+import { Terrain } from "../world/tileMap";
+import { resolveLoss } from "./casualties";
+import { applyHeroShield, commanderContact, commandMultiplier } from "./commanders";
+import { damageAfterDome } from "./shieldAnchor";
+import { heroSpeedFactorFx } from "./heroes";
+import { mercenarySpeedFactorFx } from "./mercenaries";
 import type { EconomySession } from "../world/session";
-import { EntityFlag, despawnEntity, worldTileMap } from "../worldState";
+import { EntityFlag, type SimWorld } from "../worldState";
 import {
   bindModernSim,
   buildingCenterFx,
   buildingDefAtSlot,
   firstCombatAirAge,
   isBuildingComplete,
-  moveTowardPoint,
+  troopAt,
   playerCivId,
   playerHasTech,
   requireModernSim,
   unitDefAtSlot,
   type ModernSimState,
 } from "./powerGrid";
-
-const ORDER_ATTACK = 2;
 
 function optionalMatch(text: string, pattern: RegExp): number | undefined {
   const match = pattern.exec(text);
@@ -73,195 +89,210 @@ export function sonarRangeFx(session: EconomySession): Fixed {
   throw new Error("missile_destroyer missing Sonar range");
 }
 
+type Troop = UnitDef | MercenaryDef;
+interface Target { id: number; building: boolean; x: Fixed; y: Fixed }
+
 function isAirUnit(session: EconomySession, slot: number): boolean {
-  return unitDefAtSlot(session, slot)?.armor_class === "air_unit";
+  return troopAt(session, slot)?.armor_class === "air_unit";
 }
 
-function isNavalUnit(session: EconomySession, slot: number): boolean {
-  return unitDefAtSlot(session, slot)?.armor_class === "naval_hull";
-}
-
-function isBomber(session: EconomySession, slot: number): boolean {
-  const unit = unitDefAtSlot(session, slot);
-  return unit?.upgrade_line === "air_bomber";
-}
-
-function isSub(session: EconomySession, slot: number): boolean {
-  const unit = unitDefAtSlot(session, slot);
-  return unit?.upgrade_line === "naval_submarine";
-}
-
-function isAegisOrSonar(session: EconomySession, slot: number): boolean {
-  const unit = unitDefAtSlot(session, slot);
-  if (unit === undefined) return false;
-  return unit.special_abilities.some((line) => /Sonar/i.test(line));
-}
-
-function nearestAirfield(session: EconomySession, owner: number, x: Fixed, y: Fixed): number {
-  let best = -1;
-  let bestSq = -1n;
-  const b = session.world.buildings;
-  for (let slot = 0; slot < b.count; slot++) {
-    if (!isBuildingComplete(session, slot)) continue;
-    if ((b.owner[slot] ?? 0) !== owner) continue;
-    const def = buildingDefAtSlot(session, slot);
-    if (def?.id !== "airfield") continue;
-    const center = buildingCenterFx(session, slot);
-    const dSq = fxDistSq(x, y, center.x, center.y);
-    if (best < 0 || dSq < bestSq) {
-      best = slot;
-      bestSq = dSq;
+function assignHangar(
+  session: EconomySession, state: ModernSimState, slot: number, cap: number,
+): number {
+  const { entities: e, buildings: b } = session.world;
+  const owner = e.owner[slot]!;
+  const available = (id: number) => id >= 0 && b.owner[id] === owner && state.hangarUsed[id]! < cap &&
+    buildingDefAtSlot(session, id)?.id === "airfield" && isBuildingComplete(session, id);
+  let home = state.airHome[slot]!;
+  if (!available(home)) {
+    home = -1;
+    let best = Infinity;
+    for (let i = 0; i < b.count; i++) {
+      if (!available(i)) continue;
+      const center = buildingCenterFx(session, i);
+      const d = (center.x - e.posX[slot]!) ** 2 + (center.y - e.posY[slot]!) ** 2;
+      if (d >= best) continue;
+      home = i;
+      best = d;
     }
+    state.airHome[slot] = home;
+    state.airRearmTicks[slot] = 0;
   }
-  return best;
+  if (home >= 0) state.hangarUsed[home] = state.hangarUsed[home]! + 1;
+  return home;
 }
 
-function assignHangars(session: EconomySession, state: ModernSimState): void {
-  state.hangarUsed.fill(0);
-  const e = session.world.entities;
-  for (let slot = 0; slot < e.count; slot++) {
-    if (e.alive[slot] !== 1) continue;
-    if (!isAirUnit(session, slot)) continue;
-    const owner = e.owner[slot] ?? 0;
-    let home = state.airHome[slot] ?? -1;
-    if (home < 0 || session.world.buildings.alive[home] !== 1) {
-      home = nearestAirfield(session, owner, e.posX[slot] ?? 0, e.posY[slot] ?? 0);
-      state.airHome[slot] = home;
-    }
-    if (home >= 0) {
-      const cap = hangarSlotsFor(session, owner);
-      if ((state.hangarUsed[home] ?? 0) >= cap) {
-        const alt = nearestAirfield(session, owner, e.posX[slot] ?? 0, e.posY[slot] ?? 0);
-        state.airHome[slot] = alt;
-        home = alt;
-      }
-      if (home >= 0) state.hangarUsed[home] = (state.hangarUsed[home] ?? 0) + 1;
-    }
+/** Building and unit ids share the same number space. An explicit kind
+ * must never fall through to an unrelated occupant of the other table.
+ * A persistent order headed into fog only knows its last visible point. */
+function targetFor(session: EconomySession, slot: number): Target | undefined {
+  const { world } = session;
+  const { entities: e, buildings: b, match: m } = world;
+  const order = e.orderType[slot]!;
+  const id = e.orderTarget[slot]!;
+  if (id < 0 || order === ORDER_MOVE || order === ORDER_PERSIST_MOVE || order >= 10) return;
+  const owner = e.owner[slot]!, kind = m.targetKind[slot]!;
+  // Old standalone orders did not encode a kind. Only infer one when a
+  // hostile target exists, preferring a live unit to a friendly building.
+  const untyped = kind === TARGET_NONE && order === ORDER_ATTACK;
+  if ((kind === TARGET_UNIT || untyped) && e.alive[id] && arePlayersHostile(world, owner, e.owner[id]!)) {
+    if (concealedFrom(world, owner, id)) return;
+    return { id, building: false, x: e.posX[id]!, y: e.posY[id]! };
   }
+  if ((kind !== TARGET_BUILDING && !untyped) || !b.alive[id] || !arePlayersHostile(world, owner, b.owner[id]!)) return;
+  const def = buildingDefAtSlot(session, id);
+  if (!def) return;
+  const { w, h } = parseFootprint(def.footprint);
+  const wall = nearestWall(buildingBox(world, id, w, h), e.posX[slot]!, e.posY[slot]!);
+  return { id, building: true, ...wall };
 }
 
-function applyAirDamage(session: EconomySession, attacker: number, target: number, targetIsBuilding: boolean): void {
-  const unit = unitDefAtSlot(session, attacker);
-  if (unit === undefined || unit.attack <= 0) return;
-  let dmg = fxFromInt(unit.attack);
-  if (targetIsBuilding) {
-    const def = buildingDefAtSlot(session, target);
-    if (def === undefined) return;
-    dmg = fxMul(dmg, session.registry.damageMultiplierFx(unit.damage_class, def.armor_class));
-    const b = session.world.buildings;
-    b.hp[target] = (b.hp[target] ?? 0) - fxRoundToInt(dmg);
-    if ((b.hp[target] ?? 0) <= 0) b.alive[target] = 0;
+function inRange(world: SimWorld, slot: number, target: Target, range: Fixed): boolean {
+  const e = world.entities;
+  return (target.x - e.posX[slot]!) ** 2 + (target.y - e.posY[slot]!) ** 2 <= range ** 2;
+}
+
+function movementSpeed(world: SimWorld, slot: number, unit: Troop): Fixed {
+  const combat = tryGetCombatPathing(world);
+  if (!combat) return unit.speedTilesFx;
+  let speed = combat.statsForSlot(slot)?.speedFx ?? unit.speedTilesFx;
+  speed = fxMul(speed, heroSpeedFactorFx(world, slot));
+  if ("tier" in unit) speed = fxMul(speed, mercenarySpeedFactorFx(world, slot));
+  return speed;
+}
+
+/** Route normal orders, attack marches, pursuit and lost-contact orders
+ * identically in each domain. Only the traversable cells differ. */
+function followOrder(
+  world: SimWorld, slot: number, unit: Troop, target: Target | undefined, grid: () => NavGrid | null,
+): void {
+  const { entities: e, match: m } = world;
+  const order = e.orderType[slot]!;
+  if (order === ORDER_HOLD || e.stance[slot] === STANCE_HOLD || e.stance[slot] === STANCE_STAND_GROUND) return;
+  const working = order === NavalOrder.Land || order === NavalOrder.Fishing || order === NavalOrder.FishDropoff;
+  if (working && e.posX[slot] === e.orderX[slot] && e.posY[slot] === e.orderY[slot]) return;
+  if (target ? inRange(world, slot, target, tryGetCombatPathing(world)?.statsForSlot(slot)?.rangeFx ?? unit.rangeTilesFx) :
+      !working && order !== ORDER_MOVE && order !== ORDER_ATTACK_MOVE && order !== ORDER_PERSIST_MOVE) return;
+  const speed = movementSpeed(world, slot, unit);
+  const arrived = moveTowardPoint(world, slot, target?.x ?? e.orderX[slot]!, target?.y ?? e.orderY[slot]!, speed, grid());
+  if (!arrived || target) return;
+  if (working && e.posX[slot] === e.orderX[slot] && e.posY[slot] === e.orderY[slot]) return;
+  m.formationCell[slot] = -1;
+  e.orderTarget[slot] = -1;
+  m.targetKind[slot] = TARGET_NONE;
+  // Maps have no separate shoal site. An explicit water move starts
+  // fishing when the boat actually reaches the chosen open-water tile.
+  if (order === ORDER_MOVE && unit.upgrade_line === "naval_eco" &&
+      e.posX[slot] === e.orderX[slot] && e.posY[slot] === e.orderY[slot] &&
+      m.tiles[(e.posY[slot]! >> 16) * m.mapWidth + (e.posX[slot]! >> 16)] === Terrain.Water) {
+    e.orderType[slot] = NavalOrder.Fishing;
+    m.lastSiteX[slot] = e.posX[slot]!;
+    m.lastSiteY[slot] = e.posY[slot]!;
+  } else if (order === ORDER_PERSIST_MOVE) {
+    e.orderType[slot] = ORDER_HOLD;
+    e.stance[slot] = 0;
+    m.persistHold[slot] = 1;
   } else {
-    const victim = unitDefAtSlot(session, target);
-    if (victim === undefined) return;
-    dmg = fxMul(dmg, session.registry.damageMultiplierFx(unit.damage_class, victim.armor_class));
-    session.world.entities.hp[target] = (session.world.entities.hp[target] ?? 0) - fxRoundToInt(dmg);
-    if ((session.world.entities.hp[target] ?? 0) <= 0) despawnEntity(session.world, target);
+    e.orderType[slot] = ORDER_NONE;
+    e.stateFlags[slot] = e.stateFlags[slot]! | EntityFlag.Idle;
   }
-  session.world.entities.cooldown[attacker] = secondsFxToTicks(unit.attackCooldownFx, SIM_TICK_HZ);
 }
 
-function tryAirAttack(session: EconomySession, slot: number): boolean {
-  const e = session.world.entities;
-  const unit = unitDefAtSlot(session, slot);
-  if (unit === undefined || unit.attack <= 0) return false;
-  if ((e.cooldown[slot] ?? 0) > 0) return false;
-  const target = e.orderTarget[slot] ?? -1;
-  if (target < 0) return false;
-  const rangeSq = BigInt(unit.rangeTilesFx) * BigInt(unit.rangeTilesFx);
-  if (session.world.buildings.alive[target] === 1 && (e.orderType[slot] ?? 0) === ORDER_ATTACK) {
-    const bx = fxFromInt(session.world.buildings.tileX[target] ?? 0);
-    const by = fxFromInt(session.world.buildings.tileY[target] ?? 0);
-    const dSq = fxDistSq(e.posX[slot] ?? 0, e.posY[slot] ?? 0, bx, by);
-    if (dSq <= rangeSq) {
-      applyAirDamage(session, slot, target, true);
-      return true;
-    }
+function applyAirDamage(session: EconomySession, attacker: number, unit: Troop, target: Target): void {
+  const { world, registry } = session;
+  const { id, building } = target;
+  const { entities: e } = world;
+  const victim = building ? buildingDefAtSlot(session, id) : troopAt(session, id);
+  if (!victim) return;
+  const combat = tryGetCombatPathing(world);
+  const from = combat?.statsForSlot(attacker);
+  const to = building ? combat?.buildingStats(id) : combat?.statsForSlot(id);
+  let matrix = registry.damageMultiplierFx(unit.damage_class, victim.armor_class);
+  if (combat && from && to) matrix = commandMultiplier(combat, attacker, id, from, to, matrix);
+  let damage = fxRoundToInt(fxMul(fxFromInt(from?.attack ?? unit.attack), matrix));
+  if (combat && !building) {
+    damage = applyHeroShield(world, id, damage, unit.id);
+    damage = commanderContact(combat, attacker, id, damage);
   }
-  if (session.world.entities.alive[target] === 1) {
-    const dSq = fxDistSq(e.posX[slot] ?? 0, e.posY[slot] ?? 0, e.posX[target] ?? 0, e.posY[target] ?? 0);
-    if (dSq <= rangeSq) {
-      applyAirDamage(session, slot, target, false);
-      return true;
-    }
+  const table = building ? world.buildings : e;
+  table.hp[id] = table.hp[id]! - damageAfterDome(world, attacker, id, building, damage);
+  if (unit.id === "stealth_bomber") {
+    e.stateFlags[attacker] = e.stateFlags[attacker]! & ~EntityFlag.Stealthed;
+    world.match.revealed[attacker] = 1;
   }
-  return false;
-}
-
-function shieldWallBlocks(session: EconomySession, x: Fixed, y: Fixed, owner: number): boolean {
-  const b = session.world.buildings;
-  const tx = Math.trunc((x | 0) / 65536);
-  const ty = Math.trunc((y | 0) / 65536);
-  for (let slot = 0; slot < b.count; slot++) {
-    if (b.alive[slot] !== 1) continue;
-    if ((b.owner[slot] ?? 0) === owner) continue;
-    const def = buildingDefAtSlot(session, slot);
-    if (def === undefined) continue;
-    if (!/block(?:s)? air/i.test(def.function) && def.id !== "energy_wall") continue;
-    if ((b.tileX[slot] ?? 0) === tx && (b.tileY[slot] ?? 0) === ty) return true;
+  if (combat) {
+    markCombat(combat, attacker);
+    if (!building) markCombat(combat, id);
   }
-  return false;
+  const dx = target.x - e.posX[attacker]!, dy = target.y - e.posY[attacker]!;
+  if (dx || dy) e.facing[attacker] = fxAtan2(dy, dx);
+  if (table.hp[id]! <= 0) resolveLoss(world, id, building);
+  e.cooldown[attacker] = secondsFxToTicks(unit.attackCooldownFx, SIM_TICK_HZ);
 }
 
 /** Advance aircraft, hangar assignment, bomber rearm, helicopters, and AA infantry. */
 export function stepAirUnits(session: EconomySession): void {
   const state = bindModernSim(session);
-  assignHangars(session, state);
-  const e = session.world.entities;
+  const { world } = session;
+  const { entities: e, match: m } = world;
+  let sky: NavGrid | null | undefined;
+  const routes = () => sky === undefined ? (sky = airRoutes(session)) : sky;
+  state.hangarUsed.fill(0, 0, world.buildings.count);
+  const capacity: number[] = [];
   for (let slot = 0; slot < e.count; slot++) {
-    if (e.alive[slot] !== 1) continue;
-    if (!isAirUnit(session, slot)) continue;
-    if ((e.cooldown[slot] ?? 0) > 0) e.cooldown[slot] = (e.cooldown[slot] ?? 0) - 1;
-    const unit = unitDefAtSlot(session, slot);
-    if (unit === undefined) continue;
-    const owner = e.owner[slot] ?? 0;
-
-    if ((state.airRearmTicks[slot] ?? 0) > 0) {
-      state.airRearmTicks[slot] = (state.airRearmTicks[slot] ?? 0) - 1;
-      if ((state.airRearmTicks[slot] ?? 0) <= 0) {
+    if (!e.alive[slot]) continue;
+    const unit = troopAt(session, slot);
+    if (unit?.armor_class !== "air_unit") continue;
+    const owner = e.owner[slot]!;
+    const home = "building_id" in unit && unit.building_id === "airfield"
+      ? assignHangar(session, state, slot, capacity[owner] ??= hangarSlotsFor(session, owner)) : -1;
+    if (e.cooldown[slot]) e.cooldown[slot] = e.cooldown[slot]! - 1;
+    if (m.stunTicks[slot]! > 0) {
+      m.stunTicks[slot] = m.stunTicks[slot]! - 1;
+      continue;
+    }
+    if (state.airRearmTicks[slot]! > 0) {
+      state.airRearmTicks[slot] = state.airRearmTicks[slot]! - 1;
+      if (!state.airRearmTicks[slot]) {
         state.airSorties[slot] = 0;
         state.airReturning[slot] = 0;
+        if (unit.id === "stealth_bomber") {
+          e.stateFlags[slot] = e.stateFlags[slot]! | EntityFlag.Stealthed;
+          m.revealed[slot] = 0;
+        }
       }
       continue;
     }
-
-    const home = state.airHome[slot] ?? -1;
-    if ((state.airReturning[slot] ?? 0) === 1 && home >= 0 && session.world.buildings.alive[home] === 1) {
+    if (state.airReturning[slot] && home >= 0) {
       const center = buildingCenterFx(session, home);
-      const arrived = moveTowardPoint(session.world, slot, center.x, center.y, unit.speedTilesFx);
-      if (arrived) {
+      if (moveTowardPoint(world, slot, center.x, center.y, movementSpeed(world, slot, unit), routes()) &&
+          e.posX[slot] === center.x && e.posY[slot] === center.y) {
         state.airRearmTicks[slot] = secondsFxToTicks(unit.attackCooldownFx, SIM_TICK_HZ);
       }
       continue;
     }
-
-    const destX = e.orderX[slot] ?? e.posX[slot] ?? 0;
-    const destY = e.orderY[slot] ?? e.posY[slot] ?? 0;
-    if (!shieldWallBlocks(session, destX, destY, owner)) {
-      if ((e.orderType[slot] ?? 0) !== 0) {
-        moveTowardPoint(session.world, slot, destX, destY, unit.speedTilesFx);
-      }
-    }
-
-    const fired = tryAirAttack(session, slot);
-    if (fired && isBomber(session, slot)) {
+    const target = targetFor(session, slot);
+    followOrder(world, slot, unit, target, routes);
+    if (state.airReturning[slot] || !target || unit.attack <= 0 || e.cooldown[slot] ||
+        !inRange(world, slot, target, tryGetCombatPathing(world)?.statsForSlot(slot)?.rangeFx ?? unit.rangeTilesFx)) continue;
+    applyAirDamage(session, slot, unit, target);
+    if (unit.upgrade_line === "air_bomber" && "special_abilities" in unit) {
       const limit = bomberSortieLimit(unit.special_abilities);
       if (limit > 0) {
-        state.airSorties[slot] = (state.airSorties[slot] ?? 0) + 1;
-        e.stance[slot] = state.airSorties[slot] ?? 0;
-        if ((state.airSorties[slot] ?? 0) >= limit) {
-          state.airReturning[slot] = 1;
-        }
+        state.airSorties[slot] = state.airSorties[slot]! + 1;
+        if (state.airSorties[slot]! >= limit) state.airReturning[slot] = 1;
       }
     }
   }
-
   fireInfantryAa(session);
 }
 
 function fireInfantryAa(session: EconomySession): void {
   const e = session.world.entities;
   const firstAir = firstCombatAirAge(session.registry);
+  // One ascending target list for the whole tick. No aircraft are spawned
+  // during this pass, but earlier hits can still remove a viable target.
+  let aircraft: number[] | undefined;
   for (let slot = 0; slot < e.count; slot++) {
     if (e.alive[slot] !== 1) continue;
     const unit = unitDefAtSlot(session, slot);
@@ -271,79 +302,82 @@ function fireInfantryAa(session: EconomySession): void {
     if ((e.cooldown[slot] ?? 0) > 0) e.cooldown[slot] = (e.cooldown[slot] ?? 0) - 1;
     const owner = e.owner[slot] ?? 0;
     if ((session.world.players.age[owner] ?? 0) < firstAir) continue;
-    if ((e.cooldown[slot] ?? 0) > 0) continue;
+    if ((e.cooldown[slot] ?? 0) > 0 || session.world.match.stunTicks[slot]) continue;
+    const range = tryGetCombatPathing(session.world)?.statsForSlot(slot)?.rangeFx ?? unit.rangeTilesFx;
+    const requested = targetFor(session, slot);
+    if (requested && !requested.building && isAirUnit(session, requested.id) &&
+        inRange(session.world, slot, requested, range)) {
+      applyAirDamage(session, slot, unit, requested);
+      continue;
+    }
     let best = -1;
-    let bestSq = BigInt(unit.rangeTilesFx) * BigInt(unit.rangeTilesFx) + 1n;
-    for (let t = 0; t < e.count; t++) {
-      if (e.alive[t] !== 1) continue;
-      if ((e.owner[t] ?? 0) === owner) continue;
-      const target = unitDefAtSlot(session, t);
-      if (target?.armor_class !== "air_unit") continue;
-      const dSq = fxDistSq(e.posX[slot] ?? 0, e.posY[slot] ?? 0, e.posX[t] ?? 0, e.posY[t] ?? 0);
-      if (dSq <= BigInt(unit.rangeTilesFx) * BigInt(unit.rangeTilesFx) && dSq < bestSq) {
+    if (!aircraft) {
+      aircraft = [];
+      for (let t = 0; t < e.count; t++) {
+        if (e.alive[t] && isAirUnit(session, t)) aircraft.push(t);
+      }
+    }
+    // The largest map is 256 tiles. Even the squared diagonal in 16.16
+    // coordinates is an exact integer in Number.
+    let bestSq = range ** 2 + 1;
+    for (const t of aircraft) {
+      if (!e.alive[t] || !arePlayersHostile(session.world, owner, e.owner[t]!) || concealedFrom(session.world, owner, t)) continue;
+      const dx = e.posX[slot]! - e.posX[t]!, dy = e.posY[slot]! - e.posY[t]!;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestSq) {
         best = t;
         bestSq = dSq;
       }
     }
     if (best < 0) continue;
-    applyAirDamage(session, slot, best, false);
+    applyAirDamage(session, slot, unit, { id: best, building: false, x: e.posX[best]!, y: e.posY[best]! });
   }
 }
 
-function tileIsNavigableWater(session: EconomySession, x: Fixed, y: Fixed): boolean {
-  const map = worldTileMap(session.world);
-  const tx = Math.max(0, Math.trunc((x | 0) / 65536));
-  const ty = Math.max(0, Math.trunc((y | 0) / 65536));
-  if (tx >= map.width || ty >= map.height) return false;
-  const terrain = terrainAt(map, tx, ty);
-  return terrain === Terrain.Water || terrain === Terrain.Ford;
-}
-
-function revealSub(session: EconomySession, slot: number): void {
-  session.world.entities.stateFlags[slot] = (session.world.entities.stateFlags[slot] ?? 0) & ~EntityFlag.Stealthed;
-}
-
-function cloakSub(session: EconomySession, slot: number): void {
-  session.world.entities.stateFlags[slot] = (session.world.entities.stateFlags[slot] ?? 0) | EntityFlag.Stealthed;
+/** Sonar ranges are defined by each ship, not by a universal default. */
+function detectors(session: EconomySession): { id: number; radiusSq: number }[] {
+  const e = session.world.entities;
+  const sources = [];
+  for (let id = 0; id < e.count; id++) {
+    if (!e.alive[id]) continue;
+    const unit = unitDefAtSlot(session, id);
+    if (!unit) continue;
+    if (unit.id === "sensor_drone") sources.push({ id, radiusSq: unit.visionTilesFx ** 2 });
+    else if (unit.armor_class === "naval_hull") {
+      for (const line of unit.special_abilities) {
+        const radius = optionalMatch(line, /(\d+(?:\.\d+)?)t\s+Sonar/i);
+        if (radius !== undefined) sources.push({ id, radiusSq: fxFromJsonNumber(radius) ** 2 });
+      }
+    }
+  }
+  return sources;
 }
 
 /** Subs stay submerged until they fire or a Sonar source is in range. */
 export function stepNavalUnits(session: EconomySession): void {
   const state = bindModernSim(session);
-  const e = session.world.entities;
-  const sonar = sonarRangeFx(session);
-  const sonarSq = BigInt(sonar) * BigInt(sonar);
-
+  const { world } = session;
+  const { entities: e, match: m } = world;
+  let water: NavGrid | undefined;
+  const routes = () => water ??= waterRoutes(world);
+  let sonar: ReturnType<typeof detectors> | undefined;
   for (let slot = 0; slot < e.count; slot++) {
-    if (e.alive[slot] !== 1) continue;
-    if (!isNavalUnit(session, slot)) continue;
+    if (!e.alive[slot]) continue;
     const unit = unitDefAtSlot(session, slot);
-    if (unit === undefined) continue;
-    const destX = e.orderX[slot] ?? e.posX[slot] ?? 0;
-    const destY = e.orderY[slot] ?? e.posY[slot] ?? 0;
-    if ((e.orderType[slot] ?? 0) !== 0 && tileIsNavigableWater(session, destX, destY)) {
-      moveTowardPoint(session.world, slot, destX, destY, unit.speedTilesFx);
+    if (unit?.armor_class !== "naval_hull") continue;
+    if (m.stunTicks[slot]! > 0) m.stunTicks[slot] = m.stunTicks[slot]! - 1;
+    else followOrder(world, slot, unit, targetFor(session, slot), routes);
+    if (unit.upgrade_line !== "naval_submarine") continue;
+    sonar ??= detectors(session);
+    let revealed = !!e.cooldown[slot];
+    for (const { id, radiusSq } of sonar) {
+      if (revealed) break;
+      if (!arePlayersHostile(world, e.owner[slot]!, e.owner[id]!)) continue;
+      const dx = e.posX[slot]! - e.posX[id]!, dy = e.posY[slot]! - e.posY[id]!;
+      if (dx * dx + dy * dy <= radiusSq) revealed = true;
     }
-
-    if (!isSub(session, slot)) continue;
-    state.subMerged[slot] = 1;
-    cloakSub(session, slot);
-    if ((e.cooldown[slot] ?? 0) > 0) {
-      revealSub(session, slot);
-      state.subMerged[slot] = 0;
-    }
-    for (let other = 0; other < e.count; other++) {
-      if (e.alive[other] !== 1) continue;
-      if ((e.owner[other] ?? 0) === (e.owner[slot] ?? 0)) continue;
-      if (!isAegisOrSonar(session, other) && unitDefAtSlot(session, other)?.id !== "sensor_drone") continue;
-      const dSq = fxDistSq(e.posX[slot] ?? 0, e.posY[slot] ?? 0, e.posX[other] ?? 0, e.posY[other] ?? 0);
-      const range = unitDefAtSlot(session, other)?.id === "missile_destroyer" ? sonar : unitDefAtSlot(session, other)?.visionTilesFx ?? sonar;
-      if (dSq <= BigInt(range) * BigInt(range) || dSq <= sonarSq) {
-        revealSub(session, slot);
-        state.subMerged[slot] = 0;
-        break;
-      }
-    }
+    state.subMerged[slot] = revealed ? 0 : 1;
+    e.stateFlags[slot] = revealed ? e.stateFlags[slot]! & ~EntityFlag.Stealthed : e.stateFlags[slot]! | EntityFlag.Stealthed;
   }
 }
 

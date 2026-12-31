@@ -1,3 +1,4 @@
+import { ageBuildingPrerequisiteAge } from "../sim/data/agePrerequisite";
 import type { DataRegistry } from "../sim/data/registry";
 import type { InputResourceView, InputWorldView } from "../input/types";
 import { QUEUE_SLOT_CAP } from "../sim/world/matchState";
@@ -38,9 +39,10 @@ export function ageRequirement(registry:DataRegistry, world:InputWorldView):stri
   if(!home) return "Requires a Home Base";
   const next=registry.agesById.get(world.age+1);
   if(!next || world.age>=(world.endAge??18)) return "Final age";
+  const prerequisiteAge=ageBuildingPrerequisiteAge(registry,world.age);
   const buildings=world.buildings.filter(b=>b.owner===world.playerId && b.alive &&
-    world.report?.workshops[b.slot]?.ready!==false && registry.buildingsById.get(b.typeId)?.age===world.age);
-  if (buildings.length<next.req_buildings) return "Age "+world.age+" buildings · "+buildings.length+" of "+next.req_buildings;
+    world.report?.workshops[b.slot]?.ready!==false && registry.buildingsById.get(b.typeId)?.age===prerequisiteAge);
+  if (buildings.length<next.req_buildings) return "Age "+prerequisiteAge+" buildings · "+buildings.length+" of "+next.req_buildings;
   if (world.report?.workshops[home.slot]?.queue.some(q=>q.kind==="age")) return "Age advancement in progress";
   return blocked(world,home.slot,next.cost);
 }
@@ -48,7 +50,7 @@ export function ageRequirement(registry:DataRegistry, world:InputWorldView):stri
 export function orderName(registry:DataRegistry,order:ProductionOrder):string {
   if(order.kind==="tech") return registry.technologiesById.get(order.id)?.name??order.id;
   if(order.kind==="age") return registry.agesById.get(Number(order.id))?.name??"New age";
-  return registry.unitsById.get(order.id)?.name??order.id;
+  return registry.unitsById.get(order.id)?.name??registry.mercenariesById.get(order.id)?.name??order.id;
 }
 
 const captions:Record<string,string>={

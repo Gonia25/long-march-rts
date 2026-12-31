@@ -48,10 +48,10 @@ class MinHeap {
     this.bubbleUp(this.keys.length - 1);
   }
 
-  pop(): { key: number; val: number } | undefined {
-    if (this.keys.length === 0) return undefined;
-    const key = this.keys[0] ?? 0;
-    const val = this.vals[0] ?? 0;
+  popInto(out: { key: number; val: number }): boolean {
+    if (this.keys.length === 0) return false;
+    out.key = this.keys[0] ?? 0;
+    out.val = this.vals[0] ?? 0;
     const lastKey = this.keys.pop();
     const lastVal = this.vals.pop();
     if (this.keys.length > 0 && lastKey !== undefined && lastVal !== undefined) {
@@ -59,7 +59,7 @@ class MinHeap {
       this.vals[0] = lastVal;
       this.bubbleDown(0);
     }
-    return { key, val };
+    return true;
   }
 
   private less(i: number, j: number): boolean {
@@ -133,9 +133,9 @@ class FlowSearch {
     const { grid, heap, field, settled } = this;
     const { integration, flowX, flowY, owner } = field;
     if (settled[origin]) return field;
+    const node = {key:0,val:0};
     while (heap.size > 0 && heap.firstCost <= maxCost) {
-      const node = heap.pop();
-      if (!node) break;
+      if (!heap.popInto(node)) break;
       const idx = node.val;
       if (settled[idx] || node.key !== integration[idx]) continue;
       settled[idx] = 1;
@@ -166,6 +166,123 @@ export function buildFlowField(grid: NavGrid, goalX: number, goalY: number, owne
   return new FlowSearch(grid, goalX, goalY, owner).expandTo();
 }
 
+
+/**
+ * The formation solver can give every soldier a different landing cell.
+ * Retaining a whole reverse field per soldier thrashes the field cache, even
+ * if the next order only moves the origin one square. Keep just the settled
+ * paths, with a single scratch search per grid. Shared radius/leash queries
+ * still use the bounded Dijkstra fields below.
+ *
+ * Search backwards with consistent octile distance. Among all optimal
+ * predecessors choose the lowest (cost, tile),
+ * exactly the one that wins the original reverse Dijkstra relaxation.
+ */
+class MarchRoutes {
+  private readonly buckets = Array.from({length: 15}, (): number[] => []);
+  private readonly cost: Int32Array;
+  private readonly parent: Int32Array;
+  private readonly stamp: Int32Array;
+  private serial = 0;
+  private version = -1;
+  private readonly hops = new Map<number,number>();
+
+  constructor(private readonly grid: NavGrid) {
+    const n = grid.walk.length;
+    this.cost = new Int32Array(n);
+    this.parent = new Int32Array(n);
+    this.stamp = new Int32Array(n);
+  }
+
+  next(owner: number, from: number, goal: number): number {
+    if (from === goal) return from;
+    const { grid, cost, parent, stamp, hops } = this;
+    const n = cost.length, width = grid.width;
+    if (this.version !== grid.costVersion) {
+      this.version = grid.costVersion;
+      hops.clear();
+    }
+    const offset = (owner * n + goal) * n;
+    const known = hops.get(offset + from);
+    if (known !== undefined) return known;
+    if (this.serial === 0x7fffffff) { this.stamp.fill(0); this.serial = 0; }
+    const serial = ++this.serial;
+    // Movement costs are 10/14. The octile priority is monotone, even,
+    // and increases by at most 28 in a single step. Fifteen buckets cover
+    // that entire frontier. FIFO order within a bucket is immaterial since
+    // we finish every optimal tie before publishing any of the hops.
+    const { buckets } = this;
+    const ox = from % width, oy = (from / width) | 0;
+    let priority = octile(goal % width - ox, ((goal / width) | 0) - oy);
+    for (const bucket of buckets) bucket.length = 0;
+    cost[goal] = 0;
+    stamp[goal] = serial;
+    buckets[(priority >> 1) % 15]!.push(goal);
+    let pending = 1;
+    let best = UNREACHABLE;
+    for (; pending && priority <= best; priority += 2) {
+      const queue = buckets[(priority >> 1) % 15]!;
+      for (let cursor = 0; cursor < queue.length; ++cursor) {
+        const idx = queue[cursor]!;
+        pending--;
+        if (stamp[idx] === -serial) continue; // stale entry after a shorter discovery
+        stamp[idx] = -serial;
+        if (idx === from) continue;
+        const g = cost[idx]!;
+        const x = idx % width, y = (idx / width) | 0;
+        for (const dir of DIRS) {
+          const nx = x + dir.dx, ny = y + dir.dy;
+          if (!grid.inBounds(nx, ny)) continue;
+          const next = ny * width + nx;
+          const distance = g + dir.cost;
+          const previous = Math.abs(stamp[next]!) === serial ? cost[next]! : UNREACHABLE;
+          if (distance > previous || !grid.isWalkable(nx, ny, owner)) continue;
+          if (dir.dx && dir.dy && (!grid.isWalkable(nx,y,owner) || !grid.isWalkable(x,ny,owner))) continue;
+          if (distance === previous) {
+            const prior = parent[next]!;
+            if (g < cost[prior]! || (g === cost[prior] && idx < prior)) parent[next] = idx;
+            continue;
+          }
+          const rank = distance + octile(nx-ox, ny-oy);
+          if (rank > best) continue;
+          stamp[next] = serial;
+          cost[next] = distance;
+          parent[next] = idx;
+          if (next === from) best = distance;
+          buckets[(rank >> 1) % 15]!.push(next);
+          pending++;
+        }
+      }
+      queue.length = 0;
+    }
+    if (best === UNREACHABLE) return from;
+    if (hops.size >= 65536) hops.clear();
+    for (let p = from; p !== goal; p = parent[p]!) {
+      if (hops.has(offset + p)) break;
+      hops.set(offset + p, parent[p]!);
+    }
+    return parent[from]!;
+
+  }
+}
+
+function octile(dx: number, dy: number): number {
+  const x = Math.abs(dx), y = Math.abs(dy);
+  return CARDINAL_COST * Math.max(x,y) + (DIAGONAL_COST - CARDINAL_COST) * Math.min(x,y);
+}
+
+const routes = new WeakMap<NavGrid, MarchRoutes>();
+
+/** A single exact step between tiles in the same connected region. */
+export function marchStep(grid: NavGrid, owner: number, origin: number, goal: number): number {
+  let cache = routes.get(grid);
+  if (!cache) {
+    cache = new MarchRoutes(grid);
+    routes.set(grid, cache);
+  }
+  return cache.next(owner, origin, goal);
+}
+
 export class FlowFieldCache {
   private readonly fields = new Map<number, FlowSearch>();
   private grid?: NavGrid;
@@ -180,7 +297,12 @@ export class FlowFieldCache {
     const cells = grid.width * grid.height;
     const key = owner * cells + grid.index(goalX, goalY);
     let search = this.fields.get(key);
-    if (!search) {
+    if (search) {
+      // Retain hot destinations while waves containing one-off approaches
+      // stream past them. Eviction still cannot change any settled path.
+      this.fields.delete(key);
+      this.fields.set(key, search);
+    } else {
       search = new FlowSearch(grid, goalX, goalY, owner);
       this.fields.set(key, search);
       // Bound the integration arrays to ~24 MiB for very large maps.
