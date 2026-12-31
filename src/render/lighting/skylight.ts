@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { hash2,fade,lerp } from "../terrain/noise";
 
-/** A small seamless sky field in world coordinates. The second octave is
- * a differently oriented tap on the same texture. No additional render pass. */
+/** A small seamless sky field in world coordinates. Fold the streaks of
+ * high cloud into the field once, leaving one filtered tap per frame pixel. */
 export function skyTile():THREE.DataTexture {
   const size=128;
   const bytes=new Uint8Array(size*size);
@@ -14,7 +14,10 @@ export function skyTile():THREE.DataTexture {
   for(let y=0;y<size;y++)for(let x=0;x<size;x++){
     const u=x/size,v=y/size;
     const value=clouds(u,v,4)*.60+clouds(u,v,8)*.26+clouds(u,v,16)*.10+clouds(u,v,32)*.04;
-    bytes[y*size+x]=Math.round(255*value);
+    // Integer frequencies in both axes preserve the wrap. Cross winds
+    // soften the long, flat shelves of the first octave.
+    const high=clouds(v,u,11)*.7+clouds(v,u,23)*.3;
+    bytes[y*size+x]=Math.round(255*Math.max(0,Math.min(1,value+.246*(high-.5))));
   }
   const texture=new THREE.DataTexture(bytes,size,size,THREE.RedFormat);
   texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
@@ -27,11 +30,10 @@ export type LightPreset="noon"|"amber"|"blue";
 
 export const skyFragment=/* glsl */ `
 uniform vec2 uTexel;
-uniform vec2 uOrigin;
-uniform vec2 uAcross;
-uniform vec2 uDown;
+varying vec2 vOvercast;
+varying float vSpan;
 uniform sampler2D uClouds;
-uniform float uTime;
+
 uniform float uSky;
 uniform float uLens;
 float lightness(vec3 rgb){return dot(rgb,vec3(.24,.62,.14));}
@@ -56,25 +58,21 @@ vec3 antialias(vec3 v){
   return max(v+(mean-v)*weight,vec3(0.));
 }
 vec3 cloudLight(vec3 rgb){
-  vec2 plane=(uOrigin+uAcross*vUv.x+uDown*(1.-vUv.y));
-  // These shadows drift across the ground with the breeze. Rotating or
-  // zooming the camera cannot drag them across a stationary building.
-  vec2 wind=vec2(.21,-.105)*uTime;
-  vec2 field=(plane-wind)/82.;
-  float cloud=texture2D(uClouds,field).r;
-  cloud+=.24*(texture2D(uClouds,field.yx*2.7+.3).r-.5);
-  float veil=smoothstep(.398,.793,cloud);
+  float cloud=texture2D(uClouds,vOvercast).r;
+  float veil=smoothstep(.389,.752,cloud);
   float light=lightness(rgb);
-  float warmth=clamp(smoothstep(.018,.26,light),0.,1.);
   // Keep the fire and golden highlights luminous even in passing shade.
   float flame=smoothstep(.35,.76,rgb.r-rgb.b)*smoothstep(.41,.84,rgb.r);
-  vec3 sky=mix(vec3(1.114,1.058,.976),vec3(.665,.735,.823),veil);
+  vec3 sky=mix(vec3(1.182,1.098,.972),vec3(.71,.768,.876),veil);
   vec3 color=rgb*mix(vec3(1.),sky,1.-flame);
   // Atmospheric depth depends on visible ground span. Keep it subtle
   // when the view is tight and keep hidden terrain fully occluded.
-  float air=smoothstep(.28,1.06,vUv.y)*mix(.25,1.,smoothstep(14.,65.,length(uAcross)));
-  color=mix(color,vec3(.234,.26,.293),air*.108*smoothstep(.004,.045,light));
+  float air=smoothstep(.25,1.08,vUv.y)*vSpan;
+  vec3 haze=mix(vec3(.402,.327,.241),vec3(.235,.255,.305),veil);
+  color=mix(color,haze,air*.143*smoothstep(.006,.063,light));
   // These two moods are only used by the player's still camera.
+  if(uSky==0.)return color;
+  float warmth=smoothstep(.018,.26,light);
   vec3 amber=color*mix(vec3(.86,.74,.77),vec3(1.18,.92,.72),warmth);
   vec3 dusk=rgb*mix(vec3(.27,.40,.65),vec3(.45,.63,.94),warmth)+vec3(.002,.003,.009);
   dusk=mix(dusk,rgb*vec3(1.18,.89,.76),flame);

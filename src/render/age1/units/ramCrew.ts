@@ -18,7 +18,8 @@ export function rigCrew(root: THREE.Group, clips: THREE.AnimationClip[]): void {
     const hide = side < 0 ? 0x805231 : 0x61452b;
     function shape(parent: THREE.Group, geometry: THREE.BufferGeometry, color: number) {
       const paint = new THREE.MeshBasicMaterial({ color });
-      if (color === 0xffffff) paint.name = "team_color";
+      paint.name = color === 0xffffff ? "team_color" : color === skin ? "ram_skin"
+        : color === hair ? "ram_hair" : "ram_hide";
       const mesh = new THREE.Mesh(geometry, paint);
       parent.add(mesh);
       return mesh;

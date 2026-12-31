@@ -36,19 +36,17 @@ export function lightGround(view: TerrainMapView): Uint8Array {
  * gravel and shared noise maps for a readable bank, ford and moving water. */
 export function createLightMaterial(textures: TerrainTextureSet, width: number, height: number,
   mask: THREE.IUniform<THREE.Texture | null>, clock: THREE.IUniform<number>): THREE.MeshLambertMaterial {
-  const material = new THREE.MeshLambertMaterial({map:textures.grassDiff});
+  const material = new THREE.MeshLambertMaterial({map:textures.grain});
   material.onBeforeCompile = shader => {
     shader.uniforms.uGround = mask;
     shader.uniforms.uClock = clock;
     shader.uniforms.uMapSize = {value:new THREE.Vector2(width,height)};
     shader.uniforms.uField = {value:textures.field};
     shader.uniforms.uGroundDetail = {value:textures.groundDetail};
-    shader.uniforms.uPebbles = {value:textures.rockDiff};
     shader.fragmentShader = `
       uniform sampler2D uGround;
       uniform sampler2D uField;
       uniform sampler2D uGroundDetail;
-      uniform sampler2D uPebbles;
       uniform vec2 uMapSize;
       uniform float uClock;
     ` + environmentFog(shader.fragmentShader).replace("#include <map_fragment>", `
@@ -59,24 +57,24 @@ export function createLightMaterial(textures: TerrainTextureSet, width: number, 
       vec2 grain = p + field.xy*.69 + noise.zw*.063;
       vec4 relief = texture2D(uGroundDetail, grain*.088, -.19) - vec4(.502,.502,.502,.553);
       vec4 ground = texture2D(uGround, (p+noise.rg*.143+field.xy*.096+relief.a*.19)/uMapSize);
-      float meadow = texture2D(map,grain*.082,-.32).g - .108;
-      vec3 gravel = texture2D(uPebbles,grain*.108,-.24).rgb;
+      vec3 scan = texture2D(map,grain*.089,-.18).rgb - .502;
+      vec3 gravel = vec3(.171,.154,.133) * max(.21,1.+3.16*scan.g);
       float hollow = relief.a + field.r*.55 + noise.a*.24;
-      float detail = clamp(meadow*8.12 + noise.z*.29 + (gravel.r-.17)*.61, -.57,.76);
+      float detail = clamp(scan.r*1.63 + noise.z*.25 + scan.g*.23, -.57,.76);
       float green = smoothstep(-.25,.25,hollow + detail*.36 + .066 - ground.g*.54);
-      vec3 grass = mix(vec3(.173,.143,.053),vec3(.074,.116,.031),green);
+      vec3 grass = mix(vec3(.174,.132,.057),vec3(.071,.099,.028),green);
       grass *= (1.+detail)*(.36 + .77*ground.r + field.b*.32);
-      float wear = smoothstep(.081,.82,ground.g + noise.w*.29 + relief.a*.38 - detail*.29);
+      float wear = smoothstep(.081,.82,ground.g + noise.w*.24 + relief.a*.42 - detail*.18 + scan.b*.24);
       vec3 soil = mix(vec3(.164,.113,.067),vec3(.283,.201,.117),smoothstep(.14,.96,ground.g));
-      soil *= 1. + detail*.63 + noise.g*.26 + (gravel.r-.17)*1.19 + field.b*.26;
+      soil *= 1. + scan.b*1.31 + noise.g*.23 + scan.g*.46 + field.b*.25;
       vec3 land = mix(grass,soil,wear);
       float tufts = smoothstep(-.12,.23,field.a*.6 + noise.r*.45 - .38*relief.a);
-      float stem = relief.r*(1.-wear)*(.32+1.26*tufts);
+      float stem = relief.r*(1.-wear)*(.55+1.58*tufts);
       float stubble = relief.b*(.95-.46*green);
       float chips = relief.g*(.46+.76*wear);
       float shade = min(stem,0.) + min(stubble,0.) + min(chips,0.);
       land *= max(.36,1.+1.48*shade);
-      land += max(0.,stem)*mix(vec3(.61,.485,.155),vec3(.272,.321,.098),green);
+      land += max(0.,stem)*mix(vec3(.69,.51,.165),vec3(.357,.352,.114),green);
       land += max(0.,chips)*vec3(.54,.51,.47) + max(0.,stubble)*vec3(.416,.316,.155);
       if (ground.b>.052) {
         // Keep the slate channel, olive shelf and silver crests on the
@@ -97,7 +95,7 @@ export function createLightMaterial(textures: TerrainTextureSet, width: number, 
         stream += vec3(.71,.84,.94)*(surge*(.097+.46*chop) + foam*.86);
         land = mix(land,stream,.55*depth + .43*smoothstep(.058,.31,ground.b));
       }
-      diffuseColor.rgb = land*mix(.29,1.095,smoothstep(.103,.99,ground.a));
+      diffuseColor.rgb = land*mix(vec3(.20,.218,.242),vec3(1.108,1.061,1.025),smoothstep(.098,.97,ground.a));
     `);
   };
   return material;

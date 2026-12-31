@@ -38,6 +38,8 @@ export class FellingLayer {
       const cover=mesh.geometry.getAttribute("cover")?.getX(i)??0;
       // The material and its lighting uniforms belong to the forest batch.
       const geo=mesh.geometry.clone();
+      const species=mesh.geometry.getAttribute("species");
+      if (species) geo.setAttribute("species", new THREE.InstancedBufferAttribute(new Uint8Array([species.getX(i)]),1));
       geo.setAttribute("cover",new THREE.InstancedBufferAttribute(new Float32Array([cover]),1));
       const crown=new THREE.InstancedMesh(geo,mesh.material,1);
       crown.name="Falling timber";

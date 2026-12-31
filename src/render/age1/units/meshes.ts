@@ -13,6 +13,8 @@ export interface Age1MeshKit {
   close: THREE.BufferGeometry;
   combat: THREE.BufferGeometry;
   strategic: THREE.BufferGeometry;
+  /** Camera-distance triangle list, sharing the combat attributes. */
+  field?: THREE.BufferAttribute;
   formations?: readonly THREE.BufferGeometry[];
   animatedDistance?: boolean;
   impostorW: number;

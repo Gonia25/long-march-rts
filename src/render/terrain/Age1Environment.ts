@@ -8,7 +8,7 @@ import { usesBillboardImpostors } from "../lod";
 import type { GraphicsQualityPreset, LodConfig, LodTier, RenderCatalog, RenderSnapshot } from "../types";
 import { buildAge1PropLayout, type Age1PropLayout, type PropBuilding, type PropResource } from "../age1/props/layout";
 import { CanopyCover, canopyKit, canopyMaterials, loadCanopyAtlas } from "./canopy";
-import { plantKit, plantMaterial, type GroundPlant, type PlantTrails } from "./undergrowth";
+import { plantKit, plantMaterial, type PlantTrails } from "./undergrowth";
 import { FellingLayer } from "./felling";
 import { ScatterWindow } from "./scatterWindow";
 import {
@@ -28,6 +28,7 @@ import {
   type FoliageKit,
 } from "./foliage";
 import { loadLeafyTreeKit, loadOakTreeKit, loadPineTreeKit } from "./gltfFoliage";
+import { GroundWindow } from "./groundWindow";
 import { GroundCache } from "./groundCache";
 import { Footpaths } from "./footpaths";
 import { createLightMaterial } from "./lightGround";
@@ -69,6 +70,7 @@ export class Age1Environment {
   private terrainHandles: TerrainMaterialHandles | null = null;
   private readonly lightMask: THREE.IUniform<THREE.Texture | null> = {value: null};
   private readonly lightClock = {value: 0};
+  private groundWindow: GroundWindow | undefined;
   private terrainMesh: THREE.Mesh | null = null;
   private water: WaterLayer | null = null;
   private splat0: THREE.DataTexture | null = null;
@@ -93,6 +95,7 @@ export class Age1Environment {
   private batches: ScatterBatch[] = [];
   private readonly dummy = new THREE.Object3D();
   private canopy: THREE.Texture | undefined;
+  private treeRoots: readonly ScatterInstance[] | undefined;
   private plants: THREE.Texture | undefined;
   private readonly plantTrails: PlantTrails = {
     tracks: { value: null },
@@ -219,8 +222,9 @@ export class Age1Environment {
     }
   }
 
-  update(timeSec: number, zoomTiles: number, lodTier: LodTier, lod: LodConfig, yawDeg: number, camera?: THREE.Camera, actors?: Iterable<{ x: number; z: number }>): void {
+  update(timeSec: number, zoomTiles: number, lodTier: LodTier, lod: LodConfig, yawDeg: number, camera?: THREE.Camera, actors?: Iterable<{ x: number; z: number }>, corners?: readonly { x:number; y:number }[]): void {
     if (this.rebuildPending) this.rebuildWorld();
+    this.groundWindow?.update(corners);
     this.water?.update(timeSec);
     this.lightClock.value = timeSec;
     this.pollinators?.update(timeSec, zoomTiles, camera);
@@ -286,7 +290,7 @@ export class Age1Environment {
       loadCanopyAtlas("hearth_flora"),
     ]);
     const [leafy, oak, pine] = canopy
-      ? [canopyKit(), canopyKit(), canopyKit()] as const
+      ? [canopyKit()] as const
       : light
         ? [buildLeafyTreeKit(), buildLeafyTreeKit(), buildPineTreeKit()] as const
         : await Promise.all([loadLeafyTreeKit(), loadOakTreeKit(), loadPineTreeKit()]);
@@ -294,16 +298,15 @@ export class Age1Environment {
       disposeTextureSet(textures);
       canopy?.dispose();
       plants?.dispose();
-      for (const kit of [leafy, oak, pine]) disposeKit(kit);
+      for (const kit of [leafy, oak, pine]) if (kit) disposeKit(kit);
       return;
     }
-    // The tablet camera sees the ground at 45 degrees. Filter its
-    // many overlapping, rotated layers once per level and keep the
-    // original trilinear mip chain. Preserve filtering on upright rocks.
-    if (this.quality === "auto_ipad" || this.quality === "medium") {
-      for (const texture of Object.values(textures)) {
-        if (texture !== textures.rockMeshDiff) texture.anisotropy = 1;
-      }
+    // At the fixed 45-degree pitch a ground texel projects to at most
+    // 1.42:1. Normalized trilinear mip filtering keeps thin marks stable
+    // without paying for a multi-tap anisotropic kernel on each layer.
+    // Upright rock faces keep the original anisotropic filter.
+    for (const texture of Object.values(textures)) {
+      if (texture !== textures.rockMeshDiff) texture.anisotropy = 1;
     }
     this.canopy = canopy;
     this.plants = plants;
@@ -330,6 +333,7 @@ export class Age1Environment {
     this.group.remove(this.terrainMesh);
     this.terrainMesh.geometry.dispose();
     (this.terrainMesh.material as THREE.Material).dispose();
+    this.groundWindow = undefined;
     this.terrainMesh = null;
     this.terrainHandles = null;
   }
@@ -356,6 +360,7 @@ export class Age1Environment {
       material = createLightMaterial(this.textures, this.mapWidth, this.mapHeight, this.lightMask, this.lightClock);
       this.terrainHandles = null;
     } else {
+      this.groundWindow = new GroundWindow(geo);
       this.terrainHandles = createTerrainMaterial(this.textures, this.mapWidth, this.mapHeight);
       // All maps are bound together as soon as the worker sends the terrain.
       // Keep the new surface hidden until then, avoiding placeholder uploads.
@@ -365,6 +370,9 @@ export class Age1Environment {
     mesh.position.set(this.mapWidth * 0.5, 0, this.mapHeight * 0.5);
     mesh.receiveShadow = true;
     mesh.castShadow = false;
+    // Fill opaque scenery first. The depth test then rejects hidden
+    // ground before the soil and shadow layers have to run.
+    mesh.renderOrder = 4;
     this.terrainMesh = mesh;
     mesh.visible = false;
     this.group.add(mesh);
@@ -381,7 +389,7 @@ export class Age1Environment {
     }
   }
 
-  private buildScatter(leafy: FoliageKit, oak: FoliageKit, pine: FoliageKit): void {
+  private buildScatter(leafy: FoliageKit, oak?: FoliageKit, pine?: FoliageKit): void {
     if (this.textures === null) return;
     const add = (
       kit: FoliageKit,
@@ -389,16 +397,22 @@ export class Age1Environment {
       wind: number,
       map: THREE.Texture | undefined,
       castShadow: boolean,
-      plant?: GroundPlant,
     ): void => {
-      const cards = this.canopy && itemsKey.endsWith("Trees") ? canopyMaterials(this.canopy, itemsKey, wind) : undefined;
-      const cover = plant && this.plants ? plantMaterial(plant, this.plants, this.quality === "low" ? undefined : this.plantTrails) : undefined;
+      const cards = this.canopy && itemsKey.endsWith("Trees") ? canopyMaterials(this.canopy, "mixedTrees", wind) : undefined;
+      const cover = itemsKey === "ferns" && this.plants ? plantMaterial(this.plants, this.quality === "low" ? undefined : this.plantTrails, this.canopy) : undefined;
       const material = cover ?? cards?.color ?? createFoliageMaterial({
         wind,
         roughness: itemsKey === "rocks" ? 0.78 : 0.88,
         ...(map !== undefined ? { map } : {}),
       });
-      const mesh = new THREE.InstancedMesh(kit.combat.clone(), material, MAX_SCATTER);
+      // Retain the total capacity of the three source layers, including
+      // wide, tall and unculled views. One byte picks the atlas row.
+      const shared = cards || cover;
+      const mesh = new THREE.InstancedMesh(kit.combat.clone(), material, shared ? 3*MAX_SCATTER : MAX_SCATTER);
+      if (shared) {
+        mesh.geometry.setAttribute("species", new THREE.InstancedBufferAttribute(
+          new Uint8Array(mesh.instanceMatrix.count), 1).setUsage(THREE.DynamicDrawUsage));
+      }
       mesh.name = itemsKey;
       if (cards) { mesh.customDepthMaterial = cards.depth; mesh.renderOrder = 2; }
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -412,12 +426,17 @@ export class Age1Environment {
     };
     const wind = this.quality === "low" ? 0 : 1;
     add(leafy, "leafyTrees", 0.055 * wind, undefined, true);
-    add(oak, "oakTrees", 0.05 * wind, undefined, true);
-    add(pine, "pineTrees", 0.035 * wind, undefined, true);
+    if (oak) add(oak, "oakTrees", 0.05 * wind, undefined, true);
+    if (pine) add(pine, "pineTrees", 0.035 * wind, undefined, true);
     add(buildRockKit(), "rocks", 0, this.textures.rockMeshDiff, true);
-    add(this.plants ? plantKit("ferns") : buildFernKit(), "ferns", .08 * wind, undefined, false, "ferns");
-    add(this.plants ? plantKit("grassClumps") : buildGrassKit(), "grassClumps", .1 * wind, undefined, false, "grassClumps");
-    add(this.plants ? plantKit("reeds") : buildReedKit(), "reeds", .07 * wind, undefined, false, "reeds");
+    if (this.plants) {
+      // Use the tallest plant's envelope for the shared frustum bound.
+      add(plantKit("reeds"), "ferns", .08 * wind, undefined, false);
+    } else {
+      add(buildFernKit(), "ferns", .08 * wind, undefined, false);
+      add(buildGrassKit(), "grassClumps", .1 * wind, undefined, false);
+      add(buildReedKit(), "reeds", .07 * wind, undefined, false);
+    }
     add(buildStumpKit(), "stumps", 0, undefined, true);
   }
 
@@ -467,7 +486,19 @@ export class Age1Environment {
     if (this.splat0 && this.ground.lanesChanged) this.splat0.needsUpdate = true;
     if (this.splat1) this.splat1.needsUpdate = true;
     // The visibility window commits matrices for the current camera below.
-    for (const batch of this.batches) batch.window.set(layout[batch.itemsKey]);
+    for (const batch of this.batches) {
+      if (this.canopy && batch.itemsKey === "leafyTrees") {
+        // GroundCache replaces the three immutable arrays together on a
+        // cut or a new map. Repainting a trail need not re-index the woods.
+        if (this.treeRoots === layout.leafyTrees) continue;
+        this.treeRoots = layout.leafyTrees;
+        batch.window.set(layout.leafyTrees.concat(layout.oakTrees, layout.pineTrees));
+      } else if (this.plants && batch.itemsKey === "ferns") {
+        batch.window.set(layout.ferns.concat(layout.grassClumps, layout.reeds));
+      } else {
+        batch.window.set(layout[batch.itemsKey]);
+      }
+    }
     this.applyLod();
   }
 

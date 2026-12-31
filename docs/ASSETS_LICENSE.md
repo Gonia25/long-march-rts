@@ -75,6 +75,7 @@ Age 1 environment maps live under `public/assets/age1/env/`. They were downloade
 | `dirt_diff.jpg`, `dirt_nor.jpg`, `dirt_rough.jpg` | https://ambientcg.com/view?id=Ground037 | Lennart Demes / ambientCG | CC0 1.0 | Worn dirt with sparse grass |
 | `path_diff.jpg`, `path_nor.jpg`, `path_rough.jpg` | https://ambientcg.com/view?id=Ground054 | Lennart Demes / ambientCG | CC0 1.0 | Packed-earth path, warmed in shader |
 | `rock_diff.jpg`, `rock_nor.jpg`, `rock_rough.jpg` | https://ambientcg.com/view?id=Rocks006 | Lennart Demes / ambientCG | CC0 1.0 | Pebble / rock ground splat |
+| `hearthland.jpg` | Local derivative of Grass001, Grass004, Ground054, Rocks006, brown_mud_03 and forest_ground_04 listed here | ambientCG and Poly Haven sources, packed by Long March | CC0 1.0 sources | Three independent surface channels. Rebuild from the checked-in maps with `node tools/hearth-grain.mjs`. |
 | `rock_mesh_diff.jpg` | https://ambientcg.com/view?id=Rock023 | Lennart Demes / ambientCG | CC0 1.0 | Albedo on instanced rock meshes |
 | `mud_diff.jpg`, `mud_nor.jpg`, `mud_rough.jpg` | https://polyhaven.com/a/brown_mud_03 | Poly Haven | CC0 1.0 | Riverbank mud |
 | `forest_diff.jpg` | https://polyhaven.com/a/forest_ground_04 | Rob Tuytel, Rico Cilliers / Poly Haven | CC0 1.0 | Mixed into lush/forest splat |
@@ -152,6 +153,7 @@ The UI kit in `src/ui/theme/` and `src/ui/screens/` uses original CSS/SVG/canvas
 | Scout, Shaman, Scorpion II and the four revised workers and fighters | `public/assets/age1/units/hearth_*.glb` | Project character workshop. New geometry, paint, bindings and motion with selected material images from the supplied Clubman. The underlying owner-supplied rights are unchanged. |
 | Reed, timber, hide, stone and cloth atlas | `public/assets/age1/buildings/craft.webp` | Original Blender reed geometry and procedural material sheets made for this project. |
 | Hall, huts, utility buildings, supplies, ram and effects | `src/render/age1/` | Original runtime geometry and shaders. |
+| Distance paint, ram bindings and roof details | `src/render/age1/units/distancePaint.ts`, `ramFinish.ts`, `src/render/age1/atlas.ts`, `stockade.ts` | Original in-engine patterns and geometry. Underlying character and atlas rights remain as above. |
 | Animal refinements | `src/render/age1/units/fauna.ts` | Runtime changes to the existing project wildlife assets described above. |
 
 ## Hearth Age interface and wildlife

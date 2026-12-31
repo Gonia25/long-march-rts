@@ -237,8 +237,8 @@ export async function loadAge1GltfKit(visualId: string): Promise<LoadedAge1Kit |
     // Avoid loading a Draco decoder or attaching a second weapon at runtime.
     const { scene, animations } = await loader.loadAsync(`${BASE}${authored}?v=5`);
     const height = spec.height * (spec.scaleBoost ?? 1);
-    const { geo, vat, formation } = compileHearth(scene, animations, height, visualId);
-    const distance = await makeDistanceMeshes(geo, vat, formation).catch(() => ({combat:geo,strategic:geo.clone()}));
+    const { geo, vat, formation, panels } = compileHearth(scene, animations, height, visualId);
+    const distance = await makeDistanceMeshes(geo, vat, formation, panels).catch(() => ({combat:geo,strategic:geo.clone()}));
     return {
       kit: {
         id: visualId, rig: "humanoid", close: geo, ...distance,

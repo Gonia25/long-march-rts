@@ -26,6 +26,30 @@ export function paintShroud(cells:Uint8Array,width:number,height:number,pixels:U
   }
 }
 
+/** Pre-filter the broad diagonal haze when exploration changes. The four
+ * taps are 1.5 tiles from the centre, so their bilinear texel weights
+ * separate into two short box filters. Preserve clamping at the map rim.
+ * The simulation's three visibility states never pass through this filter.
+ */
+function feather(pixels: Uint8Array, width: number, height: number, tmp: Uint8Array): void {
+  for (let y=0; y<height; y++) {
+    const a=y*width, b=a+width-1;
+    for (let i=a; i<=b; i++) {
+      tmp[i]=(pixels[Math.max(a,i-2)]! + pixels[Math.max(a,i-1)]! +
+        pixels[Math.min(b,i+1)]! + pixels[Math.min(b,i+2)]! + 2) >> 2;
+    }
+  }
+  for (let y=0; y<height; y++) {
+    const a=Math.max(0,y-2)*width, b=Math.max(0,y-1)*width;
+    const c=Math.min(height-1,y+1)*width, d=Math.min(height-1,y+2)*width;
+    for (let x=0; x<width; x++) {
+      const i=y*width+x;
+      const corners=tmp[a+x]!+tmp[b+x]!+tmp[c+x]!+tmp[d+x]!;
+      pixels[i]=Math.round(.65*pixels[i]!+.0875*corners);
+    }
+  }
+}
+
 /** Single translucent pass. The projection is the same affine transform
  * used by the minimap, even when rotated or zoomed to an edge. */
 export class Shroud {
@@ -34,6 +58,7 @@ export class Shroud {
   private readonly down=new THREE.Vector2();
   private readonly size=new THREE.Vector2();
   private texture:THREE.DataTexture|undefined;
+  private lastView: readonly GroundPoint[] | undefined;
   private cells=new Uint8Array();
   private scratch=new Uint8Array();
   private pixels=new Uint8Array();
@@ -57,10 +82,7 @@ export class Shroud {
         vec2 st=ground/mapSize;
         vec2 edge=min(ground,mapSize-ground);
         float here=texture2D(mask,st).r;
-        vec2 tap=1.48/mapSize;
-        float haze=texture2D(mask,st+tap).r+texture2D(mask,st-tap).r+
-          texture2D(mask,st+vec2(-tap.x,tap.y)).r+texture2D(mask,st+vec2(tap.x,-tap.y)).r;
-        float v=clamp(.65*here+.0875*haze,0.,1.)*smoothstep(-.03,.82,min(edge.x,edge.y));
+        float v=here*smoothstep(-.03,.82,min(edge.x,edge.y));
         float alpha=1.-smoothstep(.0,1.08,v)*1.018;
         if(alpha<.005) discard;
         vec3 smoke=mix(vec3(.006,.010,.011),vec3(.048,.062,.078),v);
@@ -93,18 +115,39 @@ export class Shroud {
     let dirty=false;
     for(let i=0;i<fog.length;i++) if(fog[i]!==this.cells[i]) {dirty=true;break;}
     if(!dirty) return;
+    this.lastView=undefined;
     this.cells.set(fog);
     paintShroud(fog,width,height,this.pixels,this.scratch);
+    feather(this.pixels,width,height,this.scratch);
     this.texture.needsUpdate=true;
   }
 
   project(corners:readonly GroundPoint[]):void {
     const [a,b,,d]=corners;
-    if(!a || !b || !d || !this.texture) {this.mesh.visible=false;return;}
+    if(!a || !b || !d || !this.texture) {
+      this.lastView=undefined;
+      this.mesh.visible=false;
+      return;
+    }
+    // The camera owns an immutable footprint until a pan, rotation,
+    // resize or zoom. Re-test coverage when either input changes.
+    if (corners===this.lastView) return;
+    this.lastView=corners;
     this.origin.set(a.x,a.y);
     this.across.set(b.x-a.x,b.y-a.y);
     this.down.set(d.x-a.x,d.y-a.y);
+    // A completely explored replay has no veil to draw. Test a
+    // conservative rectangle including the bilinear sampling margin.
+    const {x:w,y:h}=this.size;
+    const x=a.x+this.across.x+this.down.x, y=a.y+this.across.y+this.down.y;
+    const l=Math.floor(Math.min(a.x,b.x,d.x,x)-.5), r=Math.ceil(Math.max(a.x,b.x,d.x,x)-.5);
+    const t=Math.floor(Math.min(a.y,b.y,d.y,y)-.5), u=Math.ceil(Math.max(a.y,b.y,d.y,y)-.5);
     this.mesh.visible=true;
+    if (l<1 || r>=w-1 || t<1 || u>=h-1) return;
+    for(let j=t;j<=u;j++) for(let i=j*w+l;i<=j*w+r;i++) {
+      if(this.pixels[i]!==255)return;
+    }
+    this.mesh.visible=false;
   }
   dispose():void{
     this.texture?.dispose();

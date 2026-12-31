@@ -26,10 +26,20 @@ export class GroundContacts {
         varying vec4 vPose;
         varying vec2 vPoint;
         void main(){
-          vPoint = position.xz;
           vPose = instanceShadowPose;
-          vTeam = instanceTeamColor;
-          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.);
+          vec3 p = position;
+          if(vPose.w>=0. && vPose.w<.5) {
+            // A real shadow needs just the foot contact. Crop either
+            // rectangle before rasterization, keeping room for the widest
+            // stride and the penumbra at maximum camera distance.
+            vec2 corner = p.xz - vec2(.58,-.32);
+            p.xz = vPose.w>.15 ? corner*vec2(.50,.55) :
+                   corner*vec2(.83,.74) + vec2(.45,-.19);
+          }
+          vPoint = p.xz;
+          // Linear dyed pigment, with indigo held below the sky highlights.
+          vTeam = instanceTeamColor*instanceTeamColor*vec3(.55,.52,.33);
+          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p,1.);
         }`,
       uniforms:{uShowTeam:{value:1},uFoot:{value:.036}},
       fragmentShader: `
@@ -70,7 +80,8 @@ export class GroundContacts {
           bool ram=vPose.w>.5;
           float r=length(vPoint)/(ram?1.84:1.);
           float aa=max(.005,fwidth(r)*.56);
-          float ring=1.-smoothstep(.017,.017+aa,abs(r-.416));
+          float band=abs(r-.416);
+          float ring=1.-smoothstep(.015,.015+aa,band);
           ring*=uShowTeam;
           float d=length((vPoint-vec2(.06,-.017))*vec2(.92,1.14));
           float shade=.70*(1.-smoothstep(.03,ram?.94:.56,d));
@@ -80,21 +91,26 @@ export class GroundContacts {
           }
           // The projected silhouette follows the ground-plane component of the
           // sun. The lower legs respond to the same phase as the walk cycle.
-          vec2 sun=vec2(1.18,-.606);
-          float silhouette;
-          if(ram) {
-            silhouette=capsule(vPoint,.41*sun-forward*.69,.41*sun+forward*.69,.43);
-          } else {
-            vec2 stride=forward*vPose.z+side*.122;
-            silhouette=min(capsule(vPoint,stride,.52*sun,.077),capsule(vPoint,-stride,.52*sun,.077));
-            silhouette=min(silhouette,capsule(vPoint,.48*sun,.84*sun,.19));
-            silhouette=min(silhouette,length(vPoint-sun)-.133);
-            silhouette=min(silhouette,capsule(vPoint,.79*sun-side*.21,.79*sun+side*.21,.114));
+          if(fract(vPose.w)<.15) {
+            vec2 sun=vec2(1.18,-.606);
+            float silhouette;
+            if(ram) {
+              silhouette=capsule(vPoint,.41*sun-forward*.69,.41*sun+forward*.69,.43);
+            } else {
+              vec2 stride=forward*vPose.z+side*.122;
+              silhouette=min(capsule(vPoint,stride,.52*sun,.077),capsule(vPoint,-stride,.52*sun,.077));
+              silhouette=min(silhouette,capsule(vPoint,.48*sun,.84*sun,.19));
+              silhouette=min(silhouette,length(vPoint-sun)-.133);
+              silhouette=min(silhouette,capsule(vPoint,.79*sun-side*.21,.79*sun+side*.21,.114));
+            }
+            float softness=.034+.073*min(1.,d)+aa;
+            shade=max(shade,.48*(1.-smoothstep(-softness,softness,silhouette)));
           }
-          float softness=.034+.073*min(1.,d)+aa;
-          if(fract(vPose.w)<.15) shade=max(shade,.48*(1.-smoothstep(-softness,softness,silhouette)));
-          vec3 team = pow(vTeam,vec3(2.2))*vec3(.39,.42,.71);
-          gl_FragColor = vec4(mix(vec3(.005,.004,.003)+uFoot, team, ring), max(shade,ring * .94));
+          float facing=dot(vPoint,vec2(-.89,.46))/(ram?1.84:1.);
+          float glint=smoothstep(.11,.42,facing);
+          vec3 team=vTeam*(.79+.33*glint) + vec3(.123,.083,.037)*glint*glint;
+          float lip=(1.-smoothstep(.016,.031+aa,band))*uShowTeam;
+          gl_FragColor = vec4(mix(vec3(.005,.004,.003), team, ring)+uFoot, max(shade,.32*lip+.6*ring));
           #include <colorspace_fragment>
         }`,
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
