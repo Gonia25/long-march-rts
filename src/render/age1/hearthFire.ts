@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { isAge1BuildingId } from "./buildings";
 import { HOMELAND } from "./traditions";
 import type { ArchitectureSetId, GraphicsQualityPreset, RenderCatalog, RenderSnapshot } from "../types";
-import { box, cyl, merge, paint } from "./props/geom";
+import { firePitGeometry } from "./hearthStones";
 import { surfaceNoise } from "../terrain/surfaceNoise";
 import { hearthEffect } from "./combustion";
 import { SCALE } from "../../sim/math/fixed";
@@ -12,24 +12,6 @@ import { SCALE } from "../../sim/math/fixed";
 const MAX_HEARTHS = 8;
 const MAX_FLAMES = MAX_HEARTHS + 80;
 const PIT_OFFSET = 2.179 / Math.SQRT2;
-
-function firePitGeometry(): THREE.BufferGeometry {
-  const stones: THREE.BufferGeometry[] = [];
-  for (let i=0;i<13;i++) {
-    const a=i/13*Math.PI*2;
-    const g=new THREE.IcosahedronGeometry(.133,0);
-    const r=.418+.036*Math.sin(i*2.78);
-    g.scale(1.03+.15*Math.sin(i),.91+.24*Math.cos(i*4.4),1)
-      .rotateX(.45*i).rotateY(a).translate(Math.cos(a)*r,.077,Math.sin(a)*r);
-    stones.push(paint(g,[0x53463c,0x775743,0x60534b,0x9c7951][i%4]!));
-  }
-  for(let i=0;i<6;i++) {
-    const g=box(.564,.077,.084,0,.12+i*.016,0);
-    g.rotateZ((i%2?.45:-.34)).rotateY(i*1.17);
-    stones.push(paint(g,i%2?0x381e0c:0x9d3810));
-  }
-  return merge([...stones,paint(cyl(.316,.36,.065,0,.066,0,12),0x6a2006)]);
-}
 
 export class HearthFireLayer {
   readonly group = new THREE.Group();
@@ -50,7 +32,7 @@ export class HearthFireLayer {
 
   constructor(quality: GraphicsQualityPreset) {
     this.low=quality==="low";
-    const pitMat = new THREE.MeshLambertMaterial({vertexColors:true,emissive:0x260d00,emissiveIntensity:.75});
+    const pitMat = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true,emissive:0x1e0800,emissiveIntensity:.75});
     // Let the hot side of the ring catch the flame. The stones are
     // modelled in pit space, so this also works on the ungraded preset.
     pitMat.onBeforeCompile = shader => {
@@ -61,12 +43,12 @@ export class HearthFireLayer {
         vHeat=max(0.,dot(normal,normalize(lamp)))/(1.+12.*dot(lamp,lamp));`);
       shader.fragmentShader="varying float vHeat; uniform float uPulse;\n"+shader.fragmentShader
         .replace("#include <opaque_fragment>",`
-          outgoingLight+=vec3(.94,.34,.043)*vHeat*uPulse;
+          outgoingLight+=vec3(1.22,.497,.082)*vHeat*uPulse;
           #include <opaque_fragment>`);
     };
     this.pits = new THREE.InstancedMesh(firePitGeometry(), pitMat, MAX_HEARTHS);
     this.pits.receiveShadow=quality!=="low";
-    this.pits.frustumCulled=false;
+
     this.pits.count=0;
     this.group.add(this.pits,this.flame,this.smoke);
   }
@@ -79,10 +61,18 @@ export class HearthFireLayer {
       const id=catalog.buildingIdByTypeIndex[building.typeIndex]??catalog.buildings[building.typeIndex]?.id;
       if(!id || !isAge1BuildingId(id))continue;
       const hp=building.hpMax>0?building.hp/building.hpMax:1;
-      if(id!=="home_base" && hp>.64)continue;
+      if(id!=="home_base" && id!=="sanctuary" && hp>.64)continue;
       const def=catalog.buildings[building.typeIndex];
       const w=def?.footprintW??4,d=def?.footprintH??4;
       const x=building.tileX+w/2,z=building.tileY+d/2;
+      // The offering bowl uses the existing flame batch. Leave room
+      // for every great hall, and yield to damage effects as it burns.
+      if (id==="sanctuary" && hp>.64) {
+        if (flames<MAX_FLAMES-MAX_HEARTHS) {
+          this.flame.setMatrixAt(flames++, this.matrix.makeScale(.594,1,.594).setPosition(x,.245,z+1.2));
+        }
+        continue;
+      }
       const hall=id==="home_base";
       const region=HOMELAND[regions[building.owner]??"Hearth-Timber"];
       if(hall && pits<MAX_HEARTHS) {
@@ -133,6 +123,11 @@ export class HearthFireLayer {
     for(const mesh of [this.pits,this.flame,this.smoke]){
       mesh.visible=mesh.count>0;
       if(!mesh.count)continue;
+      // InstancedMesh bounds must follow the active prefix. Allow the
+      // sprites to turn towards the camera and lean away from the vent.
+      mesh.computeBoundingSphere();
+      if (mesh!==this.pits) mesh.boundingSphere!.radius+=3.4;
+      mesh.frustumCulled=true;
       mesh.instanceMatrix.clearUpdateRanges();
       mesh.instanceMatrix.addUpdateRange(0,mesh.count*16);
       mesh.instanceMatrix.needsUpdate=true;

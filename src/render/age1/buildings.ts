@@ -10,11 +10,13 @@ import { damagedFrame } from "./structuralDamage";
 import { regionalMaterials } from "./traditions";
 import { workshop } from "./workshop";
 import { roundhouse } from "./roundhouse";
+import { stockade } from "./stockade";
 import { Age1AtlasTile as T } from "./atlas";
 import {
   box,
   cone,
   cyl,
+  structureKit,
   kitFromBuilders,
   segs,
   sphere,
@@ -243,16 +245,19 @@ function palisadeSegment(detail: Age1Detail, length: number, depth: number): Age
   return parts;
 }
 
-function buildComplete(id: string, footprintW: number, footprintH: number, detail: Age1Detail, region: ArchitectureSetId): Age1Part[] {
+function buildComplete(
+  id: string, footprintW: number, footprintH: number, detail: Age1Detail,
+  region: ArchitectureSetId, stage?: "frame" | "roof",
+): Age1Part[] {
   const yard=workshop(id,detail);
   if (yard) return regionalMaterials(yard,region);
   const w = footprintW * 0.92;
   const d = footprintH * 0.92;
   switch (id) {
     case "dwelling":
-      return roundhouse(detail, false, region);
+      return roundhouse(detail, false, region, stage);
     case "home_base":
-      return roundhouse(detail, true, region);
+      return roundhouse(detail, true, region, stage);
     case "supply_outpost":
       return [
         pad(w, d),
@@ -351,7 +356,6 @@ function buildComplete(id: string, footprintW: number, footprintH: number, detai
         { geometry: box(0.18, 0.28, 0.03, w * 0.32, 0.78, d * 0.22), tile: T.Banner, team: true },
       ];
     case "stone_wall":
-    case "palisade_wall":
       return palisadeSegment(detail, Math.max(w, 0.92), Math.max(d, 0.7));
     case "wall_gate": {
       const parts = palisadeSegment(detail, w, Math.max(d, 0.7));
@@ -385,7 +389,7 @@ function buildComplete(id: string, footprintW: number, footprintH: number, detai
 
 function buildDamaged(id: string, footprintW: number, footprintH: number, detail: Age1Detail, region: ArchitectureSetId): Age1Part[] {
   const parts=buildComplete(id,footprintW,footprintH,detail,region);
-  return damagedFrame(parts,footprintW,footprintH,detail);
+  return damagedFrame(parts,footprintW,footprintH,detail,id==="home_base" || id==="dwelling");
 }
 
 function buildFoundation(footprintW: number, footprintH: number, detail: Age1Detail): Age1Part[] {
@@ -451,13 +455,19 @@ export function buildAge1BuildingKit(
   footprintH: number,
   state: Age1VisualState = "complete",
   region: ArchitectureSetId = "Hearth-Timber",
+  wallStandard = true,
 ): MeshKit {
   const size = impostorSize(buildingId, footprintW, footprintH);
+  if (buildingId==="palisade_wall" && state!=="foundation" && state!=="scaffold") {
+    return structureKit(detail => regionalMaterials(
+      stockade(detail==="close",true,state,wallStandard),region,
+    ),size.w, size.h, size.tile);
+  }
   if(isAge1BuildingId(buildingId) && state!=="complete" && state!=="damaged"){
-    return kitFromBuilders(detail=>{
+    return structureKit(detail=>{
       const yard=buildersYard(footprintW,footprintH,buildingId,state,detail);
       if(state==="foundation" || state==="scaffold")return yard;
-      const frame=unfinished(buildComplete(buildingId,footprintW,footprintH,detail,region),buildingId,state);
+      const frame=unfinished(buildComplete(buildingId,footprintW,footprintH,detail,region,state),buildingId,state);
       return [...frame,...yard];
     }, size.w, state==="foundation"?.7:size.h, T.Timber);
   }
@@ -467,10 +477,11 @@ export function buildAge1BuildingKit(
   if (state === "scaffold") {
     return kitFromBuilders((detail) => buildScaffold(footprintW, footprintH, detail), size.w, 1.5, T.Timber);
   }
+  const kit=isAge1BuildingId(buildingId) ? structureKit : kitFromBuilders;
   if (state === "damaged") {
-    return kitFromBuilders((detail) => buildDamaged(buildingId, footprintW, footprintH, detail, region), size.w, size.h, T.Char);
+    return kit((detail) => buildDamaged(buildingId, footprintW, footprintH, detail, region), size.w, size.h, T.Char);
   }
-  return kitFromBuilders(
+  return kit(
     (detail) => buildComplete(buildingId, footprintW, footprintH, detail, region),
     size.w, size.h, size.tile,
   );

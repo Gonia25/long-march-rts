@@ -15,7 +15,10 @@ void main(){
       vLocal=uv;
       vSeed=dot(instanceMatrix[3].xz, vec2(.17, .114));
       vSoot=-1.;
-      vec3 poolPos=instanceMatrix[3].xyz+vec3(position.x-.053,-.427,position.y-.053);
+      // The small offering fire stands lower and casts a shorter glow.
+      float size=instanceMatrix[0][0];
+      vec3 poolPos=instanceMatrix[3].xyz+vec3((position.x-.053)*size,
+        .027-instanceMatrix[3].y,(position.y-.053)*size);
       gl_Position = instanceMatrix[1][1]>1.5 ? vec4(2.,2.,2.,1.) :
         projectionMatrix * modelViewMatrix * vec4(poolPos,1.);
       return;

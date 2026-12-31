@@ -5,6 +5,7 @@
 
 import * as THREE from "three";
 import type { MeshKit } from "../meshes";
+import { shelter } from "./shelter";
 import { atlasRect, craftRect, type Age1AtlasTile } from "./atlas";
 
 export interface Age1Part {
@@ -37,7 +38,7 @@ export function remapUvToAtlas(geometry: THREE.BufferGeometry, tile: Age1AtlasTi
 /** Keep the rings, posts and folded cloth indexed all the way to instancing.
  * All parts use the same layout. Copy each source vertex once, preserving
  * flat-shaded edges and UV seams, without a temporary expanded mesh. */
-export function mergeAge1Parts(parts: readonly Age1Part[]): THREE.BufferGeometry {
+export function mergeAge1Parts(parts: readonly Age1Part[], structure = false): THREE.BufferGeometry {
   let vertices = 0, indices = 0;
   for (const {geometry} of parts) {
     const count = geometry.getAttribute("position").count;
@@ -48,6 +49,7 @@ export function mergeAge1Parts(parts: readonly Age1Part[]): THREE.BufferGeometry
   const normals = new Int16Array(vertices * 3);
   const colors = new Uint8Array(vertices * 3);
   const masks = new Uint8Array(vertices);
+  const finish = new Uint8Array(vertices * 2);
   const fallback = new Uint16Array(vertices * 2);
   const natural = new Uint16Array(vertices * 2);
   const faces = vertices < 65535 ? new Uint16Array(indices) : new Uint32Array(indices);
@@ -56,7 +58,7 @@ export function mergeAge1Parts(parts: readonly Age1Part[]): THREE.BufferGeometry
     if (!geometry.hasAttribute("normal")) geometry.computeVertexNormals();
     const pos = geometry.getAttribute("position"), nrm = geometry.getAttribute("normal");
     const uv = geometry.getAttribute("uv");
-    const a = atlasRect(tile), c = craftRect(tile);
+    const a = atlasRect(tile), c = craftRect(tile,structure);
     const r = (color >> 16) & 255, g = (color >> 8) & 255, b = color & 255;
     const index = geometry.index;
     if (index) {
@@ -78,6 +80,8 @@ export function mergeAge1Parts(parts: readonly Age1Part[]): THREE.BufferGeometry
       colors[j*3+1] = g;
       colors[j*3+2] = b;
       masks[j] = team ? 255 : 0;
+      finish[j*2] = tile;
+      finish[j*2+1] = 255;
       fallback[j*2] = Math.round((a.u0 + u*(a.u1-a.u0))*65535);
       fallback[j*2+1] = Math.round((a.v0 + v*(a.v1-a.v0))*65535);
       natural[j*2] = Math.round((c.u0 + u*(c.u1-c.u0))*65535);
@@ -93,9 +97,11 @@ export function mergeAge1Parts(parts: readonly Age1Part[]): THREE.BufferGeometry
   merged.setAttribute("color", new THREE.BufferAttribute(colors, 3, true));
   merged.setAttribute("uv", new THREE.BufferAttribute(fallback, 2, true));
   merged.setAttribute("craftUv", new THREE.BufferAttribute(natural, 2, true));
+  merged.setAttribute("finish", new THREE.BufferAttribute(finish,2));
   merged.setAttribute("teamMask", new THREE.BufferAttribute(masks, 1, true));
   merged.computeBoundingBox();
   merged.computeBoundingSphere();
+  if (structure) shelter(merged,finish);
   return merged;
 }
 
@@ -198,12 +204,20 @@ export function kitFromBuilders(
   impostorW: number,
   impostorH: number,
   impostorTile: Age1AtlasTile,
+  structure = false,
 ): MeshKit {
   return {
-    close: mergeAge1Parts(build("close")),
-    combat: mergeAge1Parts(build("combat")),
+    close: mergeAge1Parts(build("close"),structure),
+    combat: mergeAge1Parts(build("combat"),structure),
     strategic: impostorQuad(impostorW, impostorH, impostorTile),
   };
+}
+
+/** Only structures use the deeply hewn posts and coarse rawhide knots. */
+export function structureKit(
+  build: (detail: Age1Detail) => Age1Part[], w:number, h:number, tile:Age1AtlasTile,
+): MeshKit {
+  return kitFromBuilders(build,w,h,tile,true);
 }
 
 export function triangleCount(geometry: THREE.BufferGeometry): number {

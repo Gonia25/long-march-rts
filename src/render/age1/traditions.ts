@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import type { ArchitectureSetId } from "../types";
 import { Age1AtlasTile as T } from "./atlas";
+import { bentPole, sheet, skullMask } from "./lodgeJoinery";
 import { box, cyl, type Age1Detail, type Age1Part } from "./geometry";
 
 type Point = [number, number, number];
@@ -77,7 +78,8 @@ export function addCrest(
     parts.push({geometry:cyl(r,r*1.04,.071,x,y,z,r<.05?5:r<.12?6:close?10:7,PI/2),tile,color});
   }
   function band(y:number,r:number,h:number,tile:T,color:number,team=false) {
-    const g=new THREE.CylinderGeometry(r*.982,r,h,hall?24:16,1,true).translate(0,y,0);
+    const gap=region==="Steppe-Nomad"?(hall?.391:.347):0;
+    const g=new THREE.CylinderGeometry(r*.982,r,h,hall?24:16,1,true,gap,2*PI-2*gap).translate(0,y,0);
     parts.push({geometry:g,tile,color,team});
   }
   function vane(x:number,y:number,z:number,w:number,h:number,s:number) {
@@ -97,29 +99,27 @@ export function addCrest(
       spar([.48*s,1.857,2.515],[.36*s,1.855,2.515],.064,.06,ochre,T.Rope);
     }
   }
-  if(hall && region==="Hearth-Timber"){
-    // Knot a rough collar around the vent. The small crossed timbers sit
-    // above the smoke opening so the lodge reads even from the far side.
-    for(const s of [-1,1]){
-      spar([.49*s,peak-.29,.156],[.17*-s,peak+.46,-.142],.069,.048,bark,T.Timber);
-    }
-  }
   switch(region) {
     case "Hearth-Timber": {
       if (!hall) return;
-      // Antlers clasp a downward-pointing bone mask over the entrance.
+      // One carved brow and two gently unequal pairs of swept tines.
+      // A dark socket and a split nasal opening read at playing distance.
+      const bone = (geometry: THREE.BufferGeometry) => parts.push({geometry,tile:T.Daub,color:ivory});
       for(const s of [-1,1]) {
-        spar([.037*s,2.32,2.703],[.386*s,2.476,2.723],.071,.053);
-        spar([.38*s,2.471,2.723],[.604*s,2.737,2.666],.055,.029);
-        spar([.604*s,2.734,2.666],[.614*s,2.988,2.622],.03,.005);
-        if(close){
-          spar([.328*s,2.46,2.728],[.286*s,2.81,2.698],.044,.003);
-          spar([.468*s,2.585,2.699],[.71*s,2.637,2.647],.039,.003);
-        }
+        const rise=.031*s;
+        bone(bentPole([
+          [s*.114,2.04,2.482,.115], [s*.39,2.163,2.539,.095],
+          [s*.579,2.372,2.532,.073], [s*.608,2.645,2.476,.043],
+          [s*.522,2.852+rise,2.433,.006],
+        ],close?6:4));
+        bone(bentPole([
+          [s*.142,2.056,2.448,.091], [s*.515,2.016,2.484,.071],
+          [s*.786,2.126,2.428,.048], [s*.936,2.37-rise,2.413,.006],
+        ],close?5:3));
       }
-      spar([0,2.483,2.651],[0,1.977,2.761],.156,.047);
-      parts.push({geometry:new THREE.IcosahedronGeometry(.17).scale(1.07,1.11,.68).translate(0,2.315,2.654),tile:T.Daub,color:ivory});
-      if(close)for(const s of [-1,1])disk(.09*s,2.294,2.764,.043,0x362319,T.Char);
+      const [face,insets]=skullMask(close);
+      bone(face);
+      parts.push({geometry:insets,tile:T.Char,color:0xa38664});
       break;
     }
     case "Obsidian-Industrial": {
@@ -130,9 +130,9 @@ export function addCrest(
           r*sin(a),peak-(hall?.176:.117),r*cos(a),.12,a,.097*sin(i)),tile:T.Stone,color:0x939698});
       }
       if(hall)for(const s of [-1,1]){
-        spar([s*1.954,.413,1.108],[s*1.75,2.238,1.049],.271,.183,0x95969f,T.Stone);
+        spar([s*1.994,-.024,1.132],[s*1.75,2.238,1.049],.271,.183,0x95969f,T.Stone);
         spar([s*1.752,2.235,1.049],[s*1.61,2.491,1.047],.188,.034,0x93929a,T.Stone);
-        spar([s*.892,.297,2.583],[s*1.037,1.661,2.661],.184,.10,0x726980,T.Stone);
+        spar([s*.892,-.021,2.548],[s*1.037,1.661,2.661],.184,.10,0x726980,T.Stone);
         spar([s*1.037,1.661,2.661],[s*.73,2.363,2.67],.105,.004);
       }
       break;
@@ -149,6 +149,7 @@ export function addCrest(
           spar([.194*sin(a),cy+.194*cos(a),cz],[extent*sin(a),cy+extent*cos(a),cz-.047],.043,.005,ochre);
         }
         for(const s of [-1,1]){
+          spar([s*.501,1.583,2.377],[s*1.227,1.689,2.398],.065,.043,bark,T.Timber);
           spar([s*1.16,1.672,2.398],[s*1.16,2.218,2.398],.033,.02,bark,T.Timber);
           disk(s*1.16,2.19,2.397,.103,ochre);
         }
@@ -156,8 +157,8 @@ export function addCrest(
       break;
     }
     case "Steppe-Nomad": {
-      band(hall?1.563:.969,hall?2.214:1.166,hall?.2:.124,T.Cloth,0xffffff,true);
-      band(hall?1.446:.889,hall?2.247:1.187,.054,T.Rope,0xffcb71);
+      band(hall?1.563:.969,hall?2.036:1.067,hall?.2:.124,T.Cloth,0xffffff,true);
+      band(hall?1.446:.889,hall?2.059:1.084,.054,T.Rope,0xffcb71);
       for(const s of [-1,1]) {
         const a=hall?.736:.27;
         spar([-a*s,peak-.521,0],[a*s,peak+.416,0],.066,.032,bark,T.Timber);
@@ -166,13 +167,29 @@ export function addCrest(
       break;
     }
     case "Maritime-Brass": {
-      if(hall)for(const s of [-1,1]){
-        for(let i=0;i<3;i++){
-          const x=s*(1.60+.183*i),z=1.632-.346*i;
-          disk(x,.97,z,.307,0x7d553e,T.Timber);
-          disk(x,.97,z+.039,.261,0x8fbbb5,T.Daub);
-          disk(x,.97,z+.086,.091,ochre);
-        }
+      // Three shields follow the hull on each side. Each radial strip
+      // covers only the exposed part of the face, with no stacked discs.
+      if(hall)for(const s of [-1,1])for(let i=0;i<3;i++){
+        const a=s*(.987+.291*i),y=.932+.04*sin(i*3.61), n=close?10:7;
+        const strip=(outer:number,inner:number,z:number,Z:number,tile:T,color:number)=>{
+          const xyz:number[]=[],uv:number[]=[],faces:number[]=[];
+          if(!inner){xyz.push(0,0,Z);uv.push(.5,.5);}
+          for(let j=0;j<n;j++){
+            const x=cos(j*2*PI/n),t=sin(j*2*PI/n);
+            xyz.push(x*outer,t*outer,z);
+            uv.push(.5+x*.5,.5+t*.5);
+            if(inner){
+              const k=j*2,next=(j+1)%n*2;
+              xyz.push(x*inner,t*inner,Z);
+              uv.push(.5+x*.5*inner/outer,.5+t*.5*inner/outer);
+              faces.push(k,next,k+1, k+1,next,next+1);
+            }else faces.push(0,j+1,(j+1)%n+1);
+          }
+          parts.push({geometry:sheet(xyz,uv,faces).translate(0,y,2.114).rotateY(a),tile,color});
+        };
+        strip(.308,.256,-.079,.057,T.Timber,0xaf7854);
+        strip(.256,.091,.057,.095,T.StretchedHide,0x73beba);
+        strip(.091,0,.095,.159,T.Daub,ochre);
       }
       // Paired upturned wooden prows like those of a river canoe.
       const k=hall?1:.56;
