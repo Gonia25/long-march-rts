@@ -141,9 +141,48 @@ void main() {
 }
 `;
 
+/**
+ * Trim empty space before rasterization. A fragment discard alone can
+ * still run wave and shadow sampling on dry land, especially on tile GPUs.
+ * The blue channel is static. One texel of overlap covers both sides of
+ * bilinear filtering, including islands, isolated pools and the map rim.
+ * Consecutive rows meet exactly, so the transparent surface never stacks.
+ */
+function waterSheet(width: number, height: number, mask: THREE.Texture): THREE.BufferGeometry {
+  const image = mask.image as {width:number; height:number; data?:Uint8Array} | undefined;
+  if (!image?.data || image.data.length !== 4*image.width*image.height) {
+    return new THREE.PlaneGeometry(width, height).rotateX(-Math.PI/2);
+  }
+  const {width:w, height:h, data} = image;
+  const rows = Math.max(1, Math.round(4*h/height));
+  const vertices: number[] = [], indices: number[] = [];
+  for (let j=0; j<h; j+=rows) {
+    let left = w, right = -1;
+    const end = Math.min(j+rows, h);
+    for (let y=Math.max(j-1,0); y<Math.min(end+1,h); y++) {
+      const k = 4*y*w+2;
+      for (let x=0; x<w; x++) {
+        if (data[k+4*x]! < 12) continue;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+      }
+    }
+    if (right < left) continue;
+    const x0=(Math.max(0,left-1)/w-.5)*width, x1=(Math.min(w,right+2)/w-.5)*width;
+    const z0=(j/h-.5)*height, z1=(end/h-.5)*height;
+    const n=vertices.length/3;
+    vertices.push(x0,0,z0, x0,0,z1, x1,0,z0, x1,0,z1);
+    indices.push(n,n+1,n+2,n+2,n+1,n+3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(vertices,3));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  return g;
+}
+
 export function createWaterLayer(mapWidth: number, mapHeight: number, field?: THREE.Texture): WaterLayer {
-  const geometry = new THREE.PlaneGeometry(mapWidth, mapHeight, 1, 1);
-  geometry.rotateX(-Math.PI / 2);
+  const geometry = new THREE.BufferGeometry();
   const surface = field ?? surfaceNoise();
   const crests = ripples();
   const profile = new THREE.DataTexture(riverProfile(mapWidth, mapHeight), 1, mapHeight);
@@ -179,7 +218,7 @@ export function createWaterLayer(mapWidth: number, mapHeight: number, field?: TH
   // shadows and team rings above water just as they are on the dry bank.
   mesh.renderOrder = -2;
   mesh.receiveShadow = true;
-  mesh.frustumCulled = false;
+  mesh.frustumCulled = true;
 
   return {
     mesh,
@@ -187,6 +226,9 @@ export function createWaterLayer(mapWidth: number, mapHeight: number, field?: TH
     setMaps(splat1, width, height, terrain) {
       // The strip stays fixed between map loads. Repainting contact
       // shadows after felling or construction needs no extra uploads.
+      mesh.geometry.dispose();
+      mesh.geometry = waterSheet(width,height,splat1);
+      mesh.position.set(width*.5, .03, height*.5);
       profile.image.data = riverProfile(width, height, terrain);
       profile.image.height = height;
       profile.needsUpdate = true;
@@ -222,7 +264,7 @@ export function createWaterLayer(mapWidth: number, mapHeight: number, field?: TH
       if (!field) surface.dispose();
       crests.dispose();
       profile.dispose();
-      geometry.dispose();
+      mesh.geometry.dispose();
       material.dispose();
     },
   };

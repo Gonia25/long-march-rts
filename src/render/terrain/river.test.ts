@@ -1,4 +1,4 @@
-import { RepeatWrapping, ShaderLib, Texture, Vector3, type DataTexture, type WebGLRenderer } from "three";
+import { RepeatWrapping, ShaderLib, Texture, Vector3, DataTexture, type WebGLRenderer } from "three";
 import { describe, expect, it } from "vitest";
 import { hearthSun } from "../lighting/lightingRig";
 import { canopyMaterials } from "./canopy";
@@ -45,6 +45,37 @@ describe("River Valley water and shore", () => {
     expect(riverProfile(view.width, view.height, view).some(Boolean)).toBe(false);
     view.tiles.fill(TerrainId.Grass, 0, view.width);
     expect(riverProfile(view.width, view.height, view).some(Boolean)).toBe(false);
+  });
+
+  it("culls dry fragments and preserves every filtered texel at row seams and the map rim", () => {
+    const w=128, h=78;
+    const pixels=new Uint8Array(w*h*4);
+    const mask=new DataTexture(pixels,w,h);
+    const layer=createWaterLayer(w/4,h/4);
+    const refresh=()=>layer.setMaps(mask,w/4,h/4);
+    refresh();
+    expect(layer.mesh.geometry.index!.count).toBe(0);
+    const peaks=[[0,0],[52,15],[58,16],[93,45],[127,77]] as const;
+    for (const [x,y] of peaks) pixels[4*(y*w+x)+2]=255;
+    refresh();
+    const g=layer.mesh.geometry, points=g.getAttribute("position");
+    const coverage=(x:number,y:number)=>{
+      let count=0;
+      for(let i=0;i<points.count;i+=4) {
+        const left=(points.getX(i)*4+w/2), right=(points.getX(i+3)*4+w/2);
+        const top=(points.getZ(i)*4+h/2), bottom=(points.getZ(i+3)*4+h/2);
+        if (x>=left && x<right && y>=top && y<bottom) ++count;
+      }
+      return count;
+    };
+    for(const [x,y] of peaks) for(const dx of [-.49,.5,1.49]) for(const dy of [-.49,.5,1.49]) {
+      if (x+dx>=0 && x+dx<w && y+dy>=0 && y+dy<h) expect(coverage(x+dx,y+dy)).toBe(1);
+    }
+    expect(coverage(112,5)).toBe(0);
+    expect(coverage(92,59)).toBe(0);
+    for(let i=0;i<points.count;++i) expect(g.getAttribute("normal").getY(i)).toBeCloseTo(1);
+    layer.dispose();
+    mask.dispose();
   });
 
   it("releases the generated textures, keeps the borrowed masks and resets wakes on rewind", () => {
