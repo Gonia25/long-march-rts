@@ -148,8 +148,8 @@ void main() {
  * bilinear filtering, including islands, isolated pools and the map rim.
  * Consecutive rows meet exactly, so the transparent surface never stacks.
  */
-function waterSheet(width: number, height: number, mask: THREE.Texture): THREE.BufferGeometry {
-  const image = mask.image as {width:number; height:number; data?:Uint8Array} | undefined;
+function waterSheet(width: number, height: number, mask?: THREE.Texture): THREE.BufferGeometry {
+  const image = mask?.image as {width:number; height:number; data?:Uint8Array} | undefined;
   if (!image?.data || image.data.length !== 4*image.width*image.height) {
     return new THREE.PlaneGeometry(width, height).rotateX(-Math.PI/2);
   }
@@ -182,7 +182,9 @@ function waterSheet(width: number, height: number, mask: THREE.Texture): THREE.B
 }
 
 export function createWaterLayer(mapWidth: number, mapHeight: number, field?: THREE.Texture): WaterLayer {
-  const geometry = new THREE.BufferGeometry();
+  // Keep a complete one-quad surface while the asynchronous ground maps
+  // load. The wet mask can narrow this same draw once it is available.
+  const geometry = waterSheet(mapWidth, mapHeight);
   const surface = field ?? surfaceNoise();
   const crests = ripples();
   const profile = new THREE.DataTexture(riverProfile(mapWidth, mapHeight), 1, mapHeight);
