@@ -448,7 +448,7 @@ export class Age1Environment {
           bindSplatTextures(this.terrainHandles, this.splat0, this.splat1, this.heightTex, this.mapView.width, this.mapView.height);
           this.terrainHandles.uniforms.uTracks.value = this.paths;
         }
-        this.water?.setMaps(this.splat1, this.mapView.width, this.mapView.height);
+        this.water?.setMaps(this.splat1, this.mapView.width, this.mapView.height, this.mapView);
         if (this.water) this.water.mesh.visible = true;
       }
       if (this.terrainMesh) this.terrainMesh.visible = true;
