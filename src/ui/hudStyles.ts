@@ -382,6 +382,7 @@ export const HUD_CSS = `
   color:#f8eaca; font:500 11px/1.02 system-ui,sans-serif; text-shadow:0 1px 1px #110c08;
   touch-action:pan-y;
 }
+.lm-hud .lm-refund-placeholder { display:block; height:58px; visibility:hidden; pointer-events:none; }
 .lm-hud .lm-cmd button svg { width:34px; height:34px; }
 .lm-hud .lm-cmd button:active { background:#7e592e; transform:translateY(1px); }
 .lm-hud .lm-cmd button[data-study] { background:linear-gradient(#3d5544,#22372d); }
@@ -476,6 +477,7 @@ export const HUD_CSS = `
   .lm-hud .lm-command-dock { max-width:calc(100vw - 255px); padding:4px; }
   .lm-hud .lm-cmd, .lm-hud .lm-cmd[data-mode="build"] { grid-template-columns:repeat(4,minmax(50px,72px)) !important; max-height:112px; }
   .lm-hud .lm-cmd button { height:48px; font-size:10px; }
+  .lm-hud .lm-refund-placeholder { height:48px; }
   .lm-hud .lm-cmd button svg { width:25px; height:25px; }
   .lm-hud .lm-cancel, .lm-hud .lm-place-actions { bottom:170px; }
   .lm-hud .lm-top { padding:1px 3px; }

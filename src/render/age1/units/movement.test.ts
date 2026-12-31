@@ -150,10 +150,22 @@ describe("Hearth pose transitions", () => {
       resources: [{ slot: 2, tileX: 2, tileY: 1, resourceIndex: 2, remaining: 15 }],
     };
     expect(workDirection(snap, catalog, e, Age1Clip.Chop)).toBeCloseTo(-Math.PI / 2);
-    expect(workDirection(snap, catalog, e, Age1Clip.Build)).toBeCloseTo(Math.atan2(1.5, -.5));
+    expect(workDirection(snap, catalog, { ...e, facing: Math.round(Math.PI * SCALE) }, Age1Clip.Build)).toBeCloseTo(Math.PI);
     expect(workDirection({ ...snap, resources: [] }, catalog, e, Age1Clip.Chop)).toBeUndefined();
     expect(healingDirection(snap, catalog, e)).toBe(0);
     expect(healingDirection({ ...snap, entities: [e] }, catalog, e)).toBeUndefined();
+  });
+
+  it("faces native assigned gather targets instead of equally near unrelated resources", () => {
+    const worker = { ...entity(3,5.5,4.5), carryResource: 2, orderType: ORDER_GATHER,
+      facing: Math.round(Math.PI/2 * SCALE) };
+    const snap: RenderSnapshot = {tick:1, playerCivIndex:[0], entities:[worker], buildings:[],
+      resources:[{slot:1,tileX:5,tileY:3,resourceIndex:2,remaining:20},
+        {slot:2,tileX:5,tileY:5,resourceIndex:2,remaining:20}]};
+    for (const clip of [Age1Clip.Chop, Age1Clip.Mine, Age1Clip.Gather, Age1Clip.Water, Age1Clip.Hunt]) {
+      expect(workDirection(snap,catalog,worker,clip)).toBeCloseTo(Math.PI/2);
+    }
+    expect(workDirection({...snap,resources:[]},catalog,worker,Age1Clip.Chop)).toBeCloseTo(Math.PI/2);
   });
 
   it("chooses the same visible work sites after indexing, including boundary ties and depletion", () => {

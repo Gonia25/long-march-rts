@@ -1180,6 +1180,8 @@ export class GameHUD {
     // Refund depends on the precise queue tail. Retire that button only,
     // preserving pointer capture and native scrolling on all stable cells.
     grid.querySelector('[data-testid="queue-cancel"]')?.remove();
+    grid.querySelector(".lm-refund-placeholder")?.remove();
+    let refundVisible=false;
     const tail=workshop?.queue.at(-1);
     if(workshop && tail && (tail.kind==="unit" || tail.kind==="tech")){
       const unit=tail.kind==="unit"?this.registry.unitsById.get(tail.id)??this.registry.mercenariesById.get(tail.id):undefined;
@@ -1192,8 +1194,25 @@ export class GameHUD {
         },"Cancel "+order.name+" at selected primary building · Refund "+costLine(refund),"Refund");
         this.bindShortcut(refundButton,grid.childElementCount);
         grid.append(refundButton);
+        refundVisible=true;
       }
     }
+    // A refund can appear exactly when a recruit is tapped. Reserve its
+    // inert grid cell so the dock never shifts under a subsequent touch.
+    const building=world.buildings.find(b=>b.slot===slot);
+    const canRefund=building && (this.registry.units.some(u=>u.age===1 && trainsHere(this.registry,building.typeId,u,world.age)) ||
+      this.registry.technologies.some(t=>t.age===1 && t.building_id===building.typeId));
+    if(workshop?.ready && canRefund && !refundVisible){
+      const spacer=this.doc.createElement("span");
+      spacer.className="lm-refund-placeholder";
+      spacer.setAttribute("aria-hidden","true");
+      grid.append(spacer);
+    }
+  }
+
+  private productionWait(world:InputWorldView,head:import("../sim/world/playerLedger").ProductionOrder):"population"|"space" {
+    const unit=head.kind==="unit" ? this.registry.unitsById.get(head.id)??this.registry.mercenariesById.get(head.id):undefined;
+    return unit && world.pop+unit.pop>world.popCap?"population":"space";
   }
 
   private syncActivity(root:HTMLElement,world:InputWorldView,state:InputHudState):void {
@@ -1300,15 +1319,22 @@ export class GameHUD {
     else if(state.selectedBuildings.length>1){
       const workshops=state.selectedBuildings.map(id=>world.report?.workshops[id]).filter(x=>x?.ready);
       const queued=workshops.reduce((sum,w)=>sum+(w?.queue.length??0),0);
-      const busy=workshops.filter(w=>w?.queue.length).length;
-      status=state.selectedBuildings.length+" buildings · "+busy+" active · "+queued+" queued";
+      const heads=workshops.flatMap(w=>w?.queue[0]?[w.queue[0]]:[]);
+      const active=heads.filter(head=>head.left>0);
+      const waiting=heads.filter(head=>head.left<=0);
+      const popLimited=waiting.filter(head=>this.productionWait(world,head)==="population").length;
+      const waitingSpace=waiting.length-popLimited;
+      status=state.selectedBuildings.length+" buildings · "+active.length+" active · "+queued+" queued"+
+        (active.length?" · Next "+Math.ceil(Math.min(...active.map(head=>head.left)))+"s":"")+
+        (waitingSpace?" · "+waitingSpace+" waiting for space":"")+
+        (popLimited?" · "+popLimited+" pop-limited":"");
     }else if(b && w && !w.ready) {
       progress=b.progress??0;
       status="Building · "+Math.floor(100*progress)+"%";
     }else if(w && head){
       progress=1-head.left/Math.max(1,head.seconds);
       const waiting=w.queue.slice(1).map(q=>orderName(this.registry,q));
-      status=orderName(this.registry,head)+" · "+(head.left>0?Math.ceil(head.left)+"s":"Waiting for space")+
+      status=orderName(this.registry,head)+" · "+(head.left>0?Math.ceil(head.left)+"s":this.productionWait(world,head)==="population"?"Population limit":"Waiting for space")+
         (waiting.length?" · Next "+waiting.slice(0,2).join(", ")+(waiting.length>2?" +"+(waiting.length-2):""):"");
     }else if(b){
       const detail=b.hp+" / "+b.hpMax+" HP";
