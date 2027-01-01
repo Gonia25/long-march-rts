@@ -1,10 +1,10 @@
-# Long March
+# 18,000
 
 An original 3D real-time strategy game for browsers on iPad and desktop, designed to span 18 ages.
 
-[Play in the browser](https://gonia25.github.io/long-march-rts/) · [Hearth Age controls and screenshots](docs/LIVING_HEARTH.md) · [Game design](docs/GAME_DESIGN_DOCUMENT.md)
+[Play in the browser](https://gonia25.github.io/long-march-rts/) · [Primal Age controls and screenshots](docs/LIVING_HEARTH.md) · [Game design](docs/GAME_DESIGN_DOCUMENT.md)
 
-Choose **Play Hearth Age** for a one-on-one match in River Valley. Both sides stay in Age 1. **Learn to play** opens the two guided Hearth lessons, without enemy raids. **Skirmish** lets you choose a map, seed, starting conditions, ages and opponents.
+Choose **Play Primal Age** for a one-on-one match in River Valley. Both sides stay in Age 1. **Learn to play** opens the two guided Hearth lessons, without enemy raids. **Skirmish** lets you choose a map, seed, starting conditions, ages and opponents.
 
 ## Development
 

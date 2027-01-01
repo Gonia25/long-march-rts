@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "schema": {
-    "description": "Machine-readable historical campaigns for Long March. Style follows data/campaign.json: top-level named sections, mission ids, ages, civ, hero, and objective text. This file is additive and does not replace the original story campaign.",
+    "description": "Machine-readable historical campaigns for 18,000. Style follows data/campaign.json: top-level named sections, mission ids, ages, civ, hero, and objective text. This file is additive and does not replace the original story campaign.",
     "top_level_keys": [
       "schema_version",
       "schema",
@@ -543,7 +543,7 @@
       "train_time_s": 16,
       "hp_ratio": 1.06,
       "attack_ratio": 1.12,
-      "note": "Akkadian missile infantry represented on the Flint Age bow line with campaign-tuned ratios."
+      "note": "Akkadian missile infantry represented on the Age of Agriculture bow line with campaign-tuned ratios."
     },
     {
       "id": "uniq_khopesh_guard",
@@ -813,7 +813,7 @@
       "train_time_s": 23,
       "hp_ratio": 1.08,
       "attack_ratio": 1.1,
-      "note": "Ottoman provincial cavalry still dominant in the Matchlock Age."
+      "note": "Ottoman provincial cavalry still dominant in the Age of Discovery."
     },
     {
       "id": "uniq_old_guard",
@@ -1029,7 +1029,7 @@
       "train_time_s": 32,
       "hp_ratio": 1.06,
       "attack_ratio": 1.1,
-      "note": "Neural Age rail platforms used on Arctic littorals."
+      "note": "AI Age rail platforms used on Arctic littorals."
     },
     {
       "id": "uniq_harmattan_construct",
@@ -1056,7 +1056,7 @@
       "train_time_s": 19,
       "hp_ratio": 1.08,
       "attack_ratio": 1.08,
-      "note": "Lattice Age constructs defending Sahel waterworks."
+      "note": "Quantum Age constructs defending Sahel waterworks."
     },
     {
       "id": "uniq_tether_drop",
@@ -1083,7 +1083,7 @@
       "train_time_s": 22,
       "hp_ratio": 1.06,
       "attack_ratio": 1.08,
-      "note": "Orbital Age drop infantry contesting the equatorial tether."
+      "note": "Space Age drop infantry contesting the equatorial tether."
     },
     {
       "id": "uniq_cycler_escort",
@@ -1110,7 +1110,7 @@
       "train_time_s": 44,
       "hp_ratio": 1.08,
       "attack_ratio": 1.08,
-      "note": "Stellar Age escorts on the Earth-Mars cycler lanes."
+      "note": "Interstellar Age escorts on the Earth-Mars cycler lanes."
     },
     {
       "id": "uniq_containment_avatar",
@@ -1819,7 +1819,7 @@
         3
       ],
       "playable_side": "Upper Egypt, then Akkad",
-      "summary": "From Predynastic Hierakonpolis to Sargon's conquest of Sumer, this campaign covers the Hearth, Flint, and Smelt Ages with the first historically named warrior-kings of the Nile and Mesopotamia.",
+      "summary": "From Predynastic Hierakonpolis to Sargon's conquest of Sumer, this campaign covers the Hearth, Flint, and Copper Ages with the first historically named warrior-kings of the Nile and Mesopotamia.",
       "missions": [
         {
           "id": "hc_two_crowns_1",
@@ -1942,7 +1942,7 @@
               "Counterattack if the player crosses without a formed escort."
             ]
           },
-          "briefing": "The Nile is still a chain of rival nomes, not yet one kingdom. At Hierakonpolis a ruler later remembered as Scorpion II appears on a ceremonial macehead, already shown as a fighting king who cuts canals and dominates captives. Archaeology cannot give us a modern campaign diary, and some scholars even wonder whether Scorpion and Narmer were the same man under two names. What the ground does show is a powerful Upper Egyptian center, a floodplain that rewards control of water and grain, and a political world in which force decided who spoke for the valley. You command that Upper Egyptian host in the Hearth Age. Clubmen, slingers, and a handful of Civilians must hold the fords, keep the king alive, and break the east-bank camp before rival chiefs can close the river. Treat the macehead as propaganda carved in stone, then fight the kind of local war that made such propaganda possible. If Hierakonpolis falls, the later story of the Two Lands never begins.",
+          "briefing": "The Nile is still a chain of rival nomes, not yet one kingdom. At Hierakonpolis a ruler later remembered as Scorpion II appears on a ceremonial macehead, already shown as a fighting king who cuts canals and dominates captives. Archaeology cannot give us a modern campaign diary, and some scholars even wonder whether Scorpion and Narmer were the same man under two names. What the ground does show is a powerful Upper Egyptian center, a floodplain that rewards control of water and grain, and a political world in which force decided who spoke for the valley. You command that Upper Egyptian host in the Primal Age. Clubmen, slingers, and a handful of Civilians must hold the fords, keep the king alive, and break the east-bank camp before rival chiefs can close the river. Treat the macehead as propaganda carved in stone, then fight the kind of local war that made such propaganda possible. If Hierakonpolis falls, the later story of the Two Lands never begins.",
           "historical_note": "Scorpion II is known mainly from the Scorpion Macehead found at Hierakonpolis. The dating is approximate, and the identification with Narmer remains debated. The mission treats him as a Predynastic Upper Egyptian war-leader, not as a fully documented conqueror of a named battle."
         },
         {
@@ -2034,7 +2034,7 @@
           "objectives": {
             "primary": [
               "Keep Narmer alive.",
-              "Advance the Flint Age host downriver.",
+              "Advance the Age of Agriculture host downriver.",
               "Capture or destroy the northern Home Base."
             ],
             "secondary": [
@@ -2073,7 +2073,7 @@
               "Commit the reserve only when the Home Base is threatened."
             ]
           },
-          "briefing": "The Narmer Palette is not a newspaper. It is royal art: a king in the White Crown smites a kneeling foe, while on the other face he wears the Red Crown and inspects bound enemies. Later Egyptian tradition remembered a unification of Upper and Lower Egypt, and Narmer stands at the head of that tradition around 3100 BC. Historians still argue how complete or sudden that unification was. Fortified centers, royal tombs, and the spread of Upper Egyptian styles into the north show a real political transformation, even if the palette compresses years of fighting into a single ritual blow. You lead Narmer's Flint Age host downriver. Spearmen, bowmen, and river craft must force the fords, clear marsh ambushes, and take the northern seat of power. Keep the king alive; Egyptian kingship in this age is personal, and a fallen ruler unravels the host. Win the valley, and the Two Lands can be ruled as one crown. Lose him, and the palette becomes only a beautiful object with no kingdom behind it.",
+          "briefing": "The Narmer Palette is not a newspaper. It is royal art: a king in the White Crown smites a kneeling foe, while on the other face he wears the Red Crown and inspects bound enemies. Later Egyptian tradition remembered a unification of Upper and Lower Egypt, and Narmer stands at the head of that tradition around 3100 BC. Historians still argue how complete or sudden that unification was. Fortified centers, royal tombs, and the spread of Upper Egyptian styles into the north show a real political transformation, even if the palette compresses years of fighting into a single ritual blow. You lead Narmer's Age of Agriculture host downriver. Spearmen, bowmen, and river craft must force the fords, clear marsh ambushes, and take the northern seat of power. Keep the king alive; Egyptian kingship in this age is personal, and a fallen ruler unravels the host. Win the valley, and the Two Lands can be ruled as one crown. Lose him, and the palette becomes only a beautiful object with no kingdom behind it.",
           "historical_note": "Narmer is attested on the Narmer Palette and contemporary labels. The unification of Egypt was a process, not a single dated battle. The mission follows the traditional association of Narmer with that process while remaining honest about the limits of the evidence."
         },
         {
@@ -2208,7 +2208,7 @@
               "Fall back behind Watchtower fire if the outer town is lost."
             ]
           },
-          "briefing": "Sargon of Akkad rose in a Sumer already crowded with ambitious kings. Lugal-zage-si of Umma had taken Uruk and claimed lordship over the southern cities. Sargon's later inscriptions say he defeated Lugal-zage-si, cast him in a neck-stock, and led him to the gate of Enlil at Nippur. Behind the royal boast lies a real shift: a northern Akkadian power broke the Sumerian city-leagues and began the first empire that tried to rule both the irrigated south and the roads beyond. You fight that opening war in the Smelt Age. Copper axemen, composite-style archers, and the first scout riders must force canal crossings against spear walls and early war-carts. Sargon has to survive; Akkadian kingship is built around the conqueror in the field. Take the southern camp that stands for Uruk's resistance, and the road into Sumer opens. Fail, and the city-states remain a patchwork that no Akkadian king can tax or garrison.",
+          "briefing": "Sargon of Akkad rose in a Sumer already crowded with ambitious kings. Lugal-zage-si of Umma had taken Uruk and claimed lordship over the southern cities. Sargon's later inscriptions say he defeated Lugal-zage-si, cast him in a neck-stock, and led him to the gate of Enlil at Nippur. Behind the royal boast lies a real shift: a northern Akkadian power broke the Sumerian city-leagues and began the first empire that tried to rule both the irrigated south and the roads beyond. You fight that opening war in the Copper Age. Copper axemen, composite-style archers, and the first scout riders must force canal crossings against spear walls and early war-carts. Sargon has to survive; Akkadian kingship is built around the conqueror in the field. Take the southern camp that stands for Uruk's resistance, and the road into Sumer opens. Fail, and the city-states remain a patchwork that no Akkadian king can tax or garrison.",
           "historical_note": "Sargon’s victory over Lugal-zage-si is known from later royal inscriptions, including Old Babylonian copies. Exact battlefield topography is not recoverable. The mission places the campaign on the Sumerian canal plain where that war was fought."
         },
         {
@@ -2341,7 +2341,7 @@
               "Raid Akkadian farms if the player overcommits to one siege."
             ]
           },
-          "briefing": "Sargon's inscriptions boast that he fought thirty-four battles and washed his weapons in the Lower Sea. The number is royal rhetoric, but the campaigning was real. After Lugal-zage-si fell, Ur, Lagash, Umma, and the other Sumerian cities still had walls, gods, and reasons to resist a northern overlord. Akkad could not rule the south by a single victory at Uruk. It had to take the city belt town by town, seize canal junctions, and make rebellion more expensive than tribute. You command that grinding Smelt Age conquest. Three walled towns stand in a triangle of dikes and tells. Each can be stormed alone, but once one falls the others will combine archers and spearmen against your camps. Keep Sargon in the field, keep the farms working, and do not let a long siege empty the levy. When the last mound is taken, the southern cities have been beaten into an empire, whether or not any scribe counted exactly thirty-four fights.",
+          "briefing": "Sargon's inscriptions boast that he fought thirty-four battles and washed his weapons in the Lower Sea. The number is royal rhetoric, but the campaigning was real. After Lugal-zage-si fell, Ur, Lagash, Umma, and the other Sumerian cities still had walls, gods, and reasons to resist a northern overlord. Akkad could not rule the south by a single victory at Uruk. It had to take the city belt town by town, seize canal junctions, and make rebellion more expensive than tribute. You command that grinding Copper Age conquest. Three walled towns stand in a triangle of dikes and tells. Each can be stormed alone, but once one falls the others will combine archers and spearmen against your camps. Keep Sargon in the field, keep the farms working, and do not let a long siege empty the levy. When the last mound is taken, the southern cities have been beaten into an empire, whether or not any scribe counted exactly thirty-four fights.",
           "historical_note": "The 'thirty-four battles' claim comes from Sargon's later royal inscriptions. Individual engagements against Ur, Lagash, and Umma are not reconstructable in detail. The mission represents the documented pattern of repeated Sumerian resistance after the defeat of Lugal-zage-si."
         },
         {
@@ -2477,7 +2477,7 @@
               "Defend the highland camp with bowmen on the rise."
             ]
           },
-          "briefing": "Sargon's inscriptions claim he marched to the Cedar Forest and the Silver Mountains and washed his weapons in the Upper Sea, the Mediterranean. Later kings repeated the boast because reaching the western sea meant Akkad was no longer only a Mesopotamian power. The road ran up the Euphrates through Mari and the dry country beyond, where local chiefs, highland fighters, and long supply lines mattered as much as any single clash. You take that western road in the Smelt Age. The host must keep the river, hold the fords, and survive steppe raids that strike at Civilians rather than at formed axemen. Galleys cover the water flank. Sargon must reach the coastal inlet and break the highland camp that bars the cedar road. This is not a fantasy march to the edge of the world. It is the logistical edge of an early empire: grain, water, copper, and a king who has to be seen at the front when the road gets thin.",
+          "briefing": "Sargon's inscriptions claim he marched to the Cedar Forest and the Silver Mountains and washed his weapons in the Upper Sea, the Mediterranean. Later kings repeated the boast because reaching the western sea meant Akkad was no longer only a Mesopotamian power. The road ran up the Euphrates through Mari and the dry country beyond, where local chiefs, highland fighters, and long supply lines mattered as much as any single clash. You take that western road in the Copper Age. The host must keep the river, hold the fords, and survive steppe raids that strike at Civilians rather than at formed axemen. Galleys cover the water flank. Sargon must reach the coastal inlet and break the highland camp that bars the cedar road. This is not a fantasy march to the edge of the world. It is the logistical edge of an early empire: grain, water, copper, and a king who has to be seen at the front when the road gets thin.",
           "historical_note": "Sargon's western campaigns are known from royal inscriptions and later literary tradition, including the Sargon Geography. The Mediterranean claim is ideological as well as military. The mission follows the Euphrates corridor that any such expedition had to use."
         }
       ]
@@ -2490,7 +2490,7 @@
         4
       ],
       "playable_side": "Macedon",
-      "summary": "Alexander the Great's Alloy Age campaigns: Thebes, Granicus, Issus, Tyre, Gaugamela, and the Hydaspes.",
+      "summary": "Alexander the Great's Bronze Age campaigns: Thebes, Granicus, Issus, Tyre, Gaugamela, and the Hydaspes.",
       "missions": [
         {
           "id": "hc_alexander_1",
@@ -2617,7 +2617,7 @@
               "Focus fire on siege engines."
             ]
           },
-          "briefing": "When Philip II was murdered in 336 BC, the Greek cities tested his son at once. Thebes revolted, killed the Macedonian garrison on the Cadmea, and called on the rest of Greece to rise. Alexander marched south faster than the rebels expected. In 335 BC he stormed Thebes. The city was destroyed, the population enslaved, and the lesson was unmistakable: the League of Corinth would not be renegotiated by street fighting. Other Greek states took note and stayed quiet while the king prepared to cross into Asia. You command the Macedonian assault in the Alloy Age. Hypaspists, composite bows, Companion cavalry, and a torsion engine must break a walled city that still believes Thebes can stand as it did against Sparta. Alexander fights in person; if he falls, the army that has not yet crossed the Hellespont falls with him. Take the Cadmea, and Greece is quiet enough for the Persian war. Fail, and the Asian campaign never leaves the harbor.",
+          "briefing": "When Philip II was murdered in 336 BC, the Greek cities tested his son at once. Thebes revolted, killed the Macedonian garrison on the Cadmea, and called on the rest of Greece to rise. Alexander marched south faster than the rebels expected. In 335 BC he stormed Thebes. The city was destroyed, the population enslaved, and the lesson was unmistakable: the League of Corinth would not be renegotiated by street fighting. Other Greek states took note and stayed quiet while the king prepared to cross into Asia. You command the Macedonian assault in the Bronze Age. Hypaspists, composite bows, Companion cavalry, and a torsion engine must break a walled city that still believes Thebes can stand as it did against Sparta. Alexander fights in person; if he falls, the army that has not yet crossed the Hellespont falls with him. Take the Cadmea, and Greece is quiet enough for the Persian war. Fail, and the Asian campaign never leaves the harbor.",
           "historical_note": "Thebes was destroyed in 335 BC after its revolt. Alexander spared the house of the poet Pindar and sold most of the surviving population into slavery. The destruction was a deliberate warning to the other Greek cities."
         },
         {
@@ -3300,7 +3300,7 @@
         5
       ],
       "playable_side": "Rome under Julius Caesar",
-      "summary": "Caesar's Banner Age campaigns from the Helvetii to Thapsus.",
+      "summary": "Caesar's Roman Age campaigns from the Helvetii to Thapsus.",
       "missions": [
         {
           "id": "hc_caesar_1",
@@ -3429,7 +3429,7 @@
               "Raid Roman farms if blocked."
             ]
           },
-          "briefing": "In 58 BC the Helvetii burned their own towns and marched west, seeking new land beyond the Roman province. Caesar, newly governing Gaul, blocked the Rhone at Geneva, raised extra legions, and followed the migrants into the country of the Aedui. The campaign was as much about grain and allies as about battle. If the Helvetii settled in strength among Rome's friends, the province would be flanked and Caesar's command would look weak in the Senate. You command the Roman response in the Banner Age. Legionaries, bows, and a small cavalry wing must hold the river, keep the Aeduan granary standing, and break the migrant camp before too many wagons escape west. Caesar has to survive; his Commentaries later made this war famous, but in 58 BC he was a politician whose army was the only argument that mattered. Stop the Helvetii, and Gaul remains a theater Rome can enter on its own terms.",
+          "briefing": "In 58 BC the Helvetii burned their own towns and marched west, seeking new land beyond the Roman province. Caesar, newly governing Gaul, blocked the Rhone at Geneva, raised extra legions, and followed the migrants into the country of the Aedui. The campaign was as much about grain and allies as about battle. If the Helvetii settled in strength among Rome's friends, the province would be flanked and Caesar's command would look weak in the Senate. You command the Roman response in the Roman Age. Legionaries, bows, and a small cavalry wing must hold the river, keep the Aeduan granary standing, and break the migrant camp before too many wagons escape west. Caesar has to survive; his Commentaries later made this war famous, but in 58 BC he was a politician whose army was the only argument that mattered. Stop the Helvetii, and Gaul remains a theater Rome can enter on its own terms.",
           "historical_note": "Caesar's Gallic War opens with the Helvetian migration of 58 BC. He defeated them and forced the survivors to return to their homeland. The Aedui were Roman allies whose grain and politics shaped the campaign."
         },
         {
@@ -4062,7 +4062,7 @@
         6
       ],
       "playable_side": "Richard I of England and the Third Crusade",
-      "summary": "Bastion Age campaigns of Richard I: Messina, Cyprus, Acre, Arsuf, and Jaffa.",
+      "summary": "Medieval Age campaigns of Richard I: Messina, Cyprus, Acre, Arsuf, and Jaffa.",
       "missions": [
         {
           "id": "hc_cross_crown_1",
@@ -4188,7 +4188,7 @@
               "Counterattack if the crusader camp is left thin."
             ]
           },
-          "briefing": "In September 1190 Richard I of England reached Messina on the way to the Third Crusade. His sister Joanna, widow of King William II of Sicily, was held by Tancred, who had seized the island throne, and her dower remained unpaid. Friction between the crusaders and the townsmen turned into street fighting. On 4 October 1190 Richard stormed Messina. Tancred later settled: Joanna was released, a money payment replaced the disputed inheritance, and the host wintered in Sicily until the spring crossing. Richard fought as a king in the streets and at the gates, not as a distant patron. The quarrel with Philip II of France also sharpened here, but the military fact is the taking of the city. You fight that day in the Bastion Age. Keep Richard alive, force the harbor streets, and take Messina. If the crusader camp is driven into the sea, the Third Crusade stalls before it reaches the Levant. If Messina falls, the host has a winter base and a fleet road toward Cyprus and Acre.",
+          "briefing": "In September 1190 Richard I of England reached Messina on the way to the Third Crusade. His sister Joanna, widow of King William II of Sicily, was held by Tancred, who had seized the island throne, and her dower remained unpaid. Friction between the crusaders and the townsmen turned into street fighting. On 4 October 1190 Richard stormed Messina. Tancred later settled: Joanna was released, a money payment replaced the disputed inheritance, and the host wintered in Sicily until the spring crossing. Richard fought as a king in the streets and at the gates, not as a distant patron. The quarrel with Philip II of France also sharpened here, but the military fact is the taking of the city. You fight that day in the Medieval Age. Keep Richard alive, force the harbor streets, and take Messina. If the crusader camp is driven into the sea, the Third Crusade stalls before it reaches the Levant. If Messina falls, the host has a winter base and a fleet road toward Cyprus and Acre.",
           "historical_note": "Richard took Messina on 4 October 1190. Tancred of Lecce then released Joanna and paid compensation. The crusade wintered in Sicily and sailed for the Levant in spring 1191."
         },
         {
@@ -4716,7 +4716,7 @@
         7
       ],
       "playable_side": "Ottoman Empire",
-      "summary": "Matchlock Age Ottoman campaigns from Constantinople to Otranto.",
+      "summary": "Age of Discovery Ottoman campaigns from Constantinople to Otranto.",
       "missions": [
         {
           "id": "hc_conqueror_1",
@@ -4857,7 +4857,7 @@
               "Keep ships behind the chain until the Horn is forced."
             ]
           },
-          "briefing": "On 6 April 1453 Mehmed II opened the siege of Constantinople. The Theodosian walls had stopped armies for a thousand years. Mehmed brought a huge host, a fleet, and bombards cast with the help of the Hungarian engineer Orban. The defenders, Byzantine and Genoese, were few but stubborn. Ottoman ships were dragged overland into the Golden Horn after the chain held. On 29 May the walls were stormed. Constantine XI died in the fighting. The city became the Ottoman capital, and the medieval Roman empire in the east ended. You command the siege in the Matchlock Age. Janissaries, sipahis, bombards, and galleons must break a fortress that still believes stone can outlast powder. Keep Mehmed alive; the sultan was present and drove the assault. Take the city, and a new imperial capital stands on the straits. Fail, and the Ottoman state remains a Balkan power with a Christian fortress in its throat.",
+          "briefing": "On 6 April 1453 Mehmed II opened the siege of Constantinople. The Theodosian walls had stopped armies for a thousand years. Mehmed brought a huge host, a fleet, and bombards cast with the help of the Hungarian engineer Orban. The defenders, Byzantine and Genoese, were few but stubborn. Ottoman ships were dragged overland into the Golden Horn after the chain held. On 29 May the walls were stormed. Constantine XI died in the fighting. The city became the Ottoman capital, and the medieval Roman empire in the east ended. You command the siege in the Age of Discovery. Janissaries, sipahis, bombards, and galleons must break a fortress that still believes stone can outlast powder. Keep Mehmed alive; the sultan was present and drove the assault. Take the city, and a new imperial capital stands on the straits. Fail, and the Ottoman state remains a Balkan power with a Christian fortress in its throat.",
           "historical_note": "Constantinople fell on 29 May 1453. Mehmed II used large bombards and moved ships into the Golden Horn. Constantine XI Palaiologos died during the final assault."
         },
         {
@@ -5363,7 +5363,7 @@
               "Attack the beachhead if the fleet is away."
             ]
           },
-          "briefing": "In 1480 an Ottoman expedition under Gedik Ahmed Pasha landed at Otranto in southern Italy and took the town. The sack was savage. For thirteen months an Ottoman garrison held a foothold on the Italian mainland, alarming the Italian states and the papacy. Mehmed II died in 1481, and the Italian expedition was not sustained; Otranto was recovered. The landing still matters. It showed that the Adriatic was no longer a safe Italian lake. You command the 1480 operation. Take Otranto, hold the beachhead, and beat the Neapolitan relief. Keep the sultan's campaign hero alive as the Matchlock Age commander of this war. History records that the foothold was temporary. The mission asks you to win the landing and the first defense, which the Ottomans did, while the historical note records the later recovery of the town after Mehmed's death.",
+          "briefing": "In 1480 an Ottoman expedition under Gedik Ahmed Pasha landed at Otranto in southern Italy and took the town. The sack was savage. For thirteen months an Ottoman garrison held a foothold on the Italian mainland, alarming the Italian states and the papacy. Mehmed II died in 1481, and the Italian expedition was not sustained; Otranto was recovered. The landing still matters. It showed that the Adriatic was no longer a safe Italian lake. You command the 1480 operation. Take Otranto, hold the beachhead, and beat the Neapolitan relief. Keep the sultan's campaign hero alive as the Age of Discovery commander of this war. History records that the foothold was temporary. The mission asks you to win the landing and the first defense, which the Ottomans did, while the historical note records the later recovery of the town after Mehmed's death.",
           "historical_note": "Otranto was taken by Ottoman forces in August 1480 and held until September 1481. Mehmed II died in May 1481. The Italian foothold was abandoned after his death and a Christian counteroffensive."
         }
       ]
@@ -5376,7 +5376,7 @@
         8
       ],
       "playable_side": "France, then the Seventh Coalition at Waterloo",
-      "summary": "Flintlock Age Napoleonic campaigns. Napoleon is the Age 8 skirmish hero.",
+      "summary": "Age of Revolutions Napoleonic campaigns. Napoleon is the Age 8 skirmish hero.",
       "missions": [
         {
           "id": "hc_napoleon_1",
@@ -5500,7 +5500,7 @@
               "Evacuate if the harbor becomes untenable."
             ]
           },
-          "briefing": "In 1793 Toulon revolted against the Convention and admitted a British and Spanish fleet. The young artillery officer Napoleon Bonaparte argued that the key was not a frontal assault on the city but guns on the heights commanding the harbor. In December the forts fell, the Allies evacuated, and the French recovered the arsenal, though much of the fleet was burned. Toulon made Bonaparte's name. It also showed the method he would repeat: find the decisive point, mass guns, and strike before the enemy can rearrange. You fight the recapture of Toulon in the Flintlock Age. Musketeers, grenadiers, and field guns must take the heights and forts while frigates contest the roadstead. Keep Napoleon alive. If the harbor stays Allied, the Republic loses its Mediterranean base. If Toulon falls, a captain of artillery becomes a general, and the Italian campaigns become possible.",
+          "briefing": "In 1793 Toulon revolted against the Convention and admitted a British and Spanish fleet. The young artillery officer Napoleon Bonaparte argued that the key was not a frontal assault on the city but guns on the heights commanding the harbor. In December the forts fell, the Allies evacuated, and the French recovered the arsenal, though much of the fleet was burned. Toulon made Bonaparte's name. It also showed the method he would repeat: find the decisive point, mass guns, and strike before the enemy can rearrange. You fight the recapture of Toulon in the Age of Revolutions. Musketeers, grenadiers, and field guns must take the heights and forts while frigates contest the roadstead. Keep Napoleon alive. If the harbor stays Allied, the Republic loses its Mediterranean base. If Toulon falls, a captain of artillery becomes a general, and the Italian campaigns become possible.",
           "historical_note": "Toulon was recovered by Republican forces in December 1793. Bonaparte was promoted to brigadier general. The Allies burned ships and stores during the evacuation."
         },
         {
@@ -6161,7 +6161,7 @@
         12
       ],
       "playable_side": "Union, Ottoman/Turkish forces, United States, Coalition",
-      "summary": "Steam, Trench, Blitz, and Jet Age campaigns covering Grant, Mustafa Kemal, Patton, and Schwarzkopf.",
+      "summary": "Industrial Age, World War I Age, World War II Age, and Modern Age campaigns covering Grant, Mustafa Kemal, Patton, and Schwarzkopf.",
       "missions": [
         {
           "id": "hc_nations_1",
@@ -6286,7 +6286,7 @@
               "Shoot gunboats from the water battery."
             ]
           },
-          "briefing": "In February 1862 Ulysses S. Grant moved against Fort Henry and Fort Donelson, the Confederate forts guarding the Tennessee and Cumberland rivers. Fort Henry fell to gunboats. At Donelson the fighting was harder. A Confederate breakout nearly opened an escape route, then stalled. On 16 February the garrison asked for terms. Grant replied that no terms except unconditional and immediate surrender would be accepted. The fort fell, Nashville was soon abandoned, and Grant became a national name. You fight Donelson in the Steam Age. Riflemen, guns, and ironclads must invest the river fort and stop the breakout. Keep Grant alive. If the garrison escapes, the river campaign stalls. If Donelson surrenders, the upper South's river line is broken and the Union has a commander who will not trade a victory for a negotiation.",
+          "briefing": "In February 1862 Ulysses S. Grant moved against Fort Henry and Fort Donelson, the Confederate forts guarding the Tennessee and Cumberland rivers. Fort Henry fell to gunboats. At Donelson the fighting was harder. A Confederate breakout nearly opened an escape route, then stalled. On 16 February the garrison asked for terms. Grant replied that no terms except unconditional and immediate surrender would be accepted. The fort fell, Nashville was soon abandoned, and Grant became a national name. You fight Donelson in the Industrial Age. Riflemen, guns, and ironclads must invest the river fort and stop the breakout. Keep Grant alive. If the garrison escapes, the river campaign stalls. If Donelson surrenders, the upper South's river line is broken and the Union has a commander who will not trade a victory for a negotiation.",
           "historical_note": "Fort Donelson surrendered on 16 February 1862. Grant's demand for unconditional surrender became his nickname. The victory opened the Cumberland River and led to the fall of Nashville."
         },
         {
@@ -6543,7 +6543,7 @@
               "Withdraw if the ridge holds."
             ]
           },
-          "briefing": "In August 1915 Allied forces tried to break the Gallipoli stalemate with landings at Suvla and attacks toward the Sari Bair ridge. At Chunuk Bair, Ottoman units under Mustafa Kemal counterattacked and held the high ground. Kemal's reported order, that he was not ordering his men to attack but to die, belongs to the memory of that fight. The ridge stayed Ottoman. The Allied campaign eventually ended in evacuation. Gallipoli made Kemal a national figure and showed that a landing force without the heights could not open the straits. You defend Chunuk Bair in the Trench Age. Riflemen and machine guns must hold the ridge against uphill assaults from the beachhead. Keep Kemal alive. If the ridge falls, the road toward the straits is open. If it holds, the Allied army remains pinned to a hostile shore.",
+          "briefing": "In August 1915 Allied forces tried to break the Gallipoli stalemate with landings at Suvla and attacks toward the Sari Bair ridge. At Chunuk Bair, Ottoman units under Mustafa Kemal counterattacked and held the high ground. Kemal's reported order, that he was not ordering his men to attack but to die, belongs to the memory of that fight. The ridge stayed Ottoman. The Allied campaign eventually ended in evacuation. Gallipoli made Kemal a national figure and showed that a landing force without the heights could not open the straits. You defend Chunuk Bair in the World War I Age. Riflemen and machine guns must hold the ridge against uphill assaults from the beachhead. Keep Kemal alive. If the ridge falls, the road toward the straits is open. If it holds, the Allied army remains pinned to a hostile shore.",
           "historical_note": "Fighting for Chunuk Bair peaked in August 1915. Mustafa Kemal commanded Ottoman forces in the sector and helped stop the Allied advance. The Gallipoli campaign ended with Allied evacuation in January 1916."
         },
         {
@@ -6802,7 +6802,7 @@
               "Commit armor against the relief column."
             ]
           },
-          "briefing": "In December 1944 Germany launched its last western offensive through the Ardennes, hoping to split the Allied armies and seize Antwerp. Bastogne, a Belgian road junction, was surrounded in snow and fog. American airborne and armored troops held the town against repeated attacks. Patton's Third Army turned north in winter weather, a difficult maneuver of logistics as much as combat, and broke the ring on 26 December. The relief did not end the Bulge, but it saved a key junction and showed that the German offensive had lost its timetable. You command the relief in the Blitz Age. Tanks, infantry, bazookas, and dive bombers must open a corridor while the surrounded garrison holds. Keep Patton alive. If Bastogne falls, the German drive gains roads and time. If the corridor opens, the Bulge becomes a costly failure rather than a strategic rupture of the Allied front.",
+          "briefing": "In December 1944 Germany launched its last western offensive through the Ardennes, hoping to split the Allied armies and seize Antwerp. Bastogne, a Belgian road junction, was surrounded in snow and fog. American airborne and armored troops held the town against repeated attacks. Patton's Third Army turned north in winter weather, a difficult maneuver of logistics as much as combat, and broke the ring on 26 December. The relief did not end the Bulge, but it saved a key junction and showed that the German offensive had lost its timetable. You command the relief in the World War II Age. Tanks, infantry, bazookas, and dive bombers must open a corridor while the surrounded garrison holds. Keep Patton alive. If Bastogne falls, the German drive gains roads and time. If the corridor opens, the Bulge becomes a costly failure rather than a strategic rupture of the Allied front.",
           "historical_note": "Bastogne was relieved on 26 December 1944 when elements of Patton's Third Army reached the town. The Battle of the Bulge continued into January 1945."
         },
         {
@@ -6936,7 +6936,7 @@
               "Counterattack if Coalition armor overextends."
             ]
           },
-          "briefing": "Operation Desert Storm's ground war began on 24 February 1991. On 26 February, during the Coalition drive to cut off Iraqi forces in Kuwait, U.S. armored cavalry fought a Republican Guard brigade at the 73 Easting. Thermal sights, training, and combined arms produced a one-sided tank battle. The wider campaign, commanded by General H. Norman Schwarzkopf, liberated Kuwait in a 100-hour ground offensive after a long air campaign. 73 Easting was not the whole war. It was the kind of engagement that showed why the ground offensive moved so fast. You fight that desert battle in the Jet Age. Main battle tanks, attack helicopters, and jets must destroy the Guard brigade and open the road. Keep the campaign hero alive. If the Guard holds, the left hook stalls. If the brigade breaks, Kuwait's occupiers lose their armored shield.",
+          "briefing": "Operation Desert Storm's ground war began on 24 February 1991. On 26 February, during the Coalition drive to cut off Iraqi forces in Kuwait, U.S. armored cavalry fought a Republican Guard brigade at the 73 Easting. Thermal sights, training, and combined arms produced a one-sided tank battle. The wider campaign, commanded by General H. Norman Schwarzkopf, liberated Kuwait in a 100-hour ground offensive after a long air campaign. 73 Easting was not the whole war. It was the kind of engagement that showed why the ground offensive moved so fast. You fight that desert battle in the Modern Age. Main battle tanks, attack helicopters, and jets must destroy the Guard brigade and open the road. Keep the campaign hero alive. If the Guard holds, the left hook stalls. If the brigade breaks, Kuwait's occupiers lose their armored shield.",
           "historical_note": "The Battle of 73 Easting was fought on 26 February 1991. Coalition ground forces liberated Kuwait by 28 February. Schwarzkopf commanded U.S. Central Command and the Coalition theater."
         }
       ]

@@ -120,7 +120,7 @@ export class StatsScreen implements ScreenMount {
     const scroll = this.element("div", "hr-scroll");
     const banner = this.element("header", "hr-banner");
     const result = this.element("div", "hr-result");
-    const time = this.element("p", "", "Hearth Age  ·  " + this.data.durationLabel);
+    const time = this.element("p", "", "Primal Age  ·  " + this.data.durationLabel);
     time.title = "Match time";
     result.append(time, title);
     if (this.data.conclusion) result.append(this.element("p", "", this.data.conclusion));

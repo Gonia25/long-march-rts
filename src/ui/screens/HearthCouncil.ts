@@ -132,7 +132,7 @@ export function openCouncil(host: HTMLElement, council: HearthCouncil): void {
   });
   rollLabel();
   settings.append(roll);
-  const go=createButton(doc,"Play Hearth Age",{primary:true,testId:"council-play"});
+  const go=createButton(doc,"Play Primal Age",{primary:true,testId:"council-play"});
   go.addEventListener("click",()=>{
     dialog.close();
     council.play({player:civs[selected]!.id,opponent:opponent.value,difficulty:difficulty.value,map:map.value,seed});

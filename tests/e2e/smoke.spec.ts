@@ -25,7 +25,7 @@ test("opens the hearth mixer and keeps music, SFX, and voice sliders", async ({ 
 test("boots, shows the game title, and reports a live WebGL canvas", async ({ page }) => {
   const sink = attachConsoleGuards(page);
   await bootGame(page);
-  await expect(page.getByTestId("game-title")).toHaveText("LONG MARCH");
+  await expect(page.getByTestId("game-title")).toHaveText("18,000");
   await expect(page.locator("html")).toHaveAttribute("data-webgl", "true");
   const webgl = await page.evaluate(() => {
     const canvas = document.querySelector<HTMLCanvasElement>("[data-testid='game-canvas']");

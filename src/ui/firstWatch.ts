@@ -51,7 +51,7 @@ export function missionCard(doc:Document,play:()=>void) {
   card.style.setProperty("--valley",'url("'+assets+'valley.webp?v=5")');
   const best=bestWatch();
   const copy=node(doc,"span");
-  copy.append(node(doc,"small","Hearth Age   ·   Prologue   ·   "+at(PROLOGUE_DEADLINE)),
+  copy.append(node(doc,"small","Primal Age   ·   Prologue   ·   "+at(PROLOGUE_DEADLINE)),
     node(doc,"strong","First Watch"),
     node(doc,"span","Hold the Valen river settlement against two Khorvath raids."),
     node(doc,"b",best<0 ? "Play prologue   ›" : "Play again   ·   Best "+best+"/3 honours   ›"));

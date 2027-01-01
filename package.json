@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "Long March (working title): free TypeScript + Three.js 3D isometric RTS for desktop and iPad/iPhone Safari.",
+  "description": "18,000: free TypeScript + Three.js 3D isometric RTS for desktop and iPad/iPhone Safari.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

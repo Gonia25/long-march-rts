@@ -63,7 +63,7 @@ import { applyTheme, createEndScreen, setThemeEra, themeEraFromAge } from "./ui/
 import type { ThemeEraId } from "./ui/theme/types";
 import * as THREE from "three";
 
-const TITLE = "LONG MARCH";
+const TITLE = "18,000";
 
 interface GameApi {
   bootReady: boolean;
@@ -609,7 +609,7 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: Dat
           if(campaign==="tutorial" && (missionId==="tut_1" || missionId==="tut_2")) {
             startHearth(missionId); return;
           }
-          showNotice(root, "The first two Hearth Age tutorials are open for practice.");
+          showNotice(root, "The first two Primal Age tutorials are open for practice.");
         },
       });
       campaign.mount(root);

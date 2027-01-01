@@ -149,7 +149,7 @@ export class MultiplayerLobby {
     const panel = this.doc.createElement("div");
     panel.className = "lm-mp-panel";
     const title = this.doc.createElement("h1");
-    title.textContent = "LONG MARCH — Cross-Play Lobby";
+    title.textContent = "18,000 — Cross-Play Lobby";
     const blurb = this.doc.createElement("p");
     blurb.textContent =
       "PC and iPad lockstep over WebRTC. Exchange a room code by copy-paste or QR. Optional free PeerJS relay. No paid servers.";

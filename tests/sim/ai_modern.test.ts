@@ -316,7 +316,7 @@ describe("Anti-Tank ratios, Radar/SAM, and combined-arms strikes", () => {
     grantDeathmatchStock(match);
     const ironclad = registry.unitsById.get("ironclad");
     const frigate = registry.unitsById.get("frigate");
-    const steamAge = registry.ages.find((age) => age.name === "Steam Age");
+    const steamAge = registry.agesById.get(9);
     if (ironclad === undefined || frigate === undefined || steamAge === undefined) {
       throw new Error("Era III naval content missing");
     }

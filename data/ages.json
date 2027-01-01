@@ -1,7 +1,7 @@
 [
   {
     "id": 1,
-    "name": "Hearth Age",
+    "name": "Primal Age",
     "era": "Era I: Dawn",
     "era_index": 1,
     "cost": {
@@ -21,7 +21,7 @@
   },
   {
     "id": 2,
-    "name": "Flint Age",
+    "name": "Age of Agriculture",
     "era": "Era I: Dawn",
     "era_index": 1,
     "cost": {
@@ -41,7 +41,7 @@
   },
   {
     "id": 3,
-    "name": "Smelt Age",
+    "name": "Copper Age",
     "era": "Era I: Dawn",
     "era_index": 1,
     "cost": {
@@ -61,7 +61,7 @@
   },
   {
     "id": 4,
-    "name": "Alloy Age",
+    "name": "Bronze Age",
     "era": "Era II: Antiquity",
     "era_index": 2,
     "cost": {
@@ -81,7 +81,7 @@
   },
   {
     "id": 5,
-    "name": "Banner Age",
+    "name": "Roman Age",
     "era": "Era II: Antiquity",
     "era_index": 2,
     "cost": {
@@ -101,7 +101,7 @@
   },
   {
     "id": 6,
-    "name": "Bastion Age",
+    "name": "Medieval Age",
     "era": "Era II: Antiquity",
     "era_index": 2,
     "cost": {
@@ -121,7 +121,7 @@
   },
   {
     "id": 7,
-    "name": "Matchlock Age",
+    "name": "Age of Discovery",
     "era": "Era III: Powder & Sail",
     "era_index": 3,
     "cost": {
@@ -141,7 +141,7 @@
   },
   {
     "id": 8,
-    "name": "Flintlock Age",
+    "name": "Age of Revolutions",
     "era": "Era III: Powder & Sail",
     "era_index": 3,
     "cost": {
@@ -161,7 +161,7 @@
   },
   {
     "id": 9,
-    "name": "Steam Age",
+    "name": "Industrial Age",
     "era": "Era III: Powder & Sail",
     "era_index": 3,
     "cost": {
@@ -181,7 +181,7 @@
   },
   {
     "id": 10,
-    "name": "Trench Age",
+    "name": "World War I Age",
     "era": "Era IV: Mechanized",
     "era_index": 4,
     "cost": {
@@ -201,7 +201,7 @@
   },
   {
     "id": 11,
-    "name": "Blitz Age",
+    "name": "World War II Age",
     "era": "Era IV: Mechanized",
     "era_index": 4,
     "cost": {
@@ -221,7 +221,7 @@
   },
   {
     "id": 12,
-    "name": "Jet Age",
+    "name": "Modern Age",
     "era": "Era IV: Mechanized",
     "era_index": 4,
     "cost": {
@@ -241,7 +241,7 @@
   },
   {
     "id": 13,
-    "name": "Silicon Age",
+    "name": "Digital Age",
     "era": "Era V: Cybernetic",
     "era_index": 5,
     "cost": {
@@ -261,7 +261,7 @@
   },
   {
     "id": 14,
-    "name": "Neural Age",
+    "name": "AI Age",
     "era": "Era V: Cybernetic",
     "era_index": 5,
     "cost": {
@@ -281,7 +281,7 @@
   },
   {
     "id": 15,
-    "name": "Lattice Age",
+    "name": "Quantum Age",
     "era": "Era V: Cybernetic",
     "era_index": 5,
     "cost": {
@@ -301,7 +301,7 @@
   },
   {
     "id": 16,
-    "name": "Orbital Age",
+    "name": "Space Age",
     "era": "Era VI: Transcendence",
     "era_index": 6,
     "cost": {
@@ -321,7 +321,7 @@
   },
   {
     "id": 17,
-    "name": "Stellar Age",
+    "name": "Interstellar Age",
     "era": "Era VI: Transcendence",
     "era_index": 6,
     "cost": {

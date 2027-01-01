@@ -6011,7 +6011,7 @@
   {
     "id": "hero_a13",
     "name": "Colonel Mei-Lin Voss",
-    "description": "Fictional Silicon Age coalition officer, 2041. An exo-brigade commander who fights forward with sensor-drone screens during the Taiwan Strait lithography crisis.",
+    "description": "Fictional Digital Age coalition officer, 2041. An exo-brigade commander who fights forward with sensor-drone screens during the Taiwan Strait lithography crisis.",
     "age": 13,
     "era": 5,
     "building_id": "home_base",
@@ -6054,7 +6054,7 @@
   {
     "id": "hero_a14",
     "name": "Major Kenji Okada",
-    "description": "Fictional Neural Age ranger-major, 2066. A brain-computer-linked field commander who leads rail-lance teams in the Arctic sea-lane and cable-landing fights.",
+    "description": "Fictional AI Age ranger-major, 2066. A brain-computer-linked field commander who leads rail-lance teams in the Arctic sea-lane and cable-landing fights.",
     "age": 14,
     "era": 5,
     "building_id": "home_base",
@@ -6097,7 +6097,7 @@
   {
     "id": "hero_a15",
     "name": "Captain Imani Okoye",
-    "description": "Fictional Lattice Age captain, 2084. Commands mixed human and construct companies defending a water-stressed megacity against autonomous swarm assaults.",
+    "description": "Fictional Quantum Age captain, 2084. Commands mixed human and construct companies defending a water-stressed megacity against autonomous swarm assaults.",
     "age": 15,
     "era": 5,
     "building_id": "home_base",
@@ -6140,7 +6140,7 @@
   {
     "id": "hero_a16",
     "name": "Commander Leila Haddad",
-    "description": "Fictional Orbital Age drop-force commander, 2112. Leads grav-skimmer and orbital-gunship assaults contesting lunar ice depots and an equatorial tether ground station.",
+    "description": "Fictional Space Age drop-force commander, 2112. Leads grav-skimmer and orbital-gunship assaults contesting lunar ice depots and an equatorial tether ground station.",
     "age": 16,
     "era": 6,
     "building_id": "home_base",
@@ -6183,7 +6183,7 @@
   {
     "id": "hero_a17",
     "name": "Marshal Tomas Varga",
-    "description": "Fictional Stellar Age convoy marshal, 2149. Fights from a hover-dreadnought command deck while escorting cycler traffic between Earth, Mars, and the inner-belt foundries.",
+    "description": "Fictional Interstellar Age convoy marshal, 2149. Fights from a hover-dreadnought command deck while escorting cycler traffic between Earth, Mars, and the inner-belt foundries.",
     "age": 17,
     "era": 6,
     "building_id": "home_base",

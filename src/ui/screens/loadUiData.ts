@@ -4,6 +4,7 @@
  */
 
 import { TEAM_COLORS_HEX } from "../../render/teamColors";
+import { ageDisplayName } from "../../sim/data/ageDisplay";
 import { resolveBaseUrl } from "../theme/fonts";
 import type {
   AgeBound,
@@ -268,9 +269,10 @@ export async function loadUiData(baseUrl?: string): Promise<UiData> {
   if (!Array.isArray(agesRaw)) throw new Error("ages.json must be an array");
   const ages: AgeOption[] = agesRaw.map((item, i) => {
     if (!isRecord(item)) throw new Error(`ages[${i}] must be an object`);
+    const id=asNumber(item.id, `ages[${i}].id`);
     return {
-      id: asNumber(item.id, `ages[${i}].id`),
-      name: asString(item.name, `ages[${i}].name`),
+      id,
+      name: ageDisplayName(id,asString(item.name, `ages[${i}].name`)),
       era: asString(item.era, `ages[${i}].era`),
       era_index: asNumber(item.era_index, `ages[${i}].era_index`),
       summary: asString(item.summary, `ages[${i}].summary`),
