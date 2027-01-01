@@ -127,6 +127,46 @@ collection(18,0x574887,0x332c48,0xe7d9bc,0xb29f8a,0xf4d68e,0x9af8ff,{
 function tailor(id:string,finish:Partial<Finish>):void {
   Object.assign(looks.get(id)!,finish);
 }
+// Command livery repeats the field and the hem across shoulder, sash,
+// crest and caparison. The unit's owner still supplies the team colour.
+tailor("hero_a2",{cloth:0x285970,lining:0x1d394e,trim:0xf9cb6b,metal:0xcca34c});
+tailor("hero_a3",{cloth:0x73433c,shell:0xac6a39,metal:0xc8814e,trim:0xffcf7a});
+tailor("hero_a4",{cloth:0x9d1527,shell:0xdec697,metal:0xc09447,trim:0xffdc87});
+tailor("hero_a5",{cloth:0x2d356e,shell:0xd9be78,metal:0xbb9558,trim:0xffd260});
+tailor("hero_a6",{cloth:0x234687,shell:0x91a3b5,metal:0xc1bba7,trim:0xf6c161});
+tailor("hero_a7",{cloth:0x922c23,lining:0x63302d,metal:0xc89650,trim:0xf4c167});
+tailor("hero_a8",{cloth:0x22375a,lining:0xe9dec7,metal:0xc59751,trim:0xf6c462});
+tailor("hero_a9",{cloth:0x243650,lining:0x2f2536,trim:0xd59445});
+tailor("hero_a10",{cloth:0x39332e,lining:0x615547,trim:0xe0b05a});
+tailor("hero_a11",{cloth:0x51593d,shell:0x43442e,lining:0x382016,trim:0xefe7cb});
+tailor("hero_a12",{cloth:0xa29768,lining:0x534733,trim:0xdec794});
+tailor("hero_a15",{cloth:0x673c77,shell:0xeddcca,metal:0xe6bb61,glass:0xf0acfa});
+tailor("flint_spearman",{cloth:0x98603f,lining:0x453731,metal:0x95968d});
+tailor("shortbowman",{cloth:0x70834a,lining:0x4c3a1e,trim:0xffc941});
+tailor("copper_axeman",{cloth:0x70392a,shell:0xcc8050,trim:0xffc573});
+tailor("composite_bow",{cloth:0x923537,metal:0xc89c52,trim:0xffe6ba});
+tailor("legionary",{cloth:0xb12920,shell:0x817364,metal:0xc2904f,trim:0xffda73});
+tailor("cataphract",{cloth:0x702764,shell:0xc29552,metal:0xc89b5c,trim:0xffda75});
+tailor("bastion_swordsman",{cloth:0x334a6a,shell:0x718195,metal:0xb9c5cb,trim:0xf3c468});
+tailor("bastion_knight",{cloth:0x274686,shell:0x9ba4b4,trim:0xe9ca83});
+tailor("field_medic",{cloth:0xe0d5bf,lining:0x822e27,trim:0xfef5d5});
+tailor("field_chaplain",{cloth:0x523c60,lining:0x2b2034,trim:0xe3bd71});
+tailor("matchlock_gunner",{cloth:0x975032,shell:0xa46e3b,trim:0xf1ba57});
+tailor("line_musketeer",{cloth:0x902d2b,lining:0xe8ddbf,shell:0xf8e7c7,trim:0xffcb76});
+tailor("assault_grenadier",{cloth:0x2a4669,lining:0xe3bd70,shell:0x754133,trim:0xffce73});
+tailor("cuirassier",{cloth:0xa43035,shell:0x9ea5b3,metal:0xbdc9cc});
+tailor("dragoon",{cloth:0x335143,shell:0xc59568,trim:0xf6d598});
+tailor("trauma_team",{cloth:0x586348,lining:0x3c453a,shell:0x77836b,trim:0xe7ded4});
+tailor("merc_contract_marksman",{cloth:0x74503a,lining:0x362827});
+tailor("merc_venom_hitman",{cloth:0x3d3449,lining:0x342139,glass:0xca81fd});
+tailor("merc_bionanite_saboteur",{cloth:0x163f3c,lining:0x1f2925,shell:0x38625c,glass:0x8bf6a7});
+tailor("exo_breacher",{shell:0x5d6260,lining:0x282b30,trim:0xfaae42,glass:0xffc063});
+tailor("atgm_squad",{shell:0x796c59,lining:0x2e3332,metal:0xd0824b,glass:0xffcb6b});
+tailor("rail_lance_inf",{shell:0xd8c6a2,lining:0x282541,trim:0xf4d983,glass:0xf4c28a});
+tailor("singularity_vanguard",{shell:0x44354c,lining:0x292430,metal:0xcbb796,glass:0xffc3e7});
+tailor("phase_sniper",{shell:0x4b3b64,lining:0x383252,metal:0xe5cdf5,glass:0xe6a8ff});
+tailor("bio_restorer",{shell:0xe0e4cd,lining:0x396859,metal:0xcedab6,glass:0x7affb5});
+tailor("singularity_avatar",{cloth:0x634575,shell:0xf0e7dc,metal:0xcba363,glass:0xffdbac});
 tailor("storm_caller",{cloth:0x8b6844,shell:0xbf945f});
 tailor("temple_oracle",{cloth:0xe3cd9c,lining:0x854623});
 tailor("elder_prophet",{cloth:0x423529,lining:0x78706a});
@@ -143,14 +183,14 @@ tailor("merc_phantom_saboteur",{lining:0x4b443d,metal:0x716052});
 tailor("rail_sniper",{lining:0xb3a786,shell:0xcfbd8e});
 tailor("singularity_harmonizer",{lining:0xa49786,cloth:0x416769,shell:0xe9dabf});
 tailor("singularity_harbinger",{lining:0x221b30,shell:0x554951,cloth:0x31263e,glass:0x914cef});
-tailor("merc_singularity_saboteur",{lining:0x33474b,shell:0x886f57});
-tailor("merc_void_saboteur",{lining:0xc9b994,shell:0xa4957a,metal:0x795baa});
+tailor("merc_singularity_saboteur",{cloth:0x29293a,lining:0x33474b,shell:0x534759,glass:0xf7b459});
+tailor("merc_void_saboteur",{cloth:0x26193e,lining:0x18152c,shell:0x352146,metal:0x795baa,glass:0xce93ff});
 tailor("merc_void_corsair",{lining:0x373036,cloth:0x284449,shell:0x897a69});
-tailor("hero_a13",{lining:0x352c2b,cloth:0x373959});
-tailor("hero_a14",{cloth:0x2e4146,metal:0x68543d});
-tailor("hero_a16",{cloth:0x195262,shell:0xafa689});
-tailor("hero_a18",{cloth:0x253b5e});
-tailor("hero_a17",{shell:0x998e84});
+tailor("hero_a13",{lining:0x312432,cloth:0x592f4a,shell:0x947b85,metal:0xdec99d,glass:0xb8edff});
+tailor("hero_a14",{cloth:0x28504b,shell:0x337668,lining:0x302f2a,metal:0xc78740,glass:0x8bedff});
+tailor("hero_a16",{cloth:0x165869,shell:0x4ca091,metal:0xe9c5a1,glass:0x8bffef});
+tailor("hero_a18",{cloth:0x373967,shell:0xefe5ce,metal:0xfad072,glass:0xf8cbff});
+tailor("hero_a17",{cloth:0x3d245a,lining:0x231e21,shell:0x978777,metal:0xc38336,glass:0xff9e4e});
 
 export function hasEraUnit(id:string):boolean { return looks.has(id); }
 export function lookFor(id:string):Look {

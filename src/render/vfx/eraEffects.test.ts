@@ -299,6 +299,12 @@ describe("Later-age contact feedback",()=>{
     expect(bars.instanceMatrix.array[13]).toBeCloseTo(2.26);
     render(frame(1,[],[{...b,ownerAge:16}]));
     expect(bars.instanceMatrix.array[13]).toBeCloseTo(3.8);
+    box.max.y=2.76;
+    layer.setBuildingBounds("field_clinic::retained9",box);
+    render(frame(2,[],[{...b,ownerAge:9}]));
+    expect(bars.instanceMatrix.array[13]).toBeCloseTo(3.08);
+    render(frame(3,[],[{...b,ownerAge:5}]));
+    expect(bars.instanceMatrix.array[13]).toBeCloseTo(2.26);
     layer.dispose();
   });
 

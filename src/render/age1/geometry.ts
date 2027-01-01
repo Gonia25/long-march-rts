@@ -13,6 +13,7 @@ export interface Age1Part {
   tile: Age1AtlasTile;
   color?: number;
   team?: boolean;
+  hanging?: "pinned" | "free";
 }
 
 export type Age1Detail = "close" | "combat";
@@ -54,7 +55,7 @@ export function mergeAge1Parts(parts: readonly Age1Part[], structure = false): T
   const natural = new Uint16Array(vertices * 2);
   const faces = vertices < 65535 ? new Uint16Array(indices) : new Uint32Array(indices);
   let offset = 0, cursor = 0;
-  for (const {geometry, tile, team, color = 0xffffff} of parts) {
+  for (const {geometry, tile, team, hanging, color = 0xffffff} of parts) {
     if (!geometry.hasAttribute("normal")) geometry.computeVertexNormals();
     const pos = geometry.getAttribute("position"), nrm = geometry.getAttribute("normal");
     const uv = geometry.getAttribute("uv");
@@ -79,7 +80,9 @@ export function mergeAge1Parts(parts: readonly Age1Part[], structure = false): T
       colors[j*3] = r;
       colors[j*3+1] = g;
       colors[j*3+2] = b;
-      masks[j] = team ? 255 : 0;
+      // Zero and full dye are the only original Hearth mask values.
+      // The first two unused codes mark small, undyed hanging props.
+      masks[j] = team ? 255 : hanging==="pinned" ? 1 : hanging==="free" ? 2 : 0;
       finish[j*2] = tile;
       finish[j*2+1] = 255;
       fallback[j*2] = Math.round((a.u0 + u*(a.u1-a.u0))*65535);

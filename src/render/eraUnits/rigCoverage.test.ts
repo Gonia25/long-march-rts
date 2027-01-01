@@ -30,6 +30,9 @@ function tagged(g:BufferGeometry):Set<number> {
 // Exclude ambient breathing, gait, turning wheels, propellers and rowing.
 // An idle sway or a spinning rotor by itself cannot deliver an attack.
 function releaseChannel(z:number):boolean {
+  // Negative secondary channels also move headwear, textiles, running
+  // lights and moving vents. Those must never stand in for the release.
+  if((z>=-79 && z<=-75) || z<=-115)return false;
   return z<0 || (z>40 && z<=80) || z===ARM_MOTION.bracer || (z>=84 && z<=90) ||
     z===ARM_MOTION.gauntlet || z===ARM_MOTION.floatRecoil;
 }

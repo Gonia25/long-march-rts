@@ -44,3 +44,41 @@ describe("civic age celebrations",()=>{
     layer.dispose();
   });
 });
+
+const wonders=["wonder_iron_spire","wonder_world_observatory","wonder_orbital_elevator"];
+const monuments={buildingIdByTypeIndex:["home_base",...wonders],
+  buildings:[...catalog.buildings,...wonders.map(id=>({id,footprintW:6,footprintH:4}))]} as unknown as RenderCatalog;
+
+describe("visible wonder dedications",()=>{
+  it.each([1,2,3])("only lights an uninterrupted completion of site %i, then returns the motes to the civic pool",typeIndex=>{
+    const layer=new AgeCelebration(monuments);
+    const site=(done:boolean)=>home(16,{typeIndex,buildProgress:done?SCALE:SCALE-1});
+    layer.observe(frame(11,site(true)));
+    expect(layer.count).toBe(0);
+    layer.observe(frame(12,site(false)));
+    layer.observe(frame(13,site(true)));layer.observe(frame(13,site(true)));
+    layer.update(1200);
+    expect(layer.count).toBe(1);
+    const show=layer.group.children[0]!;
+    expect(show.position.toArray()).toEqual([11,0,10]);
+    expect(show.children.filter(x=>x.visible)).toHaveLength(1);
+    layer.observe(frame(14));
+    expect(layer.count).toBe(0);
+    layer.observe(frame(15,home(4)));layer.observe(frame(16,home(5)));
+    expect(layer.group.children).toHaveLength(1);
+    expect(show.children.every(x=>x.visible)).toBe(true);
+    layer.dispose();
+  });
+  it("remains dark on replay jumps, reveal and replacement of a construction slot",()=>{
+    const layer=new AgeCelebration(monuments);
+    const building=home(16,{typeIndex:1,buildProgress:SCALE-1});
+    const done={...building,buildProgress:SCALE};
+    for(const change of [{tileY:2},{typeIndex:2},{owner:3},{slot:2},{hp:0}]){
+      layer.reset();layer.observe(frame(1,building));layer.observe(frame(2,{...done,...change}));
+      expect(layer.count).toBe(0);
+    }
+    layer.observe(frame(3,building));layer.observe(frame(5,done));
+    layer.observe(frame(6,building));layer.observe(frame(7));layer.observe(frame(8,done));
+    expect(layer.count).toBe(0);layer.dispose();
+  });
+});

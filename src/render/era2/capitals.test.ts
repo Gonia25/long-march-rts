@@ -58,20 +58,20 @@ describe("Age-specific town centers, homes and fields",()=>{
       }
       const fields=capitalVisualKey("farm_plot",age);
       if(age>=9 && age<=12){
-        expect(fields).toBe("farm_plot::mechanized");
+        expect(fields).toBe("farm_plot::mechanized"+(age===9?"":"::age"+age));
         keys.add(fields!);
       }else expect(fields).toBeUndefined();
       expect(!!evolutionVisualKey("farm_plot",age)).toBe(age>=13);
       expect(!!evolutionVisualKey("field_clinic",age)).toBe(age>=14);
     }
-    expect(keys.size).toBe(31);
+    expect(keys.size).toBe(34);
   });
 
   it.each(traditions)("keeps village silhouettes inside canonical lots in %s",region=>{
     for(const id of ["home_base","dwelling","farm_plot"]){
       const {w,h}=parseFootprint(buildings.find(b=>b.id===id)!.footprint);
       const silhouettes=new Set<string>();
-      for(const age of id==="farm_plot"?[9]:Array.from({length:15},(_,i)=>i+4)){
+      for(const age of id==="farm_plot"?[9,10,11,12]:Array.from({length:15},(_,i)=>i+4)){
         const kit=buildCapital(id,age,region);
         expect(kit.strategic).toBe(kit.combat);
         const counts=[kit.combat,kit.close].map(g=>{
@@ -88,7 +88,7 @@ describe("Age-specific town centers, homes and fields",()=>{
         expect(counts[0]).toBeLessThan(counts[1]!);
         silhouettes.add(Array.from(kit.combat.getAttribute("position").array).join(","));
       }
-      expect(silhouettes.size).toBe(id==="farm_plot"?1:15);
+      expect(silhouettes.size).toBe(id==="farm_plot"?4:15);
     }
   });
 });

@@ -61,6 +61,15 @@ function store(frame: Joinery) {
   basket(.131,.024,.793,.303,.652);
   basket(.601,.024,.175,.259,.674,false);
   sack(.603,.842,.184,.443);
+  // Shallow coarse-fibre sorting shelf, with six hand-painted bins.
+  rail([-.388,.741,.853],[.561,.741,.853],.057);
+  for(let i=0;i<6;i++) {
+    const x=-.348+i*.149;
+    frame.panel([x,.756,.887],[x+.129,.756,.887],[x+.14,.932,.861],[x-.011,.932,.861],
+      T.Wattle,[0xf67c32,0x68b4d1,0xc88957,0xadb7b6,0xffca32,0xef5938][i]!);
+    if(close)frame.panel([x-.011,.932,.861],[x+.14,.932,.861],[x+.14,.932,.656],[x-.011,.932,.656],
+      i%2?T.Stone:T.Grain,[0xcb4f25,0x55abbc,0xed9b61,0xafaaa0,0xffc94a,0xe77856][i]!);
+  }
 }
 
 // In the distance a four-tier pack does not need ten cylinders. A
@@ -109,6 +118,14 @@ function timber(frame: Joinery) {
   if(close)pile(frame,.018,.251,.731,.159,4,true);
   else packedOak(frame,.018,.216,stockAngle);
   standard(-span,1.469,front+.127,.343,.659);
+  // Sawdust below the fresh cuts, with a handful of curled shavings.
+  add(new THREE.CircleGeometry(.351,close?9:5).rotateX(-PI*.5).scale(1,.9,.619)
+    .translate(-.696,.021,.897),T.Grain,0xba8d55);
+  if(close)for(let i=0;i<9;i++){
+    const x=-.682+.299*sin(i*1.981),z=.874+.193*cos(i*2.306);
+    frame.sheet([x-.051,.023,z,x+.054,.024,z,x+.036,.066,z-.085],
+      [0,0,1,0,1,1],[0,1,2],T.Logs,0xf5c183);
+  }
   for(const s of sides) {
     const x=s*span;
     rail([x,.461,rear],[x,.461,front],.056);
@@ -182,6 +199,8 @@ function granary(frame: Joinery) {
   const grainUv=spill.getAttribute("uv");
   for(let i=0;i<grainUv.count;i++)grainUv.setY(i,.696+.291*grainUv.getY(i));
   add(spill,T.Grain,0xd4a264);
+  frame.panel([-.107,.167,.957],[.107,.167,.957],[.132,.703,.503],[-.132,.703,.503],T.Grain,0xff5d05);
+  frame.panel([-.18,.023,.997],[.18,.023,.997],[.179,.197,.956],[-.179,.197,.956],T.Wattle,0xebbf8d);
   for(const s of sides) {
     if(close) beam([s*.333,floor,.464],[s*.333,1.62,.465],.064);
     beam([s*.186,.013,.96],[s*.186,floor+.034,.569],.04,flax);
@@ -305,6 +324,12 @@ function farm(frame: Joinery) {
     }
   }
   standard(.883,.637,.915,.212,.324,true);
+  // A tiny rain hat above an old hide, tied to the existing corner stake.
+  beam([-.901,.281,-.899],[-.891,.968,-.878],.042,flax);
+  beam([-.891,.831,-.878],[-.891,1.006,-.878],.096,0xcdab69,T.Wattle,.079,true,5);
+  beam([-.891,.989,-.878],[-.891,1.108,-.878],.187,0xffdb94,T.Thatch,.024,false,5);
+  panel([-.993,.491,-.848],[-.617,.519,-.844],[-.561,.827,-.812],[-1.056,.833,-.827],T.Cloth,0xefbc82);
+  frame.parts[frame.parts.length-1]!.hanging="pinned";
 }
 
 function sanctuary(frame: Joinery) {
@@ -405,6 +430,8 @@ function sanctuary(frame: Joinery) {
     add(stone.translate(x,.313,pit-.058),T.Stone,0xf3dfbf);
     const crown=new THREE.ConeGeometry(.126,.15,close?5:4,1,true).scale(1,1.2,.89);
     add(crown.translate(x+.047*s,.742+.053*s,pit-.062),T.Stone,0xd2c3ac);
+    panel([x-.092,.242,pit+.134],[x+.092,.242,pit+.134],
+      [x+.095,.572,pit+.111],[x-.095,.572,pit+.111],T.PlasterBand,0xff1a09);
   }
   beam([0,.026,pit],[0,.14,pit],.333,dark,T.Stone,.315,false,close ? 9 : 5);
   add(new THREE.CircleGeometry(.318,close?9:5).rotateX(-PI*.5).translate(0,.141,pit),T.Char);
@@ -440,6 +467,11 @@ function warCamp(frame: Joinery) {
   const {close,beam,bind,add,standard,sheet,rail}=frame;
   const {front,peak,span}=shelter(frame,0,-.421,2.717,1.889,1.389,.837,"boards");
   standard(0,peak-.268,front+.083,.514,.798);
+  // Hide striker hanging below a small, flared muster bell.
+  beam([-.856,.963,front+.134],[-.856,1.449,front+.134],.264,0xfbb426,T.Stone,.092,false,close?8:5);
+  frame.parts[frame.parts.length-1]!.hanging="free";
+  beam([-.856,.891,front+.134],[-.856,1.006,front+.134],.068,bark,T.Timber,.041,true);
+  frame.parts[frame.parts.length-1]!.hanging="free";
   for(const s of sides) {
     const x=s*span;
     rail([x,.299,-1.11],[x,.299,front],.055);
@@ -515,6 +547,7 @@ function target(frame: Joinery, x:number, z:number, tilt:number) {
   sheet(back,uv,faces.slice().reverse(),T.Wattle,bark);
   for(let i=start;i<frame.parts.length;i++) {
     frame.parts[i]!.geometry.rotateX(-.285).rotateY(tilt).translate(x,y,z);
+    frame.parts[i]!.hanging="free";
   }
   for(const k of sides)beam([x+k*.269,.011,z+.192],[x,.786,z-.065],.053,flax);
   beam([x,.012,z-.275],[x,.792,z-.064],.045);
@@ -563,6 +596,20 @@ function slingRange(frame: Joinery) {
   }
   target(frame,.012,.301,.291);
   target(frame,.918,.861,.11);
+  // Splayed slings with leather pockets on a rail under the awning.
+  // Keep the V silhouettes at combat zoom as two narrow strips each.
+  rail([-.991,.853,-.139],[-.144,.844,-.141],.046);
+  for(let i=0;i<3;i++){
+    const x=-.876+i*.257;
+    if(close){
+      beam([x,.849,-.107],[x+.072,.391,-.126],.026,flax,T.Rope);
+      beam([x+.072,.391,-.126],[x+.166,.849,-.107],.026,flax,T.Rope);
+    }else{
+      panel([x+.051,.391,-.126],[x+.094,.391,-.126],[x+.026,.849,-.107],[x-.027,.849,-.107],T.Rope,flax);
+      panel([x+.051,.391,-.126],[x+.094,.391,-.126],[x+.194,.849,-.107],[x+.142,.849,-.107],T.Rope,flax);
+    }
+    panel([x+.031,.341,-.093],[x+.117,.341,-.093],[x+.159,.487,-.087],[x-.009,.487,-.087],T.Hide,0xf0af6b);
+  }
   if(!close) {
     rock(-.761,.143,.721,.269,3);
     rock(-.516,.111,.852,.183,4);
@@ -584,6 +631,10 @@ function cartwright(frame: Joinery) {
   const {close,beam,rail,standard,add,bind}=frame;
   const {front,span}=shelter(frame,0,-.417,2.669,1.942,1.486,.587,"log-shed");
   standard(-span,1.364,front+.105,.413,.693);
+  rail([-.964,1.589,front+.086],[.569,1.594,front+.082],.086);
+  beam([-.411,.742,front+.145],[-.411,1.59,front+.145],.037,flax,T.Rope);
+  beam([-.411,.853,front+.076],[-.411,.853,front+.268],.138,flax,T.Timber,.127,true,close?7:4);
+  frame.parts[frame.parts.length-1]!.hanging="free";
   // A spoked wheel on the near side of the frame, with a spare hub and
   // split boards on the lashing bench. Keep the right aisle open.
   const wheelStart=frame.parts.length;

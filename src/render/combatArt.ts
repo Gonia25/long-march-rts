@@ -271,27 +271,27 @@ function structure(id:string, surface:StructureSurface | "evolving", profile:Con
 structure("home_base", "evolving", "utility");
 structure("supply_outpost", "evolving", "utility");
 structure("granary_silo", "evolving", "utility");
-structure("timber_yard", "wood", "utility");
+structure("timber_yard", "evolving", "utility");
 structure("farm_plot", "earth", "utility");
 structure("dwelling", "evolving", "utility");
-structure("water_well", "stone", "utility");
+structure("water_well", "evolving", "utility");
 structure("sanctuary", "evolving", "utility");
 structure("field_clinic", "evolving", "utility");
 structure("research_hall", "evolving", "utility");
 structure("war_crucible", "evolving", "utility");
 structure("power_plant", "armor", "utility");
 structure("war_camp", "evolving", "utility");
-structure("sling_grounds", "wood", "utility");
-structure("cartwright_pit", "wood", "utility");
-structure("dockyard", "wood", "utility");
-structure("corral_stables", "wood", "utility");
+structure("sling_grounds", "evolving", "utility");
+structure("cartwright_pit", "evolving", "utility");
+structure("dockyard", "evolving", "utility");
+structure("corral_stables", "evolving", "utility");
 structure("mercenary_guild", "evolving", "utility");
 structure("armor_foundry", "armor", "utility");
 structure("airfield", "armor", "utility");
 structure("cyber_foundry", "armor", "utility");
 structure("stone_wall", "stone", "utility");
 structure("wall_gate", "evolving", "utility");
-structure("watchtower", "wood", "arrow");
+structure("watchtower", "evolving", "arrow");
 structure("citadel_fort", "stone", "arrow");
 structure("flak_battery", "armor", "aa");
 structure("radar_array", "armor", "utility");
@@ -328,12 +328,13 @@ export function buildingSurface(id:string, age=1):StructureSurface {
   // soil stays exposed under the mechanical farm until the greenhouse.
   if (id==="farm_plot" && age>=13) return "armor";
   if (surface!=="evolving") return surface ?? "wood";
-  if (id==="home_base" || id==="dwelling")
-    return age<4 ? "wood" : age<9 ? "stone" : age<13 ? "concrete" : "armor";
   if (id==="field_clinic") return age<14 ? "wood" : "armor";
-  if (id==="mercenary_guild" || id==="research_hall" || id==="war_crucible" || id==="guard_tower")
-    return "stone";
-  return "wood";
+  if (age>=13) return "armor";
+  if (age>=9) return id==="granary_silo" ? "armor" : "concrete";
+  if (id==="water_well" || id==="research_hall" || id==="mercenary_guild" ||
+      id==="war_crucible" || id==="guard_tower") return "stone";
+  if (id==="timber_yard" || id==="corral_stables" || id==="dockyard") return "wood";
+  return age<4 ? "wood" : "stone";
 }
 
 export function hasUnitArt(id:string):boolean { return actors.has(id); }

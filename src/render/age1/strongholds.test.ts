@@ -88,6 +88,8 @@ describe("Hearth building rendering",()=>{
     expect(buildingLight({...site,buildProgress:SCALE-1},"home_base")).toBe(0);
     expect(buildingLight({...site,hp:64},"sanctuary")).toBe(0);
     expect(buildingLight(site,"sanctuary")).toBe(32);
+    expect(buildingLight({...site,ownerAge:3},"sanctuary")).toBe(32);
+    expect(buildingLight({...site,ownerAge:4},"sanctuary")).toBe(0);
     expect(buildingLight(site,"home_base")).toBe(16);
     for(let seal=1;seal<=15;seal++){
       site.hp=80;

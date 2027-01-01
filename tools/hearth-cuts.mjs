@@ -9,11 +9,15 @@ import { MeshoptSimplifier } from "meshoptimizer/simplifier";
 const cuts = {
   arm:    [[6,0,2,4,6,8,10,12,13,14], [5,0,2,5,8,10,12,14], [4,1,5,8,10,13,14]],
   thumb:  [null,null,null],
+  inlay:  [[3,0,2,3], [3,0,3], [2,0,3]],
   panel:  [[4,0,1,2,3], [3,0,2,3], null],
   leg:    [[6,0,2,3,6,8,9,11], [5,0,2,4,6,8,11], [4,0,2,6,8,11]],
-  torso:  [[10,1,3,5,6,8,10], [8,1,4,6,8,10], [6,1,5,7,10]],
+  torso:  [[10,0,2,4,5,7,9], [8,0,3,5,7,9], [6,0,4,6,9]],
+  // The fur collar already covers the two shoulder rings of the torso.
+  // Keep the entire chest up to the shoulder and the moving neck above it.
+  mantled: [[10,0,2,4,7,9], [8,0,3,5,9], [6,0,4,9]],
   hem:    [[12,1,2,3,5], [10,2,3,5], [8,2,3,5]],
-  belt:   [[8,0,1,3], [8,0,3], [6,0,3]],
+  belt:   [[8,1,3], [8,1,3], [6,1,3]],
   mantle: [[16,0,1,2,3], [12,0,2,3], [8,0,2,3]],
   band:   [[7,0,2], [5,0,2], null],
   pouch:  [[5,0,2,4,5], [4,0,2,5], null],
@@ -22,11 +26,19 @@ const cuts = {
 
 function garment(sections,level) {
   const elements=[];
+  const covered=sections.some(([part])=>part==="mantle");
   for(const [name,start,width] of sections) {
-    const selection=cuts[name][level];
+    if(name==="charm") {
+      // The stone or bead is set into the garment. Keep the four facets
+      // facing the camera at field distance, without a second hidden rim.
+      if(level===0)elements.push(start,start+4,start+3,start,start+3,start+5,
+        start+6,start+3,start+4,start+6,start+5,start+3);
+      continue;
+    }
+    const selection=cuts[name==="torso" && covered?"mantled":name][level];
     if(!selection) continue;
     const [n,...rows]=selection;
-    const open=name==="strap" || name==="panel";
+    const open=name==="strap" || name==="panel" || name==="inlay";
     const point=(row,i)=>start+width*row+Math.round(i*(open?(width-1)/(n-1):width/n));
     for(let j=1;j<rows.length;j++) {
       for(let i=0;i<(open?n-1:n);i++) {

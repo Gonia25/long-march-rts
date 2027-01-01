@@ -29,7 +29,9 @@ uniform float uVignette;
 varying vec2 vUv;
 ${skyFragment}
 void main() {
-  vec4 src = texture2D(tDiffuse, vUv);
+  // This pass runs at the drawing buffer's native dimensions. Sample
+  // the centre exactly. Diagonal edge taps retain bilinear filtering.
+  vec4 src = texelFetch(tDiffuse, ivec2(gl_FragCoord.xy), 0);
   vec3 c = src.rgb;
   #if !defined(PLAIN) && defined(FILTER_EDGES)
     c=antialias(c);
@@ -102,8 +104,14 @@ export class ColorGrade {
       depthWrite: false,
       toneMapped: false,
     });
-    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
-    this.scene.add(quad);
+    // Overscan one triangle. A quad runs the edge filter twice along
+    // the diagonal on GPUs shading pixels in 2-by-2 groups.
+    const screen=new THREE.BufferGeometry();
+    screen.setAttribute("position",new THREE.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
+    screen.setAttribute("uv",new THREE.Float32BufferAttribute([0,0,2,0,0,2],2));
+    const pass=new THREE.Mesh(screen,this.material);
+    pass.frustumCulled=false;
+    this.scene.add(pass);
   }
 
   setSize(width: number, height: number, pixelRatio: number): void {
@@ -133,10 +141,19 @@ export class ColorGrade {
     renderer.render(scene, camera);
     const sceneCalls = renderer.info.render.calls;
     const sceneTris = renderer.info.render.triangles;
+    // Only colour survives this pass. Tile renderers may discard the
+    // transient depth buffer without storing it to device memory.
+    const gl=renderer.getContext();
+    if("invalidateFramebuffer" in gl) gl.invalidateFramebuffer(gl.FRAMEBUFFER,[gl.DEPTH_ATTACHMENT]);
     renderer.setRenderTarget(prev);
-    const diffuse = this.material.uniforms.tDiffuse;
-    if (diffuse !== undefined) diffuse.value = this.target.texture;
-    renderer.render(this.scene, this.camera);
+    // The full-screen pass replaces every pixel with depth testing off.
+    const clear=renderer.autoClear;
+    renderer.autoClear=false;
+    try {
+      renderer.render(this.scene, this.camera);
+    } finally {
+      renderer.autoClear=clear;
+    }
     renderer.info.render.calls = sceneCalls + 1;
     renderer.info.render.triangles = sceneTris;
   }
@@ -145,7 +162,7 @@ export class ColorGrade {
     this.sky.dispose();
     this.target.dispose();
     this.material.dispose();
-    const quad = this.scene.children[0];
-    if (quad instanceof THREE.Mesh) quad.geometry.dispose();
+    const pass=this.scene.children[0];
+    if(pass instanceof THREE.Mesh)pass.geometry.dispose();
   }
 }

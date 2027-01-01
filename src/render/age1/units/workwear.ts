@@ -1,6 +1,7 @@
 import { Color, SkinnedMesh, type Mesh, type ShaderMaterial } from "three";
 import { MAX_PLAYERS } from "../../../sim/world/capacity";
-import type { SnapshotBuilding } from "../../types";
+import type { SnapshotBuilding, SnapshotEntity } from "../../types";
+import { ORDER_GATHER, ORDER_SEEK_LAST } from "./selectAnim";
 
 // Only the already filtered building list can establish an owner’s period.
 // Start afresh each frame so rewinds, fog and pre-age records can’t inherit
@@ -16,8 +17,15 @@ export class Workwear {
     }
   }
 
-  forOwner(owner:number):number {
-    return this.periods[owner]??0;
+  forOwner(owner:number,actor?:SnapshotEntity):number {
+    const dye=this.periods[owner]??0;
+    const cargo=actor?.carryResource;
+    if(cargo===undefined || !Number.isInteger(cargo) || cargo<0 || cargo>5)return dye;
+    // The packed high bits describe only the currently visible job or
+    // bundle. Empty-handed walkers revert to a closed, plain leather tab.
+    const working=actor?.orderType===ORDER_GATHER || actor?.orderType===ORDER_SEEK_LAST;
+    const loaded=(actor?.carryAmount??0)>0;
+    return working || loaded ? dye+64*(cargo+1)+(loaded?512:0) : dye;
   }
 }
 
@@ -36,10 +44,14 @@ export function workPanel(part:Mesh,i:number,y:number,skin:number,hair:number,re
       // The eyes, beard, braid and both facial profiles remain intact.
       if(hair>.4 && y>.106 && y<.246) return panel(y<.163 ? Peak : Crown,.8+Math.min(.47,red*12));
       break;
+    case "CreelContents": return panel(12);
     case "Creel": return panel(y>.171 || y<-.174 ? Binding : Pack);
     case "Tool": return panel(mask< -1.5 ? Steel : Grip);
     case "Fitted": {
       if(!(part instanceof SkinnedMesh)) break;
+      // A badge cut is separate from all palette rows, including the
+      // tool edge. Its texels supply the colour and use the pack joint.
+      if(mask===-1)return panel(11);
       const joint=part.skeleton.bones[part.geometry.getAttribute("skinIndex").getX(i)]?.name??"";
       if(joint.startsWith("Hand")||joint==="Neck"||joint==="Head") break;
       if(joint.startsWith("Forearm")) return panel(skin>.5 ? Sleeve : Cuff,.53+red*1.46);

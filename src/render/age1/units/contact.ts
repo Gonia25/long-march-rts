@@ -10,6 +10,9 @@ const inks = Array.from({length: TEAM_COLOR_COUNT}, (_,owner) => teamColorRgb(ow
 export class GroundContacts {
   readonly mesh: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private tintChanged=false;
+  private originChanged=false;
+  private poseChanged=false;
+  private previousCount=0;
   private origin: THREE.InstancedBufferAttribute;
   private tint: THREE.InstancedBufferAttribute;
   private pose: THREE.InstancedBufferAttribute;
@@ -41,6 +44,23 @@ export class GroundContacts {
             vec2 corner = p.xz - vec2(.58,-.32);
             p.xz = vPose.w>.15 ? corner*vec2(.50,.55) :
                    corner*vec2(.83,.74) + vec2(.45,-.19);
+          }
+          // Fit both mineral lobes. Include the west edge of the
+          // ground ellipse and trim unused pixels on the sun side.
+          if(vPose.w==-2.) p.xz=mix(vec2(-1.,-.94),vec2(1.37,.86),step(vec2(0.),p.xz));
+          if(vPose.w>.5) {
+            // A cart bed reaches .97/.79 tiles in either direction.
+            // The old fixed sun offset clipped it when the long axis
+            // pointed west or south. Include the cast capsule and its
+            // soft edge only when the shadow map is off.
+            vec2 lo=vec2(-1.27), hi=vec2(1.27);
+            if(vPose.w<1.15){
+              vec2 sun=.41*vec2(1.18,-.606);
+              vec2 reach=.709+.69*abs(vPose.xy);
+              lo=min(lo,sun-reach);
+              hi=max(hi,sun+reach);
+            }
+            p.xz=mix(lo,hi,step(vec2(0.),p.xz));
           }
           vPoint = p.xz;
           // Linear dyed pigment, with indigo held below the sky highlights.
@@ -143,8 +163,17 @@ export class GroundContacts {
     // with zeroed rows, so initialize a newly used diagonal once.
     const m=this.mesh.instanceMatrix.array, k=i*16;
     if(!m[k+15])m[k]=m[k+5]=m[k+10]=m[k+15]=1;
+    if(m[k+12]===Math.fround(x) && m[k+13]===Math.fround(y) && m[k+14]===Math.fround(z))return;
     m[k+12]=x; m[k+13]=y; m[k+14]=z;
     this.origin.setXYZ(i, x, y, z);
+    this.originChanged=true;
+  }
+  private shape(i:number,x:number,y:number,stride:number,mode:number):void {
+    const a=this.pose.array, j=4*i;
+    if(a[j]===Math.fround(x) && a[j+1]===Math.fround(y) &&
+      a[j+2]===Math.fround(stride) && a[j+3]===mode)return;
+    this.pose.setXYZW(i,x,y,stride,mode);
+    this.poseChanged=true;
   }
   add(x: number, z: number, owner: number, facing=0, stride=0, cart=false, animal=false, projected=false): void {
     this.addAligned(x,z,owner,Math.cos(facing),Math.sin(facing),stride,cart,animal,projected);
@@ -161,8 +190,20 @@ export class GroundContacts {
       this.tintChanged=true;
     }
     // Fractional flag keeps both kinds of shadow in the same batch.
-    this.pose.setXYZW(i,c,s,stride,(animal?-1:cart?1:0)+(projected ? .25 : 0));
+    // Footfalls already travel in the depth pass on shadowed actors.
+    // Only an elongated contact needs the facing in that case.
+    if(projected && !animal)this.shape(i,cart?c:0,cart?s:0,0,cart?1.25:.25);
+    else this.shape(i,c,s,stride,(animal?-1:cart?1:0)+(projected ? .25 : 0));
     this.mesh.count++;
+  }
+  // Remnants and mineral shadows have no owner. Clear reused actor
+  // slots once, without resending the team colours of the whole crowd.
+  private unowned(i:number):void {
+    const a=this.tint.array, k=3*i;
+    if(a[k] || a[k+1] || a[k+2]){
+      this.tint.setXYZ(i,0,0,0);
+      this.tintChanged=true;
+    }
   }
   addFallen(x:number, z:number, facing:number, phase:number, fade:number, cart:boolean):void {
     if (!this.reserve()) return;
@@ -172,17 +213,15 @@ export class GroundContacts {
     const center = cart ? 0 : .57 * progress;
     const c = Math.cos(facing), s = Math.sin(facing);
     this.place(i,x - center*c - .58,.095,z - center*s + .32);
-    this.tint.setXYZ(i,0,0,0);
-    this.tintChanged=true;
-    this.pose.setXYZW(i,c*length,s*length,fade,cart ? -4 : -3);
+    this.unowned(i);
+    this.shape(i,c*length,s*length,fade,cart ? -4 : -3);
   }
   addOutcrop(x:number,z:number):void {
     const i=this.mesh.count;
     if (!this.reserve()) return;
     this.place(i,x,.095,z);
-    this.tint.setXYZ(i,0,0,0);
-    this.tintChanged=true;
-    this.pose.setXYZW(i,0,0,0,-2);
+    this.unowned(i);
+    this.shape(i,0,0,0,-2);
     this.mesh.count++;
   }
   flush(): void {
@@ -194,11 +233,18 @@ export class GroundContacts {
       this.tint.needsUpdate=true;
       this.tintChanged=false;
     }
-    for (const attr of [this.origin, this.pose]) {
-      attr.clearUpdateRanges();
-      attr.addUpdateRange(0, this.mesh.count * attr.itemSize);
-      attr.needsUpdate = true;
-    }
+    // The camera can redraw between snapshots. A smaller intervening
+    // write may have superseded a longer one before WebGL consumed it.
+    const grew=this.mesh.count>this.previousCount;
+    if(this.originChanged || grew)this.upload(this.origin);
+    if(this.poseChanged || grew)this.upload(this.pose);
+    this.previousCount=this.mesh.count;
+    this.originChanged=this.poseChanged=false;
+  }
+  private upload(attr:THREE.InstancedBufferAttribute):void {
+    attr.clearUpdateRanges();
+    attr.addUpdateRange(0,this.mesh.count*attr.itemSize);
+    attr.needsUpdate=true;
   }
   dispose(): void {
     this.mesh.removeFromParent();

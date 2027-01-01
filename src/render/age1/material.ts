@@ -40,14 +40,47 @@ void main() {
   vec2 p = vec2(uv.x,1.-uv.y)*4.;
   float tile = finish.x;
   vec2 t = (fract(p)-.048)/.904;
-  vSheet = vec4(uHasNatural>.5 ? craftUv : uv, t);
+  #ifdef MASONRY_PAINT
+    // Masonry uses one shared set of sheet coordinates.
+    vSheet = vec4(uv,t);
+  #else
+    vSheet = vec4(uHasNatural>.5 ? craftUv : uv, t);
+  #endif
   vec3 N = normal;
   float grain = 1.;
   vec4 local = vec4(position, 1.);
+  // MASONRY_MOTION
+  #ifndef MASONRY_PAINT
+    // The stalks and pinned cloth bow to the breeze. A suspended target's
+    // two faces and all its rim points share a rigid side-to-side swing.
+    if (tile==18. || (teamMask>0. && teamMask<.01)) {
+      float phase=0.;
+      #ifdef USE_INSTANCING
+        phase=dot(instanceMatrix[3].xz,vec2(.72,.54));
+      #endif
+      if(teamMask>.005 && teamMask<.01) {
+        float shift=sin(uTime*1.95+phase);
+        local.xy+=vec2(.039*shift,.009*shift*shift);
+      }else{
+        float loose=tile==18.?smoothstep(.187,.691,position.y):t.y;
+        float bend=sin(uTime*2.35+phase-3.63*position.z+1.79*position.x);
+        local.x+=loose*.041*bend;
+        local.z+=loose*.028*sin(uTime*1.7+phase-position.x);
+      }
+    }
+  #endif
   if (tile==14.) {
     // The sheet counts downwards. Pin the rail and move the hem.
     float loose=clamp(t.y,0.,1.);
-    local.z += loose*.034*sin(uTime*3.1+position.x*11.+loose*4.6);
+    float phase=position.x*7.4+position.z*2.7;
+    #ifdef USE_INSTANCING
+      phase+=dot(instanceMatrix[3].xz,vec2(.72,.54));
+    #endif
+    float ripple=sin(uTime*3.1+phase+loose*4.6);
+    float gust=sin(uTime*1.17+phase*.47);
+    local.z += loose*(.037*ripple+.027*gust+.015);
+    local.x += .032*loose*loose*gust;
+    local.y += .017*loose*ripple*gust;
   }
   #ifdef USE_INSTANCING
     grain = .84 + .237*fract(dot(instanceMatrix[3].xz, vec2(.352,.754)));
@@ -65,7 +98,11 @@ void main() {
       vColor *= mix(vec3(.714,.619,.585),vec3(.992,.966,1.031),smoothstep(.862,1.04,grain));
     }
   #endif
-  vInk = vec4(0.,0.,0.,teamMask);
+  #ifdef MASONRY_PAINT
+    vInk = vec4(0.,0.,0.,teamMask);
+  #else
+    vInk = vec4(0.,0.,0.,step(.5,teamMask));
+  #endif
   if (teamMask>.5) {
     vec3 team = instanceTeamColor.rgb;
     vInk.rgb = team.b>max(team.r,team.g) || dot(team,team)<.01 ?
@@ -220,6 +257,21 @@ void main() {
       rgb = vec3(.793,.67,.509)*(.338+.654*sun+.20*up)*worn;
     } else if(id==9 && vColor.r>.99 && vColor.b<.36) {
       rgb = vec3(.81,.344,.082)*(.52+.53*sun+.13*up);
+    } else if(id==8 && vColor.r>.99 && vColor.b<.23) {
+      // The doorway screen is lit through two rows of pierced wicker.
+      vec2 bars=abs(fract(t*vec2(4.,2.))-.5);
+      float pane=1.-smoothstep(.281,.448,max(bars.x,bars.y));
+      rgb=vec3(.069,.026,.008)+vec3(.636,.279,.066)*pane*(.76+.18*uPulse);
+    } else if(id==15 && vColor.r>.98 && vColor.g<.158) {
+      // Burned-in guardian beneath the wicker binding on marked stakes.
+      vec2 q=vec2(abs(t.x-.5),t.y);
+      float brow=1.-smoothstep(.052,.093,abs(q.x*.497+q.y-.361));
+      float eyes=1.-smoothstep(.037,.096,length(q-vec2(.197,.371)));
+      float bill=1.-smoothstep(.017,.062,abs(1.724*q.x+q.y-.856));
+      rgb=mix(vec3(.109,.041,.018),vec3(.831,.528,.261),max(max(brow,bill),eyes))*light*ao;
+    } else if(id==10 && vColor.r>.995 && vColor.b<.09) {
+      float straw=fract(t.y*13.-uTime*2.85+.29*sin(t.x*26.));
+      rgb=vec3(.663,.334,.064)*light*(.67+.33*straw+.17*albedo.g);
     } else if(id==3 && vColor.r<.025 && vColor.b>.98) {
       // Small spring or pail. Broken sky reflections, a gravel shelf
       // and a dark wet meniscus inside the ring of stones.

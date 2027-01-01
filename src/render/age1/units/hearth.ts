@@ -10,7 +10,9 @@ import { watchfulGuard } from "./bearing";
 import { GripTrack } from "./grip";
 import { readCuts, type Cuts } from "./distancePaint";
 import { drawWeave } from "./loom";
-import { drawCartHide } from "./ramFinish";
+import { drawHeirlooms } from "./heirlooms";
+import { bakeTrim, trimWeights } from "./hearthTrim";
+import { drawCartHide, drawRamBrow } from "./ramFinish";
 import { dataTexture, normalByte as byte, sampleVatPosition, type BakedVat } from "./bake";
 
 interface MotionRange {
@@ -70,7 +72,7 @@ export function motionRows(animations: readonly THREE.AnimationClip[]) {
 type Surface = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 type Rect = { x: number; y: number; span: number };
 const SIZE = 1024;
-function makeAtlas(parts: Surface[]) {
+function makeAtlas(parts: Surface[], role?:string) {
   const canvas = document.createElement("canvas");
   const fitted = parts.some(p=>p.name==="Fitted");
   canvas.width = canvas.height = fitted ? SIZE/2 : SIZE;
@@ -96,9 +98,14 @@ function makeAtlas(parts: Surface[]) {
     ctx.drawImage(tex.image as CanvasImageSource, x, y, span, span);
     maps.set(tex, {x, y, span});
   });
-  if (parts.some(p => p.name === "RamMantle")) drawCartHide(ctx,2,2,940);
-  if(fitted) drawWeave(ctx);
-  else drawPins(ctx);
+  if (parts.some(p => p.name === "RamMantle")) {
+    drawCartHide(ctx,2,2,940);
+    drawRamBrow(ctx,2,2,940);
+  }
+  if(fitted) {
+    drawWeave(ctx);
+    if(role && images.length<=2)drawHeirlooms(ctx,role);
+  } else drawPins(ctx);
   const atlas = new THREE.CanvasTexture(canvas);
   atlas.flipY = false;
   atlas.colorSpace = THREE.SRGBColorSpace;
@@ -165,7 +172,7 @@ function assemble(parts: Surface[], maps: Map<THREE.Texture, Rect>, white: Rect,
       const b = mat.color.b * (colors?.getZ(i) ?? 1);
       const clasp = part.name === "Clasp", crest = part.name === "RamMantle" && n && n.getY(i) > .95;
       if (clasp || crest) uvs.push((2 + 60 * u) / SIZE, (958 + 60 * (1 - v)) / SIZE);
-      else if (part.name === "Fitted") uvs.push(u,v);
+      else if (part.name === "Fitted" || part.name === "ClubMark" || part.name === "CreelContents") uvs.push(u,v);
       else uvs.push((rect.x + rect.span * u) / SIZE, (rect.y + rect.span * v) / SIZE);
       let tint = clasp || crest ? 2 : dyed ? 1 : pigment?.getX(i) ?? 0;
       let light = 1;
@@ -207,7 +214,7 @@ function assemble(parts: Surface[], maps: Map<THREE.Texture, Rect>, white: Rect,
     lookup[2*i+1]=variants.get(id) ?? id;
   }
   geo.setAttribute("vertexIndex", new THREE.Uint16BufferAttribute(lookup, 2));
-  return { geo, samples, formation };
+  return { geo, samples, formation, trimmings:trimWeights(samples,variants,role) };
 }
 
 // A second, oblique strike for each authored combat rig. Turn the ribcage
@@ -266,8 +273,8 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
     unique.set(watchfulGuard(idle,role),{start:rows,frames});
     rows += frames;
   }
-  const { atlas, maps, white } = makeAtlas(parts);
-  const { geo, samples, formation } = assemble(parts, maps, white, root, role);
+  const { atlas, maps, white } = makeAtlas(parts,role);
+  const { geo, samples, formation, trimmings } = assemble(parts, maps, white, root, role);
   const layers = Math.ceil(samples.length / 4096);
   const width = Math.ceil(samples.length / layers), height = rows * layers;
   const pos = new Uint16Array(width * height * 4);
@@ -308,6 +315,7 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
         pos[k] = half(point.x); pos[k + 2] = half(point.z); pos[k + 3] = 0x3c00;
         normals[k] = byte(normal.x); normals[k + 1] = byte(normal.y); normals[k + 2] = byte(normal.z); normals[k + 3] = 255;
       }
+      bakeTrim(trimmings,source.name,frame/(range.frames-1),scale,pos,heights,base);
       // A runner can have both feet off the ground in the flight phase.
       if (range.stride && source.name === "run" && minY > 0) minY = Math.max(0, minY - .093);
       grip?.bake(range.start + frame, left!, right!, tool!, scale, Number.isFinite(minY) ? minY : 0);

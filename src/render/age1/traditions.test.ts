@@ -91,6 +91,31 @@ describe("Hearth traditions, repair and fires",()=>{
     layer.applySnapshot(applyFogToSnapshot(frame({...industrial,owner:1}),new Uint8Array(64*64),64,0),catalog);expect(counts()).toEqual([0,0,0]);
     layer.dispose();
   });
+  it("shares the smoke batch for finished, visible wonders and limits exhaust to the old steam works",()=>{
+    const layer=new HearthFireLayer("high");
+    const smoke=layer.group.children[2] as THREE.InstancedMesh;
+    const at=(slot:number,id:string,ownerAge:number):SnapshotBuilding=>({
+      ...home,slot,owner:1,tileX:slot*6,tileY:12,ownerAge,typeIndex:catalog.buildingIdByTypeIndex.indexOf(id),
+    });
+    const core=at(1,"wonder_singularity_core",18),aqueduct=at(2,"wonder_grand_aqueduct",5);
+    const plant=at(3,"power_plant",12),foundry=at(4,"armor_foundry",11),forge=at(5,"war_crucible",4);
+    const captured=frame(core,aqueduct,plant,foundry,forge);
+    layer.applySnapshot(captured,catalog);
+    expect(layer.drawCalls()).toBe(1);
+    expect(smoke.count).toBe(7);
+    const transform=new THREE.Matrix4();
+    smoke.getMatrixAt(0,transform);
+    expect(transform.elements[13]).toBeCloseTo(3.48);
+    expect(transform.elements[5]).toBe(3);
+    smoke.getMatrixAt(1,transform);
+    expect(transform.elements[5]).toBe(4);
+    layer.applySnapshot(frame({...core,buildProgress:SCALE-1},{...aqueduct,hp:0},
+      {...plant,ownerAge:13},{...foundry,ownerAge:13},{...forge,ownerAge:5}),catalog);
+    expect(smoke.count).toBe(0);
+    layer.applySnapshot(applyFogToSnapshot(captured,new Uint8Array(64*64),64,0),catalog);
+    expect(layer.drawCalls()).toBe(0);
+    layer.dispose();
+  });
   it("smoulders before ignition, stops after repair and conceals enemy fires in fog",()=>{
     const layer=new HearthFireLayer("high");
     const rival={...home,owner:1,slot:2,hp:19,typeIndex:catalog.buildingIdByTypeIndex.indexOf("dwelling")};

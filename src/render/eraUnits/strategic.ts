@@ -5,6 +5,7 @@ import { assassinGesture, leaderGesture } from "./equipment";
 import { hullMotion } from "./fleet";
 import { BREATHE, FLIGHT, RECOIL, REST, SIDES, Form, OPEN, dye, tint, type ArmMotion } from "./form";
 import { mountedRole } from "./riders";
+import { Surface } from "./surfaces";
 import type { Costume, Look } from "./wardrobe";
 import { walkerProfile } from "./walkerProfiles";
 
@@ -35,7 +36,16 @@ function equipment(f:Form,l:Look,role:Costume,mounted=false):void {
       kind="bow";break;
     case "longarm": case "marksman": case "launcher": case "heavy":
     case "shooter": case "crossbow": case "shield":
-      f.shaft([-.126,1.092,.063],[-.123,role==="launcher"?1.461:1.079,1.063],.104,l.metal,0,l.shell,3,OPEN);
+      // Long barrels, upright tubes and square shields need different
+      // outlines even when the arm is only a few pixels wide.
+      if(role==="shield") f.shaft([-.23,1.257,.22],[-.41,.532,.35],.285,l.shell,0,l.trim,3,OPEN);
+      else {
+        const rifle=role==="marksman" || role==="longarm";
+        const length=role==="marksman"?1.393:rifle?1.178:role==="shooter"?.682:.944;
+        const height=role==="launcher"?1.668:role==="heavy"?.966:1.108;
+        f.shaft([-.155,1.107,.055],[-.145,height,length],rifle?.091:role==="heavy"?.165:.132,l.metal,0,
+          l.period>=13?l.glass:l.shell,3,OPEN);
+      }
       kind=role==="crossbow"?"bow":"recoil";break;
     case "oracle": case "healer": case "avatar":
       if(role==="oracle" && l.period<13 && l.id!=="field_chaplain") {
@@ -54,6 +64,8 @@ function equipment(f:Form,l:Look,role:Costume,mounted=false):void {
         role==="assassin"?assassinGesture(l.id):"slash";
       if(mounted) {
         f.shaft([-.219,1.185,.06],[-.416,kind==="slash"?1.552:.976,.68],.118,l.metal,0,l.trim,3,OPEN);
+      } else if(role==="leader" && l.id!=="hero_a15"){
+        f.shaft([-.183,1.163,.044],[-.445,kind==="slash"?1.675:1.04,.723],.154,l.metal,0,l.trim,3,OPEN);
       } else {
         const y=kind==="recoil"?.976:l.id==="hero_a15"?1.961:kind==="slash"?1.552:1.272;
         f.loft("z",[
@@ -69,11 +81,21 @@ function equipment(f:Form,l:Look,role:Costume,mounted=false):void {
 
 function flight(f:Form,l:Look,team:number):void {
   f.pose=FLIGHT;
-  const s=l.model==="drone"?.539:1, y=flightLevel(l);
-  f.loft("z",[[0,y+.027,-.941*s,0,0,l.metal],[0,y,-.231*s,.277*s,.229*s,team],
-    [0,y-.079,s,0,0,l.shell]],4);
-  const z=l.model==="jet"?-.497:-.159;
-  f.fabric([[-1.11*s,y,z*s],[1.11*s,y,z*s],[0,y,.448*s]],l.shell);
+  const satellite=l.id==="recon_satellite", orbital=l.id==="orbital_gunship";
+  const deep=l.id==="void_interceptor", bomber=l.id.endsWith("_bomber");
+  const s=satellite?.85:l.model==="drone"?.539:bomber?1.134:1, y=flightLevel(l);
+  const nose=deep?1.38:l.model==="jet"?1.17:orbital?1.07:.96;
+  const span=satellite?1.38:bomber?1.344:deep?1.1:l.model==="rotor"?.808:1.084;
+  const sweep=deep?-1.1:l.model==="jet"?-.674:orbital?-.706:-.125;
+  const width=orbital?.454:bomber?.331:.267;
+  f.loft("z",[[0,y+.045,-.941*s,0,0,l.metal],[0,y,-.217*s,width*s,.222*s,team],
+    [0,y-.045,nose*s,0,0,l.shell]],4);
+  if(satellite) {
+    f.fabric([[-span*s,y,-.218],[span*s,y,-.218],[span*s,y,.218],[-span*s,y,.218]],l.metal);
+  } else {
+    const dihedral=(l.period>=13?.188:.023)*s;
+    f.fabric([[-span*s,y+dihedral,sweep*s],[span*s,y+dihedral,sweep*s],[0,y,(deep?.8:.481)*s]],l.shell);
+  }
   if(l.model==="rotor" && l.id!=="orbital_gunship") {
     const tilt=l.id==="stealth_gunship";
     for(const x of tilt?[-.734,.734]:[0]) {
@@ -81,11 +103,28 @@ function flight(f:Form,l:Look,team:number):void {
       f.fabric([[x-r,y+.483,-.077],[x+r,y+.483,-.077],[x,y+.483,.086]],team);
       f.rotor(blade,[x,y+.483,0],false);
     }
+  } else if(orbital || deep || l.id==="stealth_bomber"){
+    // The orbital gunship's high twin vanes flank its spine. Swept
+    // interceptors and flying wings carry their mark out at the tips.
+    for(const side of SIDES) {
+      const vane=f.mark;
+      const x=side*span*s;
+      f.fabric([[x,y+.188*s,sweep*s],[.77*x,y+.478*s,(sweep-.196)*s],
+        [.418*x,y+.079*s,(deep?.026:-.135)*s]],l.glass);
+      f.ornament(vane,"radiance");
+    }
   } else f.fabric([[0,y-.035,-.789*s],[0,y+.349,-.897*s],[0,y+.032,-.277*s]],team);
   if(l.model==="prop") {
-    const blade=f.mark;
-    f.fabric([[-.413,y-.064,.781],[.413,y-.064,.781],[0,y+.089,.781]],l.metal);
-    f.rotor(blade,[0,y,.781],true);
+    if(l.id.startsWith("biplane_")){
+      f.fabric([[-span*s,y+.352,-.039],[span*s,y+.352,-.039],[0,y+.364,.543]],0xe4c695);
+    }
+    const twin=l.id==="dive_bomber";
+    for(const x of twin?[-.483,.483]:[0]){
+      const blade=f.mark;
+      const r=twin?.356:.413, z=twin?.642:.781;
+      f.fabric([[x-r,y-.064,z],[x+r,y-.064,z],[x,y+.089,z]],l.metal);
+      f.rotor(blade,[x,y,z],true);
+    }
   }
   if(l.id==="nano_medic") {
     const arms=f.mark;
@@ -97,14 +136,29 @@ function flight(f:Form,l:Look,team:number):void {
 function fleet(f:Form,l:Look,team:number,shadow:number):void {
   f.pose=hullMotion(l);
   const carrier=l.model==="carrier", wood=l.period<9;
-  const z=carrier?1.756:l.model==="raft"?.847:1.306;
+  const capital=carrier || l.id==="dreadnought_bb" || l.id==="plasma_sea_fortress";
+  const galley=l.id.endsWith("galley") || l.id.endsWith("reme");
+  const z=capital?1.762:l.model==="raft"?.847:l.model==="sub"?1.158:galley?1.424:1.306;
   const fishing=l.id==="fishing_raft" || l.id==="fishing_boat" || l.id==="steam_trawler" || l.id==="auto_harvester_ship";
   const rowing=!fishing && wood && l.period<7;
-  f.loft("z",[[0,.211,-z,.32,.144,shadow],[0,.211,z*.505,carrier?.5:.397,.172,team],
-    [0,.213,z,0,0,l.metal]],4,fishing||rowing?OPEN:2);
+  const beam=capital?.569:galley?.33:l.model==="sub"?.243:.411;
+  f.hull(z,beam*(carrier?1.05:galley?.672:.845),beam,wood?.208:carrier?.01:.081,
+    team,dye(l.shell,2),wood?l.trim:l.metal,shadow);
   if(l.model==="sail") {
-    f.fabric([[-.522,.31,.011],[.522,.31,.011],[.416,1.757,.133],[-.416,1.757,.133]],0xe7d1a2);
-  } else f.loft("y",[[0,.303,0,.246,.311,wood?l.trim:l.shell],[0,l.model==="sub"?.61:.961,0,0,0,team]],4);
+    const r=galley?.572:.655, h=fishing?1.042:galley?1.418:1.926;
+    f.fabric([[-r,.364,.194],[r,.364,.194],[r*.723,h,-.135],[-r*.914,h,-.135]],0xead8b4);
+    if(!fishing && !rowing) {
+      const pennant=f.mark;
+      f.fabric([[0,h,-.135],[0,h-.269,-.074],[0,h+.062,-.833]],team);
+      f.drape(pennant,-.135,.698,"flag");
+    }
+  } else {
+    const sub=l.model==="sub", steam=l.model==="steamer", raft=l.model==="raft";
+    const x=carrier?.317:0, h=sub?.648:raft?.684:steam?1.208:carrier?.898:1.081;
+    const cabin=carrier?-.481:sub?.112:raft?-.212:-.252;
+    f.loft("y",[[x,.317,cabin,steam?.15:sub?.144:.246,steam?.15:.345,wood?l.trim:l.shell],
+      [x,h,cabin-(steam?.164:.038),0,0,steam?shadow:team]],4);
+  }
   if(fishing) {
     const gear=f.mark;
     f.shaft([.135,.338,-.404],[.584,.913,-.586],.092,l.metal,0,l.trim,3,OPEN);
@@ -118,15 +172,23 @@ function fleet(f:Form,l:Look,team:number,shadow:number):void {
 
 function machine(f:Form,l:Look,shadow:number):void {
   const hover=l.model==="hover", warCart=l.id==="copper_war_cart";
+  const heavy=l.id==="hover_dreadnought" || l.id==="landship_tank" || l.id==="heavy_he_tank";
+  const scout=l.id==="fast_hover_skimmer" || l.id==="grav_skimmer" || l.id==="recon_jeep";
+  const carriage=l.model==="carriage", cart=l.model==="cart" || l.model==="engine";
+  const width=heavy?.652:scout?.412:carriage?.387:.523;
+  const length=heavy?1.106:scout?.749:carriage?.682:.899;
+  const high=cart || l.model==="truck" && !scout;
   f.pose=hover?[0,-.042,-.067]:[0,.021,-.042];
   if(warCart) {
-    f.stance([0,.583,0,.454,.753,dye(l.shell,3)],[0,.861,-.18,0,0,l.metal],
+    // Pull the chariot up into the bronze crew's crested outline.
+    f.stance([0,.641,0,.481,.837,dye(l.shell,3)],[0,1.252,-.33,0,0,0xdc7f4e],
       [0,.317,0],[.287,.026,.306],.182,.087,shadow);
-  } else f.loft("y",[[0,hover?.206:.039,0,.523,.899,shadow],
-    [0,.583,0,.454,.753,dye(l.shell,3)],[0,.861,-.18,0,0,l.metal]],4);
+  } else f.loft("y",[[0,hover?.206:.039,0,width*(hover?.608:1),length,shadow],
+    [0,high?.728:scout?.496:.583,0,width*(hover?1.14:.872),length*(hover?.97:.838),dye(l.shell,3)],
+    [0,high?.966:scout?.721:.861,high?.275:-.231,0,0,l.metal]],4);
   if(!hover) {
     const compact=l.model==="engine" || l.id==="weather_controller";
-    for(const s of SIDES) wheelFace(f,s*.532,.228,warCart?-.344:0,.19,shadow,compact);
+    for(const s of SIDES) wheelFace(f,s*(width+.009),.228,warCart?-.344:high?-.248:0,.19,shadow,compact);
   }
   const tool=f.mark;
   f.pose=RECOIL;
@@ -138,12 +200,15 @@ function machine(f:Form,l:Look,shadow:number):void {
     f.shaft([0,high?.66:.574,high?-1.196:-.844],[0,high?1.774:1.451,high?.679:.461],.178,l.trim,.113,l.shell,3,OPEN);
     f.swing(tool,[0,high?1.47:.964,.144],high?"counterweight":"torsion");
   } else if(warCart) {
-    f.shaft([.241,.714,-.163],[.331,1.724,-.126],.112,l.metal,0,l.trim,3,OPEN);
+    f.shaft([.241,.714,-.28],[.331,1.786,.174],.112,l.metal,0,l.trim,3,OPEN);
     f.articulate(tool,"thrust",.969,-.482);
   } else if(l.id!=="hover_carrier") {
     if(l.id==="battering_ram") f.pose=RAM_STROKE;
     if(hover) f.pose=[0,-.042,-.142];
-    f.shaft([0,.636,.058],[0,.69,1.278],.123,l.metal,0,shadow,3,OPEN);
+    const raised=l.id==="rocket_artillery" || l.id==="mobile_sam" || l.id==="mobile_flak";
+    const reach=l.id==="relativistic_cannon" || l.id==="railgun_tank"?1.729:carriage?1.483:scout?.928:1.286;
+    f.shaft([0,.636,.058],[0,raised?1.614:carriage?.889:.69,raised?.764:reach],
+      raised?.233:carriage?.163:.123,l.metal,0,hover?l.glass:shadow,3,OPEN);
   }
 }
 
@@ -151,11 +216,16 @@ function machine(f:Form,l:Look,shadow:number):void {
  * All parts still use a single instanced draw per archetype. */
 export function strategic(l:Look):Form {
   const f=new Form(false), team=dye(l.cloth,4), shadow=tint(l.lining,.61);
+  f.surface=l.period<9 ? Surface.Grain : l.period<13 ? Surface.Alloy : Surface.Ceramic;
   switch(l.model) {
     case "balloon":
       f.pose=FLIGHT;
-      f.loft("y",[[0,.601,0,0,0,shadow],[0,1.526,0,.674,.673,team],
-        [0,2.085,0,.561,.559,0xdbc697],[0,2.421,0,0,0,l.trim]],4);
+      // A dark suspended basket reads separately from the ivory envelope.
+      f.fabric([[-.218,.482,0],[.218,.482,0],[0,.947,0]],shadow);
+      f.fabric([[0,.482,-.218],[0,.482,.218],[0,.947,0]],shadow);
+      f.ornament(0,"flex");
+      f.loft("y",[[0,.819,0,0,0,0x922d1a],[0,1.522,0,.642,.641,team],
+        [0,1.985,0,.674,.668,0xeed4a7],[0,2.429,0,0,0,l.trim]],4);
       f.fit(0,1,0,BALLOON_LIFT);
       break;
     case "jet": case "prop": case "rotor": case "drone": flight(f,l,team);break;
@@ -168,9 +238,12 @@ export function strategic(l:Look):Form {
         l.id==="laser_aa_walker" || l.id==="aa_mech" || l.id==="siege_walker"?.796:1;
       const fist=l.id==="singularity_colossus" || l.id==="swarm_titan";
       // Preserve the actual stride of the close mesh after chassis scaling.
-      const {step}=walkerProfile(l.id);
+      const {step,variant}=walkerProfile(l.id);
+      const tower=variant===5 || variant===6, titan=variant===1 || variant===2;
+      const width=(titan?.726:variant===3?.851:tower?.519:.618)*h;
       f.pose=BREATHE;
-      f.stance([0,1.342*h,0,.618*h,.394*h,dye(l.shell,2)],[0,1.885*h,.031,0,0,l.metal],
+      f.stance([0,1.342*h,0,width,.394*h,dye(l.shell,3)],
+        [0,(tower?2.16:titan?2.008:1.803)*h,tower?-.291:.031,0,0,titan?l.trim:l.metal],
         [0,.756*h,0],[.418*h,.026,.093],step/64,.153*h,shadow);
       if(fist) {
         const arms=f.mark;
@@ -179,27 +252,39 @@ export function strategic(l:Look):Form {
       } else {
         const start=f.mark;
         f.pose=RECOIL;
-        f.shaft([0,1.291*h,.299*h],[0,1.294*h,.951*h],.177*h,l.glass,0,l.metal,3,OPEN);
+        f.shaft([0,1.291*h,.299*h],[0,(tower?2.28:1.294)*h,(variant===4?1.423:.984)*h],.177*h,l.glass,0,l.metal,3,OPEN);
         if(l.id==="combat_walker" || l.id==="stellar_siege_titan") f.articulate(start,"bracer",1.52*h,0);
       }
       break;
     }
-    case "horse":
+    case "horse": {
+      const command=l.id.startsWith("hero_"), armored=l.id==="cataphract" || l.id==="bastion_knight" || l.id==="cuirassier";
       f.pose=BREATHE;
-      f.stance([0,.895,0,.33,.652,0x835138],[0,1.838,-.063,0,0,team],
+      f.stance([0,.895,0,armored?.419:.33,command?.744:.672,armored?dye(l.metal,3):0x835138],
+        [0,command?2.122:1.896,-.085,0,0,team],
         [0,.542,0],[.213,.026,.314],.283,.134,shadow);
       f.shaft([0,.729,.398],[0,1.587,.933],.263,team,0,tint(l.shell,.677),3,OPEN);
       equipment(f,l,mountedRole(l.id),true);
       break;
+    }
     default: {
       const floating=l.model==="avatar" || l.id==="merc_void_corsair";
       const cloak=l.model==="oracle" || l.model==="leader" || l.model==="marksman";
       f.pose=BREATHE;
-      const crown=l.period>=13?l.shell:l.trim;
-      if(floating) f.loft("y",[[0,.097,0,0,0,shadow],[0,1.222,.019,.321,.204,team],[0,1.719,.076,0,0,crown]],4);
-      else f.stance([0,1.222,.019,.321,.204,team],[0,1.719,.076,0,0,crown],
+      const leader=l.model==="leader", hood=l.model==="assassin" || l.model==="marksman";
+      const plated=l.model==="shield" || l.model==="heavy" || l.model==="blade";
+      const crown=leader?l.trim:hood?l.lining:l.period>=13?l.shell:l.trim;
+      const height=leader?1.951:hood?1.586:l.model==="oracle"?1.864:1.731;
+      const width=plated?.399:leader?.382:hood?.27:.317;
+      if(floating) f.loft("y",[[0,.097,-.172,0,0,shadow],[0,1.222,.019,.391,.215,team],[0,height,.076,0,0,crown]],4);
+      else f.stance([0,1.222,.019,width,plated?.276:.214,team],[0,height,hood?.202:.076,0,0,crown],
         [0,cloak?.319:.619,cloak?-.178:0],[.164,.026,.093],.25,.131,shadow);
       equipment(f,l,l.model);
+      if(leader) {
+        const tail=f.mark;
+        f.fabric([[-.312,1.31,-.142],[.326,1.31,-.142],[l.period>=13?.562:.346,.36,-.781]],tint(l.cloth,1.21));
+        f.drape(tail,1.31,.95);
+      }
       if(floating) {
         f.fit(0,1,0,.235);
         f.floatFrom(0,FLIGHT);

@@ -122,6 +122,14 @@ function steer(p:Pose, target:number, rig:MarchRig, immediate:boolean):void {
   p.entry = immediate || step*p.turn<=0 ? 0 : Math.abs(p.turn)<2*Math.abs(step) ? p.turn : 2*step;
   p.turn = immediate ? 0 : step;
   p.heading = step===delta ? target : target+(step-delta);
+  if(rig.kind<=MARCH_KIND.horse) {
+    // The hem follows the actual change of heading. The residual is
+    // visual only and dies away while the feet can already be at rest.
+    p.priorBank=p.bank;
+    p.bank=immediate ? 0 : Math.max(-1,Math.min(1,.69*p.bank+.68*step));
+    if(Math.abs(p.bank)<.005)p.bank=0;
+    return;
+  }
   if (rig.kind<MARCH_KIND.vessel) return;
   p.priorBank=p.bank;
   const bank = p.step>0 && !immediate ? Math.min(.151,Math.max(-.151,step*.94)) : 0;
@@ -284,6 +292,11 @@ export class MarchPoses {
       // Separate ranges for the different chassis. The shader removes this
       // integer before applying any stride. Keep the four-float attribute.
       x+=4*variant;
+      // Foot and horse variants use only [-1,5]. The next signed band
+      // carries turn momentum without changing the CPU stride or heading.
+      if(kind<=MARCH_KIND.horse && (p.bank || p.priorBank)){
+        x+=16*Math.round(64*(p.bank+(p.priorBank-p.bank)*behind));
+      }
     } else {
       const bank=p.bank+(p.priorBank-p.bank)*behind;
       x=kind>=MARCH_KIND.air ? bank : (tiles/rig.cycle%1)*TAU;

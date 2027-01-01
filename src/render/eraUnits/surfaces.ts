@@ -1,22 +1,107 @@
 import * as THREE from "three";
 
-// The sixteen swatches share one 256-square R8 sampler, including a
-// replicated four-texel border. A whole mip chain occupies 87,381 bytes.
+// Every swatch shares one 256-square R8 sampler. A whole mip chain
+// occupies 87,381 bytes, including the replicated gutters.
 export const SIZE=256;
 export const SWATCH_BYTES=(4*SIZE*SIZE-1)/3;
 export const enum Surface {
   Grain, Tunic, Scale, Webbing, Face, Helmet, Gaiter, Mantle,
   Rivet, Tread, Timber, Wheel, Ceramic, Rib, Alloy, Pelt,
+  Sun, Palmette, Laurel, Check, Rosette, Star, Orbit, Knot, Wings,
 }
-const SIDE=64;
-const EDGE=4;
-const INNER=SIDE-2*EDGE;
+// Three small-area materials share their cells with the woven motifs.
+// The whole coat, mail, face and the other original swatches retain their
+// full tiles. Coordinates are resolved once when the kit is built.
+const cuts=[Surface.Helmet, Surface.Gaiter, Surface.Pelt];
+const atlas=Array.from({length:Surface.Wings+1},(_,tile)=>{
+  const badge=tile>=Surface.Sun;
+  const cell=badge ? cuts[Math.floor((tile-Surface.Sun)/3)]! : tile;
+  const small=badge || cuts.includes(cell);
+  const quadrant=badge ? (tile-Surface.Sun)%3+1 : 0;
+  const size=small?32:64, pad=small?2:4;
+  return {x:(cell%4)*64+(quadrant%2)*32, y:(cell>>2)*64+(quadrant>>1)*32,
+    size,pad,span:size-2*pad-1};
+});
 function clamp(n:number):number { return Math.min(1,Math.max(0,n)); }
 export function swatchU(tile:Surface,u:number):number {
-  return (tile%4)*SIDE+EDGE+Math.round((INNER-1)*clamp(u));
+  const box=atlas[tile]!;
+  return box.x+box.pad+Math.round(box.span*clamp(u));
 }
 export function swatchV(tile:Surface,v:number):number {
-  return (tile>>2)*SIDE+EDGE+Math.round((INNER-1)*clamp(v));
+  const box=atlas[tile]!;
+  return box.y+box.pad+Math.round(box.span*clamp(v));
+}
+
+/** Jacquard fields. Light warp, darker weft and a second thin keyline
+ * keep the emblem legible as a small shield, cuff, or coat of arms. */
+function tapestry(tile:Surface,x:number,y:number):number {
+  const a=Math.abs(x), b=Math.abs(y);
+  const r=Math.hypot(a,b), angle=Math.atan2(y,a);
+  const border=Math.max(a,b);
+  // The woven crests have a stitched, scalloped border. The base
+  // colour carries through to the corners of the garment.
+  if(border>25) return 149+Math.cos((a+b)*.59)*12;
+  const scallop=tile===Surface.Check || tile===Surface.Knot ? 0 : Math.cos(.55*(a+b))*1.56;
+  if(border+scallop>21.5) return 254;
+  if(border+scallop>20) return 87;
+  let thread=false, edge=false;
+  switch(tile){
+    case Surface.Sun: {
+      const spoke=Math.cos(12*angle);
+      thread=r<5 || r>8 && r<11 || r>12 && r<20 && spoke>.13;
+      edge=r<13 || spoke>-.35;
+      break;
+    }
+    case Surface.Palmette: {
+      // Splayed reeds bound at the waist of a shield.
+      thread=a<2 || a+y*.51<3 && y>0 || a>3 && y>a*.82-17 && y<19-a*.22
+        && Math.cos((y-.94*a)*.69)>.03;
+      edge=a<5 || y>a*.82-19 && y<19;
+      break;
+    }
+    case Surface.Laurel: {
+      const stem=Math.abs(a-15+y*y*.041);
+      thread=stem<1.9 || stem<6.9 && Math.cos(y*.68-a*.91)>-.12 || a+b<7;
+      edge=stem<7 || a+b<8;
+      break;
+    }
+    case Surface.Check: {
+      const d=Math.floor((x+y+60)/10)+Math.floor((x-y+60)/10);
+      thread=!!(d%2);
+      edge=true;
+      break;
+    }
+    case Surface.Rosette: {
+      const petal=Math.abs(r-12-5*Math.cos(8*angle));
+      thread=petal<2.74 || r<6;
+      edge=petal<4 || r<7;
+      break;
+    }
+    case Surface.Star: {
+      const ray=Math.min(a,b)*2.65+Math.max(a,b);
+      thread=ray<21 || Math.abs(a-b)<2.68 && r<18;
+      edge=ray<25 || Math.abs(a-b)<3.7;
+      break;
+    }
+    case Surface.Orbit: {
+      const knot=Math.hypot(a-11,y-3);
+      thread=knot<3.8 || Math.abs(a-11)<1.2 && y<4 || Math.abs(a+b-14)<2 && y>=-3 || a+b<5;
+      edge=knot<6 || Math.abs(a+b-14)<4;
+      break;
+    }
+    case Surface.Knot: {
+      const ring=Math.abs(Math.abs(a-8)+b-10);
+      thread=ring<2.56 || a<2.52 && b<17;
+      edge=ring<4 || a<5;
+      break;
+    }
+    case Surface.Wings: {
+      thread=a+b<6 || y>-.54*a-2 && y<16 && Math.cos((y-a*.55)*.76)>.12;
+      edge=a+b<8 || y>-.54*a-4;
+      break;
+    }
+  }
+  return (thread?250:edge?95:154)+Math.sin(.72*x+.21*y)*9;
 }
 
 // Local pattern coordinates span 56 pixels. The same drawing can serve a
@@ -25,6 +110,7 @@ export function swatchV(tile:Surface,v:number):number {
 // material can share these height and value changes.
 function sample(tile:Surface,x:number,y:number):number {
   const x0=x-27.5,y0=y-27.5;
+  if(tile>=Surface.Sun) return tapestry(tile,x0,y0);
   const u=Math.abs(x0),v=Math.abs(y0);
   const edge=27.5-Math.max(u,v);
   const hash=Math.imul((x+y*97+981) ^ (x*3467+y*8134),0x781be5bd)>>>0;
@@ -75,16 +161,19 @@ function sample(tile:Surface,x:number,y:number):number {
     case Surface.Face: {
       y*=.697;
       const temple=clamp((u-14)*.062);
-      base=192-41*temple+speckle*13;
+      base=198-42*temple+speckle*12;
+      // Warm cheek planes, a darker hairline and a sharply lit bridge.
+      if(y>11 && y<18 && u>6 && u<17)base+=14;
+      if(u>2 && u<5 && y>13 && y<21)base-=24;
       if(y>30) base-=24;
       if(y<6+u*.23) base-=26;
       if(y<2 || u>25) base=83;
       const socket=Math.hypot((u-9)*.74,(y-22)*1.261);
       if(socket<7) base-=75*(1-socket/7);
       const lid=y-21.87-.061*u;
-      if(Math.abs(lid)<1.2 && u>=5 && u<=14) base=211;
-      if(Math.abs(lid)<1.64 && Math.abs(u-8.5)<2.196) base=35;
-      if(Math.abs(lid-1.431)<.83 && u>=4 && u<=14) base=52;
+      if(Math.abs(lid)<1.46 && u>=5 && u<=14) base=228;
+      if(Math.abs(lid)<1.41 && Math.abs(u-8.5)<1.988) base=35;
+      if(Math.abs(lid-1.62)<.84 && u>=4 && u<=14) base=46;
       if(Math.abs(y-26-.091*u)<1.15 && u>3 && u<16) base=63;
       if(y<21 && y>13 && u<3.1) base=212;
       if(Math.abs(y-13)<.81 && u>1.25 && u<4.251 || Math.abs(y-9)<.68 && u<6.31) base=91;
@@ -189,18 +278,20 @@ function sample(tile:Surface,x:number,y:number):number {
       break;
     }
   }
-  return Math.max(10,Math.min(250,Math.round(base)));
+  // The top of the range is reserved for metallic jacquard thread.
+  return Math.max(10,Math.min(232,Math.round(base)));
 }
 
 export function swatches():THREE.DataTexture {
   const pixels=new Uint8Array(SIZE*SIZE);
-  for(let t=0;t<16;t++) {
-    const start=(t%4)*SIDE+(t>>2)*SIDE*SIZE;
-    for(let j=0;j<SIDE;j++) {
-      const y=Math.min(INNER-1,Math.max(0,j-EDGE));
-      for(let i=0;i<SIDE;i++) {
-        const x=Math.min(INNER-1,Math.max(0,i-EDGE));
-        pixels[start+j*SIZE+i]=sample(t,x,y);
+  for(let t=0;t<atlas.length;t++) {
+    const {x,y,size,pad,span}=atlas[t]!;
+    const start=x+y*SIZE;
+    for(let j=0;j<size;j++) {
+      const v=Math.round(55*clamp((j-pad)/span));
+      for(let i=0;i<size;i++) {
+        const u=Math.round(55*clamp((i-pad)/span));
+        pixels[start+j*SIZE+i]=sample(t,u,v);
       }
     }
   }

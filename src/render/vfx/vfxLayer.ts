@@ -7,8 +7,7 @@
 import { buildingSurface } from "../combatArt";
 import { fieldImpact } from "./fieldEvents";
 import * as THREE from "three";
-import { capitalVisualKey } from "../era2/capitals";
-import { evolutionVisualKey } from "../era5_6/evolutionVisual";
+import { buildingStyle } from "../era2/buildingStyle";
 import { selectionBand } from "./selectionBand";
 import { EraEffects } from "./eraEffects";
 import type { EraProfile } from "../../sim/data/presentation";
@@ -734,8 +733,10 @@ export class VfxLayer {
       if (wantsBar) {
         // Keep the meter just clear of the roof as the structure rises.
         const height=id==="home_base"?4.4:id==="farm_plot"?.9:Math.min(3.55,1.05+Math.max(fw,fh)*.5);
+        // A newly visible refit may precede the kit's first paint.
+        // Fall back to the original roof, never a later generation.
         const roof=id && !isConstructing(building)
-          ? this.roofs.get(capitalVisualKey(id,building.ownerAge)??evolutionVisualKey(id,building.ownerAge)??id)
+          ? this.roofs.get(buildingStyle(id,building.ownerAge).key) ?? this.roofs.get(id)
           : undefined;
         this.writeBar(barN,pose.x,roof??(.46+height*Math.min(1,building.buildProgress/SCALE)),pose.z,building.hp,building.hpMax);
         barN += 1;

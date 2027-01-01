@@ -1,4 +1,5 @@
 import { refineBearing } from "./bearing";
+import { dressBearing } from "./hearthTrim";
 import { makeRamCart } from "./ramCart";
 import { HEARTH_ASSETS, compileHearth, makeDistanceMeshes } from "./hearth";
 /**
@@ -236,9 +237,10 @@ export async function loadAge1GltfKit(visualId: string): Promise<LoadedAge1Kit |
   if (authored) {
     // Character GLBs are self-contained, GPU-ready derivatives of the masters.
     // Avoid loading a Draco decoder or attaching a second weapon at runtime.
-    const { scene, animations } = await loader.loadAsync(`${BASE}${authored}?v=6`);
+    const { scene, animations } = await loader.loadAsync(`${BASE}${authored}?v=7`);
     const height = spec.height * (spec.scaleBoost ?? 1);
     refineBearing(animations, visualId);
+    dressBearing(animations,visualId);
     const { geo, vat, formation, cuts } = compileHearth(scene, animations, height, visualId);
     const distance = await makeDistanceMeshes(geo, vat, formation, cuts).catch(() => ({combat:geo,strategic:geo.clone()}));
     return {

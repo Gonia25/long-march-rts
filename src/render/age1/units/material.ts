@@ -75,6 +75,10 @@ void main() {
     // Subtle ochre, russet, sage and woad washes on natural fibers.
     float region = floor(instancePoseMix.w);
     #ifdef WORK_CREW
+      float loaded = floor(region/512.);
+      region -= loaded*512.;
+      float trade = floor(region*.015625);
+      region -= trade*64.;
       float workEra = floor(region*.125);
       region -= workEra*8.;
       float cut = floor(workPanel*.0625);
@@ -110,7 +114,11 @@ void main() {
     vColor.rgb *= 1. + surface.g * (seed-.5) * vec3(.64,.77,.94);
     vColor.rgb *= mix(vec3(1.),dye*(1.+(fract(seed*5.)-.5)*.44),surface.a);
     #ifdef WORK_CREW
-      if (workEra > .5 && cut > .5) {
+      if (cut>=11.) {
+        float cell=cut==11. ? trade : trade*loaded;
+        float row=floor(cell/3.);
+        vHearthUv+=vec2(cell-3.*row,row)*(72./1024.);
+      } else if (workEra > .5 && cut > .5) {
         // Retain the garment's own shading and regional wash. Don't use
         // the skin or hair response on cotton, wool or a hard shell.
         float fold = .3+.1*(workPanel-16.*cut);
@@ -183,7 +191,9 @@ void main() {
   #ifdef WORK_CREW
     // Roll the edge out along the moving cap, keeping the crown fitted
     // to both head profiles. Small extra clearance around the sleeves.
-    if (workEra > .5) {
+    if (cut==12.) {
+      transformed += .144 * loaded * (n*2.-1.);
+    } else if (workEra > .5) {
       float seam = cut==1. ? .009 : cut==5. ? .016 : cut==6. ? (workEra<1.5 ? .021 : .039) : 0.;
       transformed += seam * (n*2.-1.);
     }

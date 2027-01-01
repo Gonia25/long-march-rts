@@ -172,7 +172,7 @@ export function buildAge1PropLayout(
           push(grassTufts, MAX_GRASS, { x, z, yaw: a, scale: .42 + scale * .66 });
         }
       }
-    } else if ((building.id === "dwelling" && !building.civic) || building.id === "timber_yard" || building.id === "granary_silo") {
+    } else if (!building.civic && (building.id === "dwelling" || building.id === "timber_yard" || building.id === "granary_silo")) {
       push(logPiles, MAX_LOGS, {
         x: c.x + 1.5,
         z: c.z + 1.2,

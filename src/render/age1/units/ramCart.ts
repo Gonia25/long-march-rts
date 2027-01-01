@@ -37,7 +37,10 @@ export function cartAssembly(texture: THREE.Texture) {
     const dir = new THREE.Vector3(q[0]-p[0],q[1]-p[1],q[2]-p[2]);
     // Buried ends at the braces, axles and bindings need no caps.
     const buried = surface === lash || (parent === body && base <= .065) || (parent === hood && base < .05);
-    const g = new THREE.CylinderGeometry(end,base,dir.length(),sides,1,buried);
+    // The points taper fully into single tips. Their roots are socketed
+    // inside the existing collar, with no exposed flat caps.
+    const tip=end<.01 && surface===rock;
+    const g = new THREE.CylinderGeometry(tip?0:end,base,dir.length(),sides,1,buried || tip);
     g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up,dir.normalize()));
     g.translate((p[0]+q[0])/2,(p[1]+q[1])/2,(p[2]+q[2])/2);
     return part(parent,g,surface,c);
@@ -73,10 +76,10 @@ export function cartAssembly(texture: THREE.Texture) {
   plank(body,[0,.345,0],[.91,.132,1.58],planks,0xdfc7a6);
   for(const s of [-1,1]) {
     rod(body,[.428*s,.4,-.926],[.428*s,.4,.807],.074,.078);
-    plank(body,[.442*s,.558,0],[.067,.268,1.42],planks,0xdec599);
+    plank(body,[.442*s,.558,0],[.067,.268,1.42],planks,0xffdb9c);
     plank(body,[.483*s,.592,0],[.025,.084,1.348],null);
-    rod(body,[.466*s,.442,-.576],[.41*s,.863,.54],.035,.035);
-    rod(body,[.402*s,.785,-.75],[.397*s,.788,.798],.046,.048);
+    rod(body,[.466*s,.442,-.576],[.41*s,.863,.54],.035,.035,oak,0x865235);
+    rod(body,[.402*s,.785,-.75],[.397*s,.788,.798],.046,.048,oak,0x7f492f);
     // Stitched hide splinter shield folds away from the beam on impact.
     const leather=plank(hood,[.199*s,.967,-.073],[.537,.064,1.466],rawhide,0xe2b482);
     leather.rotation.z=-s*.63;
@@ -86,6 +89,12 @@ export function cartAssembly(texture: THREE.Texture) {
     }
     const cloth=plank(hood,[.23*s,.999,-.196],[.434,.023,.541],crest);
     cloth.name="RamMantle";
+    const flap=new THREE.Group();
+    flap.name=s>0?"RightBinding":"LeftBinding";
+    flap.position.set(.23*s,.999,-.46);
+    hood.add(flap);
+    flap.add(cloth);
+    cloth.position.sub(flap.position);
     // Keep the side bindings. The top has its own civilization emblem.
     const uv = cloth.geometry.getAttribute("uv");
     const points = cloth.geometry.getAttribute("position");
@@ -97,6 +106,28 @@ export function cartAssembly(texture: THREE.Texture) {
     cloth.rotation.z=-s*.63;
   }
   rod(hood,[0,1.137,-.952],[0,1.137,.769],.046,.048);
+  // A folded painted hide over the ridge. Its brow projects beyond the
+  // moving beam but stays fastened to the roof during recoil.
+  const brow=new THREE.Group();
+  brow.name="Brow";
+  brow.position.set(0,1.139,.658);
+  hood.add(brow);
+  const relief=new THREE.BufferGeometry(), points:number[]=[], uv:number[]=[], indices:number[]=[];
+  for(let row=0;row<3;row++)for(let col=0;col<5;col++) {
+    const t=(col-2)*.5, edge=Math.abs(t);
+    const i=points.length/3, h=row*.5;
+    points.push(t*(.301+.081*h),-.236+.314*h-.103*edge*h,.316-.108*edge-.278*h);
+    uv.push(col*.25,h);
+    if(row>0 && col<4)indices.push(i-5,i-4,i,i,i-4,i+1);
+  }
+  relief.setAttribute("position",new THREE.Float32BufferAttribute(points,3));
+  relief.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
+  relief.setIndex(indices); relief.computeVertexNormals();
+  part(brow,relief,[0,0,320,256],0xfff6df).name="RamBrow";
+  for(const s of [-1,1]){
+    rod(brow,[s*.243,-.064,.083],[s*.373,.051,.157],.058,.044,oak,0x8b542f,5);
+    rod(brow,[s*.364,.038,.151],[s*.465,.179,.104],.052,0,rock,0xffdca2,5);
+  }
   rod(ram,[0,.655,-.873],[0,.655,.923],.145,.174,oak,0xf6d3ac,9);
   rod(ram,[0,.655,.84],[0,.655,1.037],.195,.191,rock,0xbab7a2,9);
   for(const z of [.74,.95,-.71])rod(ram,[0,.655,z],[0,.655,z+.068],.21,.207,z===.95?null:lash);
@@ -120,13 +151,19 @@ export function cartAssembly(texture: THREE.Texture) {
   const moving = (name: string, values: number[]) => new THREE.NumberKeyframeTrack(name,strike,values);
   const clips = [
     new THREE.AnimationClip("idle",1,[channel("Piston.position[z]",[0,.01,0,-.01,0])]),
-    new THREE.AnimationClip("walk",1,[...wheels.map(spin),channel("Chassis.position[y]",[0,.017,0,.017,0])]),
+    new THREE.AnimationClip("walk",1,[...wheels.map(spin),channel("Chassis.position[y]",[0,.017,0,.017,0]),
+      channel("Brow.rotation[x]",[0,-.041,.014,-.044,0]),
+      channel("RightBinding.rotation[x]",[0,-.026,0,-.019,0]),
+      channel("LeftBinding.rotation[x]",[0,-.017,0,-.027,0])]),
     new THREE.AnimationClip("attack",1,[
       moving("Piston.position[z]",drive),
       moving("Handle.position[z]",drive.map(value => value*.5)),
       moving("Chassis.position[z]",[0,.012,.026,.031,.018,-.044,-.109,-.071,.016,-.008,0]),
       moving("Chassis.position[y]",[0,-.004,-.01,-.012,0,.027,-.019,.012,-.004,.004,0]),
       moving("Shelter.rotation[x]",[0,.011,.016,.02,.002,-.048,.037,-.019,.008,-.002,0]),
+      moving("Brow.rotation[x]",[0,.024,.035,.041,.002,-.128,.074,-.052,.024,-.009,0]),
+      moving("RightBinding.rotation[x]",[0,0,-.008,-.029,-.044,-.026,-.163,-.043,-.102,-.012,0]),
+      moving("LeftBinding.rotation[x]",[0,0,-.01,-.023,-.026,-.087,-.131,-.03,-.112,-.04,0]),
     ]),
     new THREE.AnimationClip("hit",1,[channel("Chassis.position[z]",[0,-.114,-.065,.019,0])]),
     new THREE.AnimationClip("death",1,[

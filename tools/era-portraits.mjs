@@ -20,21 +20,35 @@ const square=x=>x*x;
 
 function framing({id,model}) {
   if(walking.has(model)) {
-    const hero=model==="leader", tall=hero?1.07:1;
+    const hero=model==="leader";
+    if(id==="hero_a2")return [-19,9,[-.134,1.514,.039,1.455]];
+    if(id==="hero_a4")return [-23,11,[0,1.608,.032,1.36]];
+    if(id==="hero_a7")return [-23,11,[0,1.615,.032,1.43]];
+    if(id==="hero_a18")return [-26,13,[.018,1.623,-.017,1.62]];
+    if(id==="singularity_harbinger")return [-27,9,[0,1.50,.036,1.22]];
+    if(hero && Number(id.slice(6))>=13)return [-24,10,[0,1.547,-.006,1.308]];
+    if(hero)return [-23,11,[0,1.506,.032,1.168]];
     const lift=model==="avatar" || id==="merc_void_corsair" ? .235 : 0;
     if(id==="copper_axeman")return [-8,10,[-.09,1.291,.131,.944]];
     if(id==="storm_caller")return [-36,8,[-.095,1.301,.113,1.13]];
-    const left=["axe","spear","blade","leader","oracle","assassin","marksman","crossbow"].includes(model);
+    const left=["axe","spear","blade","oracle","assassin","marksman","crossbow"].includes(model);
     if(model==="bow")return [id==="shortbowman"?-27:-42,9,[.043,1.321,.083,.905]];
     if(model==="scout")return [-29,10,[.17,.789,.031,1.77]];
     if(model==="healer")return [-27,10,[.069,1.166,.107,1.15]];
     if(model==="avatar")return [-19,7,[0,1.617,.034,1.07]];
-    const crown=id==="assault_grenadier" || id==="hero_a2" || id==="hero_a7" || id==="hero_a15";
+    const crown=id==="assault_grenadier" || id==="temple_oracle" || id==="psi_splicer" || id==="singularity_harmonizer";
     const plume=id==="legionary" || id==="halberdier" || id==="alloy_phalanx";
-    const span=crown||plume?.985:model==="launcher"?.954:.845;
-    return [left?-23:27,9,[0,1.339*tall+lift,.044,span*tall]];
+    const span=crown||plume?1.113:model==="launcher"?1.049:.951;
+    return [left?-23:27,10,[0,(crown||plume?1.412:1.351)+lift,.044,span]];
   }
-  if(model==="horse")return [id==="horse_archer"?-48:46,12,[0,1.154,.167,1.62]];
+  if(model==="horse" && id.startsWith("hero_")) {
+    // Frame the rider and the horse's crest together. The crown and the
+    // bicorne have different heights even on the same saddle.
+    if(id==="hero_a8")return [-26,4,[0,1.491,.057,1.24]];
+    const height=id==="hero_a6"?1.624:1.518;
+    return [-31,10,[0,height,.057,1.294]];
+  }
+  if(model==="horse")return [id==="horse_archer"?-48:46,12,[0,id==="cataphract"?1.393:1.241,.167,1.66]];
   if(aircraft.has(model))return [id.endsWith("bomber")?-34:36,34];
   if(ships.has(model))return [-47,26];
   if(model==="building")return [id.endsWith("_wall")?-28:-34,24];
@@ -135,7 +149,18 @@ function encode(light) {
   return Math.min(255,Math.round(262*exposed/(.923+.151*exposed)));
 }
 
-function portrait(dst,offset,look,g,texture) {
+// Render the raised carriage and its descending partner at different
+// points on the tether. The stored Y coordinate is a phase marker.
+function presentCarriages(g,Motion) {
+  const {position,finish}=g.attributes;
+  for(let i=0;i<position.count;i++){
+    if((finish.getX(i)>>5)!==Motion.Capsule)continue;
+    const y=position.getY(i);
+    position.setY(i,y+(y>=1?3.614:3.009));
+  }
+}
+
+function portrait(dst,offset,look,g,texture,Surface) {
   const isBuilding=look.model==="building";
   const [yaw,pitch,crop]=framing(look);
   const {position,normal,color,teamMask,uv,finish}=g.attributes,ix=g.index.array;
@@ -148,16 +173,20 @@ function portrait(dst,offset,look,g,texture) {
   const rimYaw=(yaw+113)*radians;
   const rx=Math.sin(rimYaw),rz=Math.cos(rimYaw);
   const team=[.064,.158,.63];
+  const hero=look.id.startsWith("hero_");
+  const motion=g.attributes.marchMotion;
   let visible=0;
   for(let r=0;r<S;r++)for(let q=0;q<S;q++) {
     const k=q+r*S,p=offset+(r*W+q)*3;
     if(depth[k]===-Infinity) {
-      const x=q/S-.53,y=r/S-.39;
-      const glow=clamp(1-2.51*(x*x+y*y));
-      const grain=(((k*8317)^(k*311)>>5)&31)/12;
-      dst[p]=26+grain+58*glow;
-      dst[p+1]=17+grain+38*glow;
-      dst[p+2]=13+grain+22*glow;
+      const x=q/S-.5,y=r/S-.46;
+      const glow=clamp(1-3.63*(x*x+y*y));
+      // Copper light behind a commander's crest, a cooler sky for the
+      // air and sea. The same dark outer edge meets the bronze HUD.
+      const cool=ships.has(look.model) || aircraft.has(look.model);
+      dst[p]=25+(hero?113:cool?18:66)*glow;
+      dst[p+1]=17+(hero?68:cool?56:42)*glow;
+      dst[p+2]=14+(hero?29:cool?79:25)*glow;
       continue;
     }
     visible++;
@@ -172,10 +201,18 @@ function portrait(dst,offset,look,g,texture) {
     const spec=clamp((nx*half[0]+ny*half[1]+nz*half[2])*inv)**24;
     const key=keyLight(shadow,interp(shadow.x),interp(shadow.y),interp(shadow.z));
     const ao=recess(depth,k)*(isBuilding ? value(finish,1)/255:1);
-    const u=value(uv,0),v=value(uv,1),mask=value(teamMask,0);
-    const tile=isBuilding ? finish.getX(a) : -1;
-    const grain=isBuilding ? 1 : .052+2.11*square(sample(texture,u,v));
-    const sun=1.56*direct*key,gloss=(.119*spec*key+.19*rim*rim);
+    const u=value(uv,0),v=value(uv,1);
+    const mask=isBuilding ? value(teamMask,0) :
+      ((teamMask.array[a]&252)*o+(teamMask.array[b]&252)*m+(teamMask.array[c]&252)*n)/255;
+    const finishId=isBuilding?finish.getX(a):-1;
+    const tile=finishId>=64?finishId&31:finishId;
+    const tag=motion?.getZ(a);
+    const skin=!isBuilding && (teamMask.array[a]&3)===1;
+    const plate=!isBuilding && (teamMask.array[a]&3)>1;
+    const emissive=tag===-78 || tag===-115 || tag===-119 || tag===-118;
+    const thread=isBuilding ? 0 : sample(texture,u,v);
+    const grain=isBuilding ? 1 : .048+2.21*thread*thread;
+    const sun=1.56*direct*key,gloss=((plate?.38:.119)*spec*key+.19*rim*rim);
     for(let ch=0;ch<3;ch++) {
       let paint=value(color,ch);
       if(!isBuilding) {
@@ -186,11 +223,21 @@ function portrait(dst,offset,look,g,texture) {
         const pigment=sample(texture,u,1-v,ch);
         paint=paint*square(pigment)*(1-ink)+ink*team[ch]*(.49+pigment);
       }
-      const fill=(.24+.042*ch)*(1+.31*ny);
+      const fill=(.244+.042*ch)*(1+.31*ny)+(skin?.33:0);
       let rgb=((fill+sun*(1-.115*ch))*paint+gloss*(1-.196*ch))*ao;
-      if(tile===7 || tile===6 || tile===12)rgb=paint*1.48;
-      if(tile===16)rgb=[.18,.135,.92][ch]+rim*.53;
-      if(tile===18)rgb=[1,.217,.039][ch];
+      if(emissive)rgb+=paint*.86+.086;
+      if(thread>.915)rgb+=[.43,.235,.061][ch]*clamp((thread-.915)*14);
+      if(tile===Surface.Light || tile===Surface.Shield || tile===Surface.Furnace)rgb=paint*1.48;
+      if(tile===Surface.Orb)rgb=[.18,.135,.92][ch]+rim*.53;
+      if(tile===Surface.Forge)rgb=[1,.217,.039][ch];
+      if(tile===Surface.Nucleus){
+        const arc=1-clamp(Math.abs(Math.sin(6*nz+7*nx+2*Math.cos(ny*9)))*5);
+        rgb=[.448,.062,.987][ch]+(arc+.58*rim*rim)*[.925,.672,1][ch];
+      }
+      if(tile===Surface.Current || tile===Surface.Wisp)rgb=value(color,ch)*(1.12+.41*rim)+.07;
+      if(tile===Surface.Stars || tile===Surface.CapsuleGlass)rgb=[.028,.138,.226][ch]+rim*.17;
+      if(tile===Surface.Globe)rgb=[.041,.277,.536][ch]+rim*.37;
+      if(tile===Surface.Cascade || tile===Surface.Pool)rgb=[.053,.377,.46][ch]+.28*direct;
       dst[p+ch]=encode(rgb);
     }
   }
@@ -209,6 +256,7 @@ try {
   const {lookFor}=await load("render/eraUnits/wardrobe");
   const {swatches}=await load("render/eraUnits/surfaces");
   const {buildEraBuilding}=await load("render/era2/architecture");
+  const {S:surface,Motion}=await load("render/era2/masonry");
   const forms=JSON.parse(await readFile("data/buildings.json","utf8"));
   const buildings=new Map(forms.filter(x=>x.age>1).map(x=>[x.id,x]));
   const {data,info}=await sharp("public/assets/eras/masonry.webp").removeAlpha().raw().toBuffer({resolveWithObject:true});
@@ -221,13 +269,14 @@ try {
     const [w,d]=building ? building.footprint.split("x").map(Number) : [];
     const kit=building ? buildEraBuilding(id,w,d,"Hearth-Timber") : buildEraUnitKit(id);
     const offset=3*S*((k%COLUMNS)+W*Math.floor(k/COLUMNS));
-    portrait(output,offset,look,kit.close,building ? masonry : cloth);
+    if(building)presentCarriages(kit.close,Motion);
+    portrait(output,offset,look,kit.close,building ? masonry : cloth,surface);
     for(const g of new Set(Object.values(kit)))g.dispose();
   }
   sheet.dispose();
   const webp=await sharp(output,{raw:{width:W,height:H,channels:3}})
-    .resize(COLUMNS*CELL,ROWS*CELL).webp({quality:91,effort:6}).toBuffer();
-  if(webp.length>240*1024)throw Error("Portrait sheet exceeds the 240 KiB target");
+    .resize(COLUMNS*CELL,ROWS*CELL,{kernel:"mitchell"}).webp({quality:91,effort:6,preset:"picture"}).toBuffer();
+  if(webp.length>240*1024)throw Error("Portrait sheet ("+webp.length+" bytes) exceeds the 240 KiB target");
   await mkdir("public/assets/eras",{recursive:true});
   await writeFile("public/assets/eras/portraits.webp",webp);
   console.log(eraPortraitIds.length+" portraits, "+webp.length+" bytes");

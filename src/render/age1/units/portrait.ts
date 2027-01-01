@@ -23,7 +23,7 @@ export function portrait(role: string, second=false): THREE.BufferGeometry {
   const brow = elder ? pigment(0xc6b192) : pigment(0x311c15,0,.5);
   const socket = pigment(0x743722), eye = pigment(0x191416), sclera = pigment(0xead2b8);
   const hide = pigment(sling ? 0x2d2a2b : 0x50322a,0,0,.63);
-  const wrap = pigment(0x795035,0,0,.57,chief || elder ? .18 : .51);
+  const wrap = pigment(chief?0x16385a:0x795035,0,0,.57,chief || elder ? .18 : .51);
   const ivory = pigment(0xe1c6a1), honey = pigment(0xdb9445);
 
   const positions: number[] = [], colors: number[] = [], faces: number[] = [];
@@ -119,6 +119,14 @@ export function portrait(role: string, second=false): THREE.BufferGeometry {
   faces.push(start[6]!,end[6]!,cheeks[6]!,cheeks[6]!,end[6]!,brows[6]!,
     start[0]!,cheeks[0]!,end[0]!,cheeks[0]!,brows[0]!,end[0]!);
 
+  if(elder) {
+    const ochre=pigment(0xbb3b22), chalk=pigment(0x52caaf);
+    for(const s of [-1,1]){
+      const cheek=[vertex(s*31,53,147,ochre),vertex(s*94,73,125,ochre),vertex(s*71,37,136,ochre)];
+      const line=[vertex(s*38,50,148,chalk),vertex(s*87,64,130,chalk),vertex(s*59,52,146,chalk)];
+      faces.push(...(s>0?cheek.reverse():cheek),...(s>0?line.reverse():line));
+    }
+  }
   // Model a dark upper lid sunk below the brow. A lighter wedge at
   // either end of the iris opens the eyes without white pinpoints.
   for (const s of [-1,1]) {
@@ -185,17 +193,18 @@ export function portrait(role: string, second=false): THREE.BufferGeometry {
       [127,106,-64,.86],[93,84,-132,.74],[0,81,-176,.68]];
     const roll = ring(hem,wrap);
     join(brim,roll);
-    const shoulder = ring([[0,299,53,.98],[29,298,44,.96],[46,296,22,.95],[53,293,-16,.93],
-      [44,291,-63,.87],[21,291,-92,.91],[0,291,-109,.86]],ivory);
-    const crest = ring([[0,358,57,1],[32,360,46,1.07],[56,361,22,1.08],
-      [61,365,-17,.98],[48,364,-55,.92],[29,360,-82,.89],[0,358,-92,.89]],ivory);
-    const gold = pigment(0xc07e28);
+    const shoulder = ring([[0,321,42,.98],[36,322,35,.96],[61,326,11,.95],[71,327,-21,.93],
+      [64,324,-81,.87],[32,318,-118,.91],[0,314,-128,.86]],ivory);
+    const crest = ring([[0,401,4,1],[33,404,-6,1.07],[59,413,-27,1.08],
+      [67,423,-61,.98],[54,421,-103,.92],[31,414,-125,.89],[0,410,-139,.89]],ivory);
+    const gold = pigment(0xe59539);
     const border: Section = hem.map(([x,y,z,k])=>[x*.97,y+26,z*.97,k]);
     join(ring(hem,gold),ring(border,gold));
     join(ring(border,ivory),shoulder);
-    strand(honey,[0,131,139],[[0,181,167,28]],[0,237,122]);
+    strand(honey,[0,131,139],[[0,181,167,38],[0,247,143,23],[0,318,114,42]],[0,354,73]);
+    strand(pigment(0x16a8ac),[0,154,186],[[0,193,201,21]],[0,225,164]);
     join(shoulder,crest);
-    close(crest,vertex(0,394,-16,ivory,1.18));
+    close(crest,vertex(0,462,-71,ivory,1.18));
   } else {
     const crown = ring(ridge,cap);
     join(brim,crown);
@@ -257,6 +266,18 @@ export function portrait(role: string, second=false): THREE.BufferGeometry {
       strand(wrap,[0,144,182],[[86*s,159,134,13],[121*s,98,97,15]],[131*s,-46,35]);
     }
     if (scout) {
+      // Striped, split feather held by a painted leather band.
+      const fan:Section=[[-87,171,-54,8],[-156,261,-76,51],[-187,319,-87,61],
+        [-226,392,-106,45],[-257,493,-114,7]];
+      const colours=[honey,pigment(0x278885),ivory,pigment(0xb4371d),ivory];
+      let prior:number[]|undefined;
+      for(const [i,[x,y,z,w]] of fan.entries()) {
+        const ink=colours[i]!;
+        const row=[vertex(x-w,y,z,ink,.811),vertex(x,y,z+21,ink,1.22),
+          vertex(x+w,y,z,ink,.92),vertex(x,y,z-9,ink,.67)];
+        if(prior)join(prior,row);
+        prior=row;
+      }
       strand(hide,[3,187,-55],[[0,151,-137,46],[13,106,-193,35],[-3,32,-214,28]],[7,-36,-250]);
       strand(hair,[-100,124,92],[[-126,45,79,25],[-99,-19,101,19]],[-73,-114,126]);
     }

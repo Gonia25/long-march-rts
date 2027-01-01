@@ -111,7 +111,8 @@ export class Age1PropsLayer {
       const def=defs?defs.get(id):catalog.buildings.find(entry=>entry.id===id);
       const footprintW=def?.footprintW??1, footprintH=def?.footprintH??1;
       const prev=this.buildings[buildingCount];
-      const civic=(id==="home_base"||id==="dwelling")&&(building.ownerAge??1)>=4;
+      const civic=((id==="home_base"||id==="dwelling")&&(building.ownerAge??1)>=4) ||
+        ((id==="timber_yard"||id==="granary_silo")&&(building.ownerAge??1)>=9);
       const placementChanged=!prev||prev.tileX!==building.tileX||prev.tileY!==building.tileY||prev.id!==id||prev.owner!==building.owner||!!prev.civic!==civic;
       if(placementChanged||prev.footprintW!==footprintW||prev.footprintH!==footprintH){
         this.buildings[buildingCount]={id,tileX:building.tileX,tileY:building.tileY,footprintW,footprintH,owner:building.owner,...(civic?{civic:true as const}:{})};

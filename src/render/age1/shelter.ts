@@ -46,7 +46,9 @@ export function shelter(geometry:BufferGeometry, finish:Uint8Array):void {
     // First draw the load-bearing silhouette. Keep lashings, chips, trim
     // and small hearth stones for the colour pass only. One index buffer,
     // no duplicate vertices, index uploads or geometry swaps during shadows.
-    const tile=finish[a*2];
+    // The masonry sheet packs a rigid-motion code above its five tile bits.
+    const raw=finish[a*2]!;
+    const tile=raw>=64?raw&31:raw;
     const area4=(v*r-w*q)**2+det*det+(u*q-v*p)**2;
     if(tile===T.Rope || tile===T.Fire || (area4<.000085 && tile!==T.Banner)) {
       detail.push(a,b,c);
@@ -106,13 +108,17 @@ export function structureInView(view:Frustum, box:Box3, sun:Vector3|null):boolea
 
 
 // Actor bounds already encompass every heading. Evaluate their translation
-// directly in the same arithmetic order as structureInView without shadow.
-export function translatedStructureInView(view:Frustum, box:Box3, tx:number,tz:number):boolean {
+// directly in the same arithmetic order as structureInView. Only test the
+// ground projection when the actor itself is outside one of the planes.
+export function translatedStructureInView(view:Frustum, box:Box3, tx:number,tz:number,sun:Vector3|null=null):boolean {
   const {min,max}=box;
   for(let i=0;i<view.planes.length;i++){
     const plane=view.planes[i]!,{x,y,z}=plane.normal;
     const extent=plane.constant+x*((x>0?max.x:min.x)+tx)+z*((z>0?max.z:min.z)+tz);
-    if(!(extent+y*(y>0?max.y:min.y)>=-.24))return false;
+    if(extent+y*(y>0?max.y:min.y)>=-.24)continue;
+    if(!sun)return false;
+    const slope=-(x*sun.x+z*sun.z)/sun.y;
+    if(extent-.28*y+Math.max(0,slope*(max.y+.28))<-.24)return false;
   }
   return true;
 }

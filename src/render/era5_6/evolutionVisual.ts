@@ -1,7 +1,5 @@
-/** Explicit visual evolutions with exact age thresholds found in buildings.json.
- * Generic future skins have no documented per-building cutover, so do not
- * activate them until their art direction is established. Gameplay untouched.
- */
+/** These dedicated greenhouse and nano-clinic thresholds take precedence
+ * over the period refits in era2/retained. All keys are presentation-only. */
 export const EVOLUTION_VISUAL_MIN_AGE: Readonly<Record<string, number>> = {
   farm_plot: 13,
   field_clinic: 14,

@@ -215,9 +215,10 @@ export class HearthTriage {
     this.patientOrder.clear();
   }
 
-  prepare(snapshot: RenderSnapshot, catalog: RenderCatalog, civilizations: readonly (string | undefined)[]): void {
+  prepare(snapshot: RenderSnapshot, catalog: RenderCatalog, civilizations: readonly (string | undefined)[],
+    actors:readonly SnapshotEntity[]=snapshot.entities): void {
     this.clear();
-    for (const e of snapshot.entities) {
+    for (const e of actors) {
       if (e.hp <= 0) continue;
       if (e.hp < e.hpMax) this.wounded.push(e);
       if (catalog.unitIdByTypeIndex[e.typeIndex] === "hearth_shaman") this.healers.push(e);
