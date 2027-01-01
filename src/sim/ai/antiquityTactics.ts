@@ -8,7 +8,7 @@ import { quietLateEconomy, reserveForAge, essentialWaterProducer, needsAccessibl
 import { visibleBuildSite, nearestBuilder } from "./buildSites";
 import { OrderKind } from "../world/session";
 import { getLobbyMatch } from "../serialization/matchRules";
-import type { BuildingDef, MercenaryDef, ResourceCost, TechnologyDef, UnitDef } from "../data/schema";
+import type { BuildingDef, MercenaryDef, TechnologyDef, UnitDef } from "../data/schema";
 import { fxDistSq, fxDistSqLessOrEqual, fxFromInt, fxFromJsonNumber, type Fixed } from "../math/fixed";
 import { embarked } from "../world/navalOrders";
 import type { SimWorld } from "../worldState";
@@ -17,6 +17,7 @@ import {
   canAfford,
   latestLineUnit,
   mercenaryByTypeIndex,
+  quotedTrainingCost,
 } from "./content";
 import { cmdTick, pushCommand, tileCenter } from "./commands";
 import { collectDetectorAuras, isEnemyUnitVisibleToAI, isTileVisibleToPlayer } from "./fog";
@@ -284,10 +285,10 @@ function livingHeroCount(ctx: DirectorContext): number {
   return count;
 }
 
-function trainFromBuilding(ctx: DirectorContext, buildingId: string, unit: { id: string; cost: ResourceCost; pop: number }): boolean {
+function trainFromBuilding(ctx: DirectorContext, buildingId: string, unit: UnitDef): boolean {
   const slot = completedBuildingSlot(ctx, buildingId);
   if (slot === undefined) return false;
-  if (!canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, unit.cost)) return false;
+  if (!canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, quotedTrainingCost(ctx,unit))) return false;
   const pop = ctx.world.players.pop[ctx.playerId] ?? 0;
   const popCap = ctx.world.players.popCap[ctx.playerId] ?? 0;
   if (pop + unit.pop > popCap) return false;

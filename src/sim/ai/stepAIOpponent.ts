@@ -139,6 +139,19 @@ export function stepAISeat(
         if(!ids.length)commands.splice(i,1);else commands[i]={...order,entityIds:ids};
       }
     }
+    // Construction and repairs execute after gathering. A later director
+    // may have claimed a civilian that staffing already selected; do not
+    // temporarily reserve a resource job that will immediately be revoked.
+    const builders=new Set<number>();
+    for(const order of commands)if(order.type==="build"||order.type==="repair")
+      for(const id of order.entityIds)builders.add(id);
+    if(builders.size)for(let i=commands.length-1;i>=0;i--){
+      const order=commands[i]!;
+      if(order.type!=="gather")continue;
+      const ids=order.entityIds.filter(id=>!builders.has(id));
+      if(!ids.length)commands.splice(i,1);
+      else if(ids.length!==order.entityIds.length)commands[i]={...order,entityIds:ids};
+    }
   }
   preserveFerryOrders(ctx);
   // Easy plays a thinner command stream; Hard/Brutal keep full director output.

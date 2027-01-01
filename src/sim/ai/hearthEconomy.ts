@@ -5,8 +5,9 @@ import { waterFocusedMap } from "./strategicMap";
 import { ageBuildingPrerequisiteAge } from "../data/agePrerequisite";
 import { fxFromInt } from "../math/fixed";
 import { hearthCiv, hearthTraining } from "../data/hearthBonuses";
-import { openTile } from "../pathing/perimeter";
-import { endAgeReached } from "../serialization/matchRules";
+import { workPoint } from "../systems/workPositions";
+import { type Footprint, openTile } from "../pathing/perimeter";
+import { endAgeReached, getLobbyMatch } from "../serialization/matchRules";
 import { SIM_TICK_HZ } from "../world/clock";
 import { farmsPerGranary, farmWorkersPerPlot, parseFootprint, wellCivilianCap } from "../world/dataAccess";
 import { OrderKind, SiteKind } from "../world/session";
@@ -71,8 +72,13 @@ export function staffHearth(ctx: DirectorContext): void {
   const rebuilding = perception.age === 1 && buildingName(ctx, home) !== "home_base";
   const jobs = [0, 0, 0, 0, 0, 0];
   const idle: number[] = [];
+  // A construction order collected this tick already commits its crew.
+  // Don't count them as available gatherers before that order executes.
+  const assignedBuilders=new Set<number>();
+  for(const order of ctx.commands)if(order.type==="build"||order.type==="repair")
+    for(const id of order.entityIds)assignedBuilders.add(id);
   for (const id of perception.civilians) {
-    if (e.orderType[id] === OrderKind.Build || e.orderType[id] === OrderKind.Move ||
+    if (assignedBuilders.has(id) || e.orderType[id] === OrderKind.Build || e.orderType[id] === OrderKind.Move ||
         e.orderType[id] === OrderKind.Populate) continue;
     const site = m.assignedSite[id] ?? -1;
     const r = sites.resourceIndex[site];
@@ -105,6 +111,14 @@ export function staffHearth(ctx: DirectorContext): void {
       }
     }
     weights[4]=Math.max(8,weights[4]??0);weights[5]=Math.max(12,weights[5]??0);
+    // A small Standard-mode land village needs food for its actual next
+    // worker and defenders, not just distant advancement material. Boost
+    // real gather assignments while the immediate reserve is depleted.
+    // Preserve Easy, island logistics and other lobby modes.
+    const food=stock(ctx,0);
+    if(ctx.difficulty!=="easy" && getLobbyMatch(world)?.config.gameModeId==="standard" &&
+      !waterFocusedMap(ctx) && n<18 && food<100)
+      weights[0]=(weights[0]??0)+Math.floor(70*(100-food)/100);
   }
   if (rebuilding) {
     // A surviving supply outpost can restart the village, but only if
@@ -119,7 +133,7 @@ export function staffHearth(ctx: DirectorContext): void {
     // delivering cargo keep their jobs until after drop-off.
     let lowest = Infinity, donor = -1;
     for (const id of perception.civilians) {
-      if (m.carryAmount[id] || e.orderType[id] !== OrderKind.Gather) continue;
+      if (assignedBuilders.has(id) || m.carryAmount[id] || e.orderType[id] !== OrderKind.Gather) continue;
       const r = sites.resourceIndex[m.assignedSite[id] ?? -1] ?? -1;
       if ((jobs[r] ?? 0) <= 1 && !rebuilding) continue;
       const ratio = Math.floor((weights[r] ?? 0) * 100 / (jobs[r] ?? 1));
@@ -172,6 +186,18 @@ export function staffHearth(ctx: DirectorContext): void {
   const priorityFor = (r: number) => Math.floor(weights[r]! * 100 / ((jobs[r] ?? 0) + 1));
   const scores = weights.map((_, r) => priorityFor(r));
   for (const id of idle) {
+    // The real gather system must unload a full or different carried
+    // resource before working again. If every owned accepting hub is
+    // physically unreachable, another gather order just revokes itself.
+    // Test only this already-idle loaded worker, using the same legal
+    // approach as a player order, never undiscovered resource locations.
+    const carried=m.carryAmount[id]??0, resource=m.carryResource[id]??-1;
+    if(getLobbyMatch(world) && carried>0 && !hubs.some(hub=>{
+      const type=buildingName(ctx,hub);
+      if((type==="granary_silo"&&resource!==0)||(type==="timber_yard"&&resource!==2))return false;
+      const {w,h}=parseFootprint(runtime.registry.buildings[b.typeIndex[hub]!]!.footprint);
+      return !!workPoint(world,id,{x:b.tileX[hub]!,y:b.tileY[hub]!,w,h},false);
+    }))continue;
     const x = (e.posX[id] ?? 0) >> 16, y = (e.posY[id] ?? 0) >> 16;
     let choice: typeof candidates[number] | undefined;
     let priority = -1, bestDistance = Infinity;
@@ -292,11 +318,21 @@ function expansionSite(ctx: DirectorContext, home: number): { x: number; y: numb
 }
 
 /** Limit lost trips and respond quickly to a gap in the defences. */
-function crewFor(ctx: DirectorContext, available: number[], x: number, y: number, size: number): number[] {
+function crewFor(ctx: DirectorContext, available: number[], x: number, y: number, size: number, existing?:Footprint): number[] {
   const e = ctx.world.entities;
   const score = (id: number) => ((e.posX[id]! >> 16) - x) ** 2 + ((e.posY[id]! >> 16) - y) ** 2 +
     (ctx.world.match.carryAmount[id] ? 80 : 0) + (e.orderType[id] === OrderKind.None ? 0 : 25);
-  return available.slice().sort((a, b) => score(a) - score(b) || a - b).slice(0, size);
+  const ordered=available.slice().sort((a, b) => score(a) - score(b) || a - b);
+  if(!existing || !getLobbyMatch(ctx.world))return ordered.slice(0,size);
+  // Repair/restart an actual owned foundation with a civilian who can
+  // reach its perimeter, rather than repeatedly ordering the closest
+  // worker through a wall or across water.
+  const selected:number[]=[];
+  for(const id of ordered){
+    if(workPoint(ctx.world,id,existing,false))selected.push(id);
+    if(selected.length>=size)break;
+  }
+  return selected;
 }
 
 export function buildHearth(ctx: DirectorContext): void {
@@ -328,26 +364,25 @@ export function buildHearth(ctx: DirectorContext): void {
   if (!availableWorkers.length) return;
   const slots = perception.ownBuildings;
   const count = (id: string) => slots.filter(i => buildingName(ctx, i) === id).length;
-  const repair = (slot: number, size = 1) => {
-    const entityIds = crewFor(ctx, availableWorkers, b.tileX[slot]!, b.tileY[slot]!, size);
+  const repair = (slot: number, size = 1):boolean => {
+    const x=b.tileX[slot]!,y=b.tileY[slot]!;
+    const fp=parseFootprint(runtime.registry.buildings[b.typeIndex[slot]!]!.footprint);
+    const entityIds = crewFor(ctx, availableWorkers, x,y,size,{x,y,...fp});
+    if(!entityIds.length)return false;
     ctx.commands.push({ type: "repair", tick, playerId, buildingSlot: slot, entityIds });
+    return true;
   };
   const safe = (i: number) => !unsafe(ctx, b.tileX[i]! + 1, b.tileY[i]! + 1, 7);
-  const stalled = slots.find(i => !m.buildingComplete[i] && safe(i));
-  if (stalled !== undefined) {
-    repair(stalled, buildingName(ctx, stalled) === "home_base" ? 3 : 1);
-    return;
-  }
+  for(const stalled of slots)if(!m.buildingComplete[stalled] && safe(stalled) &&
+    repair(stalled,buildingName(ctx,stalled)==="home_base"?3:1))return;
 
   const hearth = count("home_base");
   const outposts = count("supply_outpost");
   const pressure = !safe(home);
-  const crucial = slots.find(i => m.buildingComplete[i] && (b.hp[i] ?? 0) * 2 < (b.hpMax[i] ?? 0) &&
-    ["home_base", "war_camp", "sling_grounds"].includes(buildingName(ctx, i)!) && safe(i));
-  if (crucial !== undefined && hearth) {
-    repair(crucial, 2);
-    return;
-  }
+  if(hearth)for(const crucial of slots)if(m.buildingComplete[crucial] &&
+    (b.hp[crucial]??0)*2<(b.hpMax[crucial]??0) &&
+    ["home_base","war_camp","sling_grounds"].includes(buildingName(ctx,crucial)!) &&
+    safe(crucial)&&repair(crucial,2))return;
   const silos = slots.filter(i => buildingName(ctx, i) === "granary_silo");
   const cap = players.popCap[playerId] ?? 0;
   const lowHousing = cap - (players.pop[playerId] ?? 0) <= 5 && cap < m.lobbyPopCap;
@@ -363,6 +398,12 @@ export function buildHearth(ctx: DirectorContext): void {
   if (hearth && lowHousing) plans.push("dwelling");
   if (hearth && singleAge && opening === "raiders" && !count("sling_grounds") && !count("war_camp")) plans.push("sling_grounds");
   if (hearth && !count("war_camp")) plans.push("war_camp");
+  // Deathmatch supplies real late-era starting materials. On land, open a
+  // current-era production line instead of spending the whole stockpile
+  // on legacy camps. Island maps retain their dock/airfield plan.
+  if (hearth && perception.age >= 14 && !waterFocusedMap(ctx) &&
+      getLobbyMatch(world)?.config.gameModeId === "deathmatch" && !pressure &&
+      !count("cyber_foundry")) plans.push("cyber_foundry");
   if (hearth && (perception.age > 1 || endAgeReached(world, playerId))) {
     const militaryFirst = perception.age === 1 && (prioritizesMilitary(ctx.difficulty) || opening === "vanguard");
     const production = earlySiege ? ["sling_grounds", "cartwright_pit", "granary_silo"] :
