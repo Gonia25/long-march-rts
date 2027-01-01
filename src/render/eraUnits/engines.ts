@@ -11,11 +11,12 @@ function axle(f:Form,l:Look,x:number,z:number,r:number):void {
   for(const s of SIDES) {
     wheel(f,s,x,r+.02,z,r,.134,l.metal,rim);
     if(!f.close || r<.25) continue;
-    const hub=x+.084;
+    const spokes=f.mark,hub=x+.084;
     for(let i=0;i<3;i++) {
       const dy=Math.cos(i*Math.PI/3)*r*.792, dz=Math.sin(i*Math.PI/3)*r*.792;
       f.shaft([hub*s,r+.02+dy,z+dz],[hub*s,r+.02-dy,z-dz],.019,dye(BEAM,1),.019,dye(OAK,1),3,OPEN);
     }
+    f.wheel(spokes,r+.02,z);
   }
 }
 

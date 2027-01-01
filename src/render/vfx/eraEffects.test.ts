@@ -62,13 +62,14 @@ describe("Later-age contact feedback",()=>{
   it.each([
     ["heavy_crossbow","bow",2],["trebuchet","siege",1],["trench_rifleman","rifle",1],
     ["medium_ap_tank","shell",1],["combat_walker","pulse",2],["singularity_avatar","beam",2],
-  ] as const)("exposes %s only on confirmed damage and only once per release",(id,kind,count)=>{
+  ] as const)("exposes local %s release without inventing target traces; confirmed damage only once",(id,kind,count)=>{
     const {layer,render,parts,ribbons,shadows}=setup();
     const a=unit(id,1,1);
     expect(profiles.get(id)?.strike).toBe(kind);
     render(frame(0,[a,tank]));
     render(frame(1,[{...a,cooldownTicks:14},tank]));
-    expect(parts.count).toBe(0);
+    expect(parts.count).toBeGreaterThan(0);
+    expect(ribbons()).toHaveLength(0);
     render(frame(2,[a,tank]));
     const next=frame(3,[{...a,cooldownTicks:14},{...tank,hp:78}]);
     render(next,170);
@@ -133,10 +134,10 @@ describe("Later-age contact feedback",()=>{
     const a=unit("singularity_avatar",1,1);
     render(frame(0,[a,tank]));
     render(frame(1,[{...a,cooldownTicks:12}]));
-    expect(parts.count).toBe(0);
+    expect(parts.count).toBeGreaterThan(0);expect(ribbons()).toHaveLength(0);
     render(frame(2,[a,tank]));
     render(frame(3,[{...a,cooldownTicks:12},{...tank,hpMax:82,hp:82}]));
-    expect(parts.count).toBe(0);
+    expect(parts.count).toBeGreaterThan(0);expect(ribbons()).toHaveLength(0);
     render(frame(4,[tank]));
     render(frame(5,[{...tank,hp:64}]));
     expect(parts.count).toBeGreaterThan(0);
@@ -144,6 +145,14 @@ describe("Later-age contact feedback",()=>{
     render(frame(0,[a,tank]));
     expect(parts.count).toBe(0);
     layer.dispose();
+  });
+
+  it("does not produce local release cues on a first-seen or concealed source, and bounds a synchronized discharge",()=>{
+    const {layer,render,parts,ribbons}=setup(true);const a=unit("pulse_vanguard",1,1);
+    render(frame(0,[]));render(frame(1,[{...a,cooldownTicks:12}]));expect(parts.count).toBe(0);
+    render(frame(0,[a]));render(frame(1,[{...a,cooldownTicks:12,flags:a.flags|EntityFlag.Stealthed}]));expect(parts.count).toBe(0);
+    const before=Array.from({length:360},(_,i)=>({...a,slot:i+2}));render(frame(0,before));render(frame(1,before.map(e=>({...e,cooldownTicks:13}))));
+    expect(parts.count).toBeGreaterThan(0);expect(parts.count).toBeLessThanOrEqual(122);expect(ribbons()).toHaveLength(0);layer.dispose();
   });
 
   it.each([true,false])("keeps later impacts bounded and avoids off-camera effects (low=%s)",low=>{
@@ -242,14 +251,16 @@ describe("Later-age contact feedback",()=>{
       const strike={...attacker,cooldownTicks:15};
       render(frame(0,[attacker],[wall]));
       render(frame(1,[strike],[{...wall,owner:0,hp:74}]));
-      expect(parts.count).toBe(0);
+      expect(parts.count).toBeGreaterThan(0);expect(ribbons()).toHaveLength(0);
+      for(let i=0;i<parts.count;i++)expect(parts.instanceMatrix.array[i*16+12]).toBeLessThan(3);
       render(frame(0,[attacker],[wall]));
       render(frame(1,[strike],[{...wall,hp:74}]));
       expect(ribbons()).toHaveLength(1);
       expect(ribbons(-1).length).toBeGreaterThan(0);
       render(frame(0,[attacker],[wall]));
       render(frame(1,[strike]));
-      expect(parts.count).toBe(0);
+      expect(parts.count).toBeGreaterThan(0);expect(ribbons()).toHaveLength(0);
+      for(let i=0;i<parts.count;i++)expect(parts.instanceMatrix.array[i*16+12]).toBeLessThan(3);
       layer.dispose();
     });
 

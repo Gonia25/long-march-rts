@@ -48,7 +48,12 @@ function serveDataFiles(): Plugin {
   return {
     name: "serve-and-copy-data",
     configureServer(server) {
-      server.middlewares.use(serveDataMiddleware);
+      // Vite marks JSON module imports with ?import. Leave those requests to
+      // its module transformer, while ordinary data fetches stay raw JSON.
+      server.middlewares.use((req, res, next) => {
+        if (new URLSearchParams((req.url ?? "").split("?")[1]).has("import")) return next();
+        serveDataMiddleware(req, res, next);
+      });
     },
     configurePreviewServer(server) {
       server.middlewares.use(serveDataMiddleware);

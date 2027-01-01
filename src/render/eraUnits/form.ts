@@ -4,12 +4,15 @@ import { TEAM_COLOR_COVERAGE_MAX, TEAM_COLOR_COVERAGE_MIN, TEAM_COLOR_COVERAGE_T
 
 export type Point = [x:number, y:number, z:number];
 export type Motion = [stride:number, clearance:number, strike:number];
+/** Rigid presentation channels, encoded in the existing signed motion byte. */
+export const ARM_MOTION={slash:84,thrust:85,guard:86,cast:87,bow:88,recoil:89,floatCast:90} as const;
+export type ArmMotion=keyof typeof ARM_MOTION;
 export type Section = [x:number, y:number, z:number, radiusA:number, radiusB:number, ink:number, pose?:Motion];
 type Axis = "x" | "y" | "z";
 
 export const OPEN = 0, TOP = 1, BOTH = 3;
 export const REST:Motion = [0,0,0];
-export const BREATHE:Motion = [0,.047,.035];
+export const BREATHE:Motion = [0,.047,.07];
 export const DRAW:Motion = [0,.047,.145];
 export const KICK:Motion = [0,.047,-.096];
 export const RECOIL:Motion = [0,0,-.105];
@@ -193,14 +196,27 @@ export class Form {
       this.xyz[i]=this.xyz[i]!*width+x;
       this.xyz[i+1]=this.xyz[i+1]!*scale+y;
       this.xyz[i+2]=this.xyz[i+2]!*depth+z;
-      this.motion[i]=Math.round(this.motion[i]!*depth);
-      this.motion[i+1]=Math.round(this.motion[i+1]!*scale);
-      this.motion[i+2]=Math.round(this.motion[i+2]!*depth);
+      const tag=this.motion[i+2]!;
+      if(tag>100){ // rotor: XY or XZ offset, never scale the categorical tag
+        this.motion[i]=Math.round(this.motion[i]!*width);
+        this.motion[i+1]=Math.round(this.motion[i+1]!*(tag>120?scale:depth));
+      }else if(Math.abs(tag)>80){ // shoulder/wrist/engine: local YZ offset
+        this.motion[i]=Math.round(this.motion[i]!*scale);
+        this.motion[i+1]=Math.round(this.motion[i+1]!*depth);
+      }else{
+        this.motion[i]=Math.round(this.motion[i]!*depth);
+        this.motion[i+1]=Math.round(this.motion[i+1]!*scale);
+        this.motion[i+2]=Math.round(tag*depth);
+      }
     }
   }
 
   floatFrom(start:number,mode:Motion):void {
     for(let i=start*3;i<this.motion.length;i+=3) {
+      const tag=this.motion[i+2]!;
+      if(tag===ARM_MOTION.cast){this.motion[i+2]=ARM_MOTION.floatCast;continue;}
+      if(tag===92){this.motion[i+2]=93;continue;}
+      if(Math.abs(tag)>80)continue;
       this.motion[i]=0;
       this.motion[i+1]=Math.round(mode[1]*64);
     }
@@ -215,6 +231,27 @@ export class Form {
       this.motion[i+2]=vertical?126:110;
     }
   }
+
+  /** Shoulder socket is shared by the entire arm and all held equipment.
+   * Cache YZ offsets so both LODs move as one articulated part. */
+  articulate(start:number,kind:ArmMotion,pivotY=1.232,pivotZ=.042):void {
+    const tag=ARM_MOTION[kind];
+    for(let i=start*3;i<this.xyz.length;i+=3){
+      this.motion[i]=Math.max(-127,Math.min(127,Math.round((this.xyz[i+1]!-pivotY)*64)));
+      this.motion[i+1]=Math.max(-127,Math.min(127,Math.round((this.xyz[i+2]!-pivotZ)*64)));
+      this.motion[i+2]=tag;
+    }
+  }
+
+  /** Oar, wheel or working tackle, all encoded in the same three bytes. */
+  rigMotion(start:number,hubY:number,hubZ:number,tag:91|92|94):void{
+    for(let i=start*3;i<this.xyz.length;i+=3){
+      this.motion[i]=Math.round((this.xyz[i+1]!-hubY)*64);
+      this.motion[i+1]=Math.round((this.xyz[i+2]!-hubZ)*64);
+      this.motion[i+2]=tag;
+    }
+  }
+  wheel(start:number,hubY:number,hubZ:number):void{this.rigMotion(start,hubY,hubZ,92);}
 
   /** Cache local offsets for the short swing of a blade or throwing arm.
    * Angles, recoil and foot clearance never move the simulation origin. */

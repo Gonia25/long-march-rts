@@ -1,6 +1,6 @@
 import { Surface } from "./surfaces";
 import { BREATHE, BOTH, DRAW, Form, KICK, OPEN, SIDES, TOP, dye,
-  type Motion, type Point } from "./form";
+  type Motion, type Point, type ArmMotion } from "./form";
 import type { Costume, Look } from "./wardrobe";
 
 export interface Grip {
@@ -8,6 +8,8 @@ export interface Grip {
   right:Point;
   left:Point;
   motion:Motion;
+  rightMode?:ArmMotion;
+  leftMode?:ArmMotion;
 }
 
 const WOOD=0x704529, EDGE=0xe5d9bb, BLACK=0x222429;
@@ -28,7 +30,8 @@ function buckler(f:Form,l:Look,x:number,y:number,z:number):void {
   }
 }
 
-function bow(f:Form,l:Look,hand:Point):void {
+function bow(f:Form,l:Look,hand:Point,mounted:boolean):void {
+  const start=f.mark;
   const [x,y,z]=hand;
   const composite=l.period>2, h=composite?.48:.537;
   const front:Point=[x,y,z+.045];
@@ -42,8 +45,9 @@ function bow(f:Form,l:Look,hand:Point):void {
       f.shaft(end,string,.006,EDGE,.006,EDGE,3,OPEN);
     } else f.shaft(front,end,.033,WOOD,.01,l.trim,3,OPEN);
   }
+  if(f.close) f.shaft(string,[x+.015,y,z+.29],.014,0xaa7846,.009,EDGE,3,OPEN);
+  f.articulate(start,"bow",mounted?1.225:1.232,mounted?.043:.042);
   if(f.close) {
-    f.shaft(string,[x+.015,y,z+.29],.014,0xaa7846,.009,EDGE,3,OPEN);
     // Fletchings remain visible over the opposite shoulder.
     f.pose=BREATHE;
     f.shaft([.15,.763,-.147],[-.252,1.323,-.146],.083,WOOD,.101,0xb17438,5,TOP);
@@ -153,36 +157,46 @@ export function equipment(f:Form,l:Look,role:Costume,mounted:boolean):Grip {
   const combat:Motion=role==="assassin" || role==="blade" ? [0,.047,.21] : DRAW;
   let right:Point=[-.334,.946,.247], left:Point=[.297,.838,.162];
   let motion:Motion=combat;
+  let rightMode:ArmMotion|undefined,leftMode:ArmMotion|undefined;
+  const rig=(start:number,kind:ArmMotion)=>f.articulate(start,kind,mounted?1.225:1.232,mounted?.043:.042);
   f.pose=combat;
   switch(role) {
-    case "bow":
+    case "bow": {
+      rightMode=leftMode="bow";
       right=[-.092,1.211,.175];
       left=[.116,1.179,.632];
-      bow(f,l,left);
+      bow(f,l,left,mounted);
       break;
-    case "crossbow":
+    }
+    case "crossbow": {
+      const start=f.mark;rightMode=leftMode="bow";
       right=[-.142,1.056,.19]; left=[.053,1.074,.42];
       f.shaft([-.136,1.069,.057],[.052,1.113,.889],.055,WOOD,.044,0xa27a49,4);
       for(const s of SIDES) {
         f.shaft([.026,1.103,.714],[.026+s*.38,1.128,.586],.036,l.metal,.012,l.trim);
       }
-      break;
-    case "spear":
+      rig(start,"bow");break;
+    }
+    case "spear": {
+      const start=f.mark;rightMode="thrust";
       right=[-.342,1.043,.244];
-      polearm(f,l,right,mounted);
+      polearm(f,l,right,mounted);rig(start,"thrust");
       if(l.id==="alloy_phalanx") {
+        const shield=f.mark;leftMode="guard";
         left=[.248,1.082,.221];
-        buckler(f,l,.246,1.07,.293);
+        buckler(f,l,.246,1.07,.293);rig(shield,"guard");
       }
       break;
-    case "oracle":
+    }
+    case "oracle": {
+      const start=f.mark;rightMode=leftMode="cast";
       right=[-.374,1.133,.219];
       left=[.488,1.205,.242];
       if(l.id==="singularity_harbinger") {
         right=[-.456,.866,.263]; left=[.388,.934,.257];
         f.loft("y",[[right[0],.303,.324,0,0,l.glass],[right[0],.741,.254,.061,.031,l.metal],
           [right[0],.947,.251,0,0,l.glass]],4);
-        break;
+        rig(start,"cast");break;
       }
       if(l.id==="field_chaplain") {
         left=[.214,1.091,.249];
@@ -196,39 +210,47 @@ export function equipment(f:Form,l:Look,role:Costume,mounted:boolean):Grip {
           f.panel([circle(i,.19),circle(i,.207),circle(i+1,.207),circle(i+1,.19)],l.glass,true);
         }
       }
-      break;
-    case "leader":
+      rig(start,"cast");break;
+    }
+    case "leader": {
+      const start=f.mark;rightMode=l.period<=6?"slash":"cast";
       if(l.id==="hero_a15") staff(f,l,right);
       else if(l.period<9 || l.period>=13) sidearm(f,l,right,false);
       else f.shaft(right,[-.34,.91,.473],.037,BLACK);
+      rig(start,rightMode);break;
+    }
+    case "assassin": {
+      const start=f.mark;rightMode="slash";leftMode="guard";
+      sidearm(f,l,right,false); left=[.321,1.058,.357];rig(start,"slash");
       break;
-    case "assassin":
-      sidearm(f,l,right,false); left=[.321,1.058,.357];
-      break;
+    }
     case "axe": case "blade": {
-      const start=f.mark;
-      sidearm(f,l,right,true);
-      if(!mounted) f.swing(start,right);
+      const start=f.mark;rightMode="slash";
+      sidearm(f,l,right,true);rig(start,"slash");
       if(l.id==="legionary" || l.id==="bastion_swordsman") {
         left=[.266,1.029,.214];
-        f.pose=BREATHE;
-        buckler(f,l,.296,.974,.271);
+        const shield=f.mark;leftMode="guard";f.pose=BREATHE;
+        buckler(f,l,.296,.974,.271);rig(shield,"guard");
       }
       break;
     }
-    case "shield":
-      buckler(f,l,.303,1.073,.314);
-      left=[.261,1.059,.251];
-      f.shaft(right,[-.337,.974,.528],.092,l.metal,.078,l.glass,4);
+    case "shield": {
+      const shield=f.mark;leftMode="guard";rightMode="recoil";
+      buckler(f,l,.303,1.073,.314);rig(shield,"guard");
+      left=[.261,1.059,.251];const start=f.mark;
+      f.shaft(right,[-.337,.974,.528],.092,l.metal,.078,l.glass,4);rig(start,"recoil");
       break;
-    case "shooter": case "longarm": case "marksman": case "heavy": case "launcher":
+    }
+    case "shooter": case "longarm": case "marksman": case "heavy": case "launcher": {
+      const start=f.mark;rightMode=leftMode="recoil";
       right=[-.13,1.052,.192]; left=[-.09,role==="launcher"?1.32:l.id==="aa_gun_squad"?1.218:1.077,.471];
       motion=KICK;
       f.pose=KICK;
-      gun(f,l,role);
+      gun(f,l,role);rig(start,"recoil");
       break;
+    }
     case "healer": {
-      const clinic=l.period>=13;
+      rightMode="cast";leftMode="guard";const bag=f.mark,clinic=l.period>=13;
       left=[.369,.809,.104];
       f.block(.37,.766,.116,.246,.26,.22,clinic ? l.metal : 0xe5dab7,1,BOTH);
       if(f.close) {
@@ -236,12 +258,12 @@ export function equipment(f:Form,l:Look,role:Costume,mounted:boolean):Grip {
         f.block(.37,.766,.233,.161,.051,.017,ink);
         f.block(.37,.766,.234,.05,.152,.017,ink);
       }
-      break;
+      rig(bag,"guard");break;
     }
-    case "avatar": left=[.596,1.066,.166]; right=[-.616,1.063,.145]; break;
-    case "scout": left=[.32,.847,.275]; break;
+    case "avatar": left=[.596,1.066,.166]; right=[-.616,1.063,.145];rightMode=leftMode="cast";break;
+    case "scout": left=[.32,.847,.275];rightMode="thrust";break;
   }
   f.pose=BREATHE;
   if(mounted && role!=="bow" && role!=="longarm") left=[.077,1.004,.374];
-  return {right,left,motion};
+  return {right,left,motion,...(rightMode?{rightMode}:{}),...(leftMode?{leftMode}:{})};
 }

@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { ANIM_BIT_ATTACKING, ANIM_BIT_MOVING } from "../sim/world/siteDisplay";
+import { NavalOrder } from "../sim/world/navalOrders";
+import { ORDER_ATTACK, ORDER_ATTACK_MOVE } from "../sim/pathing/session";
 import { SIM_TICK_HZ } from "../sim/world/clock";
 import { MARCH_LIFT, MARCH_VERTEX } from "./eraUnits/motion";
 import { SWATCH_BYTES, swatches } from "./eraUnits/surfaces";
@@ -14,7 +16,7 @@ const vertexShader = /* glsl */ `
 #include <common>
 #include <shadowmap_pars_vertex>
 attribute vec3 instanceTeamColor;
-attribute vec3 instanceMarch;
+attribute vec4 instanceMarch;
 #ifdef MARCH_PLANAR
 attribute vec4 instancePlanar;
 #endif
@@ -28,6 +30,7 @@ varying vec2 vDetail;
 void main(){
   vDetail=uv;
   vec3 transformed = position;
+  vec3 posedNormal = normal;
   ${MARCH_VERTEX}
   #ifdef MARCH_PLANAR
     vec4 t = instancePlanar;
@@ -37,7 +40,7 @@ void main(){
     mat4 placement = instanceMatrix;
   #endif
   vec4 worldPosition = modelMatrix * placement * vec4(transformed,1.);
-  vec3 n = normalize(mat3(placement)*normal);
+  vec3 n = normalize(mat3(placement)*posedNormal);
   vec3 transformedNormal = mat3(viewMatrix)*n;
   gl_Position = projectionMatrix * viewMatrix * worldPosition;
   #include <shadowmap_vertex>
@@ -139,40 +142,83 @@ export function writeMarchTransform(mesh: THREE.InstancedMesh, i:number, x:numbe
   mesh.geometry.getAttribute("instancePlanar")?.setXYZW(i,xx,xz,x,z);
 }
 
-interface Pose { type:number; tick:number; cooldown:number; contact:number }
+interface Pose { type:number; owner:number; tick:number; cooldown:number; contact:number; period:number;hp:number;hpMax:number;hit:number;carry:number;work:number }
+export type MarchActionStyle="legacy"|"melee"|"ranged"|"work"|"support";
 
 /** Cooldown resets mark actual attacks, independently of the frame rate.
  * Forget units that left the view. Reappearing in fog never implies a hit. */
 export class MarchPoses {
-  private readonly live = new Map<number, Pose>();
+  // Native slots are bounded uint16 indices. Dense direct indexing avoids
+  // hash-map lookup overhead on each observed tick and interpolated paint.
+  private readonly live:(Pose|undefined)[]=[];
   private tick = -1;
+  private priorTick=-1;
 
   begin(tick:number):void {
     if (tick === this.tick) return;
-    if (tick < this.tick) this.live.clear();
+    if (tick < this.tick) {this.live.length=0;this.priorTick=-1;}
+    else this.priorTick=this.tick;
     if (tick % SIM_TICK_HZ === 0) {
-      for (const [id,pose] of this.live) if (pose.tick < tick-SIM_TICK_HZ) this.live.delete(id);
+      for(let id=0;id<this.live.length;id++){const p=this.live[id];if(p&&p.tick<tick-SIM_TICK_HZ)this.live[id]=undefined;}
     }
     this.tick = tick;
   }
 
-  write(input:SnapshotEntity, frame:number, attr:THREE.BufferAttribute, index:number):number {
-    const {slot, typeIndex, cooldownTicks=0, animBits=0} = input;
-    let pose = this.live.get(slot);
-    if (!pose || pose.type !== typeIndex || this.tick-pose.tick > 4) {
-      pose = {type:typeIndex, tick:this.tick, cooldown:cooldownTicks, contact:-100};
-      this.live.set(slot,pose);
+  /** Observe the authoritative filtered tick, including packets not painted.
+   * A missing previous visible tick is not proof of contact after fog/rewind. */
+  observe(input:SnapshotEntity):Pose {
+    const {slot,typeIndex,owner,cooldownTicks=0,animBits=0}=input;
+    let pose=this.live[slot];
+    if(!pose||pose.type!==typeIndex||pose.owner!==owner||this.tick-pose.tick>4||pose.tick<this.priorTick){
+      pose={type:typeIndex,owner,tick:this.tick,cooldown:cooldownTicks,contact:-100,period:0,hp:input.hp,hpMax:input.hpMax,hit:-100,carry:input.carryAmount??0,work:-100};
+      this.live[slot]=pose;
+    }else if(pose.tick!==this.tick){
+      if(cooldownTicks>pose.cooldown&&(animBits&ANIM_BIT_ATTACKING)){
+        pose.contact=this.tick;pose.period=cooldownTicks;
+      }
+      if(input.hpMax===pose.hpMax&&input.hp<pose.hp)pose.hit=this.tick;
+      pose.hp=input.hp;pose.hpMax=input.hpMax;
+      const carry=input.carryAmount??0;
+      if(input.orderType===NavalOrder.Fishing && carry>pose.carry && !(animBits&ANIM_BIT_MOVING))pose.work=this.tick;
+      pose.carry=carry;
+      pose.cooldown=cooldownTicks;pose.tick=this.tick;
     }
-    if (cooldownTicks > pose.cooldown && (animBits & ANIM_BIT_ATTACKING)) pose.contact=this.tick;
-    pose.cooldown=cooldownTicks;
-    pose.tick=this.tick;
+    return pose;
+  }
+
+  write(input:SnapshotEntity, frame:number, attr:THREE.BufferAttribute, index:number,style:MarchActionStyle="legacy",flinch=false,supportPulse=0):number {
+    const {slot,cooldownTicks=0,animBits=0}=input;
+    const known=this.live[slot];
+    const pose=known&&known.tick===this.tick&&known.type===input.typeIndex&&known.owner===input.owner?known:this.observe(input);
     const moving = (animBits & ANIM_BIT_MOVING) ? 1 : 0;
     const phase = ((Math.imul(slot+17,0x9e3779b1)>>>16)/65536) * 2*Math.PI;
-    const recovery = Math.max(0, 1-Math.max(0,frame-pose.contact)/6);
+    const elapsed=Math.max(0,frame-pose.contact);
+    const recovery = Math.max(0, 1-elapsed/6);
+    let action=recovery*recovery;
+    if(style!=="legacy"){
+      const duration=Math.max(3,Math.min(style==="melee"?11:8,pose.period*.7));
+      const t=elapsed/duration;
+      if(pose.period>0 && t<1){
+        // Native contact is immediately readable, peak follows within 1–2
+        // displayed ticks, then eased follow-through and recovery.
+        const p=Math.max(0,(t-.15)/.85);
+        action=t<.15?.82+.18*t/.15:1-p*p*(3-2*p);
+      }else{
+        const repeating=pose.period>0&&elapsed<=pose.period+1&&cooldownTicks>0&&cooldownTicks<=5&&
+          !moving&&(input.orderType===ORDER_ATTACK||input.orderType===ORDER_ATTACK_MOVE);
+        action=style==="melee"&&repeating?-.62*(1-cooldownTicks/6):0;
+      }
+    }
     // Evaluate the gait once. Feet, torso and contact shading use precisely
     // the same step. A negative phase flags breathing at rest.
+    if(style==="work"&&!moving&&input.orderType===NavalOrder.Fishing&&frame-pose.work<14){
+      action=Math.max(action,.32+.65*Math.sin(Math.PI*Math.min(1,Math.max(0,frame-pose.work)/14)));
+    }
+    if(style==="support"&&!moving)action=Math.max(action,supportPulse);
     const wave = Math.sin(frame/SIM_TICK_HZ*(moving ? 9.4 : 2.6)+phase);
-    attr.setXYZ(index, wave, moving ? phase : -1-phase, recovery*recovery);
+    const hit=flinch?Math.max(0,1-Math.max(0,frame-pose.hit)/5):0;
+    if(attr.itemSize>=4)attr.setXYZW(index,wave,moving?phase:-1-phase,action,hit*hit);
+    else attr.setXYZ(index, wave, moving ? phase : -1-phase, action);
     return moving ? .18*wave : 0;
   }
 }

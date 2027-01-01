@@ -99,6 +99,7 @@ export class VfxLayer {
   private readonly barOrientation=new THREE.Matrix4();
   private readonly heals: THREE.InstancedMesh;
   private readonly healed = new Map<number,number>();
+  private readonly careSources=new Map<number,number>();
   private readonly healBars = new Map<number,number>();
   private readonly markers: THREE.InstancedMesh;
   private readonly scaffold: THREE.InstancedMesh;
@@ -300,7 +301,7 @@ export class VfxLayer {
     this.contacts.clear();
     this.era?.reset();this.prior.clear();this.living.clear();
     this.arrivals.clear();
-    this.strides.clear();this.healed.clear();this.healBars.clear();
+    this.strides.clear();this.healed.clear();this.careSources.clear();this.healBars.clear();
     this.pendingMarkers.length=this.liveMarkers.length=0;
     for(const shot of this.shotPool)shot.alive=false;
     for(const ghost of this.ghostPool)ghost.alive=false;
@@ -405,6 +406,7 @@ export class VfxLayer {
         }
         this.contacts.fall(death.entity, x, z, cart, seed);
       }
+      if(this.era)for(const swing of strikes)this.era.release(swing,snapshot.tick+swing.source.slot*37);
       // Compare worker poses only, never the interpolated subframes between them.
       const dust = detectWalkDust(this.previousTick, snapshot, this.strides, this.lowQuality ? 1.55 : 0.775,this.prior,this.living);
       for (const step of dust) {
@@ -422,6 +424,13 @@ export class VfxLayer {
         this.overlayDirty=true;
       }else this.rebuildOverlays(snapshot);
     }
+  }
+
+  /** The existing confirmed-recovery association can animate a visible
+   * stationary support actor, without inferring any new healing target. */
+  supportGesture(slot:number,tick:number):number{
+    const hit=this.careSources.get(slot);if(hit===undefined)return 0;
+    const age=tick-hit;return age>=0&&age<=10?.75*Math.sin(Math.PI*(age+1)/12):0;
   }
 
   showSigns(on:boolean):void {
@@ -539,9 +548,24 @@ export class VfxLayer {
     // HP gain remains authoritative. Evaluate healer proximity only on a
     // recovery, never by inspecting hidden orders, active abilities or AI.
     for(const [slot,tick] of this.healed)if(now.tick-tick>14 || !this.living.has(slot))this.healed.delete(slot);
-    let healers:SnapshotEntity[]|undefined;
+    for(const [slot,tick] of this.careSources)if(now.tick-tick>14 || !this.living.has(slot))this.careSources.delete(slot);
+    let healers:SnapshotEntity[]|undefined,converters:SnapshotEntity[]|undefined;
     for(const e of now.entities) {
       const old=this.prior.get(e.slot);
+      // A verified, visible owner change with continuous actor identity is
+      // the completion of a conversion from the native snapshot. Do not
+      // guess an unseen source, or draw casting before the actual result.
+      if(old&&old.owner!==e.owner&&old.typeIndex===e.typeIndex&&old.hp===e.hp&&old.hpMax===e.hpMax&&
+          (old.posX-e.posX)**2+(old.posY-e.posY)**2<=(.45*SCALE)**2){
+        converters??=now.entities.filter(h=>["temple_oracle","field_chaplain","psi_splicer","singularity_harmonizer"].includes(catalog.unitIdByTypeIndex[h.typeIndex]??""));
+        let source:SnapshotEntity|undefined,best=Infinity;
+        for(const h of converters){
+          if(h.owner!==e.owner||h.slot===e.slot)continue;
+          const sq=(h.posX-e.posX)**2+(h.posY-e.posY)**2,reach=this.era?.units[h.typeIndex]?.range??0;
+          if(sq<= (reach*SCALE)**2 && sq<best){best=sq;source=h;}
+        }
+        if(source)this.careSources.set(source.slot,now.tick);
+      }
       if(!old || old.owner!==e.owner || old.typeIndex!==e.typeIndex || old.hpMax!==e.hpMax){
         this.healed.delete(e.slot);
         continue;
@@ -550,7 +574,7 @@ export class VfxLayer {
       const last=this.healed.get(e.slot);
       if(last!==undefined && now.tick-last<8)continue;
       healers??=now.entities.filter(h=>catalog.unitIdByTypeIndex[h.typeIndex]==="hearth_shaman" ||
-        this.era?.units[h.typeIndex]?.strike==="heal");
+        this.era?.units[h.typeIndex]?.strike==="heal" && catalog.unitIdByTypeIndex[h.typeIndex]!=="field_chaplain");
       const healer=healers.find(h=>h.slot!==e.slot && h.owner===e.owner &&
         (!this.era || this.era.compatible(h.typeIndex,e.typeIndex)) &&
         (h.posX-e.posX)**2+(h.posY-e.posY)**2<=(SCALE*(this.era?.units[h.typeIndex]?.range??7.6))**2);
@@ -563,6 +587,7 @@ export class VfxLayer {
       });
       if(!healer && !clinic)continue;
       this.healed.set(e.slot,now.tick);
+      if(healer&&era?.units[healer.typeIndex]?.strike==="heal")this.careSources.set(healer.slot,now.tick);
       if(era && (clinic || healer && era.units[healer.typeIndex])){
         era.recovery(e.typeIndex,p.x,p.z,now.tick+e.slot*37);
       }else this.particles.spawn("heal",p.x,1.1,p.z,this.lowQuality?1:3,.52);
