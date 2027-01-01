@@ -46,101 +46,140 @@ export function priming(id: BankId | Region, duration: number): number {
   return Math.abs(duration - PADDED_SECONDS[id]) < .001 ? 1105 / nativeRate(id) : 0;
 }
 
-/** Decode the mono atlases at their native rate. A 48 kHz hardware context
- * would otherwise expand all the voice and landscape samples to twice their size. */
+const RETRY_DELAYS = [700, 1800] as const;
+const REQUEST_TIMEOUT = 15_000;
+const FAILURE_COOLDOWN = 15_000;
+const wait = (ms:number) => new Promise<void>(resolve=>setTimeout(resolve,ms));
+
+async function recordingBytes(url:string):Promise<ArrayBuffer> {
+  const abort=new AbortController();
+  const timer=setTimeout(()=>abort.abort(),REQUEST_TIMEOUT);
+  try{
+    const response=await fetch(url,{signal:abort.signal});
+    if(!response.ok)throw Error("Audio bank unavailable");
+    return await response.arrayBuffer();
+  }finally{clearTimeout(timer);}
+}
+
+/** Decode the mono atlases at their native rate. */
 export class RecordingLibrary {
   readonly buffers = new Map<BankId | "elders", AudioBuffer>();
   private requested: Region | undefined;
+  private regionGeneration=0;
+  private regionLoading:Promise<void>|undefined;
+  private regionRetryAt=0;
+  private readonly retryAt=new Map<BankId,number>();
 
   offset(bank: BankId | "elders", duration: number): number {
     const id = bank === "elders" ? this.requested : bank;
     return id ? priming(id, duration) : 0;
   }
-
-  /** Only decode the selected tradition. A late response from a previous
-   * match must never replace a new speaker. This never delays the match. */
-  async loadRegion(region:Region,ctx:AudioContext,onReady:()=>void):Promise<void> {
-    if(this.requested===region)return;
-    this.requested=region;
-    this.buffers.delete("elders");
-    try {
-      const url=import.meta.env.BASE_URL+"assets/age1/audio/elders/"+region+".mp3";
-      const result=await fetch(url);
-      if(!result.ok)return;
-      const data=await result.arrayBuffer();
-      let decoded:AudioBuffer;
-      try {
-        decoded=await new OfflineAudioContext(1,1,24000).decodeAudioData(data.slice(0));
-      } catch {
-        decoded=await ctx.decodeAudioData(data);
-      }
-      if(this.requested!==region)return;
-      this.buffers.set("elders",decoded);
-      onReady();
-    } catch {
-      // Core effects, unit voices and music work independently of this layer.
-    }
+  allowRetry():void {
+    this.retryAt.clear();
+    this.regionRetryAt=0;
   }
-
+  loadRegion(region:Region,ctx:AudioContext,onReady:()=>void):Promise<void> {
+    if(this.requested!==region){
+      this.requested=region;
+      this.regionGeneration++;
+      this.regionLoading=undefined;
+      this.regionRetryAt=0;
+      this.buffers.delete("elders");
+    }
+    if(this.buffers.has("elders"))return Promise.resolve();
+    if(this.regionLoading)return this.regionLoading;
+    if(Date.now()<this.regionRetryAt)return Promise.resolve();
+    const generation=this.regionGeneration;
+    const task=this.loadRegionAttempts(region,generation,ctx,onReady);
+    this.regionLoading=task;
+    void task.then(()=>{if(this.regionLoading===task)this.regionLoading=undefined;});
+    return task;
+  }
+  private async loadRegionAttempts(region:Region,generation:number,ctx:AudioContext,onReady:()=>void):Promise<void>{
+    const url=import.meta.env.BASE_URL+"assets/age1/audio/elders/"+region+".mp3";
+    for(let attempt=0;attempt<=RETRY_DELAYS.length;attempt++){
+      if(generation!==this.regionGeneration)return;
+      try {
+        const data=await recordingBytes(url);
+        if(generation!==this.regionGeneration)return;
+        let decoded:AudioBuffer;
+        try {decoded=await new OfflineAudioContext(1,1,24000).decodeAudioData(data.slice(0));}
+        catch {decoded=await ctx.decodeAudioData(data);}
+        if(generation!==this.regionGeneration)return;
+        this.buffers.set("elders",decoded);
+        try{onReady();}catch{/* Other layers and future playback remain available. */}
+        return;
+      }catch{
+        if(generation!==this.regionGeneration)return;
+        const delay=RETRY_DELAYS[attempt];
+        if(delay!==undefined)await wait(delay);
+      }
+    }
+    if(generation===this.regionGeneration)this.regionRetryAt=Date.now()+FAILURE_COOLDOWN;
+  }
   private loading: Promise<void> | undefined;
   private readonly deferred = new Map<BankId, ArrayBuffer>();
+  private readonly decoding = new Set<BankId>();
   loaded = false;
-
   preload(onReady: () => void, fallback: () => AudioContext | undefined): Promise<void> {
-    this.loading ??= this.load(onReady, fallback);
-    return this.loading;
+    if(this.loading)return this.loading;
+    const missing=BANKS.filter(id=>!this.buffers.has(id)&&!this.deferred.has(id)&&!this.decoding.has(id)&&Date.now()>=(this.retryAt.get(id)??0));
+    if(!missing.length)return Promise.resolve();
+    const task=this.load(missing,onReady,fallback);
+    this.loading=task;
+    void task.then(()=>{if(this.loading===task)this.loading=undefined;});
+    return task;
   }
-
-  /** A gesture can arrive after preloading has already tried to use a
-   * hardware decoder. Retain the compressed bytes only for that case. */
   async resumeDecoding(ctx: AudioContext, onReady: () => void): Promise<void> {
+    let failed=false;
     for (const [id, bytes] of this.deferred) {
+      this.decoding.add(id);
       this.deferred.delete(id);
       try {
         this.buffers.set(id, await ctx.decodeAudioData(bytes));
         this.loaded = true;
-        onReady();
+        try{onReady();}catch{/* A bank remains decoded even if notification fails. */}
       } catch {
-        // Keep all successfully decoded layers and the procedural fallback.
-      }
+        failed=true;
+        this.retryAt.delete(id);
+      } finally { this.decoding.delete(id); }
     }
+    if(failed){await this.loading;await this.preload(onReady,()=>ctx);}
   }
-
-  private async load(onReady: () => void, fallback: () => AudioContext | undefined): Promise<void> {
+  private async load(initial:readonly BankId[], onReady: () => void, fallback: () => AudioContext | undefined): Promise<void> {
     const decoders = new Map<number, BaseAudioContext>();
-    const pending = [...BANKS];
-    const worker = async (): Promise<void> => {
-      for (let id = pending.shift(); id !== undefined; id = pending.shift()) {
-        const rate = nativeRate(id);
-        const url = import.meta.env.BASE_URL + audioCachePath(`${AGE1_AUDIO_ROOT}/${id}.mp3`);
-        try {
-          const result = await fetch(url);
-          if (!result.ok) continue;
-          const data = await result.arrayBuffer();
-          let buffer: AudioBuffer;
-          try {
-            const decoder = decoders.get(rate) ?? new OfflineAudioContext(2, 1, rate);
-            decoders.set(rate, decoder);
-            buffer = await decoder.decodeAudioData(data.slice(0));
-          } catch {
-            // Older WebKit builds may require the hardware context's sample rate.
-            const live = fallback();
-            if (!live) {
-              this.deferred.set(id, data);
-              continue;
+    let pending=[...initial];
+    for(let attempt=0;attempt<=RETRY_DELAYS.length&&pending.length;attempt++){
+      const failed:BankId[]=[];
+      const worker=async():Promise<void>=>{
+        for(let id=pending.shift();id!==undefined;id=pending.shift()){
+          if(this.buffers.has(id)||this.deferred.has(id)||this.decoding.has(id))continue;
+          const rate=nativeRate(id),url=import.meta.env.BASE_URL+audioCachePath(`${AGE1_AUDIO_ROOT}/${id}.mp3`);
+          try{
+            const data=await recordingBytes(url);
+            let buffer:AudioBuffer;
+            try{
+              const decoder=decoders.get(rate)??new OfflineAudioContext(2,1,rate);
+              decoders.set(rate,decoder);
+              buffer=await decoder.decodeAudioData(data.slice(0));
+            }catch{
+              const live=fallback();
+              if(!live){this.deferred.set(id,data);continue;}
+              buffer=await live.decodeAudioData(data);
             }
-            buffer = await live.decodeAudioData(data);
-          }
-          this.buffers.set(id, buffer);
-        } catch {
-          // A single unavailable sound bank cannot hold up the game or its other layers.
-          continue;
+            this.buffers.set(id,buffer);
+            this.loaded=true;
+            this.retryAt.delete(id);
+            try{onReady();}catch{/* Keep independently decoded banks available. */}
+          }catch{failed.push(id);}
         }
-        onReady();
-      }
-    };
-    await Promise.all([worker(), worker()]);
-    this.loaded = this.buffers.size > 0;
+      };
+      await Promise.all([worker(),worker()]);
+      pending=failed;
+      const delay=RETRY_DELAYS[attempt];
+      if(pending.length&&delay!==undefined)await wait(delay);
+    }
+    for(const id of pending)this.retryAt.set(id,Date.now()+FAILURE_COOLDOWN);
   }
 }
 

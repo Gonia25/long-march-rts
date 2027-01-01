@@ -431,11 +431,19 @@ export class AudioEngine {
     for (const event of ["pointerdown", "touchend", "keydown", "click"]) {
       window.addEventListener(event, resume, { passive: true, capture: true });
     }
+    const recover=():void=>{
+      if(!this.interacted||document.hidden)return;
+      this.recordings.allowRetry();
+      void this.preload();
+      if(!this.recordings.buffers.has("elders"))this.regionLoaded=false;
+      this.sync();
+    };
     document.addEventListener("visibilitychange", () => {
       if (!this.interacted) return;
       if (document.hidden) void this.mix?.ctx.suspend().catch(() => undefined);
-      else resume();
+      else {resume();recover();}
     });
-    window.addEventListener("pageshow", () => { if (this.interacted) resume(); });
+    window.addEventListener("pageshow", () => { if (this.interacted) {resume();recover();} });
+    window.addEventListener("online",recover);
   }
 }
