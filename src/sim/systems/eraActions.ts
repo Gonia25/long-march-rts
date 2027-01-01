@@ -1,4 +1,4 @@
-import { recordImpact } from "../world/fieldEvents";
+import { recordFieldAction, recordImpact } from "../world/fieldEvents";
 import { resolveLoss } from "./casualties";
 import { ACTION_NAMES, type CalamityDef } from "../data/actions";
 import { fxFloorToInt, fxFromInt, type Fixed } from "../math/fixed";
@@ -91,6 +91,7 @@ function issue(session: EconomySession, cmd: AbilityCommand): {ok:boolean; reaso
   }
   const result=castCalamity(world,source,x,y);
   if(result.ok){
+    recordFieldAction(world,source,"cast");
     recordImpact(world,playerId,spec.id,x,y,spec.radius);
     affectArea(session,cmd,spec);
   }

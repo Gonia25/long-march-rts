@@ -1,7 +1,8 @@
 import { concealedFrom } from "../world/visibility";
 import { embarked } from "../world/navalOrders";
 import type { SimWorld } from "../worldState";
-import { countSiteWorkers, packEntityAnimWord } from "../world/siteDisplay";
+import { fieldActionFlags } from "../world/fieldEvents";
+import { ANIM_BIT_CAST, ANIM_BIT_DELAY, countSiteWorkers, packEntityAnimWord } from "../world/siteDisplay";
 
 /** LMR1 snapshot magic shared with `src/render/snapshot.ts`. */
 export const SNAPSHOT_MAGIC = 0x4c4d5231;
@@ -45,6 +46,7 @@ export function encodeLmr1Snapshot(world: SimWorld, observer?: number): ArrayBuf
     buildings * BUILDING_BYTES +
     resources * RESOURCE_BYTES +
     playerCount;
+  const actions = fieldActionFlags(world);
   const buffer = new ArrayBuffer(bytes);
   const view = new DataView(buffer);
   let o = 0;
@@ -91,7 +93,8 @@ export function encodeLmr1Snapshot(world: SimWorld, observer?: number): ArrayBuf
     o += 4;
     view.setInt32(o, world.entities.hpMax[i] ?? 0, true);
     o += 4;
-    view.setInt32(o, packEntityAnimWord(world, i), true);
+    const action = actions ? actions[i]! & (ANIM_BIT_CAST | ANIM_BIT_DELAY) : 0;
+    view.setInt32(o, packEntityAnimWord(world, i) | (action << 24), true);
     o += 4;
   }
   if (concealed) for (const slot of concealed) {

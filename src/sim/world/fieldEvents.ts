@@ -1,3 +1,4 @@
+import { ANIM_BIT_CAST, ANIM_BIT_DELAY } from "./siteDisplay";
 import type { Calamity } from "../data/actions";
 import { SCALE, type Fixed } from "../math/fixed";
 import type { SimWorld } from "../worldState";
@@ -36,4 +37,33 @@ export function fieldEvents(world:SimWorld,local:number,fog:Uint8Array|undefined
   if(!list && events.at(-1)!.tick<=world.tick-8)recent.delete(world);
   return list;
 }
-export function resetFieldEvents(world:SimWorld):void{recent.delete(world);}
+// Presentation scratch only. A vehicle can fire, then have its return
+// shot delayed later in the same step. In that case preserve the release.
+// None of this participates in SimWorld, state hashes, RNG or saves.
+const actions = new WeakMap<SimWorld, { tick:number; flags:Uint8Array }>();
+const FIRED = 1;
+export function recordFieldAction(world:SimWorld, slot:number, action:"cast"|"delay"|"fire"):void {
+  const tick = world.tick + 1;
+  let frame = actions.get(world);
+  if (!frame) {
+    frame = {tick, flags:new Uint8Array(world.entities.capacity)};
+    actions.set(world,frame);
+  } else if (frame.tick !== tick) {
+    frame.tick = tick;
+    frame.flags.fill(0);
+  }
+  const flags = frame.flags;
+  if (action === "cast") flags[slot] = flags[slot]! | ANIM_BIT_CAST;
+  else if (action === "fire") flags[slot] = (flags[slot]! & ~ANIM_BIT_DELAY) | FIRED;
+  else if (!(flags[slot]! & FIRED)) flags[slot] = flags[slot]! | ANIM_BIT_DELAY;
+}
+
+export function fieldActionFlags(world:SimWorld):Uint8Array|undefined {
+  const frame = actions.get(world);
+  return frame?.tick === world.tick ? frame.flags : undefined;
+}
+
+export function resetFieldEvents(world:SimWorld):void {
+  recent.delete(world);
+  actions.delete(world);
+}

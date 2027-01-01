@@ -5,6 +5,7 @@
  * naval hulls travel on water/ford tiles.
  */
 
+import { recordFieldAction } from "../world/fieldEvents";
 import {
   fxAtan2,
   fxFromInt,
@@ -249,6 +250,7 @@ function applyAirDamage(session: EconomySession, attacker: number, unit: Troop, 
   if (dx || dy) e.facing[attacker] = fxAtan2(dy, dx);
   if (table.hp[id]! <= 0) resolveLoss(world, id, building);
   e.cooldown[attacker] = secondsFxToTicks(unit.attackCooldownFx, SIM_TICK_HZ);
+  if (unit.armor_class === "light_machine" || unit.armor_class === "heavy_armor") recordFieldAction(world,attacker,"fire");
 }
 
 /** Advance aircraft, hangar assignment, bomber rearm, helicopters, and AA infantry. */

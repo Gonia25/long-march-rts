@@ -28,6 +28,19 @@ function candidates(role: VoiceClass, action: VoiceAction): number[] {
   return action === "attack" ? [7, 8, 9] : [4, 5];
 }
 
+/** Auditioned neutral takes from voices.mp3, in select, move, hold and
+ * attack order. Keep actor continuity without borrowing equipment names,
+ * a specific commander's name, or an earlier civilization's battle cry.
+ * The crew's travel response is an assent, never "heave" or "push". */
+const LATER = {
+  clubman: [[0, 1, 2, 3], [4, 5], [6], [7, 8, 9]],
+  slinger: [[0, 1, 3], [4, 5], [6], [8, 9]],
+  scout: [[0, 1, 3], [4, 5], [6], [7]],
+  shaman: [[0, 1, 2], [4, 5], [6], [4, 5]],
+  hero: [[0, 1, 3], [4, 5], [6], [4, 9]],
+  ram: [[0, 1, 3], [1, 2], [6], [7]],
+} as const;
+
 export class VoiceBank {
   private lastGlobalMs = -Infinity;
   private readonly lastClassMs = new Map<string, number>();
@@ -37,7 +50,7 @@ export class VoiceBank {
 
   pick(
     unitClass: VoiceClass, kind: VoiceKind, nowMs: number,
-    slot = 0, action: VoiceAction = "move", civ = 0,
+    slot = 0, action: VoiceAction = "move", civ = 0, later = false,
   ): VoicePick | undefined {
     if (nowMs - this.lastGlobalMs < this.globalCooldownMs) return undefined;
     // Keep this in sync with the two civilian meshes in Age1UnitLayer.
@@ -47,12 +60,16 @@ export class VoiceBank {
     const lastClass = this.lastClassMs.get(classKey) ?? -Infinity;
     if (nowMs - lastClass < this.classCooldownMs) return undefined;
 
-    let options = kind === "select" ? [0, 1, 2, 3] : candidates(unitClass, action);
+    const column = kind === "select" ? 0 : action === "hold" ? 2 : action === "attack" ? 3 : 1;
+    let options: readonly number[] = later && !worker ? LATER[unitClass][column] :
+      kind === "select" ? [0, 1, 2, 3] : candidates(unitClass, action);
     const previous = this.lastLine.get(classKey);
     if (previous !== undefined) {
       // A repeated berry/tree/build order gets a short grunt or assent instead of parroting the task.
       if (options.length === 1 && options[0] === previous) {
-        if (worker) options = [4, 6];
+        if (later) options = unitClass === "ram" ? [2] : unitClass === "clubman" ? [4] :
+          unitClass === "shaman" ? [1] : [0];
+        else if (worker) options = [4, 6];
         else if (unitClass === "scout") options = [0];
         else if (unitClass === "ram") options = [2];
       }

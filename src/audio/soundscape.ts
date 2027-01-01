@@ -11,7 +11,11 @@ export interface Listener extends Point {
 
 export interface Placement { gain: number; pan: number }
 
-export function place(camera: Listener, point: Point, radius = camera.zoom * .79): Placement {
+export function audibleRadius(camera: Listener): number {
+  return camera.zoom * .79;
+}
+
+export function place(camera: Listener, point: Point, radius = audibleRadius(camera)): Placement {
   const x = point.x - camera.x;
   const y = point.y - camera.y;
   const d = Math.hypot(x, y) / radius;

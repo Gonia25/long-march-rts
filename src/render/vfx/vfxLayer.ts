@@ -12,6 +12,7 @@ import { selectionBand } from "./selectionBand";
 import { EraEffects } from "./eraEffects";
 import type { EraProfile } from "../../sim/data/presentation";
 import { SCALE } from "../../sim/math/fixed";
+import { canGiveSupport } from "../visibleSnapshot";
 import { teamColorRgb } from "../teamColors";
 import type { RenderCatalog, RenderSnapshot, SnapshotEntity } from "../types";
 import {
@@ -87,6 +88,7 @@ function ringGeometry(): THREE.BufferGeometry {
 }
 
 export class VfxLayer {
+  onMarchFall?: (actor:SnapshotEntity,tick:number)=>void;
   readonly group = new THREE.Group();
   private readonly particles: ParticlePool;
   private readonly debris: BuildingDebris;
@@ -383,6 +385,8 @@ export class VfxLayer {
         const id = catalog?.unitIdByTypeIndex[death.typeIndex] ?? catalog?.units[death.typeIndex]?.id;
         if(this.era?.units[death.typeIndex]){
           if(!this.era.nearby(death.x,death.z))continue;
+          // Do not retain a model on a raw visibility gap or embarkation.
+          if(snapshot.confirmedDeaths?.has(death.entity.slot))this.onMarchFall?.(death.entity,snapshot.tick);
           const source=this.arrivals.has(death.entity.slot)?undefined:swingAt(strikes,death.owner,death.x,death.z);
           this.era.impact(death.typeIndex,death.x,death.z,source,snapshot.tick+death.entity.slot*37,true);
           continue;
@@ -428,9 +432,15 @@ export class VfxLayer {
 
   /** The existing confirmed-recovery association can animate a visible
    * stationary support actor, without inferring any new healing target. */
-  supportGesture(slot:number,tick:number):number{
-    const hit=this.careSources.get(slot);if(hit===undefined)return 0;
-    const age=tick-hit;return age>=0&&age<=10?.75*Math.sin(Math.PI*(age+1)/12):0;
+  supportGesture(slot:number,frame:number):number{
+    const hit=this.careSources.get(slot);
+    if(hit===undefined)return 0;
+    // A confirmed recovery can be followed by the next one after eight
+    // ticks. Finish the gesture at rest before that possible new stroke.
+    const age=frame-hit+1;
+    if(age<=0 || age>=8)return 0;
+    const wave=Math.sin(Math.PI*age/8);
+    return .8*wave*wave;
   }
 
   showSigns(on:boolean):void {
@@ -575,12 +585,13 @@ export class VfxLayer {
       if(last!==undefined && now.tick-last<8)continue;
       healers??=now.entities.filter(h=>catalog.unitIdByTypeIndex[h.typeIndex]==="hearth_shaman" ||
         this.era?.units[h.typeIndex]?.strike==="heal" && catalog.unitIdByTypeIndex[h.typeIndex]!=="field_chaplain");
-      const healer=healers.find(h=>h.slot!==e.slot && h.owner===e.owner &&
+      const healer=healers.find(h=>h.slot!==e.slot &&
+        (h.owner===e.owner || this.era?.units[h.typeIndex]?.strike==="heal" && canGiveSupport(now,h.owner,e.owner)) &&
         (!this.era || this.era.compatible(h.typeIndex,e.typeIndex)) &&
         (h.posX-e.posX)**2+(h.posY-e.posY)**2<=(SCALE*(this.era?.units[h.typeIndex]?.range??7.6))**2);
       const p=entityTile(e),era=this.era;
       const clinic=era && !healer && era.clinicRadius>0 && now.buildings.some(b=>{
-        if(b.typeIndex!==era.clinic || b.owner!==e.owner || isConstructing(b))return false;
+        if(b.typeIndex!==era.clinic || !canGiveSupport(now,b.owner,e.owner) || isConstructing(b))return false;
         const def=catalog.buildings[b.typeIndex]!;
         const pt=buildingCenter(b,def.footprintW,def.footprintH);
         return (pt.x-p.x)**2+(pt.z-p.z)**2<=era.clinicRadius**2;

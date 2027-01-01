@@ -1,8 +1,16 @@
+import { ANIM_BIT_DELAY } from "../sim/world/siteDisplay";
 import { SCALE } from "../sim/math/fixed";
 import { fxToTiles, type DecodedSnapshot } from "./snapshot";
 import type { RenderSnapshot, SnapshotEntity } from "./types";
 
 const FOG_VISIBLE = 2;
+
+/** Use this tick's worker or replay mask for already-visible participants.
+ * Old recordings without the sideband allow only same-owner support. */
+export function canGiveSupport(snapshot:RenderSnapshot, sourceOwner:number, patientOwner:number):boolean {
+  const mask=snapshot.friendlySupportMasks?.[sourceOwner] ?? (1<<sourceOwner);
+  return !!(mask & (1<<patientOwner));
+}
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
@@ -56,7 +64,7 @@ export function interpolateSnapshots(prev: RenderSnapshot | undefined, curr: Ren
     if (before === undefined || before.typeIndex !== entity.typeIndex || before.owner !== entity.owner) return entity;
     // The impact pose is shown on the cooldown reset. Turn with it, even
     // when the next target was behind the attacker on the previous tick.
-    const impact = (entity.cooldownTicks ?? 0) > (before.cooldownTicks ?? 0);
+    const impact = (entity.cooldownTicks ?? 0) > (before.cooldownTicks ?? 0) && !((entity.animBits ?? 0) & ANIM_BIT_DELAY);
     const posX = Math.round(lerp(before.posX, entity.posX, alpha));
     const posY = Math.round(lerp(before.posY, entity.posY, alpha));
     let facing = entity.facing;

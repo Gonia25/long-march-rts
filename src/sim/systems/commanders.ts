@@ -4,6 +4,7 @@
  * passives described as brief, one firing cycle bounds the effect. No
  * secondary hit recursively starts another volley or consumes RNG.
  */
+import { recordFieldAction } from "../world/fieldEvents";
 import type { DataRegistry } from "../data/registry";
 import {
   FX_HALF, FX_HALF_PI, FX_PI, fxAtan2, fxFromInt, fxFromJsonNumber, fxMul, type Fixed,
@@ -307,6 +308,7 @@ export function commanderVolley(
       if (e.alive[id]) {
         const period = secondsFxToTicks(stats.cooldownFx, SIM_TICK_HZ);
         const wait = e.cooldown[id]!;
+        recordFieldAction(world,id,"delay");
         e.cooldown[id] = Math.max(wait, Math.min(period, wait) + (period >> 1));
       }
       if (--remaining === 0) break;

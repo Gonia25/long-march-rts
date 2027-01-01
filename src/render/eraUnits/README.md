@@ -28,34 +28,52 @@ by the game. Commander models use period dress and symbolic equipment.
   Opaque and concealed draws share it. The first visible material creates it,
   and the last releases it. The full mip chain uses 87,381 bytes.
 - Close, combat and strategic geometry use the existing 30- and 55-tile
-  boundaries. Across the roster, the mean is about 285, 106 and 15 triangles
+  boundaries. Across the roster, the mean is about 286, 109 and 17 triangles
   per actor, respectively. The complete set of vertex and index arrays for
-  all 161 kits totals about 1.59 MiB. These are mesh costs only. They exclude
+  all 161 kits totals about 1.62 MiB. These are mesh costs only. They exclude
   instance buffers, shadows, the rest of the scene and driver overhead.
 
-For comparison, the original 22cbeb9 registry measurements and the indexed
+For comparison, the 3e72f8c registry measurements and the indexed
 kits below count one copy of each later ID. Actual scene totals also depend
 on the visible mix, culling, ground contacts and shadow passes.
 
 | Tier | Before triangles | Current triangles | Before vertices | Current vertices |
 |---|---:|---:|---:|---:|
-| Close | 34,840 | 45,932 | 104,520 | 37,319 |
-| Combat | 23,184 | 17,048 | 69,552 | 13,410 |
-| Strategic | 322 | 2,486 | 966 | 2,235 |
+| Close | 45,932 | 46,051 | 37,319 | 37,474 |
+| Combat | 17,056 | 17,614 | 13,416 | 13,942 |
+| Strategic | 2,486 | 2,726 | 2,235 | 2,568 |
 
-The close tier spends more triangles on silhouette and equipment while
-sharing vertices across adjacent surfaces. Strategic actors gain a heading
-and a three-dimensional profile, replacing the previous two-triangle cards.
+At strategic zoom, the torso and split-leg silhouette share eight vertices.
+The two feet retain separate phases. Mounted figures keep the rider's
+equipment and a simplified pair of hooves. Vehicles carry exposed wheel
+faces, and fishing tackle retains its pivot through the zoom change.
 
 ## Motion and input
 
-Local forward is +Z. `MarchPoses` uses the display tick for the gait and derives
-a short release from a visible attack cooldown reset. Entry into view, gaps of more
-than four ticks and rewind reset the pose. Three signed bytes per vertex describe stride,
-clearance and throw, or an offset from a rotor, wrist or throwing-arm pivot.
-The equipment animates in the same instanced colour pass as its bearer.
-The directional shadow pass uses the unposed mesh. Ground contacts remain
-a separate shared layer.
+Local forward is +Z. `marchRig` assigns a cycle length and motion family
+to each model. `MarchPoses` measures movement in consecutive visible
+snapshots and interpolates the gait at display time. Entry into view,
+a gap over four ticks or a rewind resets the pose. A visible cooldown
+reset starts a release unless the packet marks a delay. A cast, a support
+gesture or a stationary fishing gain drives the corresponding equipment.
+
+Each vertex stores three signed bytes. Ordinary points encode stride,
+clearance and throw. Articulated parts use two offsets from a pivot in
+1/64-tile steps and a tag. `ARM_MOTION` defines the arm tags. The drawing
+hand, string centre and nock share a pivot, while the outer ends of the
+strings follow the bow limbs. Wheel faces, tackle, propellers, the relay
+dish and siege arms use their own pivots. Assign these after building the
+part and before scaling it with `Form.fit`.
+
+The equipment and bearer share the instanced colour pass. The directional
+shadow pass uses the same pose where shadows are enabled. Ground contacts
+remain a separate layer. A confirmed loss may briefly retain the last
+painted pose for a fall. These fading actors have no selection surface.
+
+`rigCoverage.test.ts` checks the role bindings and footfall phases of all
+161 later kits at all three zoom tiers, plus wheel clearance and grip
+attachments. `nativePresentationAudit.test.ts` exercises representative
+orders and snapshots in the simulation.
 
 All 15 air units use the same flight level at every zoom. Hit testing uses the
 fuselage and the projected ellipse of the ground ring, retaining a gap where

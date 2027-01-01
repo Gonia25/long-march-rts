@@ -86,6 +86,13 @@ export function draughtOx(f:Form,x:number):void {
   f.pose=REST;
 }
 
+export function mountedRole(id:string):Costume {
+  if(id.startsWith("hero_")) return "leader";
+  if(id==="horse_archer") return "bow";
+  if(id==="dragoon") return "longarm";
+  return id==="cuirassier"?"blade":"spear";
+}
+
 /** The mounted torso shares the actual weapon and grip sockets. At combat
  * distance the hanging blanket replaces the hidden leg and saddle pieces. */
 export function cavalry(f:Form,l:Look):void {
@@ -119,8 +126,7 @@ export function cavalry(f:Form,l:Look):void {
     [0,1.569,.046,.15,.139,cap],
     [0,desert?1.726:1.644,.023,0,0,tint(cap,1.196)],
   ],f.close?6:4,OPEN,armored || hero?Surface.Helmet:Surface.Pelt);
-  const role:Costume=id==="horse_archer"?"bow":id==="dragoon"?"longarm":hero?"leader":id==="cuirassier"?"blade":"spear";
-  const grips=equipment(f,l,role,true);
+  const grips=equipment(f,l,mountedRole(id),true);
   f.surface=Surface.Gaiter;
   for(const s of SIDES) {
     f.pose=BREATHE;const arm=f.mark;

@@ -5,7 +5,10 @@ import { TEAM_COLOR_COVERAGE_MAX, TEAM_COLOR_COVERAGE_MIN, TEAM_COLOR_COVERAGE_T
 export type Point = [x:number, y:number, z:number];
 export type Motion = [stride:number, clearance:number, strike:number];
 /** Rigid presentation channels, encoded in the existing signed motion byte. */
-export const ARM_MOTION={slash:84,thrust:85,guard:86,cast:87,bow:88,recoil:89,floatCast:90} as const;
+export const ARM_MOTION={
+  slash:84, thrust:85, guard:86, cast:87, bow:88, recoil:89, floatCast:90,
+  free:96, draw:97, gauntlet:98, floatRecoil:99,
+} as const;
 export type ArmMotion=keyof typeof ARM_MOTION;
 export type Section = [x:number, y:number, z:number, radiusA:number, radiusB:number, ink:number, pose?:Motion];
 type Axis = "x" | "y" | "z";
@@ -17,7 +20,7 @@ export const DRAW:Motion = [0,.047,.145];
 export const KICK:Motion = [0,.047,-.096];
 export const RECOIL:Motion = [0,0,-.105];
 export const SWELL:Motion = [0,-.031,0];
-export const FLOAT:Motion = [0,-.062,0];
+export const FLIGHT:Motion = [0,-.062,-.06];
 export const SIDES = [-1,1] as const;
 
 // RGB is stored in the lower three bytes. The upper byte is a dye priority
@@ -140,6 +143,27 @@ export class Form {
     if(caps&TOP) this.lid(previous,count,false,capTile,last[3]*last[4]>.018);
   }
 
+  /** Far-tier body and two independent feet. Share a central seam and
+   * the shoulder ring with the leg faces, so walking costs eight vertices.
+   * Each toe keeps the stride of its counterpart in the closer meshes. */
+  stance(shoulders:Section,crest:Section,seam:Point,toe:Point,step:number,lift:number,ink:number):void {
+    const backR=this.mark, backL=backR+1, frontL=backR+2, frontR=backR+3;
+    this.loft("y",[shoulders,crest],4,OPEN);
+    // When the dye budget covers just two corners, use opposite ones
+    // so the owner's colour stays visible from either side.
+    const level=shoulders[5]>>>24;
+    if(level) this.priority[backR]=this.priority[frontL]=Math.min(5,level+1);
+    const mid=this.vertex(...seam,ink);
+    const [x,y,z]=toe;
+    const left=this.vertex(-x,y,.046-z,ink,1,[-step,lift,0]);
+    const right=this.vertex(x,y,.046+z,ink,1,[step,lift,0]);
+    this.indices.push(
+      backL,backR,mid, frontR,frontL,mid,
+      frontL,backL,left, backL,mid,left, frontL,left,mid,
+      backR,frontR,right, backR,right,mid, frontR,mid,right,
+    );
+  }
+
   /** Lengths are full dimensions, with a slightly shaded underside. */
   block(x:number,y:number,z:number,w:number,h:number,d:number,ink:number,taper=1,caps=TOP,tile=this.surface):void {
     this.loft("y",[
@@ -148,11 +172,12 @@ export class Form {
     ],4,caps,tile);
   }
 
-  /** Tapered shaft between two sockets, winding independent of orientation. */
-  shaft(from:Point,to:Point,r:number,ink:number,end=r,tip=ink,sides=3,caps=BOTH,tipMotion=this.pose):void {
+  /** Tapered shaft between two sockets. Return the tip's vertex mark so
+   * a bowstring or support post can bind its two ends independently. */
+  shaft(from:Point,to:Point,r:number,ink:number,end=r,tip=ink,sides=3,caps=BOTH,tipMotion=this.pose):number {
     const [x,y,z]=from, [i,j,k]=to;
     const length=Math.hypot(i-x,j-y,k-z);
-    if(length<.0001) return;
+    if(length<.0001) return this.mark;
     const dx=(i-x)/length, dy=(j-y)/length, dz=(k-z)/length;
     const flat=Math.hypot(dx,dz);
     const ux=flat<.0001?1:dz/flat, uz=flat<.0001?0:-dx/flat;
@@ -171,6 +196,7 @@ export class Form {
     this.join(first,sides,second,end===0?1:sides);
     if(caps&2) this.cap(first,sides,true);
     if(end && caps&TOP) this.cap(second,sides);
+    return second;
   }
 
   /** For inset plackets, tip fins, straps and shaped sailcloth. */
@@ -215,10 +241,14 @@ export class Form {
     for(let i=start*3;i<this.motion.length;i+=3) {
       const tag=this.motion[i+2]!;
       if(tag===ARM_MOTION.cast){this.motion[i+2]=ARM_MOTION.floatCast;continue;}
+      if(tag===ARM_MOTION.recoil){this.motion[i+2]=ARM_MOTION.floatRecoil;continue;}
       if(tag===92){this.motion[i+2]=93;continue;}
       if(Math.abs(tag)>80)continue;
       this.motion[i]=0;
       this.motion[i+1]=Math.round(mode[1]*64);
+      // A flying figure's body shares the release of its hovering arms.
+      // Ships and skimmers keep the separate throws of their deck fittings.
+      if(mode[2]) this.motion[i+2]=Math.round(mode[2]*256);
     }
   }
 
@@ -255,11 +285,11 @@ export class Form {
 
   /** Cache local offsets for the short swing of a blade or throwing arm.
    * Angles, recoil and foot clearance never move the simulation origin. */
-  swing(start:number,pivot:Point,mode:"wrist"|"torsion"|"counterweight"="wrist"):void {
+  swing(start:number,pivot:Point,mode:"wrist"|"torsion"|"counterweight"|"dish"="wrist"):void {
     for(let i=start*3;i<this.xyz.length;i+=3) {
       this.motion[i]=Math.round((this.xyz[i+1]!-pivot[1])*64);
       this.motion[i+1]=Math.round((this.xyz[i+2]!-pivot[2])*64);
-      this.motion[i+2]=mode==="wrist" ? 95 : mode==="counterweight" ? -112 : -95;
+      this.motion[i+2]=mode==="wrist" ? 95 : mode==="counterweight" ? -112 : mode==="dish" ? -114 : -95;
     }
   }
 

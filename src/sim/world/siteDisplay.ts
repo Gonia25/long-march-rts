@@ -21,6 +21,11 @@ export const ANIM_BIT_HIT = 1 << 2;
 // Bits 3 and 4 carry stance. Only the kind of work crosses the wire, never
 // the location or identity of an unseen animal. Pre-existing records read as forage.
 export const ANIM_BIT_HUNT = 1 << 5;
+// A successful special action and a delayed return shot have no unique
+// cooldown shape. The two remaining high bits describe the visible actor
+// only. They never convey a target, a location or the cause of the delay.
+export const ANIM_BIT_CAST = 1 << 6;
+export const ANIM_BIT_DELAY = 1 << 7;
 
 /** The simulation worker and test/replay encoder share the LMR1 trailer. */
 export function packEntityAnimWord(world: SimWorld, slot: number): number {

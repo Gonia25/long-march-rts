@@ -227,9 +227,30 @@ describe("Later-age contact feedback",()=>{
         render(frame(0,[patient,h]));
         render(frame(1,[{...patient,hp:62},h]));
         expect(care.count).toBe(h===medic?1:0);
+        const stroke=(frame:number)=>layer.supportGesture(h.slot,frame);
+        expect(stroke(0)).toBe(0);
+        expect(stroke(4)).toBeCloseTo(h===medic?.8:0);
+        if(h===medic)expect(stroke(1.5)).toBeGreaterThan(stroke(1));
+        expect(stroke(8)).toBe(0);
       }
       layer.dispose();
     });
+
+  it("uses the current support mask for visible allied medics and clinics",()=>{
+    const {layer,render,care}=setup();
+    const medic=unit("field_medic",1,5,1);
+    const clinic={...building("field_clinic"),owner:1};
+    const patient={...unit("trench_rifleman",2,4),hp:55};
+    for (const viaClinic of [false,true]) for(const masks of [[3,3],[1,2]]){
+      const team=viaClinic ? [] : [medic], facilities=viaClinic ? [clinic] : [];
+      render({...frame(0,[patient,...team],facilities),friendlySupportMasks:[3,3]});
+      render({...frame(1,[{...patient,hp:62},...team],facilities),friendlySupportMasks:masks});
+      const allowed=masks[1]===3;
+      expect(care.count).toBe(allowed?1:0);
+      expect(layer.supportGesture(medic.slot,4)).toBeCloseTo(allowed&&!viaClinic?.8:0);
+    }
+    layer.dispose();
+  });
 
   it("respects which support families can service a machine",()=>{
     const {layer,render,care}=setup();

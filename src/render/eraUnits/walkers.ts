@@ -1,6 +1,6 @@
 import { Surface } from "./surfaces";
 import { barrel, pod } from "./chassis";
-import { BOTH, BREATHE, Form, OPEN, REST, SIDES, TOP, dye, tint, type Motion, type Section } from "./form";
+import { BOTH, BREATHE, Form, OPEN, RECOIL, REST, SIDES, TOP, dye, tint, type Motion, type Section } from "./form";
 import type { Look } from "./wardrobe";
 
 const JOINT=0x282731;
@@ -42,8 +42,8 @@ function tripod(f:Form,l:Look):void {
     [0,.269,0,.233,.24,JOINT],
     [0,.601,0,.496,.473,dye(l.shell,3)],
     [0,.991,0,.342,.337,dye(l.metal,2)],
-    [0,1.041,0,.252,.265,l.glass],
-    [0,1.269,0,0,0,l.shell],
+    [0,1.041,0,.252,.265,l.glass,RECOIL],
+    [0,1.269,0,0,0,l.shell,RECOIL],
   ],f.close?8:5);
   if(f.close) for(const s of SIDES) {
     f.loft("y",[
@@ -91,16 +91,17 @@ function wing(f:Form,l:Look,s:number):void {
 function gauntlet(f:Form,l:Look,s:number):void {
   const colossus=l.id==="singularity_colossus", swarm=l.id==="swarm_titan";
   f.pose=BREATHE;
+  const arm=f.mark;
   if(!f.close) {
-    const hand:Motion=[0,.05,.225];
     const fist=swarm || colossus;
     f.loft("y",[
-      [s*.708,fist?.728:.879,fist?.462:.29,.166,.218,fist?JOINT:l.metal,fist?hand:BREATHE],
+      [s*.708,fist?.728:.879,fist?.462:.29,.166,.218,fist?JOINT:l.metal],
       [s*.678,1.112,.175,.134,.182,l.lining],
       [s*.612,1.496,.012,.242,.258,dye(l.shell,3)],
       [s*.513,1.702,-.022,.161,.164,colossus?l.trim:l.metal],
     ],3);
-    if(!fist) barrel(f,l,s*.706,1.007,.234,.106,.847,-.096);
+    if(fist) f.articulate(arm,"gauntlet",1.52,0);
+    else barrel(f,l,s*.706,1.007,.234,.106,.847,-.096);
     return;
   }
   f.shaft([s*.549,1.52,0],[s*.678,1.029,.094],.167,l.lining,.124,JOINT,4,TOP);
@@ -110,12 +111,12 @@ function gauntlet(f:Form,l:Look,s:number):void {
     [s*.506,1.737,-.022,.162,.199,colossus?l.trim:l.metal],
   ]);
   if(swarm || colossus) {
-    const fist:Motion=[0,.053,.226];
     f.loft("y",[
-      [s*.711,.717,.45,.159,.157,JOINT,fist],
-      [s*.728,.883,.317,.199,.253,l.shell,fist],
+      [s*.711,.717,.45,.159,.157,JOINT],
+      [s*.728,.883,.317,.199,.253,l.shell],
       [s*.677,1.128,.117,.146,.182,tint(l.metal,.892),BREATHE],
     ],4,BOTH);
+    f.articulate(arm,"gauntlet",1.52,0);
     if(colossus) {
       f.loft("y",[
         [s*.572,1.653,.021,.216,.142,l.trim],
