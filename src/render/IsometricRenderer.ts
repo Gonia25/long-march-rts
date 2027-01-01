@@ -29,7 +29,7 @@ import { Age1UnitLayer, isAge1RenderedUnit } from "./age1/units/index";
 import { ColorGrade, LightingRig } from "./lighting/index";
 import { Age1Environment, type TerrainMapView } from "./terrain/index";
 import { Age1PropsLayer } from "./age1/props/index";
-import { shelterShadows, structuralTier, structureInView } from "./age1/shelter";
+import { shelterShadows, structuralTier, structureInView, translatedStructureInView } from "./age1/shelter";
 import { buildingStage } from "./age1/raising";
 import { buildCapital, capitalVisualKey } from "./era2/capitals";
 import { evolutionVisualKey } from "./era5_6/evolutionVisual";
@@ -187,6 +187,7 @@ export class IsometricRenderer {
   private groundMap?:TerrainMapView;
   private surveyed:Uint8Array|undefined;
   private readonly resourceBatches = new Map<string, Batch>();
+  private readonly resourceLayout:number[]=[];
   private readonly opaqueMaterial: THREE.ShaderMaterial;
   private readonly stealthMaterial: THREE.ShaderMaterial;
   private readonly age1Material: THREE.ShaderMaterial;
@@ -797,12 +798,25 @@ export class IsometricRenderer {
       const pose = entityWorldPosition(entity);
       // Avoid constructing kits on first contact with a distant scout.
       // Allow room for the largest ship and its projected shadow.
-      if (!this.unitBatches.has(unitId) && !this.unitFrustum.intersectsSphere(
-        this.sceneryBounds.set(this.dummy.position.set(pose.x,1,pose.z), 10))) continue;
-      const batch = this.unitBatch(unitId);
+      let batch:Batch;
+      if(shadow){
+        if (!this.unitBatches.has(unitId) && !this.unitFrustum.intersectsSphere(
+          this.sceneryBounds.set(this.dummy.position.set(pose.x,1,pose.z), 10))) continue;
+        batch=this.unitBatch(unitId);
+      }else{
+        const existing=this.unitBatches.get(unitId);
+        if(existing)batch=existing;
+        else{
+          if(!this.unitFrustum.intersectsSphere(this.sceneryBounds.set(this.dummy.position.set(pose.x,1,pose.z),10)))continue;
+          batch=this.unitBatch(unitId);
+        }
+      }
       const stealthed = (entity.flags & EntityFlag.Stealthed) !== 0;
-      if(batch.unitBounds && !structureInView(this.unitFrustum,
-        this.unitWorldBox.copy(batch.unitBounds).translate(this.dummy.position.set(pose.x,0,pose.z)),stealthed?null:shadow)) continue;
+      // Preserve the established shadow-casting path. Only the no-shadow
+      // branch has demonstrated a repeatable whole-renderer CPU benefit.
+      if(batch.unitBounds && !(shadow?structureInView(this.unitFrustum,
+        this.unitWorldBox.copy(batch.unitBounds).translate(this.dummy.position.set(pose.x,0,pose.z)),stealthed?null:shadow):
+        translatedStructureInView(this.unitFrustum,batch.unitBounds,pose.x,pose.z)))continue;
       batch.lastUsed=this.serial;
       const animated=batch.material===this.march;
       const mesh=this.instanceSlot(batch,stealthed);
@@ -991,6 +1005,25 @@ export class IsometricRenderer {
     return key;
   }
 
+  /** Geometry of resource instances depends on location/type and river
+   * orientation, not remaining stock or workers. Copy scalar placement values
+   * rather than retaining mutable snapshots. Compare exact terrain rotation
+   * too, so direct scenario/observed terrain changes cannot leave stale kits. */
+  private resourceLayoutChanged(snap:RenderSnapshot):boolean{
+    const layout=this.resourceLayout;
+    let i=0,changed=false;
+    for(const s of snap.resources){
+      const orientation=s.siteKind===1&&this.groundMap&&this.inView(s.tileX+.5,s.tileY+.5,2.25)?shoreAngle(this.groundMap,s.tileX,s.tileY):0;
+      const kind=s.siteKind??0;
+      if(layout[i]!==s.resourceIndex||layout[i+1]!==kind||layout[i+2]!==s.tileX||layout[i+3]!==s.tileY||!Object.is(layout[i+4],orientation)){
+        layout[i]=s.resourceIndex;layout[i+1]=kind;layout[i+2]=s.tileX;layout[i+3]=s.tileY;layout[i+4]=orientation;changed=true;
+      }
+      i+=5;
+    }
+    if(layout.length!==i){layout.length=i;changed=true;}
+    return changed;
+  }
+
   private placeScenery(snap:RenderSnapshot):void {
     const moved=this.sceneryViewChanged();
     if(moved){
@@ -1000,6 +1033,8 @@ export class IsometricRenderer {
     const changed=this.placements.changed(snap,this.villageDressing.huts());
     if(changed) this.hearthFire.applySnapshot(snap,this.catalog,this.playerArchitecture,this.villageDressing.vents);
     if(changed || moved) this.placeBuildings(snap);
+    const resourcesChanged=this.resourceLayoutChanged(snap);
+    if(!resourcesChanged&&!moved)return;
     for(const {opaque} of this.resourceBatches.values()){
       opaque.count=0;
       opaque.visible=false;

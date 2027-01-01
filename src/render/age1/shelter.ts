@@ -103,3 +103,16 @@ export function structureInView(view:Frustum, box:Box3, sun:Vector3|null):boolea
   }
   return true;
 }
+
+
+// Actor bounds already encompass every heading. Evaluate their translation
+// directly in the same arithmetic order as structureInView without shadow.
+export function translatedStructureInView(view:Frustum, box:Box3, tx:number,tz:number):boolean {
+  const {min,max}=box;
+  for(let i=0;i<view.planes.length;i++){
+    const plane=view.planes[i]!,{x,y,z}=plane.normal;
+    const extent=plane.constant+x*((x>0?max.x:min.x)+tx)+z*((z>0?max.z:min.z)+tz);
+    if(!(extent+y*(y>0?max.y:min.y)>=-.24))return false;
+  }
+  return true;
+}

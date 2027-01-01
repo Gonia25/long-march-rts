@@ -212,13 +212,98 @@ export class VillageWear {
   private readonly path: Float32Array;
   private readonly soil: Float32Array;
   private readonly touched: number[] = [];
+  private cachedIndices:Uint32Array|undefined;
+  private readonly stampedInputs:number[]=[];
+  private waterMask=new Uint8Array(0);
   constructor(private readonly view: TerrainMapView) {
     this.path = new Float32Array(view.width * view.height * SPLAT_SCALE ** 2);
     this.soil = new Float32Array(this.path.length);
   }
 
-  stamp({splat0, splat1}: SplatMaps, buildings: readonly BuildingStamp[], light = false): void {
-    stampWear(this.path, this.soil, this.view, SPLAT_SCALE, buildings, this.touched);
+  /** Wear geometry only uses building locations/footprints/door orientation
+   * and the water boundary. Preserve copied inputs and a bounded compact
+   * index list, so repainting unrelated deposits or non-water terrain can
+   * reuse the exact Float32 brush output on the fresh texture. */
+  private hasSameInputs(buildings: readonly BuildingStamp[]):boolean{
+    if(this.stampedInputs.length!==buildings.length*6)return false;
+    let i=0;
+    for(const b of buildings){
+      if(this.stampedInputs[i]!==b.tileX||this.stampedInputs[i+1]!==b.tileY||
+        this.stampedInputs[i+2]!==b.footprintW||this.stampedInputs[i+3]!==b.footprintH||
+        this.stampedInputs[i+4]!==(b.yaw??0)||this.stampedInputs[i+5]!==Number(!!b.centralHearth))return false;
+      i+=6;
+    }
+    return true;
+  }
+
+  private sameWater():boolean{
+    if(this.waterMask.length!==this.view.tiles.length)return false;
+    for(let j=0;j<this.waterMask.length;j++)if(this.waterMask[j]!==Number(this.view.tiles[j]===TerrainId.Water))return false;
+    return true;
+  }
+  private captureInputs(buildings:readonly BuildingStamp[]):void{
+    this.stampedInputs.length=0;
+    for(const b of buildings)this.stampedInputs.push(b.tileX,b.tileY,b.footprintW,b.footprintH,b.yaw??0,Number(!!b.centralHearth));
+  }
+  private captureWater():void{
+    if(this.waterMask.length!==this.view.tiles.length)this.waterMask=new Uint8Array(this.view.tiles.length);
+    for(let j=0;j<this.waterMask.length;j++)this.waterMask[j]=Number(this.view.tiles[j]===TerrainId.Water);
+  }
+
+  stamp(maps:SplatMaps, buildings: readonly BuildingStamp[], light = false): void {
+    const sameLayout=buildings.length>=256&&this.hasSameInputs(buildings);
+    const cached=this.cachedIndices;
+    if(cached&&sameLayout&&this.sameWater()){
+      this.paintCached(maps,cached,light);
+      return;
+    }
+    if(cached)for(const i of cached)this.path[i]=this.soil[i]=0;
+    this.cachedIndices=undefined;
+    // Only retain brush planes after the same geometry has actually repeated.
+    // The usual changing-layout and small-village path stays the original
+    // monomorphic scratch-and-clear routine.
+    if(sameLayout&&buildings.every(b=>Number.isFinite(b.tileX)&&Number.isFinite(b.tileY)&&
+      Number.isFinite(b.footprintW)&&b.footprintW>0&&Number.isFinite(b.footprintH)&&b.footprintH>0&&Number.isFinite(b.yaw??0))){
+      stampWear(this.path,this.soil,this.view,SPLAT_SCALE,buildings,this.touched);
+      // The path/soil planes already exist; cap additional indices at 4 MiB.
+      if(this.touched.length<=1048576){
+        const retained=this.cachedIndices=Uint32Array.from(this.touched);
+        this.captureWater();
+        this.paintCached(maps,retained,light);
+        this.touched.length=0;
+      }else this.paintAndClear(maps,light);
+      return;
+    }
+    if(buildings.length>=256)this.captureInputs(buildings);
+    else {
+      this.stampedInputs.length=0;
+      if(this.waterMask.length)this.waterMask=new Uint8Array(0);
+    }
+    this.stampFresh(maps,buildings,light);
+  }
+
+  private paintCached({splat0,splat1}:SplatMaps,cached:Uint32Array,light:boolean):void{
+    for(let k=0;k<cached.length;k++){
+      const i=cached[k]!,o=4*i;
+      if(light){
+        splat1[o+1]=Math.min(255,Math.max(splat1[o+1]!,this.path[i]!*255,this.soil[i]!*331));
+      }else{
+        const dry=clamp01(1-(splat1[o+2]!+splat1[o+1]!*.37)/255);
+        const wear=dry*this.path[i]!,clear=1-.77*wear;
+        splat0[o]=Math.round(splat0[o]!*clear);
+        splat0[o+1]=Math.round(splat0[o+1]!*clear);
+        splat0[o+2]=Math.max(splat0[o+2]!,Math.round(this.soil[i]!*dry*143));
+        splat0[o+3]=Math.max(splat0[o+3]!,Math.round(wear*154));
+      }
+    }
+  }
+
+  private stampFresh(maps:SplatMaps,buildings:readonly BuildingStamp[],light:boolean):void{
+    stampWear(this.path,this.soil,this.view,SPLAT_SCALE,buildings,this.touched);
+    this.paintAndClear(maps,light);
+  }
+
+  private paintAndClear({splat0,splat1}:SplatMaps,light:boolean):void{
     for (const i of this.touched) {
       const o = 4 * i;
       if (light) {
@@ -239,6 +324,7 @@ export class VillageWear {
     }
     this.touched.length = 0;
   }
+
 }
 
 function blurSplat(data: Uint8Array, width: number, height: number): void {

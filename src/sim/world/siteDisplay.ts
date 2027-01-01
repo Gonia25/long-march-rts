@@ -58,12 +58,42 @@ export class ObservedTiles {
 
   changes(map:{tiles: Uint8Array; occupied: Uint8Array}, fog:Uint8Array): number[] {
     const out:number[]=[];
-    for (let i=0;i<fog.length;i++) {
-      if (fog[i]!==2) continue;
-      if (this.terrain[i]===map.tiles[i] && this.occupancy[i]===map.occupied[i]) continue;
-      this.terrain[i]=map.tiles[i]!;
-      this.occupancy[i]=map.occupied[i]!;
-      out.push(i,this.terrain[i]!,this.occupancy[i]!);
+    const terrain=this.terrain,occupancy=this.occupancy,tiles=map.tiles,occupied=map.occupied;
+    let i=0;
+    // Most render tick deltas have no terrain/occupancy edits. Compare
+    // aligned byte words before testing visibility and emitting changed
+    // cells in the exact original ascending order.
+    if(fog.length>=16384&&terrain.length>=fog.length&&occupancy.length>=fog.length&&tiles.length>=fog.length&&occupied.length>=fog.length&&
+      ((terrain.byteOffset|occupancy.byteOffset|tiles.byteOffset|occupied.byteOffset|fog.byteOffset)&3)===0){
+      const size=fog.length>>>2;
+      const t=new Uint32Array(terrain.buffer,terrain.byteOffset,size),o=new Uint32Array(occupancy.buffer,occupancy.byteOffset,size);
+      const nt=new Uint32Array(tiles.buffer,tiles.byteOffset,size),no=new Uint32Array(occupied.buffer,occupied.byteOffset,size);
+      // During a large scenario edit or newly uncovered region, the
+      // original scalar scan can be faster. A bounded evenly spaced sample
+      // chooses only an implementation, never filters a changed byte.
+      const stride=Math.max(1,size>>>5);
+      let dirty=0,samples=0;
+      for(let word=0;word<size&&samples<32;word+=stride,samples++){
+        if(t[word]!==nt[word]||o[word]!==no[word])dirty++;
+      }
+      if(dirty*4<samples){
+        for(let word=0;word<size;word++){
+          if(t[word]===nt[word]&&o[word]===no[word])continue;
+          const start=word*4;
+          for(let j=start;j<start+4;j++){
+            if(fog[j]!==2||(terrain[j]===tiles[j]&&occupancy[j]===occupied[j]))continue;
+            terrain[j]=tiles[j]!;occupancy[j]=occupied[j]!;
+            out.push(j,terrain[j]!,occupancy[j]!);
+          }
+        }
+        i=size*4;
+      }
+    }
+    for(;i<fog.length;i++){
+      if(fog[i]!==2)continue;
+      if(terrain[i]===tiles[i]&&occupancy[i]===occupied[i])continue;
+      terrain[i]=tiles[i]!;occupancy[i]=occupied[i]!;
+      out.push(i,terrain[i]!,occupancy[i]!);
     }
     return out;
   }

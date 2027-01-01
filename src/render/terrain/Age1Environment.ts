@@ -194,32 +194,27 @@ export class Age1Environment {
     // Only the observed resources can leave a contact shadow.
     this.sites = snapshot.resources;
     this.observeTraffic(snapshot);
-    const next: Structure[] = [];
+    let buildingsChanged=false;
+    const defs=snapshot.buildings.length>=128?new Map<string,RenderCatalog["buildings"][number]>():undefined;
+    if(defs)for(let i=catalog.buildings.length-1;i>=0;i--){
+      const def=catalog.buildings[i]!;defs.set(def.id,def);
+    }
+    let n=0;
     for (const building of snapshot.buildings) {
       const id = catalog.buildingIdByTypeIndex[building.typeIndex] ?? catalog.buildings[building.typeIndex]?.id;
-      const def = catalog.buildings.find((entry) => entry.id === id);
-      next.push({
-        tileX: building.tileX,
-        id: id ?? "",
-        owner: building.owner,
-        centralHearth: id === "home_base",
-        yaw: id === "home_base" ? .79 : 0,
-        tileY: building.tileY,
-        footprintW: def?.footprintW ?? 1,
-        footprintH: def?.footprintH ?? 1,
-      });
+      const def=defs?(id===undefined?undefined:defs.get(id)):catalog.buildings.find(entry=>entry.id===id);
+      const name=id??"",centralHearth=id==="home_base",yaw=centralHearth ? .79 : 0;
+      const footprintW=def?.footprintW??1,footprintH=def?.footprintH??1;
+      const prev=this.buildings[n];
+      if(!prev||prev.id!==name||prev.owner!==building.owner||prev.tileX!==building.tileX||prev.tileY!==building.tileY||
+          prev.yaw!==yaw||prev.footprintW!==footprintW||prev.footprintH!==footprintH){
+        this.buildings[n]={tileX:building.tileX,id:name,owner:building.owner,centralHearth,yaw,tileY:building.tileY,footprintW,footprintH};
+        buildingsChanged=true;
+      }
+      n++;
     }
-    const buildingsChanged =
-      next.length !== this.buildings.length ||
-      next.some((stamp, i) => {
-        const prev = this.buildings[i];
-        return !prev || prev.id !== stamp.id || prev.owner !== stamp.owner || prev.tileX !== stamp.tileX || prev.tileY !== stamp.tileY ||
-          prev.yaw !== stamp.yaw || prev.footprintW !== stamp.footprintW || prev.footprintH !== stamp.footprintH;
-      });
-    if (buildingsChanged) {
-      this.buildings = next;
-      this.markWorldDirty(false);
-    }
+    if(this.buildings.length!==n){this.buildings.length=n;buildingsChanged=true;}
+    if (buildingsChanged) this.markWorldDirty(false);
   }
 
   update(timeSec: number, zoomTiles: number, lodTier: LodTier, lod: LodConfig, yawDeg: number, camera?: THREE.Camera, actors?: Iterable<{ x: number; z: number }>, corners?: readonly { x:number; y:number }[]): void {
