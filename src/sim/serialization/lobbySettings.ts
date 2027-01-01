@@ -56,6 +56,10 @@ export interface SkirmishLobbyConfig {
   mapSizeId: string;
   /** Original geography for pre-v2 saves and recorded matches. */
   mapLayoutVersion?: MapLayoutVersion;
+  /** Absent/1 keeps original deterministic dock launches in old saves
+   * and recordings. Stage A supports the new rule before any fresh game
+   * opts into it; Stage B can activate 2. */
+  navalBerthVersion?: 1 | 2;
   populationCap: number;
   startAge: number;
   endAge: number;

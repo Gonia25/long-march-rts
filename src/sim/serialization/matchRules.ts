@@ -675,7 +675,13 @@ export function lobbyConfigFromSetup(
 ): SkirmishLobbyConfig {
   const base = defaultSkirmishLobbyConfig(registry, setup?.seed ?? 1);
   if (setup === undefined) return base;
-  return { ...base, ...setup, slots: setup.slots ?? base.slots };
+  if(setup.navalBerthVersion!==undefined&&setup.navalBerthVersion!==1&&setup.navalBerthVersion!==2)
+    throw new Error("Unsupported naval berth version");
+  const config={...base,...setup,slots:setup.slots??base.slots};
+  // A saved/recorded lobby absent this marker is always a legacy session,
+  // even after a later release makes new-match defaults version 2.
+  if(setup.navalBerthVersion===undefined)delete config.navalBerthVersion;
+  return config;
 }
 
 export function playerCountFromLobby(config: SkirmishLobbyConfig): number {

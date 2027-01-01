@@ -40,6 +40,7 @@ export function navigableWater(world: SimWorld, cell: number): boolean {
 export function perimeterPoint(
   world: SimWorld, box: Footprint, px: Fixed, py: Fixed, spawning: boolean | "ship" = false,
   additionalLandExit?: (x:number,y:number)=>boolean,
+  waterExitFilter?: (x:number,y:number)=>boolean,
 ): { x: Fixed; y: Fixed } | undefined {
   let best: { x: Fixed; y: Fixed } | undefined;
   let cost = Infinity;
@@ -49,7 +50,7 @@ export function perimeterPoint(
       if (x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h) continue;
       if (spawning === "ship") {
         const { mapWidth, mapHeight } = world.match;
-        if (x < 0 || y < 0 || x >= mapWidth || y >= mapHeight || !navigableWater(world, y * mapWidth + x)) continue;
+        if (x < 0 || y < 0 || x >= mapWidth || y >= mapHeight || !navigableWater(world, y * mapWidth + x) || (waterExitFilter && !waterExitFilter(x,y))) continue;
       } else if (!openTile(world, x, y) && !additionalLandExit?.(x,y)) continue;
       const cx = fxFromInt(x) + FX_HALF;
       const cy = fxFromInt(y) + FX_HALF;
