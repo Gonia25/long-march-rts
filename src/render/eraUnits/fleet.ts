@@ -27,7 +27,7 @@ function raft(f:Form,l:Look):void {
     ],f.close?6:4);
     for(const s of SIDES) f.shaft([s*.367,.162,.41],[s*.263,.771,.247],.04,DARK,.033,OAK);
     f.shaft([-.451,.718,.256],[.488,.718,.256],.033,OAK);
-    f.fabric([[-.233,.72,.262],[.233,.72,.262],[.128,.224,.532],[-.194,.272,.465]],dye(0xb89a70,3));
+    const net=f.mark;f.fabric([[-.233,.72,.262],[.233,.72,.262],[.128,.224,.532],[-.194,.272,.465]],dye(0xb89a70,3));f.rigMotion(net,.72,.262,94);
   }
 }
 
@@ -120,7 +120,7 @@ function galleys(f:Form,l:Look):void {
       f.shaft([0,.179,s*z*.848],[0,.621,s*z*1.031],.091,DARK,.062,l.trim);
       if(f.close && !small) {
         for(let k=-2;k<=2;k++) {
-          f.shaft([x*s*.879,.266,k*.271],[s*(x+.483),.023,k*.271-.352],.018,l.trim,.037,OAK,3,OPEN);
+          const oar=f.mark;f.shaft([x*s*.879,.266,k*.271],[s*(x+.483),.023,k*.271-.352],.018,l.trim,.037,OAK,3,OPEN);f.rigMotion(oar,.266,k*.271,91);
         }
       }
     }
@@ -129,9 +129,9 @@ function galleys(f:Form,l:Look):void {
       f.shaft([0,.306,-.843],[0,1.388,-.912],.042,DARK,.021,l.trim);
       f.fabric([[-.492,.667,-.811],[.492,.667,-.811],[.441,1.274,-.918],[-.441,1.274,-.918]],SAIL);
       f.shaft([0,.243,z*.877],[0,.123,z*1.267],.101,OAK,0,l.trim,4);
-    } else if(f.close && small) {
-      f.loft("y",[[.093,.233,-.516,.197,.174,DARK],[.093,.477,-.511,.219,.188,l.trim]],6);
-      f.shaft([.094,.304,-.531],[.43,.628,-.664],.026,OAK);
+    } else if(small) {
+      if(f.close)f.loft("y",[[.093,.233,-.516,.197,.174,DARK],[.093,.477,-.511,.219,.188,l.trim]],6);
+      const rod=f.mark;f.shaft([.094,.304,-.531],[.43,.628,-.664],.026,OAK);f.rigMotion(rod,.304,-.531,94);
     } else if(f.close && id==="river_galley") {
       f.fabric([[0,.316,.763],[0,1.461,.137],[0,.629,1.393]],0xc89869);
     }
@@ -165,8 +165,8 @@ function steam(f:Form,l:Look):void {
   } else {
     f.block(0,.469,0,.559,.313,z*1.309,dye(0xc7bda8,2),.87);
     if(!transport) {
-      f.shaft([0,.448,.624],[0,1.247,.51],.035,OAK,.021,DARK,3);
-      f.shaft([0,.992,.517],[.153,.644,.953],.02,DARK);
+      const tackle=f.mark;f.shaft([0,.448,.624],[0,1.247,.51],.035,OAK,.021,DARK,3);
+      f.shaft([0,.992,.517],[.153,.644,.953],.02,DARK);f.rigMotion(tackle,.448,.624,94);
     }
   }
   f.loft("y",[
@@ -176,10 +176,10 @@ function steam(f:Form,l:Look):void {
   if(f.close) {
     f.block(0,.696,.275,.418,.201,.301,0x968473);
     if(transport) for(const s of SIDES) {
-      f.loft("x",[
+      const paddle=f.mark;f.loft("x",[
         [Math.min(.318*s,.473*s),.361,-.219,.281,.348,dye(0x9e4b37,2)],
         [Math.max(.318*s,.473*s),.361,-.219,.281,.348,dye(0x9e4b37,2)],
-      ],8,BOTH,Surface.Timber,Surface.Wheel);
+      ],8,BOTH,Surface.Timber,Surface.Wheel);f.wheel(paddle,.361,-.219);
     }
   }
 }
@@ -240,7 +240,7 @@ function steelFleet(f:Form,l:Look):void {
     conningTower(f,l,0,top,-.096,w*.742);
     if(trawler) {
       for(const s of SIDES) {
-        f.shaft([s*.309,.396,-.641],[s*.611,1.034,-.747],.052,l.metal);
+        const crane=f.mark;f.shaft([s*.309,.396,-.641],[s*.611,1.034,-.747],.052,l.metal);f.rigMotion(crane,.396,-.641,94);
         f.shaft([s*.326,.448,.382],[s*.326,.435,.812],.133,dye(l.lining,4),.13,l.metal,6);
       }
       return;

@@ -1,5 +1,5 @@
 import { BALLOON_LIFT, flightLevel } from "./air";
-import { FLOAT, Form, OPEN, TOP, dye, tint } from "./form";
+import { FLOAT, BREATHE, RECOIL, REST, SWELL, Form, OPEN, TOP, dye, tint } from "./form";
 import type { Look } from "./wardrobe";
 
 /**
@@ -30,6 +30,7 @@ export function strategic(l:Look):Form {
       break;
     }
     case "sail": case "raft": case "steamer": case "sub": case "warship": case "carrier": {
+      f.pose=SWELL;
       const carrier=l.model==="carrier", wood=l.period<9;
       const z=carrier?1.756:l.model==="raft"?.847:1.306;
       f.loft("z",[[0,.211,-z,.32,.144,shadow],[0,.211,z*.505,carrier?.5:.397,.172,team],
@@ -41,8 +42,10 @@ export function strategic(l:Look):Form {
     }
     case "armor": case "truck": case "hover": case "engine": case "cart": case "carriage": {
       const h=l.model==="hover"?.206:.039;
+      f.pose=l.model==="hover"?[0,-.042,-.035]:[0,.021,-.042];
       f.loft("y",[[0,h,0,.523,.899,shadow],[0,.583,0,.454,.753,dye(l.shell,3)],
         [0,.861,-.18,0,0,l.metal]],4);
+      f.pose=RECOIL;
       if(l.model==="armor" || l.model==="carriage") f.shaft([0,.636,.058],[0,.69,1.278],.123,l.metal,0,shadow,3,OPEN);
       if(l.model==="engine") f.shaft([0,.376,-.891],[0,1.689,.55],.215,l.trim,0,l.shell,3,OPEN);
       break;
@@ -50,14 +53,18 @@ export function strategic(l:Look):Form {
     case "walker": {
       const h=l.period>=17?1.314:l.id==="plasma_suppressor"?.649:
         l.id==="laser_aa_walker" || l.id==="aa_mech" || l.id==="siege_walker"?.796:1;
+      f.pose=BREATHE;
       f.loft("y",[[0,.093,0,.388*h,.215*h,shadow],[0,1.342*h,0,.618*h,.394*h,dye(l.shell,2)],
         [0,1.885*h,.031,0,0,l.metal]],4);
+      f.pose=RECOIL;
       f.loft("z",[[0,1.291*h,.299*h,.216,.18,l.glass],[0,1.294*h,.677*h,0,0,l.metal]],4);
       break;
     }
     case "horse":
+      f.pose=BREATHE;
       f.loft("y",[[0,.049,0,.173,.47,shadow],[0,.895,0,.33,.652,0x835138],
         [0,1.838,-.063,0,0,team]],4);
+      f.pose=RECOIL;
       f.shaft([0,.722,.391],[0,1.487,.826],.217,team,.134,tint(l.shell,.677),3,TOP);
       break;
     default: {
@@ -65,17 +72,19 @@ export function strategic(l:Look):Form {
       const pole=l.model==="spear" || sage;
       const rifle=l.model==="longarm" || l.model==="marksman" || l.model==="launcher" || l.model==="heavy";
       const cloak=sage || l.model==="leader" || l.model==="marksman";
+      f.pose=BREATHE;
       f.loft("y",[
         [0,.041,cloak?-.119:0,cloak?.334:.186,cloak?.262:.116,shadow],
         [0,1.222,.019,.321,.204,team],
         [0,1.719,.076,0,0,l.period>=13?l.shell:l.trim],
       ],4);
-      if(pole) f.shaft([-.324,.173,.149],[-.363,2.215,.447],.059,l.metal,.042,l.trim,3,TOP);
-      else if(rifle) f.shaft([-.126,1.092,.063],[-.123,1.079,1.063],.093,l.metal,0,l.shell,3,OPEN);
+      const weapon=f.mark;
+      if(pole){f.shaft([-.324,.173,.149],[-.363,2.215,.447],.059,l.metal,.042,l.trim,3,TOP);f.articulate(weapon,sage?"cast":"thrust");}
+      else if(rifle){f.shaft([-.126,1.092,.063],[-.123,1.079,1.063],.093,l.metal,0,l.shell,3,OPEN);f.articulate(weapon,"recoil");}
       else if(cloak) f.fabric([[-.237,1.326,-.091],[.279,1.218,-.091],[0,.161,-.472]],l.shell);
-      else f.shaft([-.246,.939,.107],[-.349,.872,.587],.104,l.metal,0,l.trim,3,OPEN);
+      else {f.shaft([-.246,.939,.107],[-.349,.872,.587],.104,l.metal,0,l.trim,3,OPEN);f.articulate(weapon,l.model==="bow"||l.model==="crossbow"?"bow":l.model==="shield"?"recoil":"slash");}
       break;
     }
   }
-  return f;
+  f.pose=REST;return f;
 }

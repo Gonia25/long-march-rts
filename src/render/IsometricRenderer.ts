@@ -46,7 +46,7 @@ import { airAnchor } from "./eraUnits/air";
 import { buildEraBuilding, createEraBuildingMaterial, EraWallLayout, hasEraBuilding } from "./era2/architecture";
 import { instanceData, instanceGeometry, MAX_INSTANCES } from "./age1/units/instanceBuffers";
 import { GroundContacts } from "./age1/units/contact";
-import { MarchPoses, marchMaterial, marchSheetBytes, writeMarchTransform } from "./march";
+import { MarchPoses, marchMaterial, marchSheetBytes, writeMarchTransform, type MarchActionStyle } from "./march";
 import { SIM_TICK_HZ } from "../sim/world/clock";
 import { teamColorRgb } from "./teamColors";
 import { VfxLayer, type OrderMarker, type VfxSelection } from "./vfx/index";
@@ -108,7 +108,7 @@ function makeInstanced(
 ): THREE.InstancedMesh {
   const geo = structure ? geometry : instanceGeometry(geometry);
   if (geo.hasAttribute("marchMotion")) {
-    geo.setAttribute("instanceMarch", instanceData(3,teamAttr.count));
+    geo.setAttribute("instanceMarch", instanceData(4,teamAttr.count));
     if ((material as THREE.ShaderMaterial).defines?.MARCH_PLANAR) {
       geo.setAttribute("instancePlanar", instanceData(4,teamAttr.count));
     }
@@ -181,6 +181,10 @@ export class IsometricRenderer {
   private readonly march: THREE.ShaderMaterial;
   private readonly concealed: THREE.ShaderMaterial;
   private readonly poses = new MarchPoses();
+  private readonly marchStyles:MarchActionStyle[];
+  private readonly marchFlinch:boolean[];
+  private readonly marchTracking:boolean;
+  private readonly marchEligible:Uint8Array;
   private readonly inks = Array.from({length:8}, (_,i)=>teamColorRgb(i));
   private contacts?: GroundContacts;
   private serial = 0;
@@ -244,7 +248,17 @@ export class IsometricRenderer {
     this.scene.add(this.shroud.mesh);
     this.vfx = new VfxLayer(this.quality === "low" || this.quality === "auto_ipad");
     this.vfx.setCatalog(this.catalog);
-    if(this.registry && !options.hearthOnly)this.vfx.setProfiles(presentation(this.registry));
+    this.marchTracking=!options.hearthOnly;
+    this.marchEligible=Uint8Array.from(this.catalog.unitIdByTypeIndex,id=>isAge1RenderedUnit(id)?0:1);
+    const profiles=this.registry&&this.marchTracking?presentation(this.registry):undefined;
+    if(profiles)this.vfx.setProfiles(profiles);
+    this.marchFlinch=this.catalog.unitIdByTypeIndex.map(id=>{const travel=profiles?.get(id)?.travel;return travel==="foot"||travel==="horse";});
+    this.marchStyles=this.catalog.unitIdByTypeIndex.map(id=>{
+      const profile=profiles?.get(id);
+      if(profile?.strike==="heal")return "support";
+      if(id==="fishing_raft"||id==="fishing_boat"||id==="steam_trawler"||id==="auto_harvester_ship")return "work";
+      return profile?.strike==="blade"||profile?.strike==="siege"&&profile.range<=2?"melee":"ranged";
+    });
     if (this.registry !== undefined) {
       this.vfx.setUnitRanges([
         ...this.registry.units.map((unit) => unit.range_tiles),
@@ -309,6 +323,12 @@ export class IsometricRenderer {
     if(fog && (snapshot.tick<3 || snapshot.tick%3===0)) this.shroud.observe(fog,this.mapWidthTiles,this.mapHeightTiles);
     // Tile changes arrive every fourth tick, before the next visibility sample.
     if(snapshot.tick%4===0)this.surveyed=fog;
+    // Match VFX ingestion: a native release cannot disappear merely because
+    // a worker packet arrived between displayed frames.
+    if(this.marchTracking){
+      this.poses.begin(snapshot.tick);
+      for(const entity of snapshot.entities)if(this.marchEligible[entity.typeIndex])this.poses.observe(entity);
+    }
     this.environment.observeTraffic(snapshot);
     this.vfx.ingest(snapshot,false);
   }
@@ -826,7 +846,8 @@ export class IsometricRenderer {
       if (animated) {
         writeMarchTransform(mesh,mesh.count,pose.x,pose.z,pose.facingRad);
         const attr=mesh.geometry.getAttribute("instanceMarch") as THREE.InstancedBufferAttribute;
-        const stride=this.poses.write(entity,frame,attr,mesh.count);
+        const style=this.marchStyles[entity.typeIndex]??"ranged";
+        const stride=this.poses.write(entity,frame,attr,mesh.count,style,this.marchFlinch[entity.typeIndex]??false,style==="support"?this.vfx.supportGesture(entity.slot,snap.tick):0);
         if (!stealthed) {
           if (!this.contacts) {
             this.contacts=new GroundContacts(MAX_INSTANCES);

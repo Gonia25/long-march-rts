@@ -140,6 +140,7 @@ function arms(f:Form,l:Look,role:Costume,grip:Grip,skin:number,breadth:number):v
   const w=breadth*(armor?1.06:1);
   for(const s of SIDES) {
     const shoulder:Point=[s*.234*breadth,1.232,.042];
+    const armStart=f.mark, mode=s>0?grip.leftMode:grip.rightMode;
     const hand=s>0 ? grip.left : grip.right;
     const aimed=hand[2]>.315;
     const elbow:Point=[s*(aimed?.229:.318)*breadth,s>0 && aimed?1.027:.973,aimed?.306:.084];
@@ -160,6 +161,9 @@ function arms(f:Form,l:Look,role:Costume,grip:Grip,skin:number,breadth:number):v
       f.surface=Surface.Grain;
       f.shaft([hand[0],hand[1]-.032,hand[2]-.016],
         [hand[0],hand[1]+.045,hand[2]+.025],.066*w,glove,.052*w,tint(glove,1.26),3,BOTH);
+    }
+    if(mode) f.articulate(armStart,mode,shoulder[1],shoulder[2]);
+    if(f.close) {
       if(role==="healer") {
         f.pose=BREATHE;
         f.loft("y",[[s*.276*breadth,1.02,.064,.096,.096,IVORY],[s*.266*breadth,1.114,.046,.098,.094,IVORY]],

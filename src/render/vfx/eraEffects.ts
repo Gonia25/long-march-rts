@@ -228,6 +228,35 @@ export class EraEffects {
     }
   }
 
+  /** A proven native release may not have a visible damage destination.
+   * In that case show only a tiny local launch cue, never invent a target,
+   * trajectory or damage. Confirmed impact traces retain their old budget. */
+  release(swing:Swing,seed:number):void {
+    const source=this.units[swing.source.typeIndex];
+    if(this.allowance<=0||!source || (swing.source.flags & EntityFlag.Stealthed) ||
+      source.strike==="none" || source.strike==="heal" || source.strike==="blade" && source.travel!=="fly" ||
+      source.strike==="siege" && source.range<=2)return;
+    const strike=source.travel==="fly"&&source.strike==="blade"?"shell":source.strike;
+    // Existing confirmed rifle/shell/pulse feedback already includes the
+    // source release. Do not double its particles on the same tick.
+    if(this.fired.has(swing.source.slot) && (strike==="rifle"||strike==="shell"||strike==="pulse"))return;
+    if(!this.nearby(swing.x,swing.z)||!this.reserve(this.low?1:2))return;
+    const {dx,dz}=swing;
+    const x=swing.x+dx*source.nose,z=swing.z+dz*source.nose,y=source.body;
+    if(strike==="bow"){
+      this.particles.scatter("fleck",x,y,z,dx,dz,1,seed,.42);
+    }else if(strike==="rifle"||strike==="shell"){
+      this.particles.scatter("flash",x,y,z,dx,dz,1,seed,strike==="shell"?1.27:.66);
+      if(!this.low)this.particles.scatter("soot",x,y,z,dx,dz,1,seed,.74);
+    }else if(strike==="siege"){
+      this.particles.scatter("powder",x,y,z,dx,dz,1,seed,.82);
+      if(!this.low)this.particles.scatter("grit",x,y,z,dx,dz,1,seed,.54);
+    }else{
+      this.particles.scatter(strike==="arc"?"ion":"plasma",x,y,z,dx,dz,1,seed,1.08);
+      if(!this.low)this.particles.scatter("flash",x,y,z,dx,dz,1,seed,.51);
+    }
+  }
+
   /** Return true when a non-flesh response replaces the original hit. */
   impact(type:number,x:number,z:number,swing:Swing|undefined,seed:number,lethal=false):boolean {
     const body=this.units[type],source=swing && this.units[swing.source.typeIndex];

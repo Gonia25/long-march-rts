@@ -199,8 +199,8 @@ function drone(f:Form,l:Look):void {
         [x,y+.049,0,.151,.168,GLASS],
       ],f.close?7:4,BOTH);
       if(medic) {
-        f.shaft([s*.126,y-.062,0],[s*.3,y-.236,.117],.046,l.shell);
-        f.shaft([s*.3,y-.236,.117],[s*.2,y-.383,.226],.036,ENGINE,.016,l.glass);
+        const arm=f.mark;f.shaft([s*.126,y-.062,0],[s*.3,y-.236,.117],.046,l.shell);
+        f.shaft([s*.3,y-.236,.117],[s*.2,y-.383,.226],.036,ENGINE,.016,l.glass);f.articulate(arm,"floatCast",y-.062,0);
       }
     }
   }
@@ -208,7 +208,7 @@ function drone(f:Form,l:Look):void {
 }
 
 export function aircraft(f:Form,l:Look):void {
-  f.pose=FLOAT;
+  f.pose=[FLOAT[0],FLOAT[1],-.06];
   f.surface=Surface.Alloy;
   if(l.model==="balloon") balloon(f,l);
   else if(l.model==="prop") airscrew(f,l);

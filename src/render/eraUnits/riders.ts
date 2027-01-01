@@ -123,8 +123,9 @@ export function cavalry(f:Form,l:Look):void {
   const grips=equipment(f,l,role,true);
   f.surface=Surface.Gaiter;
   for(const s of SIDES) {
-    f.pose=BREATHE;
+    f.pose=BREATHE;const arm=f.mark;
     f.shaft([s*.202,1.225,.043],s===1?grips.left:grips.right,.097,dye(armored?l.metal:l.cloth,3),.057,dye(BRIDLE,1),f.close?4:3,TOP,grips.motion);
+    const mode=s===1?grips.leftMode:grips.rightMode;if(mode)f.articulate(arm,mode,1.225,.043);
     if(f.close) {
       f.loft("y",[
         [s*.361,.167,.121,.072,.105,MANE],

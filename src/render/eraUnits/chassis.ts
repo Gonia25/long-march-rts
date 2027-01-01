@@ -6,17 +6,17 @@ const RUBBER=0x312d29, UNDER=0x292629, BLACK=0x1a1816, DUST=0x675e4f;
 
 /** Keep the hub set inside the tyre. Only the exposed end needs a cap. */
 export function wheel(f:Form,s:number,x:number,y:number,z:number,r:number,w:number,hub:number,tire=RUBBER):void {
-  const face=s*(x+w*.5);
+  const start=f.mark,face=s*(x+w*.5);
   const rows:Section[]=[[s*(x-w*.5),y,z,r,r,tire],[face,y,z,r,r,tire]];
   if(f.close) rows.push([face+s*.014,y,z,r*.63,r*.63,dye(hub,1)]);
   else rows[1]![5]=tint(hub,.68);
   if(s<0) rows.reverse();
-  f.loft("x",rows,f.close?6:4,s>0?TOP:2,Surface.Tread,Surface.Wheel);
+  f.loft("x",rows,f.close?6:4,s>0?TOP:2,Surface.Tread,Surface.Wheel);f.wheel(start,y,z);
 }
 
 export function barrel(f:Form,l:Look,x:number,y:number,z:number,r:number,length:number,lift:number):void {
-  const near=tint(l.metal,.56);
-  f.pose=RECOIL;
+  const near=tint(l.metal,.56),prior=f.pose;
+  f.pose=[prior[0],prior[1],-.105];
   const rail=l.period>=13;
   const rows:Section[]=[
     [x,y,z,r*1.19,r*1.19,near],
@@ -29,11 +29,12 @@ export function barrel(f:Form,l:Look,x:number,y:number,z:number,r:number,length:
   }
   if(length<0) rows.reverse();
   f.loft("z",rows,rail || !f.close ? 4 : 5,length<0 ? 2 : TOP,Surface.Rib,Surface.Grain);
-  f.pose=REST;
+  f.pose=prior;
 }
 
 /** Forward-raked superstructure with dark face and a row of bright ports. */
 export function pod(f:Form,l:Look,x:number,y:number,z:number,w:number,h:number,d:number):void {
+  const prior=f.pose;f.pose=[prior[0],prior[1],-.105];
   f.loft("z",[
     [x,y-h*.33,z-d*.5,w*.5,h*.5,dye(l.shell,3)],
     [x,y+h*.31,z+d*.5,w*.5,h*.5,l.metal],
@@ -42,6 +43,7 @@ export function pod(f:Form,l:Look,x:number,y:number,z:number,w:number,h:number,d
   if(f.close) for(const s of SIDES) {
     f.block(x+s*w*.203,y+h*.311,z+d*.5+.024,w*.244,h*.479,.026,l.period>=13?l.glass:BLACK);
   }
+  f.pose=prior;
 }
 
 function belt(f:Form,l:Look,s:number,w:number,length:number,h:number):void {
@@ -92,8 +94,8 @@ export function tracked(f:Form,l:Look):void {
     f.block(0,y+.232,-.136,.524,.24,.683,UNDER);
     for(const s of SIDES) pod(f,l,s*.276,y+.579,-.254,.494,.421,1.056);
   } else if(landship) {
-    f.block(0,y+.218,.192,.637,.238,.689,dye(l.shell,4),.796);
-    if(f.close) f.block(0,y+.246,.521,.434,.072,.057,BLACK);
+    f.pose=RECOIL;f.block(0,y+.218,.192,.637,.238,.689,dye(l.shell,4),.796);
+    if(f.close) f.block(0,y+.246,.521,.434,.072,.057,BLACK);f.pose=REST;
   } else {
     const turret=y+.164;
     const diameter=(early?.744:siege?.855:.973)*x;
