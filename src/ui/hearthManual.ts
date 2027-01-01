@@ -48,11 +48,11 @@ const opening:ManualEntry[]=[
   {icon:"timber_yard",name:"Shorten the trip",description:"Build a Timber Yard at the edge of the grove. Put a Supply Outpost near several distant deposits. The top bar counts deliveries in the last minute."},
   {icon:"war_camp",name:"Prepare for a raid",description:"Build a War Camp and train clubmen early. Guard the approach to your workers. Add a Dwelling before you run out of space."},
   {icon:"trail_scout",name:"Find a crossing",description:"Train a scout at the Sling Grounds. Look for pale shallows where your army can cross. Scout for copper and gold to fund research."},
-  {icon:"spiked_ram_cart",name:"Win a Hearth duel",description:"Defeat the opposing force and destroy the buildings that can still field troops. Send clubmen ahead, slingers behind, and a ram to bring down the Hearth."},
+  {icon:"spiked_ram_cart",name:"Win a Primal Age duel",description:"Defeat the opposing force and destroy the buildings that can still field troops. Send clubmen ahead, slingers behind, and a ram to bring down the Hearth."},
 ];
 
 const controls:ManualEntry[]=[
-  {icon:"guard",name:"Plan a battle",description:"In a Hearth Age skirmish, tap the clock or press P to pause. Choose groups and give orders. Undo removes the last batch. Execute sends them together. A saved plan runs on load. The usual costs and limits apply."},
+  {icon:"guard",name:"Plan a battle",description:"In a Primal Age skirmish, tap the clock or press P to pause. Choose groups and give orders. Undo removes the last batch. Execute sends them together. A saved plan runs on load. The usual costs and limits apply."},
   {icon:"war_camp",name:"Field map",description:"Tap the folded map beside group 5 or press M. Look moves the camera. With units selected, choose Move or Advance, then tap a destination. With a training building selected, choose Rally. Right-clicking the minimap issues a direct order."},
   {icon:"trail_scout",name:"Look around",description:"Use two fingers to pan, pinch or twist. Tap or drag the minimap to travel. The white outline marks your view. On desktop use the wheel to zoom, Q or E to turn and Home to reset."},
   {icon:"civilian",name:"Select and direct",description:"Tap a unit or drag around several. Tap the ground to move, a resource to work, or an enemy to attack. Tap a portrait in a mixed group to keep just that type. With no troops selected, tap a visible rival to inspect its health and range."},
@@ -63,8 +63,8 @@ const controls:ManualEntry[]=[
   {icon:"dwelling",name:"Build and inspect",description:"Select a civilian. Hold a command to read its details without buying. Tap a building icon to place it. Drag a wall line or turn on Multi to plan several foundations."},
   {icon:"timber_yard",name:"Return a load",description:"When a civilian has gathered supplies, tap Deliver on the portrait to return early and resume work. You can also right-click a compatible drop-off building."},
   {icon:"civilian",name:"Village overview",description:"Tap the population count to see the last minute of deliveries. Tap a worker count to find a person on that job. If the Hearth falls, the age badge finds a surviving builder."},
-  {icon:"home_base",name:"Skirmish objectives",description:"In a Hearth Age skirmish, hold the hill or over 60% of the marked hubs for eight uninterrupted minutes. Tap the banner or a flag number on the field map. Blue means yours, amber neutral and red enemy."},
-  {icon:"rock_slinger",name:"Watch a duel",description:"After a Hearth duel, choose Watch replay on the results screen. Watch last duel on the main menu opens the latest completed recording on this device. Choose a banner to visit a village, or follow the fighting and change playback speed."},
+  {icon:"home_base",name:"Skirmish objectives",description:"In a Primal Age skirmish, hold the hill or over 60% of the marked hubs for eight uninterrupted minutes. Tap the banner or a flag number on the field map. Blue means yours, amber neutral and red enemy."},
+  {icon:"rock_slinger",name:"Watch a duel",description:"After a Primal Age duel, choose Watch replay on the results screen. Watch last duel on the main menu opens the latest completed recording on this device. Choose a banner to visit a village, or follow the fighting and change playback speed."},
   {icon:"home_base",name:"Settle workers",description:"Select a drop-off building and tap Settle twice. One idle worker moves in permanently. Settled workers still use population space. The delivery bonus applies to resource sites within 4 tiles."},
 ];
 
@@ -148,7 +148,7 @@ export function openManual(parent:HTMLElement,registry:DataRegistry,world:InputW
   const dialog=doc.createElement("dialog");
   dialog.className="lm-manual";
   dialog.dataset.testid="field-guide";
-  const title=(registry.agesById.get(world.age)?.name??"Long March")+" field guide";
+  const title=(registry.agesById.get(world.age)?.name??"18,000")+" field guide";
   dialog.setAttribute("aria-label",title);
   const head=doc.createElement("header");
   line(head,"h2",title,"lm-display");

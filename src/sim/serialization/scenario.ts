@@ -79,7 +79,7 @@ export function exportScenarioJson(scenario: ScenarioFile): string {
 
 export function importScenarioJson(text: string): ScenarioFile {
   const raw = JSON.parse(text) as Partial<ScenarioFile>;
-  if (raw.format !== SCENARIO_FORMAT) throw new Error("Not a Long March scenario");
+  if (raw.format !== SCENARIO_FORMAT) throw new Error("Not an 18,000 scenario");
   if (raw.version !== SCENARIO_VERSION) throw new Error(`Unsupported scenario version ${String(raw.version)}`);
   if (!validTerrainDimensions(raw.width,raw.height)) throw new Error("Invalid scenario dimensions");
   const area=raw.width * raw.height!;

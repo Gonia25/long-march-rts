@@ -5,7 +5,7 @@ import type { StatsRow, StatsScreenData } from "./types";
 export function isHearthDuel(data: StatsScreenData): boolean {
   const age = data.tech.find(row => row.label === "Age");
   return data.players.length === 2 && age?.values.length === 2 &&
-    age.values.every(name => name === "Hearth Age") &&
+    age.values.every(name => name === "Primal Age" || name === "Hearth Age") &&
     data.military.some(row => row.label === "Status") && data.score.length > 0 &&
     data.score.every(row => pair(row) && data.economy.some(stock => stock.label === row.label));
 }

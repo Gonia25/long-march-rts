@@ -379,7 +379,7 @@ export class LobbyScreen implements ScreenMount {
     const fields = this.doc.createElement("div");
     fields.className = "lm-fields";
     let otherAges={startAge:this.settings.startAge,endAge:this.settings.endAge};
-    const hearthOnly=this.toggle("Hearth Age only","lobby-hearth-only",this.settings.endAge===1,on=>{
+    const hearthOnly=this.toggle("Primal Age only","lobby-hearth-only",this.settings.endAge===1,on=>{
       if(on){
         otherAges={startAge:this.settings.startAge,endAge:this.settings.endAge};
         this.settings.startAge=this.settings.endAge=1;

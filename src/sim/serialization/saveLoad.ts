@@ -51,7 +51,7 @@ export function saveWorldJson(world: SimWorld): string {
 
 export function parseJsonSave(text: string): JsonSaveGame {
   const raw = JSON.parse(text) as Partial<JsonSaveGame>;
-  if (raw.format !== SAVE_JSON_FORMAT) throw new Error("Not a Long March JSON save");
+  if (raw.format !== SAVE_JSON_FORMAT) throw new Error("Not an 18,000 JSON save");
   if (raw.version !== SAVE_JSON_VERSION) throw new Error(`Unsupported save version ${String(raw.version)}`);
   if (typeof raw.binaryBase64 !== "string") throw new Error("Save is missing binary payload");
   return {

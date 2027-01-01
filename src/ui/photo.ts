@@ -67,7 +67,7 @@ export function openPhoto(root:HTMLElement,renderer:IsometricRenderer,scale:numb
   button(toolbar,"reset","Reset","Return to the original view",restore);
   let link="";
   const photo=document.createElement("a");
-  photo.download="Long-March-Hearth-"+tick+".png";
+  photo.download="18,000-Primal-Age-"+tick+".png";
   photo.dataset.testid="photo-download";
   photo.textContent="Download PNG";photo.hidden=true;
   const capture=button(toolbar,"save","Save PNG","Save the current view as a PNG",()=>{

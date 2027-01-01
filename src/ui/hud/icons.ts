@@ -1,7 +1,7 @@
 import { orderSeal } from "./orderSeals";
 import { eraPortrait } from "./eraPortraits";
 /**
- * Age 1 HUD glyphs: command icons, portraits, population, and the Hearth Age emblem.
+ * Age 1 HUD glyphs: command icons, portraits, population, and the Primal Age emblem.
  * Drawn as original SVG so the in-game bar matches the carved-wood concept HUD.
  */
 
@@ -52,7 +52,7 @@ export function createAgeEmblem(doc: Document, age=1): SVGSVGElement {
       svgEl(doc,"path",{d:glyph,fill:age>13?"#a9e5ea":"#ebc884","fill-rule":"evenodd"}),
     ]);
   }
-  return wrap(doc, "Hearth Age", 28, [
+  return wrap(doc, "Primal Age", 28, [
     svgEl(doc, "circle", { cx: "32", cy: "32", r: "26", fill: "#3a2414", stroke: "#c4a46a", "stroke-width": "2.4" }),
     svgEl(doc, "ellipse", { cx: "32", cy: "44", rx: "14", ry: "5", fill: "#5a3a22" }),
     svgEl(doc, "path", { d: "M32 14c-2 8-10 12-10 22 0 7 4 12 10 12s10-5 10-12c0-10-8-14-10-22z", fill: "#e07840" }),

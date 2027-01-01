@@ -16,7 +16,7 @@ function duel(patch: Partial<StatsScreenData> = {}): StatsScreenData {
       { label: "Food", values: ["400", "165"] },
       { label: "Wood", values: ["400", "195"] },
     ],
-    tech: [{ label: "Age", values: ["Hearth Age", "Hearth Age"] }],
+    tech: [{ label: "Age", values: ["Primal Age", "Primal Age"] }],
     score: [
       { label: "Food", values: ["0", "75"] },
       { label: "Wood", values: ["0", "15"] },
@@ -63,7 +63,8 @@ describe("Hearth Age population history", () => {
 describe("Hearth Age duel feedback", () => {
   it("leaves later ages, incomplete ledgers, preview data and multiplayer tables intact", () => {
     expect(isHearthDuel(duel())).toBe(true);
-    expect(isHearthDuel(duel({ tech: [{label:"Age", values:["Hearth Age", "Flint Age"]}] }))).toBe(false);
+    expect(isHearthDuel(duel({ tech: [{label:"Age", values:["Hearth Age", "Hearth Age"]}] }))).toBe(true);
+    expect(isHearthDuel(duel({ tech: [{label:"Age", values:["Primal Age", "Age of Agriculture"]}] }))).toBe(false);
     expect(isHearthDuel(duel({ score: [] }))).toBe(false);
     expect(isHearthDuel(duel({ score: [{label:"Overall",values:["1","2"]}] }))).toBe(false);
     expect(isHearthDuel(duel({ players: ["A", "B", "C"] }))).toBe(false);
@@ -78,7 +79,7 @@ describe("Hearth Age duel feedback", () => {
     data.score[0]!.values.reverse();
     expect(duelInsight(data, populationChart(data)).advice).toContain("train civilians");
     expect(statNumber("12532")).toBe("12,532");
-    expect(statNumber("Hearth Age")).toBe("Hearth Age");
+    expect(statNumber("Primal Age")).toBe("Primal Age");
   });
 
   it("shows a real 30-second decline in the losing population without equating it to kills", () => {

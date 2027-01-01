@@ -1,4 +1,5 @@
 import { ACTIONS, type CalamityDef } from "./actions";
+import { ageDisplayName } from "./ageDisplay";
 /**
  * DataRegistry loads and strictly validates all 13 `/data/*.json` files.
  * Fractional gameplay numbers are converted to Fixed 16.16 at load time.
@@ -1239,7 +1240,11 @@ export class DataRegistry {
     for (const fileName of DATA_FILE_NAMES) {
       partial[fileNameToBundleKey(fileName)] = await reader(fileName);
     }
-    return DataRegistry.fromBundle(partial as DataBundleInput);
+    const registry=DataRegistry.fromBundle(partial as DataBundleInput);
+    // Keep an old cached age catalogue fully validated, including its
+    // progression rules; only display the current build's approved labels.
+    for(const age of registry.ages)age.name=ageDisplayName(age.id,age.name);
+    return registry;
   }
 
   /** Lookup a damage multiplier as Fixed 16.16. */

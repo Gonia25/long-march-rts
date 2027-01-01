@@ -209,7 +209,7 @@ class OverlayPreview implements ScreenMount {
       return;
     }
     if (this.screen === "loading") {
-      host.append(createLoadingScreen(doc, this.era, "Long March", 0.62));
+      host.append(createLoadingScreen(doc, this.era, "18,000", 0.62));
       return;
     }
     if (this.screen === "victory") {
@@ -237,7 +237,7 @@ class OverlayPreview implements ScreenMount {
     h.className = "lm-display";
     h.textContent = "Credits";
     const p = doc.createElement("p");
-    p.textContent = "Long March is an original free RTS. Type, frames, and icons in this kit are original procedural work. Fonts are SIL OFL, self-hosted.";
+    p.textContent = "18,000 is an original free RTS. Type, frames, and icons in this kit are original procedural work. Fonts are SIL OFL, self-hosted.";
     card.append(h, p);
     credits.append(card);
     host.append(credits);

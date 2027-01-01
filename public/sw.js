@@ -1,4 +1,4 @@
-/* Offline cache for the Long March PWA. Runtime-caches hashed Vite assets. */
+/* Offline cache for the 18,000 PWA. Runtime-caches hashed Vite assets. */
 const CACHE_NAME = "long-march-shell-v5-first-light";
 const ART = /* build assets */[];
 const DATA_FILES = [
@@ -73,7 +73,7 @@ self.addEventListener("install", (event) => {
         // A previous deployment may still have fresh HTTP-cache headers.
         // Always pair this install with the current HTML and its module graph.
         new Request(scoped("./index.html"), { cache: "no-cache" }),
-        scoped("./manifest.webmanifest"),
+        new Request(scoped("./manifest.webmanifest"), { cache: "no-cache" }),
         scoped("./icons/icon-192.png"),
         scoped("./icons/icon-512.png"),
         scoped("./icons/apple-touch-icon.png"),

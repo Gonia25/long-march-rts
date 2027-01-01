@@ -17,7 +17,7 @@ interface Task {
 
 const lessons: Record<Lesson, Task[]> = {
   tut_1: [
-    {key:"camera",title:"Explore the valley",cue:"Slide two fingers to pan, pinch to zoom, or tap the minimap. Tap Hearth Age above to return home.",control:"hud-age"},
+    {key:"camera",title:"Explore the valley",cue:"Slide two fingers to pan, pinch to zoom, or tap the minimap. Tap Primal Age above to return home.",control:"hud-age"},
     {key:"select",title:"Choose a civilian",cue:"Tap an idle worker or use Workers beside the map. Drag around several workers to give them one order.",control:"btn_idle_civ"},
     {key:"food",title:"Bring home food",cue:"With a civilian selected, tap the red berry patch. Workers gather and return on their own."},
     {key:"wood",title:"Cut timber",cue:"Tap Workers, then a tree. The forest thins as you chop. Send another worker to the same stand to speed it up.",control:"btn_idle_civ"},
@@ -156,7 +156,7 @@ export class HearthGuide {
       : goal.lesson==="tut_1"?"Hearth & Harvest complete":"Siege training complete");
     this.cue.textContent=task?.cue??(goal.lesson==="tut_1"
       ?"Keep practicing here or begin the next lesson in a fresh valley."
-      :"Keep practicing here or start a fresh Hearth Age match against a rival.");
-    this.next.textContent=task?"Skip":goal.lesson==="tut_1"?"Next lesson":"Play Hearth Age";
+      :"Keep practicing here or start a fresh Primal Age match against a rival.");
+    this.next.textContent=task?"Skip":goal.lesson==="tut_1"?"Next lesson":"Play Primal Age";
   }
 }

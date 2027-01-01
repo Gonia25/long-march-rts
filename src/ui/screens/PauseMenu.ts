@@ -50,7 +50,7 @@ export class PauseMenuScreen implements ScreenMount {
       items.splice(1,0,{label:"Photo mode",testId:"pause-photo",run:this.events.onPhoto});
     }
     if(this.events.onManual){
-      items.splice(1,0,{label:this.events.onPhoto?"Hearth field guide":"Field guide",testId:"pause-guide",run:this.events.onManual});
+      items.splice(1,0,{label:this.events.onPhoto?"Primal Age field guide":"Field guide",testId:"pause-guide",run:this.events.onManual});
     }
     let pending:HTMLButtonElement|undefined;
     let reset:number|undefined;

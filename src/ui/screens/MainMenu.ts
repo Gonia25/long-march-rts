@@ -47,7 +47,7 @@ export class MainMenuScreen implements ScreenMount {
     const logo = this.doc.createElement("h1");
     logo.className = "lm-logo lm-display";
     logo.dataset.testid = "menu-title";
-    logo.textContent = "Long March";
+    logo.textContent = "18,000";
     const rule = this.doc.createElement("span");
     rule.className = "lm-logo-rule";
     const sub = this.doc.createElement("p");
@@ -67,7 +67,7 @@ export class MainMenuScreen implements ScreenMount {
       nav.append(button);
     }
     if (this.events.onHearth) {
-      const button = createButton(this.doc,"Play Hearth Age", { primary:true, testId:"menu-hearth" });
+      const button = createButton(this.doc,"Play Primal Age", { primary:true, testId:"menu-hearth" });
       button.title = "Age 1 only · River Valley · Conquest against one opponent";
       button.addEventListener("click", this.events.onHearth);
       nav.append(button);
@@ -100,7 +100,7 @@ export class MainMenuScreen implements ScreenMount {
       }
       if (this.events.onHearth && action.id==="tutorial") {
         btn.textContent="Learn to play";
-        btn.title="Two guided Hearth Age lessons without enemy raids";
+        btn.title="Two guided Primal Age lessons without enemy raids";
       }
       if (this.events.onHearth && action.id==="credits") {
         btn.addEventListener("click",()=>this.showCredits(screen));
@@ -119,7 +119,7 @@ export class MainMenuScreen implements ScreenMount {
       const eyebrow=this.doc.createElement("span");
       eyebrow.className="lm-display";
       eyebrow.dataset.testid="menu-era-chip";
-      eyebrow.textContent="I  ·  Hearth Age";
+      eyebrow.textContent="I  ·  Primal Age";
       const title=this.doc.createElement("h2");
       title.textContent="River Valley";
       const summary=this.doc.createElement("p");
@@ -149,10 +149,10 @@ export class MainMenuScreen implements ScreenMount {
     box.className="lm-credits lm-panel";
     box.setAttribute("aria-label","Credits");
     const title=this.doc.createElement("h2");
-    title.textContent="Long March";
+    title.textContent="18,000";
     title.className="lm-display";
     const text=this.doc.createElement("p");
-    text.textContent="The Hearth Age · An original strategy game built with Three.js. The village on the title screen is a view from the game.";
+    text.textContent="The Primal Age · An original strategy game built with Three.js. The village on the title screen is a view from the game.";
     const source=this.doc.createElement("a");
     source.href="https://github.com/Gonia25/long-march-rts/blob/main/docs/ASSETS_LICENSE.md";
     source.textContent="Artists, sound and asset licenses";
