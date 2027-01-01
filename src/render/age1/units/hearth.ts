@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { Age1Clip, AGE1_CLIP_COUNT } from "./clips";
 import { poseSampler, type Sample } from "./skin";
+import { courtBindings, courtPalette } from "./court";
 import { workPanel } from "./workwear";
 import { appendFormation } from "./formation";
 import { drawPins, fastenPin } from "./costume";
@@ -24,6 +25,7 @@ interface MotionRange {
 
 export interface HearthFrames {
   atlas: THREE.CanvasTexture;
+  court?: THREE.DataTexture;
   grip?: GripTrack;
   alternateStrike?: number;
   alternateGuard?: number;
@@ -75,12 +77,13 @@ const SIZE = 1024;
 function makeAtlas(parts: Surface[], role?:string) {
   const canvas = document.createElement("canvas");
   const fitted = parts.some(p=>p.name==="Fitted");
-  canvas.width = canvas.height = fitted ? SIZE/2 : SIZE;
+  const royal = role==="hero_a1" && parts.some(p=>p.material.name==="RoyalLoom");
+  canvas.width = canvas.height = fitted && !royal ? SIZE/2 : SIZE;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("2D atlas context unavailable");
   // Pack straight into the display sheet. The glyph and textile strip
   // is drawn once for the whole cast. No full-size temporary per role.
-  if (fitted) {
+  if (fitted && !royal) {
     ctx.scale(.5,.5);
     ctx.imageSmoothingQuality="high";
   }
@@ -92,9 +95,9 @@ function makeAtlas(parts: Surface[], role?:string) {
   if (images.length > 8) throw new Error("Hearth atlas capacity exceeded");
   const side = Math.min(244, Math.floor(892 / Math.max(1, images.length - 1)) - 4);
   images.forEach((tex, i) => {
-    const x = i === 0 ? 2 : 776;
-    const y = i === 0 ? 2 : 2 + (i - 1) * (side + 4);
-    const span = i === 0 ? (images.length === 1 && !fitted ? 940 : 768) : side;
+    const x = royal ? 0 : i === 0 ? 2 : 776;
+    const y = royal ? 0 : i === 0 ? 2 : 2 + (i - 1) * (side + 4);
+    const span = royal ? SIZE : i === 0 ? (images.length === 1 && !fitted ? 940 : 768) : side;
     ctx.drawImage(tex.image as CanvasImageSource, x, y, span, span);
     maps.set(tex, {x, y, span});
   });
@@ -102,7 +105,7 @@ function makeAtlas(parts: Surface[], role?:string) {
     drawCartHide(ctx,2,2,940);
     drawRamBrow(ctx,2,2,940);
   }
-  if(fitted) {
+  if(fitted && !royal) {
     drawWeave(ctx);
     if(role && images.length<=2)drawHeirlooms(ctx,role);
   } else drawPins(ctx);
@@ -110,7 +113,7 @@ function makeAtlas(parts: Surface[], role?:string) {
   atlas.flipY = false;
   atlas.colorSpace = THREE.SRGBColorSpace;
   atlas.anisotropy = 2;
-  const white = { x: 1005, y: 929, span: 0 };
+  const white = royal ? { x: 1017, y: 929, span: 0 } : { x: 1005, y: 929, span: 0 };
   return { atlas, maps, white };
 }
 
@@ -143,7 +146,7 @@ function assemble(parts: Surface[], maps: Map<THREE.Texture, Rect>, white: Rect,
     const alternate = profile ? new THREE.BufferGeometry().setIndex(g.index).setAttribute("position",profile) : undefined;
     alternate?.computeVertexNormals();
     const sculpted = part.name === "Fitted" || part.name === "Portrait";
-    const tool = part.name === "Tool", weapon = part.name === "Weapon";
+    const tool = part.name === "Tool", weapon = part.name === "Weapon" && mat.name!=="RoyalLoom";
     const club = part.name === "WarClub_Hardwood", flint = part.name === "WarClub_Flint" || mat.name === "ram_flint";
     const dyed = part.name.endsWith("_TeamDye") || (!mat.map && /^team[_ -]?colou?r/i.test(mat.name));
     const rect = mat.map ? maps.get(mat.map)! : white;
@@ -214,7 +217,9 @@ function assemble(parts: Surface[], maps: Map<THREE.Texture, Rect>, white: Rect,
     lookup[2*i+1]=variants.get(id) ?? id;
   }
   geo.setAttribute("vertexIndex", new THREE.Uint16BufferAttribute(lookup, 2));
-  return { geo, samples, formation, trimmings:trimWeights(samples,variants,role) };
+  const royal = role==="hero_a1" && parts.some(p=>p.material.name==="RoyalLoom");
+  if(royal)return {geo,samples:courtBindings(geo,ids,samples),formation,trimmings:[]};
+  return {geo,samples,formation,trimmings:trimWeights(samples,variants,role)};
 }
 
 // A second, oblique strike for each authored combat rig. Turn the ribcage
@@ -284,6 +289,9 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
   const sampler = poseSampler(samples);
   const left = root.getObjectByName("HandL"), right = root.getObjectByName("HandR");
   const tool = root.getObjectByName("ToolPivot");
+  const king = geo.hasAttribute("regalia") ? root.getObjectByName("Fitted") : undefined;
+  const court = king instanceof THREE.SkinnedMesh && tool
+    ? courtPalette(king,root.getObjectByName("Head")!,tool,rows) : undefined;
   const grip = left && right && tool && animations.some(clip => clip.name === "carry")
     ? new GripTrack(rows) : undefined;
   // All seven fitted bodies use the same metre-scale bind skeleton.
@@ -322,6 +330,7 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
       // Plant the lower foot throughout the stride. Rigid tool tips must not
       // raise the actor during a strike. The grounded death clip is authored.
       const ground = Number.isFinite(minY) && !/death/i.test(source.name) ? minY : 0;
+      court?.bake(range.start+frame,scale,ground);
       for (let v = 0; v < samples.length; v++) pos[base + v * 4 + 1] = half(heights[v]! - ground);
     }
   }
@@ -332,6 +341,7 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
     normalTexture: dataTexture(normals, width, height, THREE.UnsignedByteType),
     width, height, vertexCount: samples.length, hearth: { atlas, clips },
   };
+  if (court) vat.hearth!.court=court.texture;
   if (hasSecondStrike) vat.hearth!.alternateStrike = baseRows;
   if (alternateGuard!==undefined) vat.hearth!.alternateGuard=alternateGuard;
   if (grip) vat.hearth!.grip = grip;

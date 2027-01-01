@@ -180,10 +180,15 @@ export class IsometricRenderer {
 
   get hasLightingPresets():boolean{return this.colorGrade!==null;}
 
+  // Photo mode sleeps between camera gestures. Repaint once if a deferred
+  // sculpt arrives while the camera is still and the clock is paused.
+  private readonly redrawPortrait=()=>this.render(0);
+
   setPortrait(enabled:boolean,light:import("./lighting/skylight").LightPreset="noon",signs=false):void{
     this.showSigns=!enabled||signs;
     this.colorGrade?.light(enabled?light:"noon",enabled?1:0);
     this.age1Units.showSigns(this.showSigns);
+    this.age1Units.onCourtReady=enabled ? this.redrawPortrait : undefined;
     if (this.contacts) this.contacts.mesh.material.uniforms.uShowTeam!.value=this.showSigns?1:0;
     this.vfx.showSigns(this.showSigns);
   }

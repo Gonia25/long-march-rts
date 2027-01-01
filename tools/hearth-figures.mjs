@@ -43,6 +43,11 @@ function addMesh(doc, name, geometry) {
 const io = new NodeIO();
 await mkdir(output,{recursive:true});
 for (const [asset,role] of Object.entries(roles)) {
+  if (role==="hero_a1") {
+    const { dressKing }=await import("./scorpion-king.mjs");
+    await dressKing(source,output);
+    continue;
+  }
   const file = "hearth_"+asset+".glb";
   const doc = await io.read(join(source,file));
   doc.setLogger(new Logger(Logger.Verbosity.WARN));
@@ -59,14 +64,12 @@ for (const [asset,role] of Object.entries(roles)) {
     const club=root.listNodes().find(n=>n.getName()==="WarClub");
     club.addChild(doc.createNode("ClubMark").setMesh(addMesh(doc,"ClubMark",clubWrap())));
     inlay(root.listMeshes().find(m=>m.getName()==="WarClub_Flint").listPrimitives()[0],false);
-  } else if(role==="hero_a1") {
-    inlay(root.listNodes().find(n=>n.getName()==="Weapon").getMesh().listPrimitives()[0],true);
   }
   const form = figure({bones},role);
   body.setName("Fitted").setMesh(addMesh(doc,"Fitted",form));
   for(const n of other) n.dispose();
   const face = portrait(role);
-  if (role!=="hero_a1") {
+  {
     const second = portrait(role,true);
     if (face.attributes.position.count!==second.attributes.position.count ||
         !face.index.array.every((id,i)=>id===second.index.array[i])) throw Error("Mismatched portrait topology");

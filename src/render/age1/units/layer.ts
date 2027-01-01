@@ -12,6 +12,7 @@ import { EMBLEM_IDS } from "../emblems";
 import { displayAtlas, unitTextureBytes as footprint } from "./atlasBudget";
 import { scoopAngle, WATER_FILLED } from "./grip";
 import { Herds, Pasture, wildlifeBlend, wildlifePhase, type WildlifeActor } from "./wildlife";
+import { courtSculpt, drapeKey, installCourt, packDrape, type CourtCuts, type Drape } from "./court";
 import { GroundContacts } from "./contact";
 import { ShelteredUnits } from "./shelter";
 import * as THREE from "three";
@@ -85,6 +86,7 @@ function releaseBatch(batch: VatBatch): void {
   batch.vat.texture.dispose();
   batch.vat.normalTexture.dispose();
   batch.vat.hearth?.atlas.dispose();
+  batch.vat.hearth?.court?.dispose();
   batch.vatMaterial.dispose();
   batch.vatStealth.dispose();
   if (batch.impostorMaterial !== batch.vatMaterial) batch.impostorMaterial.dispose();
@@ -92,6 +94,7 @@ function releaseBatch(batch: VatBatch): void {
 }
 
 interface LivePose {
+  trailing?: Drape;
   entity: SnapshotEntity;
   seen: number;
   movingHint: boolean;
@@ -109,6 +112,7 @@ interface LivePose {
 }
 
 interface Corpse {
+  trailing: Drape | undefined;
   workwear: number;
   slot: number;
   visualId: string;
@@ -123,6 +127,7 @@ interface Corpse {
 }
 
 interface VatBatch {
+  sculpt?: { opaque:CourtCuts; stealth:CourtCuts };
   visualId: string;
   opaqueOwners: number[];
   stealthOwners: number[];
@@ -220,6 +225,8 @@ export class Age1UnitLayer {
   private disposed = false;
   private tickId = 0;
   private gltfReady = false;
+  private royalDetail?: Promise<void>;
+  onCourtReady: (()=>void) | undefined;
   readonly loaded: Promise<void>;
   textureBytes = 0;
 
@@ -261,6 +268,7 @@ export class Age1UnitLayer {
             loaded.vat.texture.dispose();
             loaded.vat.normalTexture.dispose();
             loaded.vat.hearth?.atlas.dispose();
+            loaded.vat.hearth?.court?.dispose();
             loaded.kit.close.dispose();
             if(loaded.kit.combat!==loaded.kit.close) loaded.kit.combat.dispose();
             loaded.kit.strategic.dispose();
@@ -401,6 +409,7 @@ export class Age1UnitLayer {
         facing: lastPose?.facing ?? pose.facing,
         age: 0,
         fromRow: lastPose?.row ?? -1,
+        trailing: pose.trailing,
         turn: cart ? 0 : 1.04 * (fall - .5),
         duration: fallDuration(slot, cart),
       });
@@ -438,7 +447,13 @@ export class Age1UnitLayer {
     this.contacts.flush();
     this.flushOwners();
     for(const batch of this.batches.values()){
-      if(this.signs && batch.vat.hearth) this.shelter.add(this.distanceModel(batch)?batch.impostorOpaque:batch.opaque);
+      if(this.signs && batch.vat.hearth) {
+        const far=this.distanceModel(batch);
+        // Behind a roof, use the king's fully animated tactical outline.
+        // Both close meshes retain those vertices at the same addresses.
+        this.shelter.add(far?batch.impostorOpaque:batch.opaque,
+          !far && batch.vat.hearth.court ? batch.kit.close.index : undefined);
+      }
     }
     this.flushCarry();
   }
@@ -517,6 +532,14 @@ export class Age1UnitLayer {
       vatMaterial.defines.HEARTH_LIGHTS = this.radiance.uPits.value.length;
       Object.assign(vatMaterial.uniforms, this.radiance);
     }
+    if (vat.hearth?.court) {
+      const clock={value:0};
+      for(const material of [vatMaterial,vatStealth]) {
+        material.uniforms.uClothTime=clock;
+        material.defines.SCORPION=1;
+        material.uniforms.uCourt={value:vat.hearth.court};
+      }
+    }
     if (visualId === "spiked_ram_cart") {
       vatMaterial.defines.RAM = vatStealth.defines.RAM = 1;
     }
@@ -545,13 +568,16 @@ export class Age1UnitLayer {
         // Distance kits collapse triangle lists, preserving vertex indices.
         // Borrow that outline only for depth, never for the colour pass.
         // Sheep use a separate topology and must keep their own indices.
-        const full = opaque.geometry.index;
+        let full = opaque.geometry.index;
         // The first crowd outline has separate feet, weapon and articulated
         // hands. At shadow-map resolution it preserves the projected pose.
         const outline = (kit.field && kit.formations?.[0]?.index) || impostorOpaque.geometry.index;
         if (outline && (vat.hearth || kit.animatedDistance && visualId !== "sheep") &&
             kit.close.getAttribute("position").count === kit.strategic.getAttribute("position").count) {
-          opaque.onBeforeShadow = () => { opaque.geometry.setIndex(outline); };
+          opaque.onBeforeShadow = () => {
+            if(vat.hearth?.court)full=opaque.geometry.index;
+            opaque.geometry.setIndex(outline);
+          };
           opaque.onAfterShadow = () => { opaque.geometry.setIndex(full); };
           if (kit.field) {
             // A normal camera still gets the projected animated shadow.
@@ -634,6 +660,20 @@ export class Age1UnitLayer {
       enableWorkwear(batch.vatStealth);
     }
     return this.costume(owner)+workwear;
+  }
+
+  /** A single draw and a single set of instance rows at all distances.
+   * Only ask for the portrait sculpt when the hero actually enters a
+   * near view. A failed optional transfer leaves the fitted model live. */
+  private requestCourt(batch: VatBatch): void {
+    this.royalDetail = courtSculpt(batch.kit.close).then(detail=>{
+      if(!this.disposed && this.batches.get("hero_a1")===batch) {
+        batch.sculpt={opaque:installCourt(batch.opaque,detail),stealth:installCourt(batch.stealth,detail)};
+      }
+      detail.dispose();
+    }).catch(error=>console.warn("Scorpion II retains tactical mesh",error)).then(()=>{
+      if(!this.disposed && batch.sculpt && (batch.opaque.count || batch.stealth.count))this.onCourtReady?.();
+    });
   }
 
   private pushEntity(pose: LivePose, catalog: RenderCatalog, snapshot: RenderSnapshot): void {
@@ -750,7 +790,14 @@ export class Age1UnitLayer {
         this.workImpact?.(clip, pose.x + forward*c + left*s, pose.z + forward*s - left*c);
       }
     }
-    this.dummy.position.set(pose.x, batch.vat.hearth ? .065 : 0, pose.z);
+    let variationKey=seed;
+    if(batch.vat.hearth?.court) {
+      // Preserve build variation in the model matrix. Its unused shader
+      // channel carries the inertia of the mantle and hanging ornaments.
+      const trim=pose.trailing??={time:this.elapsed,direction:facing,turn:0,lift:0};
+      variationKey=drapeKey(trim,this.elapsed,facing,clip===Age1Clip.Walk || clip===Age1Clip.Run);
+    }
+    this.dummy.position.set(pose.x, batch.vat.hearth?.court ? .005 : batch.vat.hearth ? .065 : 0, pose.z);
     const impostor = this.impostors(batch);
     this.dummy.rotation.set(0, batch.vat.hearth ? Math.PI / 2 - facing + twist : impostor ? THREE.MathUtils.degToRad(this.yawDeg) : pose.facing, 0);
     if (recoil) this.dummy.rotateX(-recoil);
@@ -766,7 +813,7 @@ export class Age1UnitLayer {
         facing, stride, unitId === "spiked_ram_cart", false, !impostor && !!mesh.customDepthMaterial);
     }
     mesh.setMatrixAt(mesh.count, this.dummy.matrix);
-    if (batch.vat.hearth) mesh.geometry.getAttribute("instancePoseMix").setXYZW(mesh.count, from, weight, seed,
+    if (batch.vat.hearth) mesh.geometry.getAttribute("instancePoseMix").setXYZW(mesh.count, from, weight, variationKey,
       this.dressWorker(batch,entity.owner,pose.workwear));
     this.writePose(batch, anim, mesh.count, clip, 1, entity.slot * 0.17, normalized, rowStart);
     mesh.count += 1;
@@ -804,7 +851,7 @@ export class Age1UnitLayer {
     const facing = corpse.facing + corpse.turn * THREE.MathUtils.smoothstep(deathT,.08,.61);
     const fade = Math.max(0, 1 - Math.max(0, corpse.age - 1.55) / (CORPSE_FADE_SEC - 1.55));
     const impostor = this.impostors(batch);
-    this.dummy.position.set(corpse.x, batch.vat.hearth ? .065 : 0, corpse.z);
+    this.dummy.position.set(corpse.x, batch.vat.hearth?.court ? .005 : batch.vat.hearth ? .065 : 0, corpse.z);
     this.dummy.rotation.set(0, batch.vat.hearth ? Math.PI / 2 - facing : impostor ? THREE.MathUtils.degToRad(this.yawDeg) : corpse.facing, 0);
     const seed = batch.vat.hearth ? variation(corpse.visualId, corpse.slot) : .5;
     applyBuild(this.dummy.scale, corpse.visualId === "spiked_ram_cart" ? 1.05 : 1.22, seed);
@@ -814,7 +861,9 @@ export class Age1UnitLayer {
     const anim = instanceAnim(mesh);
     mesh.setMatrixAt(mesh.count, this.dummy.matrix);
     if (batch.vat.hearth) mesh.geometry.getAttribute("instancePoseMix").setXYZW(mesh.count, corpse.fromRow,
-      corpse.fromRow < 0 ? 0 : settleWeight(corpse.age), seed, this.dressWorker(batch,corpse.owner,corpse.workwear));
+      corpse.fromRow < 0 ? 0 : settleWeight(corpse.age),
+      batch.vat.hearth.court ? packDrape(corpse.trailing,settleWeight(corpse.age)) : seed,
+      this.dressWorker(batch,corpse.owner,corpse.workwear));
     this.writePose(batch, anim, mesh.count, Age1Clip.Death, fade, deathT, deathT);
     if (batch.vat.hearth) this.contacts.addFallen(corpse.x, corpse.z, facing, deathT, fade,
       corpse.visualId === "spiked_ram_cart");
@@ -860,13 +909,30 @@ export class Age1UnitLayer {
   private flushOwners(): void {
     for (const batch of this.batches.values()) {
       if (!batch.opaqueOwners.length && !batch.stealthOwners.length) continue;
+      if(batch.vat.hearth?.court) {
+        batch.vatMaterial.uniforms.uClothTime!.value=this.elapsed;
+        const count=batch.opaque.count+batch.stealth.count;
+        const full=count>0 && count<=(this.quality==="high"?5:3);
+        if(full && !this.royalDetail)this.requestCourt(batch);
+        if(batch.sculpt && count) {
+          // The inspection sculpt, lighter close cut and crowd fallback
+          // share the same vertices. One index swap serves the entire batch.
+          const portrait=this.pixelsPerTile>=120 && count<=(this.quality==="high"?3:1);
+          const select=(cuts:CourtCuts)=>!full ? batch.kit.close.index : portrait?cuts.full:cuts.near;
+          batch.opaque.geometry.setIndex(select(batch.sculpt.opaque));
+          batch.stealth.geometry.setIndex(select(batch.sculpt.stealth));
+        }
+      }
       if (this.distanceModel(batch)) {
         if(batch.vat.hearth){
           const field = !this.impostors(batch) && batch.kit.field &&
             (this.distantPaint === "close" ? batch.kit.field : batch.kit[this.distantPaint].index);
           batch.impostorOpaque.castShadow = !!field && !!batch.impostorOpaque.customDepthMaterial;
           const smaller = batch.kit.formations?.[this.formation - 1];
-          const index = field || (smaller ?? (this.detail==="combat" && !this.impostors()
+          // Keep the embroidered mantle readable at normal play zoom.
+          const king=field && batch.vat.hearth.court && this.pixelsPerTile>=32 &&
+            batch.impostorOpaque.count+batch.impostorStealth.count<=3;
+          const index = king ? batch.kit.close.index : field || (smaller ?? (this.detail==="combat" && !this.impostors()
             ? batch.kit.combat : batch.kit.strategic)).index;
           batch.impostorOpaque.geometry.setIndex(index);
           batch.impostorStealth.geometry.setIndex(index);

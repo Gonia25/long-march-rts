@@ -4,7 +4,7 @@ import * as THREE from "three";
 // A guard is wider than a travelling step, with the weapon-side foot back.
 const stances = {
   clubman:      { width: .086, lead: .127, sink: .083, lean: .306, turn: -.225 },
-  hero_a1:      { width: .105, lead: .114, sink: .074, lean: .193, turn: -.255 },
+  hero_a1:      { width: .105, lead: .114, sink: .031, lean: .081, turn: -.2 },
   trail_scout:  { width: .066, lead: .144, sink: .072, lean: .137, turn: -.294 },
   rock_slinger: { width: .058, lead: .105, sink: .056, lean: .118, turn:  .115 },
   hearth_shaman:{ width: .022, lead: .048, sink: .019, lean: -.036, turn: -.054 },
@@ -128,8 +128,8 @@ export function refineBearing(animations: THREE.AnimationClip[], role: string): 
       // Hold the gaze up as the shoulders advance. Preserve the individual
       // glances, breathing and follow-through already in the performance.
       const focus = strike ? smooth(phase,.29,.5) - smooth(phase,.53,.80) : 0;
-      const gaze = strike ? .079*guard + .165*focus : travelling ? .155 : fighter ? .228 : .177;
-      turnJoint("Head", rotation(-lean-gaze,-.90*turn,-.73*roll));
+      const gaze = strike ? .079*guard + .165*focus : travelling ? .155 : role==="hero_a1" ? .231 : fighter ? .228 : .177;
+      turnJoint("Head", rotation(-lean-gaze,(role==="hero_a1" && !travelling && !strike ? -.43 : -.90)*turn,-.73*roll));
       if (role === "clubman" && !strike) {
         // Bring the free fist up and present the club ahead of the hip.
         // Convert from chest space through the mirrored bind shoulders.

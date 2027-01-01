@@ -1,13 +1,13 @@
 import type { GraphicsQualityPreset } from "../../types";
 import type { BakedVat } from "./bake";
 
-/** Fitted humans only use the sheet for small props, seams and clasps.
- * The largest embedded prop is 384px, exactly 3/4 of the finished atlas.
- * Keep the full painted timber sheet on the ram. UVs stay normalized. */
+/** The king and ram carry full painted sheets. The other fitted humans
+ * need only the smaller prop, seam and clasp sheet. UVs stay normalized. */
 export function displayAtlas(vat:BakedVat,quality:GraphicsQualityPreset,fitted:boolean): void {
   const atlas=vat.hearth?.atlas;
   if(!atlas)return;
-  const side=fitted ? (quality==="low"?384:512) : quality==="low"?512:quality==="high"?1024:768;
+  const side=fitted && !vat.hearth?.court ? (quality==="low"?384:512)
+    : quality==="low"?512:quality==="high"?1024:768;
   const src=atlas.image as HTMLCanvasElement;
   if(src.width<=side)return;
   const dest=document.createElement("canvas");
@@ -24,5 +24,5 @@ export function displayAtlas(vat:BakedVat,quality:GraphicsQualityPreset,fitted:b
 export function unitTextureBytes(vat:BakedVat):number {
   const bytes=(vat.texture.image.data?.byteLength??0)+(vat.normalTexture.image.data?.byteLength??0);
   const image=vat.hearth?.atlas.image as HTMLCanvasElement|undefined;
-  return bytes+(image?Math.ceil(image.width*image.height*4*4/3):0);
+  return bytes+(vat.hearth?.court?.image.data?.byteLength??0)+(image?Math.ceil(image.width*image.height*4*4/3):0);
 }

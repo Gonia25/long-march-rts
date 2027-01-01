@@ -63,7 +63,7 @@ export function appendFormation(root: THREE.Object3D, role: string, stream: Stre
   const club = role === "clubman", sling = role === "rock_slinger", scout = role === "trail_scout";
   const priest = role === "hearth_shaman", king = role === "hero_a1";
   const leather = 0x68472d, skin = king ? 0x965433 : 0xb66f49;
-  const cloth = priest ? 0x87705c : woman ? 0x956f53 : king ? 0xab764d : 0x885737;
+  const cloth = priest ? 0x87705c : woman ? 0x956f53 : king ? 0xe0be92 : 0x885737;
   const hair = king ? 0xf3dfac : priest ? 0xdec7a5 : sling ? 0x362a28 : scout ? 0x533725 : 0x2f1c14;
   for (const side of ["L", "R"]) {
     for (const arm of [false, true]) {
@@ -80,16 +80,16 @@ export function appendFormation(root: THREE.Object3D, role: string, stream: Stre
       strip(2, 4, joint, bend, tip);
     }
   }
-  const hem = priest ? -.64 : woman ? -.47 : -.24;
+  const hem = priest ? -.64 : woman ? -.47 : king ? -.36 : -.24;
   const bottom = ring("Hips", hem, 0, 0, leather);
   const skirt = ring("Hips", hem, .306, .24, cloth, .52, 0, 0, 8);
   const waist = ring("Hips", .114, .21, .175, leather, -.51, 0, 0, 8);
-  const coat = scout ? 0xad926b : priest ? 0xe5cc9c : sling ? 0x786557 : king ? 0xd9a843 : worker ? cloth : skin;
-  const shoulders = ring("Chest", .145, .321, worker ? .323 : .214, coat, worker ? .91 : .69, 0, worker ? -.053 : 0, 8);
+  const coat = scout ? 0xad926b : priest ? 0xe5cc9c : sling ? 0x786557 : king ? 0xaf7050 : worker ? cloth : skin;
+  const shoulders = ring("Chest", .145, .321, worker ? .323 : .214, coat, worker ? .91 : king ? .51 : .69, 0, worker ? -.053 : 0, 8);
   const neck = ring("Chest", .247, 0, 0, skin);
   const jaw = ring("Head", -.095, 0, 0, leather, 0, 0, .068);
-  const face = ring("Head", .059, .148, .155, skin, 0, 0, .027, 8);
-  const crown = ring("Head", .192, .152, .159, hair, 0, 0, 0, 8);
+  const face = ring("Head", .059, king?.103:.148, king?.121:.155, skin, 0, 0, .027, 8);
+  const crown = ring("Head", .192, king?.104:.152, king?.119:.159, hair, 0, 0, 0, 8);
   const apex = ring("Head", king ? .394 : woman || priest ? .341 : .239, 0, 0, hair);
   for (const tier of [0, 1, 2]) {
     const sides = tier ? 4 : 8;
@@ -97,6 +97,14 @@ export function appendFormation(root: THREE.Object3D, role: string, stream: Stre
     else strip(tier, sides, bottom, skirt, waist, shoulders, neck);
     if (tier === 2) strip(tier, sides, jaw, crown, apex);
     else strip(tier, sides, jaw, face, crown, apex);
+  }
+  if(king) {
+    // The high-population proxy still needs the long crimson silhouette.
+    const a=ring("Chest",.15,0,0,0x8b382d,0,-.29,0)[0]!;
+    const b=ring("Chest",.19,0,0,0x813023,0,.17,-.06)[0]!;
+    const c=ring("Hips",-.49,0,0,0x7a231a,0,-.55,-.52)[0]!;
+    const d=ring("Hips",-.545,0,0,0x772219,0,.15,-.48)[0]!;
+    for(const set of sets)set.push(a,b,c,c,b,d,a,c,b,c,d,b);
   }
   const tool = club ? "WarClub" : "ToolPivot";
   const h = scout ? 1.24 : priest ? .97 : worker ? .49 : club ? .79 : sling ? .63 : .74;
