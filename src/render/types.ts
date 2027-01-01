@@ -180,6 +180,9 @@ export interface RenderSnapshot {
   buildings: SnapshotBuilding[];
   resources: SnapshotResource[];
   playerCivIndex: number[];
+  /** Worker-authoritative support permissions, including eliminated seats.
+   * Presentation only; old binary snapshots fall back to same-owner care. */
+  friendlySupportMasks?: readonly number[];
 }
 
 export interface IsometricRendererOptions {

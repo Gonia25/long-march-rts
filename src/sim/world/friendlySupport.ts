@@ -14,3 +14,9 @@ export function friendlySupportMask(world:SimWorld,owner:number):number {
   }
   return mask;
 }
+
+/** Presentation sideband: exact current support relations, no positions or
+ * private fog information. The worker and replay use the same native rule. */
+export function friendlySupportMasks(world:SimWorld):number[] {
+  return Array.from({length:world.players.count},(_,owner)=>friendlySupportMask(world,owner));
+}
