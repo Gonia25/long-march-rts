@@ -3,7 +3,7 @@ import {describe,expect,it} from "vitest";
 import {DATA_FILE_NAMES,DataRegistry,type DataBundleInput} from "../../src/sim/data/registry";
 import {createDawnRuntime,stepDawnRuntime,restoreDawnGame,saveHistory} from "../../src/sim/simWorker";
 import {defaultSkirmishLobbyConfig} from "../../src/sim/serialization/lobbySettings";
-import {getLobbyMatch} from "../../src/sim/serialization/matchRules";
+import {getLobbyMatch,lobbyConfigFromSetup} from "../../src/sim/serialization/matchRules";
 import {encodeReplay,decodeReplay,playReplay} from "../../src/sim/serialization/replay";
 import {saveWorldBinary} from "../../src/sim/serialization";
 import {fxFromInt,FX_HALF} from "../../src/sim/math/fixed";
@@ -55,6 +55,15 @@ function make(spec:Spec|typeof safe,version?:2){
  return {game,world,economy,e,commands,lobby,send,step,wait,dock,ferry,pos,basin,stock,start,move};
 }
 describe("Versioned naval launch berths on natural generated maps",()=>{
+ it("activates version 2 only for brand-new defaults and preserves unmarked existing lobby rules",()=>{
+  const fresh=defaultSkirmishLobbyConfig(registry,19);
+  expect(fresh.navalBerthVersion).toBe(2);
+  expect(lobbyConfigFromSetup(registry,undefined).navalBerthVersion).toBe(2);
+  const old={...fresh};delete old.navalBerthVersion;
+  expect(lobbyConfigFromSetup(registry,old).navalBerthVersion).toBeUndefined();
+  expect(lobbyConfigFromSetup(registry,{navalBerthVersion:1}).navalBerthVersion).toBe(1);
+  expect(lobbyConfigFromSetup(registry,fresh).navalBerthVersion).toBe(2);
+ });
  it.each(specs)("escapes the real $map seed $seed pocket without changing paid dock or train cost",spec=>{
   const legacy=make(spec),fresh=make(spec,2);legacy.start();fresh.start();
   expect(legacy.stock()).toEqual(fresh.stock());expect(legacy.world.tick).toBe(fresh.world.tick);
