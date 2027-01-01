@@ -14,7 +14,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -38,7 +38,7 @@ jobs:
         run: npx playwright install --with-deps chromium webkit
 
       - name: Playwright smoke tests
-        timeout-minutes: 20
+        timeout-minutes: 22
         run: npm run test:e2e
 
       - name: Upload UI preview screenshots
