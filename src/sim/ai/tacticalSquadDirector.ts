@@ -1,6 +1,7 @@
 import { commandFerry, ferrySlot } from "./amphibious";
 import { getLobbyMatch } from "../serialization/matchRules";
 import { waterFocusedMap } from "./strategicMap";
+import { Terrain } from "../world/tileMap";
 import { knownWaterRoute } from "./reconRoute";
 import { scoutZone } from "./hearthTactics";
 import { SIM_TICK_HZ } from "../world/clock";
@@ -72,6 +73,59 @@ function flankOffset(dx: number, dy: number, tiles: number): { x: number; y: num
     return { x: 0, y: dy >= 0 ? tiles : -tiles };
   }
   return { x: dx >= 0 ? tiles : -tiles, y: 0 };
+}
+
+/** Once a land force has spent a long match searching the opening
+ * settlement, stop circling that same handful of locations. Up to four small
+ * patrols cover a deterministic serpentine map grid. The only terrain
+ * cells consulted are ones the player has already explored; never look
+ * up hidden enemy positions or change the real conquest requirements. */
+function searchProlongedConquest(ctx: DirectorContext,military:readonly number[]):boolean {
+  const lobby=getLobbyMatch(ctx.world)?.config;
+  // Only validated two-seat land layouts. Desert Oases concentrates
+  // scarce water in central pockets; a split patrol worsened a completed
+  // contested match even after the quiet-front check. Team and other
+  // layout search behavior remains unchanged until separately validated.
+  const map=ctx.world.match.mapTypeId;
+  if(!lobby||lobby.gameModeId!=="standard"||ctx.world.players.count!==2||
+    !["river_valley","highlands","great_plains","deep_timberlands","tournament"].includes(map)||
+    ctx.world.tick<600*SIM_TICK_HZ||military.length<3)return false;
+  // A briefly unseen opponent at an active front is not an exhausted
+  // search. Recent actual combat on any surviving own unit (including
+  // workers) keeps the existing full formation. This is serialized
+  // player-local history, not a hidden enemy position or mutable AI timer.
+  const quietBefore=ctx.world.tick-120*SIM_TICK_HZ;
+  if([...ctx.perception.civilians,...ctx.perception.military].some(i=>ctx.world.match.lastCombatTick[i]!>=quietBefore))return false;
+  const fog=ctx.runtime.fogByPlayer[ctx.playerId];if(!fog)return false;
+  const cells:{x:number;y:number}[]=[];
+  const w=fog.width,h=fog.height;
+  for(let y=6,row=0;y<h-2;y+=12,row++){
+    const line:{x:number;y:number}[]=[];
+    for(let x=6;x<w-2;x+=12)line.push({x,y});
+    if(row%2)line.reverse();cells.push(...line);
+  }
+  if(cells.length<4)return false;
+  const phase=Math.floor(ctx.world.tick/(30*SIM_TICK_HZ));
+  const groups=Math.min(4,Math.max(1,Math.floor(military.length/2)));
+  // Easy retains its existing one-command limit. Rotate which patrol
+  // receives that command rather than permanently starving groups 1–3.
+  const first=ctx.difficulty==="easy"?Math.floor(ctx.world.tick/(5*SIM_TICK_HZ))%groups:0;
+  const issued=ctx.difficulty==="easy"?1:groups;
+  for(let g=0;g<issued;g++){
+    const group=(first+g)%groups;
+    const ids=military.filter((_,i)=>i%groups===group);
+    if(!ids.length)continue;
+    const index=(phase+Math.floor(group*cells.length/groups))%cells.length;
+    let target:typeof cells[number]|undefined;
+    for(let offset=0;offset<cells.length;offset++){
+      const p=cells[(index+offset)%cells.length]!;
+      const i=p.y*w+p.x;
+      if(fog.cells[i]!==0&&ctx.world.match.tiles[i]===Terrain.Water)continue;
+      target=p;break;
+    }
+    if(target)pushCommand(ctx,{type:"attackMove",tick:cmdTick(ctx),playerId:ctx.playerId,entityIds:ids,x:fxFromInt(target.x),y:fxFromInt(target.y)});
+  }
+  return true;
 }
 
 export function runTacticalSquadDirector(ctx: DirectorContext): void {
@@ -152,6 +206,7 @@ export function runTacticalSquadDirector(ctx: DirectorContext): void {
     // A late start has no previously scouted contact. Reuse the original
     // terrain-only search route, without looking up any opponent positions.
     if(ctx.perception.age<4 || military.length<3 || ctx.world.tick%(5*SIM_TICK_HZ)!==3)return;
+    if(live&&searchProlongedConquest(ctx,military))return;
     const zone=scoutZone(ctx,home.x,home.y,Math.floor(ctx.world.tick/SIM_TICK_HZ));
     targetX=zone.x;
     targetY=zone.y;
