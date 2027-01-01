@@ -60,7 +60,16 @@ class Form {
     // Mirrored U closes the seam without splitting the animation samples.
     // Leave white at the right edge for unpainted bone and head pieces.
     const swatch=f.grain??0;
-    this.uv.push((24+swatch*158+132*p.u)/1024,(790+144*p.v)/1024);
+    if(swatch===9) {
+      // The ruler uses one source map, leaving the upper inset free.
+      this.uv.push((786+224*p.u)/1024,(8+224*p.v)/1024);
+    } else if(swatch===8) {
+      // Only a worker's closed tab has this 72px cut. Its trade selects
+      // the adjacent cell within the same tile in the existing vertex pass.
+      this.uv.push((790+64*p.u)/1024,(266+64*p.v)/1024);
+    } else if(swatch>=6) {
+      this.uv.push((786+224*p.u)/1024,(262+(swatch-6)*256+224*p.v)/1024);
+    } else this.uv.push((24+swatch*158+132*p.u)/1024,(790+144*p.v)/1024);
   }
 
   private join(a:number,b:number,c:number,d:number) {
@@ -137,6 +146,91 @@ class Form {
     }
   }
 
+  /** A continuous five-column piece. The rear pieces wind in reverse.
+   * Each level draws a subset of the same creases and pinned joints. */
+  applique(style:"train"|"collar"|"map"|"trade"|"hide"|"sash", field:Finish) {
+    const start=this.positions.length/3, rear=style==="train" || style==="map" || style==="trade";
+    this.sections.push(["inlay",start,5]);
+    for(let i=0;i<4;i++)for(let k=0;k<5;k++) {
+      const t=(k-2)*.5, edge=Math.abs(t);
+      const side=rear?-t:t;
+      const u=k/4,v=[1,.72,.28,0][i]!;
+      let a="Chest", b="Chest", w=0;
+      let x:number,y:number,z:number;
+      switch(style) {
+        case "train":
+          x=side*(.227+.2*v)-.268*v;
+          y=1.408-.951*v+(edge-.44)*.107*v;
+          z=-.263-.454*v+.109*edge*edge;
+          a="Spine";
+          w=1-.73*v;
+          break;
+        case "collar":
+          x=side*(.227+.108*Math.sin(v*Math.PI)-.092*v);
+          y=1.507-.318*v+.169*edge*edge*v;
+          z=.166+.145*v-.135*edge*edge+.063*Math.sin(v*Math.PI);
+          break;
+        case "map":
+          x=.182*side-.049;
+          y=1.436-.384*v+.039*t;
+          z=-.274-.131*v+.056*t;
+          break;
+        case "trade":
+          x=.128*side;
+          y=1.474-.249*v+.017*t;
+          z=-.411+.051*v+.04*edge*edge;
+          break;
+        case "hide":
+          x=.216+.166*side+.042*v;
+          y=1.516-.326*v-.059*side+.031*Math.sin(k*2.7)*v;
+          z=.093+.125*v-.044*edge;
+          b="UpperArmL";
+          w=.32+.37*v+.21*side;
+          break;
+        case "sash":
+          x=-.096+side*.122-v*.077;
+          y=1.013-.481*v+.05*side*v;
+          z=.179+.113*v-.072*edge*edge;
+          a="Hips"; b="ThighR";
+          w=.58*v;
+          break;
+      }
+      const fold=style==="train" || style==="sash" ? (k%2?-.022:.018) : 0;
+      this.vertex({x,y,z:z+(rear?-fold:fold),u,v,light:1.04-.19*edge+fold*7},a,b,w,field);
+      const j=start+i*5+k;
+      if(k<4 && i)this.join(j-5,j-4,j,j+1);
+    }
+  }
+
+  /** The inner face of the ruler's train has its own normals. Share the
+   * same edge profile as the embroidered outer side with a broad return. */
+  lining() {
+    const start=this.positions.length/3;
+    this.sections.push(["inlay",start,3]);
+    const ink:Finish={color:0x9d3120,dye:-.75,grain:1};
+    const border:Finish={...ink,color:0xdf9942};
+    for(let i=0;i<4;i++)for(let k=0;k<3;k++){
+      const side=k-1, edge=Math.abs(side), v=[1,.72,.28,0][i]!;
+      const j=start+i*3+k;
+      const x=side*(.227+.2*v)-.268*v;
+      const y=1.408-.951*v+(edge-.44)*.107*v;
+      const z=-.263-.454*v+.109*edge*edge-.018;
+      this.vertex({x,y,z,light:edge?.97:1.04,u:k*.5,v},"Spine","Chest",1-.73*v,i===0?border:ink);
+      if(i && k<2)this.join(j-3,j-2,j,j+1);
+    }
+  }
+
+  /** Carved shells, pebbles and bone toggles are part of the garment.
+   * Taper the ends into the cloth instead of drawing unseen back caps. */
+  carving(x:number,y:number,z:number,r:number,h:number,ink:Finish,joint="Chest"){
+    ink={...ink,dye:-.5};
+    this.loft("charm",3,[
+      [y-h,x-.009,z-.009,r*.19,r*.26,joint,ink,.68],
+      [y,x,z,r,r,joint,ink,1.1],
+      [y+h,x+.005,z-.005,r*.26,r*.3,joint,ink,.93],
+    ]);
+  }
+
   finish():THREE.BufferGeometry {
     const g=new THREE.BufferGeometry();
     g.userData.sections=this.sections;
@@ -160,7 +254,7 @@ function arms(body:Form, side:number, build:number, sleeve:Finish | undefined) {
   // Closed grip, thumb mound, laced cuff, brachioradialis, joint,
   // biceps and the rounded cap of the deltoid. Slightly uneven forearms
   // keep the hand side distinct from the outside of the elbow.
-  body.loft("arm",7,[
+  body.loft("arm",6,[
     [.789,.417*s,z,.017,.03,fist,hand,.54],
     [.826,.415*s,z+.023,.060,.067,fist,hand,.96],
     [.897,.397*s,z+.022,.065,.073,fist,skin,.95],
@@ -177,6 +271,9 @@ function arms(body:Form, side:number, build:number, sleeve:Finish | undefined) {
     [1.481,.217*s,.003,.099*w,.092*w,upper,sleeve??skin,1.22,"Chest",.36],
     [1.517,.192*s,.0,.02,.023,upper,sleeve??skin,1.08,"Chest",.64]
   ],(p,i,k,x,c)=>{
+    // A broad outer knuckle and flattened inner plane keep the same
+    // width as the old seven-point ring with one fewer running seam.
+    p.x+=.009*x;
     if(i<4 && x*s<-.45 && c>0) {p.z+=.022;p.y+=.014;}
     if(i>=7 && i<=12) {
       p.y+=x*s*.026;
@@ -194,7 +291,7 @@ function arms(body:Form, side:number, build:number, sleeve:Finish | undefined) {
   });
   // The opposing thumb wraps across the handle, with the palm hollow
   // left in shadow behind it. It is rigid on the existing hand joint.
-  body.loft("thumb",5,[
+  body.loft("thumb",4,[
     [.821,.383*s,z+.065,.011,.01,fist,hand,.62],
     [.86,.366*s,z+.06,.031,.038,fist,skin,1.12],
     [.908,.35*s,z+.025,.021,.018,fist,hand,.83]
@@ -232,8 +329,7 @@ function torso(body:Form, build:number, vest:Finish | undefined, waist:number) {
   // Broad upper back, recessed centre between the pectorals, full
   // shoulder girdle, dark hollows at the throat and under the arms.
   body.loft("torso",12,[
-    [.915,0,0,.199,.14,"Hips",leather,.43],
-    [1.045,0,.002,.174*waist,.137,"Hips",outer,.65,"Spine",.66],
+    [1.014,0,.002,.174*waist,.137,"Hips",outer,.65,"Spine",.66],
     [1.138,0,-.002,.171*waist,.147,"Spine",outer,.94],
     [1.232,0,.003,.203*build,.162,"Spine",outer,.89,"Chest",.79],
     [1.287,0,.014,.228*build,.17,"Chest",outer,.76],
@@ -243,7 +339,8 @@ function torso(body:Form, build:number, vest:Finish | undefined, waist:number) {
     [1.507,0,-.006,.111,.104,"Chest",outer,.82,"Neck",.25],
     [1.535,0,.003,.09,.087,"Neck",skin,.72],
     [1.631,0,.009,.083,.081,"Head",hand,.57,"Neck",.43]
-  ],(p,i,_k,x,z)=>{
+  ],(p,row,_k,x,z)=>{
+    const i=row+1;
     if (i<2 || i>8) return;
     const inside=1-Math.abs(x), mid=inside**6;
     if(z>0){
@@ -272,7 +369,7 @@ function waistcloth(body:Form, hem:number, cloth:Finish, worker:boolean, royal:b
   // in silhouette even at a three-quarter rear view.
   const sweep=hem<.6?.347:.29;
   const trim=royal?braid:worker?rawhide:leather;
-  body.loft("hem",16,[
+  body.loft("hem",14,[
     [hem+.017,0,0,sweep-.036,.206,"Hips",leather,.43,"Thigh",.57],
     [hem,0,0,sweep,.237,"Hips",trim,.91,"Thigh",.57],
     [hem+.048,0,.001,sweep-.006,.234,"Hips",cloth,1,"Thigh",.53],
@@ -299,7 +396,7 @@ function waistcloth(body:Form, hem:number, cloth:Finish, worker:boolean, royal:b
   ],(p,_i,_k,x,z)=>{p.y+=x*.024-.009*z;});
 }
 
-function mantle(body:Form, fur:Finish, long:boolean) {
+function mantle(body:Form, fur:Finish, long:boolean, royal:boolean) {
   // Split feathered tips hang clear of the upper arms. The long
   // back panels follow the spine on the run and settle over the hips.
   body.loft("mantle",22,[
@@ -327,6 +424,10 @@ function mantle(body:Form, fur:Finish, long:boolean) {
       p.z-=back*back*(i?.011:.042);
       p.light*=tooth?1.03:.6;
     }
+    if(royal && i<2) {
+      p.y+=back*(i?.067:.146);
+      p.z+=back*back*.043;
+    }
     p.v=1-i/3;
   });
 }
@@ -337,7 +438,8 @@ export function figure(skeleton:THREE.Skeleton, role:string):THREE.BufferGeometr
   const scout=role==="trail_scout", elder=role==="hearth_shaman", king=role==="hero_a1";
   const warrior=role==="clubman", sling=role==="rock_slinger";
   const build=king?1.046:warrior?1.023:woman?.786:elder?.86:scout?.902:sling?.915:.935;
-  const cloth:Finish={color:king?0xb0845d:0x875b3e,dye:elder?.668:worker?.68:king?.35:.573,fabric:1,grain:1};
+  const cloth:Finish={color:king?0x30516e:scout?0x8c4c28:sling?0x3c6764:elder?0xb85729:0x875b3e,
+    dye:elder?.43:worker?.68:king?.28:.573,fabric:king?.44:1,grain:1};
   const sash:Finish={color:0x956634,dye:worker?.04:king?.46:.745,fabric:.54,grain:2};
   const tunic=worker||elder ? {...cloth,dye:woman?.577:.687,color:woman?0x9c8569:0x836650}
     : scout?buckskin:undefined;
@@ -354,31 +456,63 @@ export function figure(skeleton:THREE.Skeleton, role:string):THREE.BufferGeometr
     }
   }
   torso(body,build,tunic,woman?.855:.977);
-  waistcloth(body,elder?.312:woman?.46:worker?.642:king?.592:.688,cloth,worker,king);
+  waistcloth(body,elder?.312:woman?.46:worker?.642:king?.544:scout?.591:.688,cloth,worker,king);
+  const gold:Finish={color:0xfbb449}, turquoise:Finish={color:0x38afa9};
+  const paint:Finish={color:0xfff8e6,grain:6};
+  const trim:Finish={color:0xffedc4,grain:7};
   if (elder || king) {
-    body.panel(elder?.301:.528,-.026,braid,{color:0x926e49,dye:.32,grain:1,fabric:.59});
+    if(king) {
+      const river={color:0xfff1d8,grain:9};
+      body.panel(.426,-.026,river,river);
+    }
+    else body.panel(.302,-.026,trim,trim);
   } else if (worker) {
-    body.panel(woman?.497:.608,-.064,rawhide,{color:woman?0xb58d62:0x7f5438,dye:woman?.278:.19,grain:1,fabric:.42});
+    body.panel(woman?.497:.593,-.046,trim,trim);
+    body.applique("trade",{color:0xfff6df,dye:-1,grain:8});
   } else if (warrior) {
     body.panel(.607,-.046,boot,{color:0x975833,dye:.28,grain:1,fabric:.46});
   }
   if (worker || sling || scout) {
     // A rounded pouch of stones or a split tool wrap on the left hip.
-    const bag=sling?buckskin:boot, x=sling?.26:.209;
-    body.loft("pouch",7,[
-      [.748,x-.013,.103,.052,.061,"Hips",leather,.53,"ThighL",.25],
-      [.789,x,.109,.097,.104,"Hips",bag,.91,"ThighL",.19],
+    const bag=sling?{color:0x642e1f,grain:2}:scout?{color:0xc78740,grain:2}:boot, x=sling?.26:scout?.265:.209;
+    body.loft("pouch",6,[
+      [scout?.687:.748,x-.013,.103,.052,.061,"Hips",leather,.53,"ThighL",.25],
+      [.789,x,.109,scout?.129:.097,.104,"Hips",bag,.91,"ThighL",.19],
       [.91,x-.02,.118,.1,.09,"Hips",bag,1.1],
-      [.926,x-.021,.117,.103,.095,"Hips",leather,.71],
-      [.958,x-.022,.114,.09,.09,"Hips",rawhide,1.04],
+      [.926,x-.021,.117,scout?.047:.103,scout?.041:.095,"Hips",leather,.71],
+      [.958,x-.022,.114,scout?.041:.09,scout?.045:.09,"Hips",scout?turquoise:rawhide,1.04],
       [1.022,x-.058,.062,.026,.032,"Hips",boot,.75]
     ]);
   }
   if (elder || scout || sling || king) {
     const fur=elder?ivory:king?{color:0xd8ac62,grain:3}:scout?{color:0xad926b,grain:3}:{color:0x786557,grain:3};
-    mantle(body,fur,elder||scout);
+    mantle(body,fur,elder||scout,king);
   }
   body.sling(1,king?braid:sash,worker?.034:.054);
-  if (king || scout) body.sling(-1,king?ivory:leather,.028);
+  if(king){
+    body.applique("train",paint);
+    body.lining();
+    body.applique("collar",trim);
+    for(const s of [-1,1]) {
+      body.carving(s*.202,1.398,.232,.041,.067,gold);
+      body.carving(s*.124,1.329,.308,.038,.053,turquoise);
+    }
+  } else if(elder) {
+    body.applique("collar",paint);
+    for(const s of [-1,1]) {
+      body.carving(s*.201,1.367,.255,.041,.078,ivory);
+      body.carving(s*.129,1.318,.302,.038,.06,s>0?turquoise:gold);
+    }
+  } else if(warrior) {
+    body.applique("hide",paint);
+    body.carving(.104,1.44,.189,.041,.083,ivory);
+  } else if(sling){
+    body.applique("sash",paint);
+    for(let i=0;i<3;i++)body.carving(.172+.066*i,.958+(i%2)*.032,.182,
+      .047,.058,{color:i%2?0xa88665:0xc8beac},"Hips");
+  } else if(scout) {
+    body.applique("map",paint);
+    body.carving(-.156,1.352,.204,.059,.073,turquoise);
+  }
   return body.finish();
 }

@@ -89,7 +89,10 @@ describe("observed contact art",()=>{
     expect(buildingSurface("farm_plot",13)).toBe("armor");
     expect(buildingSurface("field_clinic",13)).toBe("wood");
     expect(buildingSurface("field_clinic",14)).toBe("armor");
-    expect(buildingSurface("granary_silo",18)).toBe("wood");
+    expect(buildingSurface("granary_silo",1)).toBe("wood");
+    expect(buildingSurface("granary_silo",6)).toBe("stone");
+    expect(buildingSurface("granary_silo",9)).toBe("armor");
+    expect(buildingSurface("granary_silo",18)).toBe("armor");
   });
 
   it("keeps passive roles quiet and gives every armed later kit a direct response",()=>{

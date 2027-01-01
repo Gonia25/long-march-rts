@@ -6,11 +6,12 @@
  */
 import { NodeIO, Logger } from "@gltf-transform/core";
 import sharp from "sharp";
-import { prune } from "@gltf-transform/functions";
+import { prune, weldPrimitive } from "@gltf-transform/functions";
 import { join } from "node:path";
 import { mkdir } from "node:fs/promises";
 import { figure } from "../src/render/age1/units/figure.ts";
 import { portrait } from "../src/render/age1/units/portrait.ts";
+import { staffOfDawn, clubWrap, creelContents, inlay } from "./hearth-insignia.mjs";
 import { bakeCuts } from "./hearth-cuts.mjs";
 import { shade } from "./hearth-surfaces.mjs";
 
@@ -49,6 +50,18 @@ for (const [asset,role] of Object.entries(roles)) {
   const [body,...other] = root.listNodes().filter(n=>n.getSkin());
   const head = root.listNodes().find(n=>n.getName()==="Head");
   const bones = body.getSkin().listJoints().map(j=>({name:j.getName()}));
+  if(role.startsWith("civilian")){
+    const basket=root.listNodes().find(n=>n.getName()==="Creel");
+    basket.addChild(doc.createNode("CreelContents").setMesh(addMesh(doc,"CreelContents",creelContents(role==="civilian_f"))));
+  } else if(role==="hearth_shaman") {
+    root.listNodes().find(n=>n.getName()==="Weapon").setMesh(addMesh(doc,"Weapon",staffOfDawn()));
+  } else if(role==="clubman") {
+    const club=root.listNodes().find(n=>n.getName()==="WarClub");
+    club.addChild(doc.createNode("ClubMark").setMesh(addMesh(doc,"ClubMark",clubWrap())));
+    inlay(root.listMeshes().find(m=>m.getName()==="WarClub_Flint").listPrimitives()[0],false);
+  } else if(role==="hero_a1") {
+    inlay(root.listNodes().find(n=>n.getName()==="Weapon").getMesh().listPrimitives()[0],true);
+  }
   const form = figure({bones},role);
   body.setName("Fitted").setMesh(addMesh(doc,"Fitted",form));
   for(const n of other) n.dispose();
@@ -68,6 +81,13 @@ for (const [asset,role] of Object.entries(roles)) {
       texture.setImage(await sharp(texture.getImage()).resize(384,384)
         .jpeg({ quality: 92, chromaSubsampling: "4:4:4" }).toBuffer());
     }
+  }
+  // Rigid props sometimes use a triangle soup. Exact welding preserves
+  // hard corners, handed UVs and the source paint. The fitted garment
+  // and portrait retain their semantic ring indices for the distance cuts.
+  for(const mesh of root.listMeshes()) {
+    if(mesh.getName()==="Fitted" || mesh.getName()==="Portrait")continue;
+    for(const part of mesh.listPrimitives())weldPrimitive(part);
   }
   const count = shade(doc);
   const triangles=await bakeCuts(root,form.userData.sections);

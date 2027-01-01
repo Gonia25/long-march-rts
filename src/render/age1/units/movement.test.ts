@@ -85,10 +85,17 @@ describe("Hearth pose transitions", () => {
     resetAge1Spread();
     try {
       layer.applySnapshot(snap, catalog);
+      const loaded = layer.triangles("close");
+      let cargo = 0;
       for (const mesh of loads) {
         expect(mesh.count).toBe(1);
-        expect(mesh.geometry.getAttribute("position").count / 3).toBeLessThan(160);
+        const triangles = (mesh.geometry.index?.count ?? mesh.geometry.getAttribute("position").count) / 3;
+        expect(triangles).toBeLessThan(160);
+        cargo += triangles;
+        mesh.count = 0;
       }
+      expect(loaded - layer.triangles("close")).toBe(cargo);
+      for (const mesh of loads) mesh.count = 1;
       layer.tick(.05);
       layer.applySnapshot({ ...snap, tick: 2, entities: entities.map(e => ({ ...e, orderType: ORDER_GATHER, animBits: 0 })) }, catalog);
       for (const mesh of loads) expect(mesh.count).toBe(0);
@@ -100,7 +107,7 @@ describe("Hearth pose transitions", () => {
       };
       draw(3,ANIM_BIT_HUNT | ANIM_BIT_MOVING,5);
       expect(meat.count).toBe(1);
-      expect(meat.geometry.getAttribute("position").count / 3).toBeLessThan(160);
+      expect((meat.geometry.index?.count ?? meat.geometry.getAttribute("position").count) / 3).toBeLessThan(160);
       draw(4,ANIM_BIT_MOVING,5);
       expect(meat.count).toBe(1);
       expect(loads[0]!.count).toBe(0);

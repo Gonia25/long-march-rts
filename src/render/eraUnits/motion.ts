@@ -1,3 +1,4 @@
+import { ORNAMENT_MOTION } from "./ornamentMotion";
 import { WALKER_STEP } from "./walkerProfiles";
 
 /** Lift the rendered origin clear of the terrain. Shared with picking. */
@@ -31,9 +32,11 @@ export const MARCH_VERTEX = /* glsl */ `
   float hit = falling ? 1.-smoothstep(.0,.32,progress) : progress;
   bool legs = kind<3.;
   bool walker = kind==2.;
-  float variant = legs ? floor(instanceMarch.x*.25+.5) : floor(instanceMarch.y/2048.);
+  float turnCode = kind<2. ? floor(instanceMarch.x*.0625+.5) : 0.;
+  float gaitX = instanceMarch.x-16.*turnCode;
+  float variant = legs ? floor(gaitX*.25+.5) : floor(instanceMarch.y/2048.);
   float rest = legs ? floor(instanceMarch.y*.25+.5) : 0.;
-  float stride = legs ? instanceMarch.x-4.*variant : 0.;
+  float stride = legs ? gaitX-4.*variant : 0.;
   float clearance = legs ? instanceMarch.y-4.*rest : 0.;
   float breath = rest>0. ? (rest-513.)/512. : 0.;
   float rise = .32*breath + abs(clearance);
@@ -136,7 +139,9 @@ export const MARCH_VERTEX = /* glsl */ `
     else if (tag==90. || tag==99.) transformed.z-=.06*action;
   #ifndef MARCH_FOOT
   } else if (tag==91. || tag==94.) {
-    float a=tag==91. ? .49*drive*sin(instanceMarch.x) : .83*action;
+    // Stagger the stroke along a bank of oars. Derive a shared phase
+    // per oarlock, never a new speed or an independent rowing clock.
+    float a=tag==91. ? .49*drive*sin(instanceMarch.x+.83*(position.z-travel.y)) : .83*action;
     mat2 pivot=marchTurn(a);
     transformed.yz+=pivot*travel-travel;
     posedNormal.yz=pivot*posedNormal.yz;
@@ -145,6 +150,7 @@ export const MARCH_VERTEX = /* glsl */ `
     mat2 roll=marchTurn(instanceMarch.x);
     transformed.yz+=roll*travel-travel;
     posedNormal.yz=roll*posedNormal.yz;
+  ${ORNAMENT_MOTION}
   } else if (!hound && abs(tag)>80.) {
     // A counterweight launches its long rear arm upward. The relay dish
     // tips the opposite way and has no mechanical draw before a cast.
@@ -155,6 +161,37 @@ export const MARCH_VERTEX = /* glsl */ `
     if (tag!= -113.) posedNormal.yz=pivot*posedNormal.yz;
     if (tag>0.) transformed.yz+=vec2(.047*rise,.21*action);
   #endif
+  } else if (tag==-75.) {
+    // A small head turn into a corner, or a glance between breaths.
+    // Approximate sine/cosine over this short arc. A confirmed release
+    // immediately faces forward again, without waiting on the glance.
+    float a=(.135*breath*breath*breath-.053*stride+.0036*turnCode)*(1.-abs(gesture));
+    mat2 glance=mat2(1.-.5*a*a,a,-a,1.-.5*a*a);
+    transformed.xz+=glance*travel-travel;
+    posedNormal.xz=glance*posedNormal.xz;
+    if(legs) transformed.yz+=vec2(.047*rise,.07*action);
+    else transformed.z-=.06*action;
+  } else if (tag>=-79. && tag<=-76.) {
+    // Bind the fixed edge to its bearer, letting a travelling fold gather
+    // and release at the hem. All tiers use the same stride and release.
+    float w=travel.x, lengthScale=-travel.y;
+    float run=min(1.,abs(stride)+abs(clearance));
+    float clothTime=uMarchTime*(tag==-77.?5.1:tag==-76.?4.4:3.1);
+    float billow=sin(clothTime-2.63*w+position.x*2.7+.61*breath);
+    if (tag==-78.) {
+      // The hovering pieces of a crown close back into alignment at rest.
+      transformed.xy+=vec2(.031*billow+position.x*.14*action,.054*billow+.092*action);
+    } else {
+      float tip=lengthScale*w;
+      float breeze=(.064+.052*run)*billow+.087*stride;
+      float trail=turnCode*(tag==-77.?.0019:.0059);
+      transformed.x+=tip*(breeze-trail*w);
+      transformed.z-=tip*(.06*billow+.153*run+.12*action);
+      transformed.y+=tip*(.032*billow+.059*run+.07*action)*(tag==-77.?-.36:1.);
+      posedNormal.x-=w*breeze;
+    }
+    if(legs) transformed.yz+=vec2(.047*rise,.07*action);
+    else transformed.z-=.06*action;
   } else {
     if (hound) {
       // Two quicker strides per handler stride. Sine double-angle with

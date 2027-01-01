@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { appendFormation } from "./formation";
 import { GroundContacts } from "./contact";
+import { writeInstanceTeamColors } from "../../shaders";
 import { INITIAL_INSTANCES, instanceAnim, instanceData, instanceGeometry, reserveInstance } from "./instanceBuffers";
 import { LOADS, LoadMesh } from "./loads";
 import { formationTier } from "./layer";
@@ -37,9 +38,30 @@ describe("Large Hearth armies", () => {
         expect(actual.elements[13]).toBeCloseTo(expected.elements[13]!);
         mesh.show(false);
         expect(mesh.geometry).toBe(close);
-        expect(close.getAttribute("position").count / 3).toBeLessThan(160);
+        expect((close.index?.count ?? close.getAttribute("position").count) / 3).toBeLessThan(160);
       } finally { mesh.release(); }
     }
+  });
+
+  it("retains queued owner writes while skipping stable cohort colours",()=>{
+    const team=instanceData(3,8);
+    writeInstanceTeamColors(team,[0,1,2],true);
+    expect(team.updateRanges).toEqual([{start:0,count:9}]);
+    const initial=team.version;
+    writeInstanceTeamColors(team,[0,1,2],true);
+    expect(team.version).toBe(initial);
+    writeInstanceTeamColors(team,[2],true);
+    expect(team.updateRanges).toEqual([{start:0,count:9}]);
+    expect(team.version).toBe(initial+1);
+    team.clearUpdateRanges();
+    writeInstanceTeamColors(team,[2,3,2],true);
+    expect(team.updateRanges).toEqual([{start:0,count:6}]);
+    const badge=instanceData(4,8);
+    writeInstanceTeamColors(badge,[0],true);
+    badge.setW(0,7);
+    writeInstanceTeamColors(badge,[0],true);
+    expect(badge.getW(0)).toBe(7);
+    expect(badge.version).toBe(2);
   });
 
   it("shares the body direction and keeps team tint until a ground slot changes",()=>{
@@ -65,6 +87,26 @@ describe("Large Hearth armies", () => {
       const m=mesh.instanceMatrix.array;
       for(let i=0;i<144;i++)for(const d of [0,5,10,15])expect(m[16*i+d]).toBe(1);
     }finally{g.dispose();}
+  });
+
+  it("clears owner tint once when a shadow replaces a unit, then reuses the buffer",()=>{
+    const ground=new GroundContacts(4);
+    try {
+      const {mesh}=ground;
+      ground.add(1,2,1);
+      ground.add(2,2,0);
+      ground.flush();
+      const tint=mesh.geometry.getAttribute("instanceTeamColor") as THREE.InstancedBufferAttribute;
+      const before=tint.version;
+      for(let i=0;i<3;i++){
+        mesh.count=0;
+        ground.addOutcrop(1,2);
+        ground.addFallen(2,2,0,.7,.5-i*.1,false);
+        ground.flush();
+        expect([...tint.array.slice(0,6)]).toEqual([0,0,0,0,0,0]);
+        expect(tint.version).toBe(before+1);
+      }
+    } finally {ground.dispose();}
   });
 
   it("keeps live feet, falling silhouettes and outcrops in one growing ground pass", () => {

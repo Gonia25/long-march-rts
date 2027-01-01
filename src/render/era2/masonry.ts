@@ -4,7 +4,9 @@
  * facing the entrance. Centre each kit on its real placement rectangle.
  */
 import { BufferAttribute, BufferGeometry, Euler, Matrix4, Quaternion, Vector3 } from "three";
+import { localPositions, triangleIndices } from "../modelBuffers";
 import { shelter } from "../age1/shelter";
+import { compact, Interior } from "./interior";
 import type { ArchitectureSetId } from "../types";
 
 // Matches the baker. The structural pipeline reserves 6/7 for details that
@@ -12,7 +14,23 @@ import type { ArchitectureSetId } from "../types";
 export const enum S {
   Shingles, Canvas, Wood, Ashlar, Fieldstone, Metal, Shield, Light,
   Plate, Concrete, Dome, Greenhouse, Furnace, Tin, Banner, Vent, Orb, Thatch, Forge, Glass,
+  Cascade, Pool, Nucleus, Current, Stars, Clock, Arcade, Compass, Target, Chevron, Meadow, Lamp,
+  Tier, Cycler, Turbine, Guard, Register, Wisp, Weave, CapsuleGlass,
+  Globe, Checker, Stencil, Sweep,
 }
+
+// The first 64 values are static. Six banks of 32 then carry an animated
+// finish. Colour and depth share the transform without a new attribute.
+export const enum Motion {
+  Orbit=2, Reverse, Hover, Breeze, Capsule, Spin,
+}
+
+const atlasTiles = [
+  0,1,2,3,4,5,6,7,8,9,10,11,12,13,1,15,7,14,7,5,
+  7,14,7,7,5,9,3,9,1,5,14,7,
+  8,8,5,5,13,7,14,5,
+  7,9,9,5,
+];
 
 export type Point = readonly [number, number, number];
 export type Profile = readonly (readonly [radius: number, height: number])[];
@@ -51,6 +69,8 @@ export class Masonry {
   readonly pitch:number;
   private readonly metal:Point;
   private transform=new Matrix4();
+  private movement=0;
+  private hasMotion=false;
   private readonly pos:number[]=[];
   private readonly normals:number[]=[];
   private readonly colors:number[]=[];
@@ -58,6 +78,7 @@ export class Masonry {
   private readonly finish:number[]=[];
   private readonly uv:number[]=[];
   private readonly faces:number[]=[];
+  private readonly interior=new Interior();
   private readonly point=new Vector3();
   private readonly normal=new Vector3();
   private readonly tangent=new Vector3();
@@ -76,13 +97,15 @@ export class Masonry {
 
   private vertex(x:number,y:number,z:number,u:number,v:number,paint:Paint):number {
     const surface=typeof paint==="number" ? paint : paint[0];
+    if(surface===S.Weave || surface===S.Nucleus)this.hasMotion=true;
+    if(surface>=32 && this.movement)throw new Error("Cannot encode a moving finish above 31");
     const color=typeof paint==="number" ? 0xffffff : paint[1];
     const team=surface===S.Banner || (typeof paint!=="number" && paint[2]);
     const id=this.masks.length;
     const p=this.point.set(x,y,z).applyMatrix4(this.transform);
     const n=this.normal;
     this.pos.push(p.x,p.y,p.z);
-    this.normals.push(round(n.x*32767),round(n.y*32767),round(n.z*32767));
+    this.normals.push(round(n.x*127),round(n.y*127),round(n.z*127));
     // Dyes are specified as familiar paint colours. Convert them once into
     // reflectance multipliers, retaining the highlights of the underlying material.
     const metal=surface===S.Metal || surface===S.Plate || surface===S.Tin || surface===S.Concrete;
@@ -93,9 +116,9 @@ export class Masonry {
       round(b*(.53+.47*b/255)*(metal?this.metal[2]:1)),
     );
     this.masks.push(typeof team==='number'?round(255*team):team ? 255 : 0);
-    this.finish.push(surface,255);
+    this.finish.push(surface+this.movement,255);
     // Seal cloth reuses canvas. Reserve its old atlas square for cut reed.
-    const tile=surface===S.Orb || surface===S.Forge?S.Light:surface===S.Banner?S.Canvas:surface===S.Thatch?14:surface===S.Glass?S.Metal:surface;
+    const tile=atlasTiles[surface]!;
     this.uv.push(round(((tile%4)+.048+u*.904)*16383.75),
                  round((4-(tile>>2)-.048-v*.904)*16383.75));
     return id;
@@ -126,6 +149,14 @@ export class Masonry {
     this.transform=saved;
   }
 
+  move(mode:Motion,draw:()=>void):void {
+    const prior=this.movement;
+    this.movement=mode*32;
+    this.hasMotion=true;
+    draw();
+    this.movement=prior;
+  }
+
   /** Boxes start at the sill. Separate top dimensions also form pitched
    * roofs, battered walls and chamfered plates without hidden undersides. */
   block(x:number,y:number,z:number,w:number,h:number,d:number,paint:Paint,
@@ -141,11 +172,13 @@ export class Masonry {
       u=min(1,max(.11,w/scale));side=min(1,max(.11,d/scale));
       v=min(1,max(.11,h/(scale*.85)));
     }
+    const start=this.masks.length;
     this.face(a,c,C,topW===0 ? undefined : A,paint,u,v);
     this.face(c,e,E,topD===0 ? undefined : C,paint,side,v);
     this.face(e,g,G,topW===0 ? undefined : E,paint,u,v);
     this.face(g,a,A,topD===0 ? undefined : G,paint,side,v);
     if(cap!==false && topW>0 && topD>0)this.face(A,C,E,G,cap);
+    if(!this.movement && cap!==false)this.interior.add(this.transform,start,this.masks.length,x,y,z,w,h,d,topW,topD,dx,dz);
   }
 
   /** Timber/rib aligned to two end points, without a cylinder and its caps. */
@@ -155,7 +188,15 @@ export class Masonry {
     const saved=this.transform;
     this.transform=new Matrix4().makeRotationFromQuaternion(new Quaternion().setFromUnitVectors(up,line.normalize()))
       .setPosition(...a).premultiply(saved);
-    this.block(0,0,0,w,length,d,paint,w,d,0,0,end ? paint : false);
+    if(!end && w<=.139){
+      // Narrow braces are hewn to a ridge. The broad side faces out
+      // and the chamfer remains visible from behind.
+      const l:Point=[-w*.5,0,d*.5],r:Point=[w*.5,0,d*.5],v:Point=[0,0,-d*.5];
+      const L:Point=[l[0],length,l[2]],R:Point=[r[0],length,r[2]],V:Point=[0,length,v[2]];
+      this.face(l,r,R,L,paint,.159,.89);
+      this.face(r,v,V,R,paint,.159,.89);
+      this.face(v,l,L,V,paint,.159,.89);
+    }else this.block(0,0,0,w,length,d,paint,w,d,0,0,end ? paint : false);
     this.transform=saved;
   }
 
@@ -177,6 +218,20 @@ export class Masonry {
   /** A single front panel, optionally tilted or tapered. */
   panel(x:number,y:number,z:number,w:number,h:number,p:Paint,top=w,dz=0):void {
     this.face([x-w/2,y,z],[x+w/2,y,z],[x+top/2,y+h,z+dz],[x-top/2,y+h,z+dz],p);
+  }
+
+  /** Rail between two posts. Its ends are enclosed in the posts. */
+  rail(x:number,y:number,z:number,w:number,h:number,d:number,p:Paint):void {
+    this.panel(x,y,z+d*.5,w,h,p);
+    this.deck(x,y+h,z,w,d,p);
+    const l=x-w*.5,r=x+w*.5,b=z-d*.5;
+    this.face([r,y,b],[l,y,b],[l,y+h,b],[r,y+h,b],p);
+  }
+
+  /** A flat standard against a wall only exposes its front. */
+  drape(x:number,top:number,z:number,w:number,h:number):void {
+    this.panel(x,top-h,z+.061,w*.938,h,S.Banner,w,-.061);
+    if(this.fine)this.seam([x-w*.59,top,z],[x+w*.59,top,z],.05,brass);
   }
 
   /** A body of revolution with smooth normals and bounded UV seams. The same
@@ -228,7 +283,12 @@ export class Masonry {
 
   drum(x:number,y:number,z:number,r:number,h:number,p:Paint,top=r,
        sides=this.fine?10:7,cap:Paint|false=p):void {
+    const start=this.masks.length;
     this.lathe(x,y,z,[[r,0],[top,h]],sides,p,cap);
+    if(!this.movement && cap!==false){
+      const k=2*cos(Math.PI/sides);
+      this.interior.add(this.transform,start,this.masks.length,x,y,z,r*k,h,r*k,top*k,top*k,0,0,true);
+    }
   }
 
   /** Shallow, elliptical dome with a small cap designed for a finial. */
@@ -260,7 +320,7 @@ export class Masonry {
     this.block(x,y-.064,z,w,.073,d,team(trim,.55),w,d,0,0,false);
     this.block(x,y,z,w,height,d,cover,0,length);
     if(this.fine && length>.05){
-      this.block(x,y+height-.032,z,.094,.066,length+.035,team(trim,.59));
+      this.seam([x,y+height-.006,z-length*.5],[x,y+height-.006,z+length*.5],.097,team(trim,.59));
       for(const s of [-1,1]){
         this.seam([x,y+height,z+length/2],[x+s*w*.5,y,z+d/2],.055,trim);
         this.seam([x,y+height,z-length/2],[x+s*w*.5,y,z-d/2],.055,trim);
@@ -282,25 +342,79 @@ export class Masonry {
 
   steps(x:number,y:number,z:number,w:number,h:number,d:number,p:Paint=this.stone):void {
     const n=this.fine ? min(7,max(2,round(h/.085))) : 2;
+    // Expose each tread once. Two side triangles finish the staircase,
+    // instead of stacking closed boxes all the way back into the portico.
+    const run=d/n,rise=h/n;
     for(let i=0;i<n;i++) {
-      const depth=d*(n-i)/n;
-      this.block(x,y+i*h/n,z+depth*.5,w,h/n,depth,p);
+      this.panel(x,y+i*rise,z+d-i*run,w,rise,p, w);
+      this.deck(x,y+(i+1)*rise,z+d-(i+.5)*run,w,run,p);
+    }
+    for(const s of [-1,1]){
+      const a=x+s*w/2;
+      const low:Point=[a,y,z], high:Point=[a,y+h,z], toe:Point=[a,y,z+d];
+      this.face(low,s===1?high:toe,s===1?toe:high,undefined,p);
+      for(let i=0;i<n;i++){
+        const t=y+i*rise, f=z+d-i*run;
+        const l:Point=[a,t,f],r:Point=[a,t+rise,f-run];
+        this.face(s===1?l:r,s===1?r:l,[a,t+rise,f],undefined,p);
+      }
     }
   }
 
   /** Preserve flat corners and UV seams, pack the remaining attributes. */
   build():BufferGeometry {
+    const remap=this.interior.prune(this.pos,this.finish,this.faces);
+    if(remap){
+      compact(this.pos,3,remap);
+      compact(this.normals,3,remap);
+      compact(this.colors,3,remap);
+      compact(this.masks,1,remap);
+      compact(this.finish,2,remap);
+      compact(this.uv,2,remap);
+    }
     const mesh=new BufferGeometry();
+    if(this.hasMotion)mesh.userData.motion=true;
     const finish=new Uint8Array(this.finish);
     const uv=new BufferAttribute(new Uint16Array(this.uv),2,true);
-    mesh.setAttribute("position",new BufferAttribute(new Float32Array(this.pos),3));
-    mesh.setAttribute("normal",new BufferAttribute(new Int16Array(this.normals),3,true));
+    mesh.setAttribute("position",localPositions(this.pos));
+    mesh.setAttribute("normal",new BufferAttribute(new Int8Array(this.normals),3,true));
     mesh.setAttribute("color",new BufferAttribute(new Uint8Array(this.colors),3,true));
     mesh.setAttribute("uv",uv);
     mesh.setAttribute("craftUv",uv);
     mesh.setAttribute("teamMask",new BufferAttribute(new Uint8Array(this.masks),1,true));
     mesh.setAttribute("finish",new BufferAttribute(finish,2));
-    mesh.setIndex(this.faces);
+    const index=triangleIndices(this.faces,this.pos.length/3);
+    // A zoomed-in district shades a lot of masonry under its roofs.
+    // Submit upper courses first so early depth testing can reject buried
+    // faces from any camera bearing. Stable counting sort at bake time,
+    // only one scratch byte per triangle. No extra draw or GPU buffer.
+    if(index.count>=192){
+      const buckets=new Uint32Array(16);
+      const levels=new Uint8Array(index.count/3);
+      for(let i=0;i<index.count;i+=3){
+        const a=this.pos[3*this.faces[i]!+1]!;
+        const b=this.pos[3*this.faces[i+1]!+1]!;
+        const c=this.pos[3*this.faces[i+2]!+1]!;
+        const level=max(0,min(15,Math.floor((a+b+c)*1.33333)));
+        levels[i/3]=level;
+        buckets[level]=buckets[level]!+3;
+      }
+      let start=0;
+      for(let i=15;i>=0;i--){
+        const count=buckets[i]!;
+        buckets[i]=start;
+        start+=count;
+      }
+      for(let i=0;i<index.count;i+=3){
+        const level=levels[i/3]!;
+        const dst=buckets[level]!;
+        buckets[level]=dst+3;
+        index.array[dst]=this.faces[i]!;
+        index.array[dst+1]=this.faces[i+1]!;
+        index.array[dst+2]=this.faces[i+2]!;
+      }
+    }
+    mesh.setIndex(index);
     mesh.computeBoundingBox();
     mesh.computeBoundingSphere();
     shelter(mesh,finish);

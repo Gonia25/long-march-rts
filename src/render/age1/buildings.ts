@@ -8,6 +8,7 @@ import type { ArchitectureSetId } from "../types";
 import { buildersYard, unfinished, type BuildingStage } from "./raising";
 import { damagedFrame } from "./structuralDamage";
 import { regionalMaterials } from "./traditions";
+import { dawnTrim } from "./dawnTrim";
 import { workshop } from "./workshop";
 import { roundhouse } from "./roundhouse";
 import { stockade } from "./stockade";
@@ -449,13 +450,15 @@ function impostorSize(id: string, footprintW: number, footprintH: number): { w: 
   return { w: Math.max(footprintW, footprintH, 1.2) * 0.9, h: 1.8, tile: T.Thatch };
 }
 
-/** Existing lodge and hearth anchors survive the first two agricultural
- * and copper advances. Upgrade the actual woven walls/roof finish using the
- * same indexed geometry and painted materials, never changing fire placement. */
-function dawnCraft(parts:Age1Part[],id:string,period:number):Age1Part[] {
+/** Preserve every old stake, crest and hearth anchor. Add the fittings only
+ * after the original village parts so their vertex order stays stable. */
+function dawnCraft(parts:Age1Part[],id:string,period:number,detail:Age1Detail,region:ArchitectureSetId):Age1Part[] {
   if((id!=="home_base"&&id!=="dwelling")||(period!==2&&period!==3))return parts;
-  return parts.map(part=>{
+  const clad=parts.map(part=>{
     if(part.team)return part;
+    // Keep the clan's carved bone, coloured clay and shell crest intact.
+    if(part.tile===T.Daub && part.color!==undefined &&
+       (part.color===0xfff0cc || part.color===0xffac49 || part.color===0x90d4cc || part.color===0xffedc4))return part;
     if(part.tile===T.Planks||part.tile===T.Wattle||part.tile===T.Hide||part.tile===T.Daub){
       return {...part,tile:T.Daub,color:period===2?0xf8dfb5:0xd19b79};
     }
@@ -467,6 +470,7 @@ function dawnCraft(parts:Age1Part[],id:string,period:number):Age1Part[] {
     }
     return part;
   });
+  return clad.concat(dawnTrim(detail,id==="home_base",region,period));
 }
 
 export function buildAge1BuildingKit(
@@ -500,10 +504,14 @@ export function buildAge1BuildingKit(
   }
   const kit=isAge1BuildingId(buildingId) ? structureKit : kitFromBuilders;
   if (state === "damaged") {
-    return kit((detail) => dawnCraft(buildDamaged(buildingId, footprintW, footprintH, detail, region),buildingId,dawnAge), size.w, size.h, T.Char);
+    if((dawnAge===2 || dawnAge===3) && (buildingId==="home_base" || buildingId==="dwelling")){
+      return kit(detail=>damagedFrame(dawnCraft(buildComplete(buildingId,footprintW,footprintH,detail,region),
+        buildingId,dawnAge,detail,region),footprintW,footprintH,detail,true),size.w,size.h,T.Char);
+    }
+    return kit((detail) => buildDamaged(buildingId, footprintW, footprintH, detail, region), size.w, size.h, T.Char);
   }
   return kit(
-    (detail) => dawnCraft(buildComplete(buildingId, footprintW, footprintH, detail, region),buildingId,dawnAge),
+    (detail) => dawnCraft(buildComplete(buildingId, footprintW, footprintH, detail, region),buildingId,dawnAge,detail,region),
     size.w, size.h, size.tile,
   );
 }

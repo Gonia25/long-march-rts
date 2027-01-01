@@ -6,8 +6,10 @@ import { dawnBuilders } from "./dawnBuilders";
 import { civicBuilders } from "./civicBuilders";
 import { industrialBuilders } from "../era3_4/industrialBuilders";
 import { arcologyBuilders, greenhouse, nanoClinic } from "../era5_6/arcology";
+import { buildRetained } from "./retained";
 
 export { createEraBuildingMaterial } from "./masonryMaterial";
+export { retainedStyle } from "./retained";
 
 type Builder = (m:Masonry)=>void;
 const designs: Readonly<Record<string,Builder>> = {
@@ -25,12 +27,13 @@ export function hasEraBuilding(id:string):boolean {
  * attributes as the original regional structures. Strategic views retain
  * the low-poly volume. No third geometry or atlas is needed. */
 export function buildEraBuilding(
-  id:string, w:number, d:number, architecture:ArchitectureSetId, evolution?:number,
+  id:string, w:number, d:number, architecture:ArchitectureSetId, evolution?:number, retained?:number,
 ): MeshKit {
 
   const upgraded=evolution===5 || evolution===6;
   const construct:Builder|undefined = upgraded && id==="farm_plot" ? m=>greenhouse(m,evolution===6) :
     upgraded && id==="field_clinic" ? m=>nanoClinic(m,evolution===6) :
+    retained!==undefined ? m=>buildRetained(m,id,retained) :
     hasEraBuilding(id) ? designs[id] : undefined;
   if(!construct)throw new Error("Unknown era building "+id);
   const bake=(fine:boolean)=>{

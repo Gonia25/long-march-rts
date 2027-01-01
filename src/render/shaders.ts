@@ -5,7 +5,14 @@
  */
 
 import * as THREE from "three";
-import { STEALTH_ALPHA, teamColorRgb } from "./teamColors";
+import { STEALTH_ALPHA, TEAM_COLOR_COUNT, teamColorRgb } from "./teamColors";
+
+// Team colours are immutable. Compare in the same precision as the
+// destination so a stationary cohort does not dirty its tint every frame.
+const ink=Array.from({length:TEAM_COLOR_COUNT},(_,i)=>{
+  const {r,g,b}=teamColorRgb(i);
+  return {r:Math.fround(r),g:Math.fround(g),b:Math.fround(b)};
+});
 
 const VERT = /* glsl */ `
 #include <common>
@@ -108,10 +115,26 @@ export function createStealthTranslucentMaterial(playerId = 0): THREE.ShaderMate
 export function writeInstanceTeamColors(
   attribute: THREE.InstancedBufferAttribute,
   owners: readonly number[],
+  trackChanges=false,
 ): void {
+  // A fourth component can contain independently animated wear or trim.
+  const compare=trackChanges && attribute.itemSize===3;
+  const a=attribute.array;
+  let end=0;
   for (let i = 0; i < owners.length; i++) {
-    const rgb = teamColorRgb(owners[i] ?? 0);
+    const owner=owners[i] ?? 0;
+    const rgb=ink[owner] ?? teamColorRgb(owner);
+    const j=i*3;
+    if(compare && a[j]===rgb.r && a[j+1]===rgb.g && a[j+2]===rgb.b)continue;
     attribute.setXYZ(i, rgb.r, rgb.g, rgb.b);
+    end=j+3;
+  }
+  if(compare){
+    if(!end)return;
+    // Preserve writes queued by another snapshot before the next draw.
+    end=Math.max(end,attribute.updateRanges[0]?.count??0);
+    attribute.clearUpdateRanges();
+    attribute.addUpdateRange(0,end);
   }
   attribute.needsUpdate = true;
 }

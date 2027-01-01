@@ -32,7 +32,7 @@ import { Age1PropsLayer } from "./age1/props/index";
 import { shelterShadows, structuralTier, structureInView, translatedStructureInView } from "./age1/shelter";
 import { buildingStage } from "./age1/raising";
 import { buildCapital, capitalVisualKey } from "./era2/capitals";
-import { evolutionVisualKey } from "./era5_6/evolutionVisual";
+import { buildingStyle } from "./era2/buildingStyle";
 import { BuildingInstances } from "./age1/buildingInstances";
 import { PalisadeLayout } from "./age1/palisade";
 import { buildingWear } from "./buildingWear";
@@ -43,6 +43,7 @@ import { VillageDressingLayer } from "./age1/villageDressing";
 import { villageHutStamps } from "./age1/villageLayout";
 import { buildEraUnitKit, hasEraUnit } from "./eraUnits";
 import { airAnchor } from "./eraUnits/air";
+import { eraDepth } from "./era2/masonryMaterial";
 import { buildEraBuilding, createEraBuildingMaterial, EraWallLayout, hasEraBuilding } from "./era2/architecture";
 import { instanceData, instanceGeometry, MAX_INSTANCES } from "./age1/units/instanceBuffers";
 import { GroundContacts } from "./age1/units/contact";
@@ -115,9 +116,7 @@ function makeInstanced(
   const geo = structure ? geometry : instanceGeometry(geometry);
   if (geo.hasAttribute("marchMotion")) {
     geo.setAttribute("instanceMarch", instanceData(4,teamAttr.count));
-    if ((material as THREE.ShaderMaterial).defines?.MARCH_PLANAR) {
-      geo.setAttribute("instancePlanar", instanceData(4,teamAttr.count));
-    }
+    geo.setAttribute("instancePlanar", instanceData(4,teamAttr.count));
   }
   geo.setAttribute("instanceTeamColor", teamAttr);
   const mesh = new THREE.InstancedMesh(geo, material, teamAttr.count);
@@ -208,6 +207,9 @@ export class IsometricRenderer {
   private masonryBytes = 0;
   private readonly march: THREE.ShaderMaterial;
   private readonly infantry:THREE.ShaderMaterial;
+  // The PCF receiver compares the sun's depth texture. A duplicate
+  // packed colour output is redundant even on a static building.
+  private readonly structureDepth=new THREE.MeshDepthMaterial({colorWrite:false});
   private readonly infantryDepth:THREE.MeshDepthMaterial;
   private readonly marchDepth: THREE.MeshDepthMaterial;
   private readonly concealed: THREE.ShaderMaterial;
@@ -216,6 +218,7 @@ export class IsometricRenderer {
   private readonly marchRigs:MarchRig[];
   private readonly marchTracking:boolean;
   private readonly marchEligible:Uint8Array;
+  private readonly hearthActors:RenderSnapshot["entities"]=[];
   private readonly inks = Array.from({length:8}, (_,i)=>teamColorRgb(i));
   private contacts?: GroundContacts;
   private serial = 0;
@@ -257,7 +260,6 @@ export class IsometricRenderer {
   private readonly unitView=new THREE.Matrix4();
   private readonly unitProjection=new THREE.Matrix4();
   private readonly unitFrustum=new THREE.Frustum();
-  private readonly unitWorldBox=new THREE.Box3();
 
   constructor(options: IsometricRendererOptions) {
     this.canvas = options.canvas;
@@ -305,14 +307,12 @@ export class IsometricRenderer {
     this.opaqueMaterial = createGraphicRimOutlineMaterial();
     this.stealthMaterial = createStealthTranslucentMaterial();
     this.age1Material = createAge1BuildingMaterial(this.quality !== "low", this.quality !== "high");
-    // Three's built-in depth pass consumes full instance matrices.
-    const planar = this.budget.shadowMapSize === 0;
-    this.march = marchMaterial(this.age1Material, false, planar);
+    this.march = marchMaterial(this.age1Material,false);
     this.marchDepth = marchDepthMaterial(this.march);
-    this.infantry = marchMaterial(this.age1Material,false,planar,true);
+    this.infantry = marchMaterial(this.age1Material,false,true);
     this.infantry.uniforms.uMarchTime=this.march.uniforms.uMarchTime!;
     this.infantryDepth = marchDepthMaterial(this.infantry);
-    this.concealed = marchMaterial(this.age1Material, true, planar);
+    this.concealed = marchMaterial(this.age1Material,true);
     const baseUrl = typeof import.meta !== "undefined" && import.meta.env?.BASE_URL ? import.meta.env.BASE_URL : "/";
     loadAge1BuildingAtlas(this.age1Material, baseUrl, (texture) => {
       this.age1Atlas = texture;
@@ -357,6 +357,7 @@ export class IsometricRenderer {
     this.staticTick=-1;
     this.placements.reset();
     this.snapshot=null;
+    this.hearthActors.length=0;
     if (this.contacts) this.contacts.mesh.count=0;
   }
 
@@ -491,7 +492,8 @@ export class IsometricRenderer {
       this.cameraController.camera,
       this.canvas.width,
     );
-    if (this.snapshot !== null) this.age1Units.applySnapshot(this.snapshot, this.catalog);
+    if (this.snapshot !== null) this.age1Units.applySnapshot(this.snapshot, this.catalog,
+      this.marchTracking ? this.hearthActors : this.snapshot.entities);
     const target = this.cameraController.getTarget();
     const corners = this.cameraController.groundCorners();
     this.lighting.follow(target.x, target.z, this.cameraController.getZoomTiles(), corners);
@@ -543,6 +545,7 @@ export class IsometricRenderer {
     this.contacts?.dispose();
     this.masonry?.dispose();
     this.infantryDepth.dispose();
+    this.structureDepth.dispose();
     this.infantry.dispose();
     this.marchDepth.dispose();
     this.march.dispose();
@@ -687,6 +690,8 @@ export class IsometricRenderer {
       }
     }
     const opaque = makeInstanced(geometry, material, opaqueTeam, structure);
+    if(structure)opaque.customDepthMaterial=material===this.masonry && kit.close.userData.motion
+      ? eraDepth(this.masonry) : this.structureDepth;
     const stealth = makeInstanced(structure ? new THREE.BufferGeometry() : geometry, animated ? this.concealed : this.stealthMaterial, stealthTeam);
     opaque.castShadow = this.lodTier !== "strategic";
     stealth.castShadow = false;
@@ -875,14 +880,24 @@ export class IsometricRenderer {
     this.march.uniforms.uMarchTime!.value=this.concealed.uniforms.uMarchTime!.value=frame/SIM_TICK_HZ;
     this.poses.begin(snap.tick);
     if (this.contacts) this.contacts.mesh.count=0;
+    // Keep source order, including off-camera and injured actors. Skip
+    // three redundant scans of every later unit during Hearth animation.
+    this.hearthActors.length=0;
     for (const entity of snap.entities) {
       const type=entity.typeIndex;
-      if(this.marchEligible[type]===0)continue;
+      if(this.marchEligible[type]===0){
+        if(this.marchTracking)this.hearthActors.push(entity);
+        continue;
+      }
       const x=entity.posX/SCALE, z=entity.posY/SCALE;
       let batch=this.byUnitType[type];
       if(!batch){
         const id=this.catalog.unitIdByTypeIndex[type] ?? this.catalog.units[type]?.id;
-        if(id===undefined || isAge1RenderedUnit(id))continue;
+        if(id===undefined)continue;
+        if(isAge1RenderedUnit(id)) {
+          if(this.marchTracking)this.hearthActors.push(entity);
+          continue;
+        }
         batch=this.unitBatches.get(id);
         // Keep distant, never-drawn archetypes lazy. Allow space for a
         // large ship and its projected shadow on first contact.
@@ -893,11 +908,7 @@ export class IsometricRenderer {
         this.byUnitType[type]=batch;
       }
       const stealthed = (entity.flags & EntityFlag.Stealthed) !== 0;
-      // Preserve the established shadow-casting path. Only the no-shadow
-      // branch has demonstrated a repeatable whole-renderer CPU benefit.
-      if(batch.unitBounds && !(shadow?structureInView(this.unitFrustum,
-        this.unitWorldBox.copy(batch.unitBounds).translate(this.dummy.position.set(x,0,z)),stealthed?null:shadow):
-        translatedStructureInView(this.unitFrustum,batch.unitBounds,x,z)))continue;
+      if(batch.unitBounds && !translatedStructureInView(this.unitFrustum,batch.unitBounds,x,z,stealthed?null:shadow))continue;
       batch.lastUsed=this.serial;
       const animated=batch.animated;
       const mesh=this.instanceSlot(batch,stealthed);
@@ -1002,10 +1013,9 @@ export class IsometricRenderer {
       const age1 = isAge1BuildingId(buildingId);
       const state=hpRatio < .4 ? "damaged" : "complete";
       let key = `${buildingId}::${architecture}`;
-      const capital=capitalVisualKey(buildingId,building.ownerAge);
-      const evolutionKey = evolutionVisualKey(buildingId, building.ownerAge);
+      const {key:style,capital,evolutionKey,retained}=buildingStyle(buildingId,building.ownerAge);
       if (progress < 1) {
-        const regional=age1 && !capital && !evolutionKey;
+        const regional=age1 && !capital && !evolutionKey && !retained;
         const stage=regional?buildingStage(progress):progress<.34?"foundation":"scaffold";
         if (stage==="foundation" || stage==="scaffold") wall=undefined;
         const w=def?.footprintW??1,d=def?.footprintH??1;
@@ -1017,16 +1027,16 @@ export class IsometricRenderer {
         }
       } else if (capital) {
         key=this.townBatch(buildingId,building.ownerAge!,architecture,capital);
-      } else if (def && (evolutionKey || !age1)) {
-        if (evolutionKey) key = evolutionKey+"::"+architecture;
+      } else if (def && (evolutionKey || retained || !age1)) {
+        key=style+"::"+architecture;
         if (!this.buildingBatches.has(key)) {
           const evolved = evolutionKey ? (building.ownerAge!>=16 ? 6 : 5) : undefined;
-          const native = hasEraBuilding(buildingId) || (buildingId==="farm_plot" && evolved!==undefined);
+          const native = !!retained || hasEraBuilding(buildingId) || (buildingId==="farm_plot" && evolved!==undefined);
           const kit = native
-            ? buildEraBuilding(buildingId,def.footprintW,def.footprintH,architecture,evolved)
+            ? buildEraBuilding(buildingId,def.footprintW,def.footprintH,architecture,evolved,retained)
             : buildBuildingMesh(buildingId,def.footprintW,def.footprintH,architecture);
           this.buildingBatches.set(key,this.createBatch("bldg:"+key,kit,native?this.eraMaterial():this.opaqueMaterial));
-          if(native && kit.close.boundingBox)this.vfx.setBuildingBounds(evolutionKey??buildingId,kit.close.boundingBox);
+          if(native && kit.close.boundingBox)this.vfx.setBuildingBounds(style,kit.close.boundingBox);
         }
       } else if (age1 && def) {
         const dawnAge=(buildingId==="home_base"||buildingId==="dwelling")&&(building.ownerAge===2||building.ownerAge===3)?building.ownerAge:1;

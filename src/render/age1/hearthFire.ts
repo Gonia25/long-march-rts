@@ -57,11 +57,33 @@ export class HearthFireLayer {
   applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog, regions:readonly ArchitectureSetId[]=[],
                 vents:readonly THREE.Vector3[]=[]): void {
     let pits=0,flames=0,smoke=0;
-    let factoryVents:Array<{x:number;z:number}>|undefined;
+    let accents:Array<{x:number;y:number;z:number;size:number;kind:number}>|undefined;
+    // Reserve room for every actual hearth and damage plume. Remaining
+    // capacity is shared by atmospheric accents and industrial exhaust.
+    const accent=(x:number,y:number,z:number,size:number,kind=.80)=>{
+      if((accents?.length??0)<MAX_FLAMES)(accents??=[]).push({x,y,z,size,kind});
+    };
     for(const building of snapshot.buildings) {
       if(building.buildProgress<SCALE)continue;
       const id=catalog.buildingIdByTypeIndex[building.typeIndex]??catalog.buildings[building.typeIndex]?.id;
-      if(!id || !isAge1BuildingId(id))continue;
+      if(!id)continue;
+      if(!isAge1BuildingId(id)){
+        const def=catalog.buildings[building.typeIndex];
+        if(!def || building.hp<=0)continue;
+        const x=building.tileX+def.footprintW*.5,z=building.tileY+def.footprintH*.5;
+        if(id==="wonder_singularity_core")accent(x,3.48,z,1.49,3);
+        else if(id==="wonder_grand_aqueduct" && !this.low)accent(x+1.52,.341,z+1.695,.359,4);
+        else if(building.hp>.64*building.hpMax){
+          if(id==="armor_foundry" && (building.ownerAge??10)<13){
+            accent(x-1.534,3.64,z-.715,.592);
+            if(!this.low)accent(x-1.536,3.127,z-1.382,.492);
+          }else if(id==="power_plant" && (building.ownerAge??10)<13){
+            accent(x+.826,3.432,z-.846,.562);
+            if(!this.low)accent(x+.896,2.973,z-.091,.481);
+          }else if(id==="war_crucible" && (building.ownerAge??4)===4)accent(x,2.486,z-.156,.386,.65);
+        }
+        continue;
+      }
       const hp=building.hpMax>0?building.hp/building.hpMax:1;
       if(id!=="home_base" && id!=="sanctuary" && hp>.64)continue;
       const def=catalog.buildings[building.typeIndex];
@@ -69,7 +91,7 @@ export class HearthFireLayer {
       const x=building.tileX+w/2,z=building.tileY+d/2;
       // The offering bowl uses the existing flame batch. Leave room
       // for every great hall, and yield to damage effects as it burns.
-      if (id==="sanctuary" && hp>.64) {
+      if (id==="sanctuary" && hp>.64 && (building.ownerAge??1)<4) {
         if (flames<MAX_FLAMES-MAX_HEARTHS) {
           this.flame.setMatrixAt(flames++, this.matrix.makeScale(.594,1,.594).setPosition(x,.245,z+1.2));
         }
@@ -79,8 +101,9 @@ export class HearthFireLayer {
       // Industrial civic works have two actual chimneys, unlike the
       // earlier smoke collar. Reserve modest ambient steam only after all
       // damage and cooking effects; no new material or emitter batch.
-      if(hall && building.ownerAge===9 && hp>.64 && (factoryVents?.length??0)<MAX_HEARTHS*2){
-        (factoryVents??=[]).push({x:x-1.30,z:z-1.01},{x:x+1.30,z:z-1.01});
+      if(hall && building.ownerAge===9 && hp>.64){
+        accent(x-1.30,3.257,z-1.01,.47);
+        accent(x+1.30,3.257,z-1.01,.47);
       }
       const ancient=(building.ownerAge??1)<4;
       const region=HOMELAND[regions[building.owner]??"Hearth-Timber"];
@@ -124,9 +147,9 @@ export class HearthFireLayer {
       const size=.57+.092*Math.sin(vent.x*7.16+vent.z*5.38);
       this.smoke.setMatrixAt(smoke++,this.matrix.makeScale(size,.5,1).setPosition(vent));
     }
-    if(factoryVents)for(const vent of factoryVents){
+    if(accents)for(const vent of accents){
       if(smoke>=MAX_FLAMES)break;
-      this.smoke.setMatrixAt(smoke++,this.matrix.makeScale(.47,.80,.47).setPosition(vent.x,3.257,vent.z));
+      this.smoke.setMatrixAt(smoke++,this.matrix.makeScale(vent.size,vent.kind,vent.size).setPosition(vent.x,vent.y,vent.z));
     }
     // Clear prior locations immediately on a fog or ownership change.
     for(let i=pits;i<this.radiance.uLitPits.value;i++) this.radiance.uPits.value[i]!.set(0,0,0);

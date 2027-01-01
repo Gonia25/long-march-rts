@@ -29,6 +29,9 @@ describe("dense presentation triage",()=>{
       }
       triage.prepare(frame,catalog,civs);
       for(const h of healers)expect(triage.direction(h.slot)).toBe(oracle.get(h.slot));
+      // The mixed-age renderer retains Hearth candidates in source order.
+      triage.prepare(frame,catalog,civs,rows.filter(e=>e.typeIndex!==6));
+      for(const h of healers)expect(triage.direction(h.slot)).toBe(oracle.get(h.slot));
     }
     verify(entities);
     verify([...entities].reverse());

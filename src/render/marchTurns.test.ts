@@ -123,3 +123,29 @@ describe("guard, recovery and reordering",()=>{
       expect(draw(84).gesture).toBe(0);
     });
 });
+
+describe("costume follow-through",()=>{
+  it.each(["bastion_knight","legionary","exo_trooper"])("retains the original stride and variant on signed turns (%s)",id=>{
+    const a=probe(id),straight=probe(id);
+    let positive=false,negative=false,last=0;
+    for(let tick=0;tick<36;tick++){
+      // Axis-aligned legs keep identical fixed-point distances, independent
+      // of the bearing. Interpolate through each transition.
+      // Reverse the turn with a right angle, avoiding the ambiguous
+      // direction of an exactly half-circle yaw after fixed-point rounding.
+      const course=tick<3 || tick>=7 ? 0 : Math.PI/2;
+      a.step(tick,course);straight.step(tick,0);
+      for(const alpha of [.25,.5,1]){
+        const sample=a.draw(tick-1+alpha),base=straight.draw(tick-1+alpha);
+        const turn=Math.floor(sample.x/16+.5);
+        positive||=turn>0;negative||=turn<0;last=turn;
+        expect(Math.abs(turn)).toBeLessThanOrEqual(64);
+        expect(sample.x-16*turn).toBeCloseTo(base.x,3);
+        expect(sample.y).toBe(base.y);
+        expect(sample.gesture).toBe(base.gesture);
+      }
+    }
+    expect(positive&&negative).toBe(true);
+    expect(last).toBe(0);
+  });
+});

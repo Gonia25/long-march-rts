@@ -201,6 +201,7 @@ export function roundhouse(
     ],[0,1,.5,.96,1,1, .1,.54,.5,.47,.9,.61, 0,.03,.2,.22,.39,.09,.52,.14,.68,0,.85,.21,1,.06],
       [0,1,3, 1,4,3, 1,2,4, 4,2,5, 3,7,6, 3,8,7, 3,4,8, 4,9,8, 4,10,9, 4,5,10, 5,11,10, 5,12,11]);
     add(hide.scale(k,k,k).translate(0,0,z),T.StretchedHide,0xdfae78);
+    parts[parts.length-1]!.hanging="pinned";
 
     // Coil-woven pot nested against the entrance timbers. A tucked rim
     // and a recessed top give depth without rendering the hidden interior.
@@ -236,6 +237,19 @@ export function roundhouse(
     }
     pole([-.431,.971,1.141],[.443,.982,1.159],.089,.076,T.Timber,0xc49f7c,true);
     add(new THREE.PlaneGeometry(.809,.233).translate(0,1.091,1.096),T.Timber,0x6f4e2d);
+    if(!stage){
+      add(new THREE.PlaneGeometry(.527,.374).translate(0,.478,back+.274),T.Char,0xffaf21);
+      if(close){
+        // Two household cloths on a bent line beside the open doorway.
+        pole([.427,.79,1.192],[.948,.693,.803],.023,.024,T.Rope,flax);
+        for(const x of [.576,.783]){
+          const y=.795-(x-.386)*.169,z=1.204-(x-.416)*.747;
+          add(new THREE.PlaneGeometry(.197,x<.711?.317:.212).rotateY(.637)
+            .translate(x,y-(x<.711?.158:.106),z),T.StretchedHide,x<.711?0xedb765:0x9fcbc8);
+          parts[parts.length-1]!.hanging="pinned";
+        }
+      }
+    }
     return parts;
   }
 
@@ -268,6 +282,15 @@ export function roundhouse(
     pole([.699*s,1.171,2.39],[.661*s,1.321,2.378],.171,.165,T.Rope,flax);
     pole([.517*s,1.576,2.375],[.427*s,1.705,2.384],.149,.146,T.Rope,flax);
     pole([1.018*s,1.615,1.756],[.806*s,1.677,2.456],.103,.089,T.Timber,0xa98665,true);
+    if(!stage){
+      // Small bone and turquoise tassels below the clan's carved crest.
+      const x=.788*s;
+      add(sheet([x-.056,1.624,2.487, x+.061,1.617,2.483, x+.031,1.319,2.517,
+        x-.023,1.224,2.512,x-.043,1.396,2.512],[0,1,1,1,.75,.22,.39,0,.03,.35],
+        [0,2,1,0,4,2,4,3,2]),T.StretchedHide,0x82c9bd);
+      parts[parts.length-1]!.hanging="pinned";
+      if(close)pole([x,1.411,2.502],[x,1.524,2.49],.059,.063,T.Daub,0xffedc4);
+    }
     if(close){
       pole([.81*s,1.676,2.309],[.81*s,1.682,2.387],.121,.117,T.Rope,flax);
     }

@@ -2,17 +2,15 @@
  * clinic change at their documented owner-age thresholds. Shared emitters
  * are part of the material and never imply a weapon or shield action. */
 import {
-  Masonry, S, TAU, brass, blue, dyed, ebony, iron, steel, team, violet, type Paint, type Point,
+  Masonry, Motion, S, TAU, blue, dyed, ebony, iron, steel, team, violet, type Paint, type Point,
 } from "../era2/masonry";
-import { hangarRoof } from "../era3_4/industrialBuilders";
+import { periods, sides } from "../era2/periods";
 
 const ceramic:Paint=[S.Plate,0xfff2df];
 const ivory:Paint=[S.Metal,0xfff5df];
 const alloy:Paint=[S.Metal,0x998c79];
 const carbon:Paint=[S.Plate,0x2a2c36];
 const glass:Paint=[S.Metal,0x19324d];
-const silver:Paint=[S.Metal,0xbbcad1];
-const aqua:Paint=[S.Light,0x0ca9c0];
 
 function hatch(m:Masonry,x:number,y:number,z:number,w:number,h:number,trim:Paint):void {
   m.block(x,y,z,w,h*.871,.24,ceramic,w*.743,.213,0,0,iron);
@@ -25,70 +23,74 @@ function hatch(m:Masonry,x:number,y:number,z:number,w:number,h:number,trim:Paint
   }
 }
 
-function tank(m:Masonry,x:number,z:number,r:number,h:number):void {
-  const n=m.fine?7:5;
-  m.lathe(x,0,z,[[r,.004],[r,h],[r*.714,h+.071]],n,alloy,ivory);
-  if(m.fine){
-    m.drum(x,h*.756,z,r*1.072,.052,team(iron),r*1.072,n,false);
-    m.halo(x,h+.081,z,r*.427,r*.423,blue,n);
-  }
-}
-
 export function greenhouse(m:Masonry,orbital:boolean):void {
-  const light=orbital ? violet : blue;
+  const light:Paint=orbital?[S.Current,0xab66ff]:[S.Current,0x68e88d];
   const n=m.fine?12:8;
-  m.drum(0,.014,-.112,.853,.239,carbon,.787,n,false);
-  m.drum(0,.237,-.112,.797,.073,team(alloy),.795,n,false);
-  m.dome(0,.296,-.112,.772,.688,S.Greenhouse,n);
-  m.drum(0,.941,-.112,.261,.071,iron,.182,n,light);
-  m.block(0,.007,.652,.802,.394,.517,carbon);
-  if(m.fine)hangarRoof(m,0,.391,.666,.857,.204,.558,steel,alloy,ivory,2);
-  else m.block(0,.37,.663,.858,.179,.559,steel,.592,.554);
-  m.panel(0,.022,.923,.429,.354,ebony);
-  m.banner(.227,.465,.917,.203,.299);
-  for(const s of [-1,1]){
-    tank(m,.761*s,.442,.142,.526);
-    if(m.fine)tank(m,.835*s,.128,.124,.443);
+  const bed:Paint=[S.Weave,0x7acc3d];
+  m.drum(0,.014,-.112,.882,.246,team(carbon,.28),.797,n,false);
+  m.dome(0,.246,-.112,.797,.762,S.Greenhouse,n);
+  m.halo(0,orbital?.621:.484,-.112,orbital?.69:.761,.073,light,n);
+  // A small crop monitor is integral to the kit. It never leaves this
+  // dome, gathers food, or impersonates a civilian.
+  m.move(Motion.Hover,()=>{
+    m.block(0,1.083,-.112,.161,.132,.179,carbon,.342,.223,0,0,light);
+    if(m.fine)for(const s of sides)m.block(s*.19,1.134,-.112,.148,.061,.161,ceramic,.113,.123);
+  });
+  m.block(0,.007,.652,.698,.439,.521,ceramic,.475,.444,0,0,team(alloy));
+  m.panel(0,.022,.923,.396,.346,ebony,.316,-.023);
+  m.drape(.254,.494,.89,.16,.29);
+  for(const s of sides){
+    const x=s*.651;
+    m.block(x,.013,.539,.429,.227,.645,carbon,.44,.667,0,0,bed);
+    if(m.fine){
+      m.deck(x,.246,.537,.052,.615,light);
+      for(const z of [.363,.514,.665])m.deck(x,.247,z,.402,.022,ivory);
+    }
   }
-  if(orbital)m.drum(0,.453,-.112,.766,.032,light,.763,n,false);
   if(m.fine){
-    // Exposed meridian supports and two continuous glazing rails.
+    // Curved envelope ribs and hydroponic circulation.
     for(let i=0;i<6;i++)m.at(0,0,-.112,i*TAU/6,()=>{
-      m.panel(0,.313,.782,.027,.399,ivory,.022,-.151);
-      m.panel(0,.708,.631,.022,.217,ivory,.022,-.322);
+      m.panel(0,.252,.812,.043,.402,ivory,.036,-.129);
+      m.panel(0,.649,.683,.036,.272,ivory,.032,-.288);
+      m.panel(0,.917,.395,.032,.106,ivory,.023,-.356);
     });
-    m.halo(0,.736,-.112,.612,.052,ivory,n);
-    m.panel(0,.082,.929,.244,.192,S.Furnace);
+    m.panel(0,.082,.929,.233,.173,light);
+  }
+  if(orbital){
+    for(const s of sides)m.block(.769*s,.086,-.071,.214,.657,.337,ceramic,.12,.246,-s*.197,-.024,light);
   }
 }
 
 export function nanoClinic(m:Masonry,orbital:boolean):void {
-  const n=m.fine?12:8;
-  const light=orbital ? blue : aqua;
-  m.block(0,0,0,2.679,.199,2.439,alloy,2.479,2.252);
-  for(const s of [-1,1]){
-    m.block(.978*s,.166,-.079,.754,.845,1.974,ceramic,.473,1.676);
-    m.block(.994*s,.794,-.079,.603,.098,1.84,light);
-    m.deck(.985*s,1.018,-.079,.343,1.454,S.Vent);
-    if(m.fine)tank(m,1.19*s,.985,.149,.583);
+  const n=m.fine?10:7;
+  const light:Paint=orbital?[S.Current,0x6399ff]:[S.Current,0x17edbd];
+  m.block(0,.014,0,2.831,.181,2.688,alloy,2.628,2.416,0,0,carbon);
+  // Four glazed treatment pods flanking the diagnostic rotunda.
+  for(const s of sides){
+    m.block(s*1.022,.162,-.115,.708,.769,2.132,ceramic,.486,1.704);
+    m.deck(s*1.022,.944,-.11,.389,1.51,S.CapsuleGlass);
+    m.panel(s*1.022,.382,.906,.354,.414,light,.303,-.109);
+    if(m.fine){
+      m.deck(s*1.022,.95,-.11,.499,.124,alloy);
+      m.deck(s*1.022,.957,-.11,.047,1.447,light);
+      m.block(s*1.167,.188,1.132,.318,.437,.323,carbon,.214,.214,0,0,light);
+    }
   }
-  m.drum(0,.137,-.04,.964,1.044,glass,.877,n,false);
-  m.drum(0,.961,-.04,.954,.205,team(ceramic,.36),.993,n);
-  m.drum(0,1.132,-.04,.885,.088,light,.907,n);
-  m.dome(0,1.213,-.04,.843,.395,ceramic,n);
-  m.drum(0,1.574,-.04,.436,.083,iron,.361,n);
-  // A luminous paired bar on the top deck identifies the medical bays.
-  m.deck(0,1.671,-.04,.166,.602,light);
-  m.deck(0,1.673,-.04,.602,.166,light);
-  hatch(m,0,.157,.967,.896,.917,light);
-  m.steps(0,.004,1.053,.71,.189,.384,alloy);
-  for(const s of [-1,1])m.banner(s*.677,1.083,.894,.248,.555);
-  if(orbital){
-    m.drum(0,1.217,-.04,.773,.061,silver,.825,n,false);
-    m.halo(0,1.412,-.04,.77,.046,light,n);
-  }
+  m.drum(0,.184,-.146,.899,1.031,S.CapsuleGlass,.762,n,false);
+  m.drum(0,1.108,-.146,.862,.22,team(ceramic,.29),.825,n);
+  m.dome(0,1.291,-.146,.691,.245,ceramic,n);
+  m.deck(0,1.55,-.146,.241,.947,light);
+  m.deck(0,1.552,-.146,.947,.241,light);
+  m.block(0,.152,.854,1.173,.833,.467,ceramic,.837,.326);
+  m.panel(0,.197,1.102,.634,.63,ebony,.532,-.046);
+  m.panel(0,.844,1.034,.643,.057,light);
+  m.drape(-.483,.94,1.093,.218,.476);
+  if(m.fine)m.steps(0,.006,1.069,.831,.193,.362,alloy);
+  if(orbital)m.move(Motion.Orbit,()=>{
+    m.halo(0,1.467,0,.974,.074,light,n);
+    for(const s of sides)m.deck(s*.974,1.481,0,.169,.138,ivory);
+  });
 }
-
 
 /** Successive horizontal cuts of a curved, plated spine. Immutable in the
  * owning structure's coordinate frame, so the fluting and its lights stay
@@ -110,236 +112,306 @@ function spine(m:Masonry,cuts:Cuts,face:Paint,side:Paint=alloy,inner:Paint=iron)
   m.face(edge(k,-1,1),edge(k,1,1),edge(k,1,-1),edge(k,-1,-1),face,.372,.318);
 }
 
-function barrier(m:Masonry):void {
-  m.block(0,-.036,0,1,.411,.471,carbon,1,.336,0,0,false);
-  m.block(0,.323,0,1,.077,.411,alloy);
+export function barrier(m:Masonry,age=13):void {
+  const p=periods[age]!;
+  // Keep the shared height at both ends, including diagonal joins.
+  // The travelling seam and prismatic light well live on the frame.
+  m.block(0,-.036,0,1,.436,.471,carbon,1,.411,0,0,p.frame);
   for(const angle of [0,Math.PI])m.at(0,0,0,angle,()=>{
     m.panel(0,.393,.036,1,.743,S.Shield);
-    m.panel(0,1.097,.093,1,.043,blue);
+    m.panel(0,1.073,.093,1,.076,p.accent);
+    m.panel(0,.823,.203,.151,.338,[S.Cycler,0xffb862],.062);
   });
-  m.block(0,1.119,0,1,.083,.174,steel);
+  m.block(0,1.119,0,1,.083,.174,p.roof);
 
   // One central upright per tile keeps diagonal joints clear.
-  m.block(0,.005,0,.252,1.318,.427,ceramic,.221,.339,0,0,false);
-  m.block(0,1.261,0,.232,.121,.347,alloy,.199,.286,0,0,blue);
-  m.block(0,.809,0,.231,.369,.39,dyed,.231,.39,0,0,false);
+  m.block(0,.005,0,.271,1.318,.427,p.wall,.164,.339,0,0,false);
+  m.block(0,1.261,0,.314,.215+.067*(age-13),.427,p.frame,age%2?.091:.198,.201,0,0,p.accent);
+  m.block(0,.809,0,.289,.369,.39,dyed,.221,.39,0,0,p.frame);
   if(m.fine)for(const s of [-1,1])m.at(0,0,0,s<0?Math.PI:0,()=>{
     spine(m,[[0,.249,.239,.221],[.364,.198,.217,.194],[.618,.126,.198,.178]],ivory);
   });
 }
 
-function cyberFoundry(m:Masonry):void {
-  m.block(0,.003,0,3.779,.196,3.724,steel,3.68,3.583);
-  // Ceramic frames on an armored vault, with a translucent light well.
-  m.block(-.248,.113,-.149,2.612,1.491,3.098,carbon,2.612,3.098,0,0,false);
-  hangarRoof(m,-.248,1.589,-.149,2.785,.754,3.224,carbon,alloy,ceramic,m.fine?5:2);
-  m.block(-.248,2.278,-.149,.891,.071,2.748,steel);
-  m.deck(-.248,2.371,-.149,.644,2.644,blue);
-  if(m.fine)for(const z of [-.921,-.172,.606]){
-    m.block(-.248,2.356,z,.892,.061,.134,team(alloy,.7));
-  }
-  m.panel(-.248,.184,1.423,2.237,1.349,ebony);
-  m.panel(-.248,.193,1.457,1.277,.617,S.Furnace);
-  if(m.fine){
-    m.panel(-.248,.844,1.438,1.669,.397,S.Vent);
-    m.panel(-.248,1.363,1.439,1.781,.039,blue);
-    m.block(.832,.155,1.644,.371,.367,.339,S.Wood,.32,.329);
-  }
-  m.block(-.248,1.422,1.488,2.263,.174,.192,iron);
-  m.steps(-.248,0,1.436,1.67,.203,.516,alloy);
-  m.banner(-.248,2.084,1.597,.538,.8);
-  for(const s of [-1,1]){
-    const x=-.248+1.141*s;
-    m.block(x+.065*s,.141,1.434,.389,1.546,.491,ceramic,.235,.427,-.187*s,-.076);
-    m.block(x,1.563,1.463,.354,.049,.458,blue);
+/** A suspended, unfinished mechanical effigy between two open cradle
+ * arches. The back glass is opaque, avoiding a transparency pass. */
+export function cyberFoundry(m:Masonry,age=14):void {
+  const p=periods[age]!,n=m.fine?14:8;
+  const reach=age>=16?1.718:1.591;
+  const y=2.497+.136*(age-14);
+  m.block(0,.003,0,3.813,.23,3.822,p.wall,3.581,3.56,0,0,carbon);
+  m.drum(0,.204,0,1.277,.227,S.Cycler,1.156,n,alloy);
+  m.halo(0,.44,0,.857,.124,p.accent,n);
+  m.block(0,.193,-1.185,2.261,2.116,1.114,p.roof,1.789,.688);
+  m.panel(0,.415,-.616,1.898,1.69,S.CapsuleGlass,1.521,-.184);
+  for(const s of sides){
+    m.at(0,0,0,s*Math.PI/2,()=>{
+      spine(m,[[.217,1.472,.876,.709],[1.046,reach,.698,.514],[y,1.161,.487,.383],
+        [y+.564,.391,.316,.213]],p.roof,p.frame,p.wall);
+      if(m.fine)m.panel(0,1.043,reach+.276,.151,y-1.026,p.accent,.093,1.081-reach);
+    });
+    m.block(1.383*s,.211,1.054,.767,.928,1.091,p.wall,.61,.931,0,-.036,p.roof);
+    m.drape(1.387*s,1.091,1.612,.352,.685);
     if(m.fine){
-      for(const z of [-1.181,-.326,.463]){
-        m.block(x+.29*s,.156,z,.348,1.416,.234,ceramic,.132,.21,-.155*s,0);
-        m.at(x+.178*s,.89,z+.369,s*Math.PI/2,()=>m.panel(0,0,0,.473,.068,blue));
+      m.bar([1.376*s,1.096,1.059],[1.226*s,1.754,.82],.132,p.frame);
+      m.bar([1.226*s,1.754,.82],[.853*s,1.477,.5],.115,p.roof);
+      m.block(.846*s,1.368,.476,.154,.207,.131,iron,.12,.163,0,0,p.accent);
+    }
+  }
+  m.move(Motion.Reverse,()=>{
+    m.block(0,1.291,0,.552,.652,.471,p.roof,.885,.693);
+    m.block(0,1.947,0,.427,.373,.441,p.frame,.286,.337);
+    m.panel(0,2.071,.215,.381,.097,p.accent,.332,-.016);
+    for(const s of sides){
+      m.block(s*.546,1.551,0,.356,.418,.631,p.frame,.279,.489,0,0,p.roof);
+      m.block(s*.218,.773,0,.226,.569,.302,p.wall,.243,.339,-s*.054,0);
+      if(m.fine){
+        m.block(s*.561,1.115,0,.205,.44,.321,alloy,.181,.274);
+        m.panel(s*.541,1.692,.319,.241,.117,p.accent,.197,-.022);
       }
     }
-  }
-  for(const z of [-1.31,-.69]){
-    m.block(1.379,.145,z,.543,2.215,.522,team(steel,.53),.312,.373,0,0,false);
-    m.block(1.379,2.215,z,.381,.157,.423,alloy,.372,.41,0,0,blue);
-  }
-  m.block(1.471,.137,.327,.797,.867,1.353,ceramic,.651,1.235);
-  m.panel(1.47,.323,1.006,.465,.384,S.Vent);
-  if(m.fine)tank(m,1.586,1.419,.203,.611);
+  });
+  if(m.fine || age>=16)m.move(Motion.Orbit,()=>{
+    m.at(0,1.331,0,0,()=>m.halo(0,0,0,1.042,.05,p.accent,n),.288);
+  });
+  m.deck(0,.243,1.46,1.383,.231,age<16?S.Chevron:p.accent);
 }
 
-function fortress(m:Masonry):void {
-  const n=m.fine?12:8;
-  // Angular turreted perimeter with a nested command tower.
-  m.block(0,.023,0,3.742,1.067,3.676,carbon,3.188,3.15,0,0,false);
+export function fortress(m:Masonry,age=14):void {
+  const p=periods[age]!,n=m.fine?12:7;
+  // A compressed angular perimeter rises to an open, unsupported crown.
+  m.block(0,.023,0,3.742,1.067,3.676,p.wall,3.188,3.15,0,0,false);
   m.block(0,1.061,0,3.368,.154,3.293,team(ceramic,.43),3.298,3.215);
-  m.drum(0,1.159,-.066,1.268,.849,steel,1.069,n,false);
-  m.drum(0,1.944,-.066,1.138,.113,ceramic,1.074,n);
-  m.drum(0,2.027,-.066,.769,.813,glass,.41,n,false);
-  m.drum(0,2.783,-.066,.503,.192,ceramic,.316,n,iron);
-  if(m.fine){
-    m.drum(0,2.423,-.066,.628,.049,blue,.62,n,false);
-    m.drum(0,2.963,-.066,.216,.33,carbon,.142,7,blue);
-    m.drum(0,1.694,-.066,1.18,.043,team(alloy),1.179,n,false);
-  }
+  m.drum(0,1.159,0,1.268,.867,age>15?S.Tier:S.Cycler,1.113,n,p.roof);
+  m.drum(0,2.017,0,.837,.858,S.CapsuleGlass,.392,n,p.accent);
+  const height=2.691+.127*(age-14);
   for(let i=0;i<4;i++)m.at(0,0,0,i*TAU/4,()=>{
-    m.block(1.401,.063,1.426,.679,1.563,.671,alloy,.408,.408,0,0,false);
-    m.block(1.401,1.468,1.426,.571,.183,.554,team(steel),.558,.541,0,0,false);
-    m.block(1.401,1.583,1.426,.513,.187,.518,ivory,.404,.423,0,0,blue);
-    m.panel(0,.791,1.645,.966,.073,blue,.966,-.02);
+    m.block(1.401,.061,1.427,.728,1.633,.69,p.frame,.461,.46,0,0,p.accent);
+    m.panel(0,.791,1.656,.996,.082,p.accent,.934,-.023);
     if(m.fine){
-      m.block(1.401,1.762,1.426,.254,.107,.268,iron,.181,.184,0,0,blue);
-      m.panel(1.401,.329,1.749,.117,.73,carbon,.096,-.065);
-      for(const s of [-1,1])m.block(s*.987,0,1.781,.239,1.154,.289,ceramic,.173,.196,0,-.247);
+      m.block(1.401,1.653,1.427,.497,.176,.51,p.roof,.379,.389,0,0,p.accent);
+      m.panel(1.401,.327,1.767,.117,.923,carbon,.096,-.071);
     }
-    m.at(0,0,-.066,Math.PI/4,()=>{
-      spine(m,[[1.1,1.281,.376,.301],[2.164,.73,.246,.368],[3.333,.43,.115,.156]],ceramic);
-      if(m.fine)m.panel(0,1.319,1.344,.081,.624,blue,.067,-.297);
+    m.at(0,0,0,Math.PI/4,()=>{
+      spine(m,[[1.136,1.303,.449,.334],[2.143,.884,.252,.317],[height,.513,.097,.126]],p.roof);
+      if(m.fine)m.panel(0,1.335,1.412,.074,.681,p.accent,.069,-.287);
     });
   });
-  hatch(m,0,.115,1.743,1.121,.977,blue);
-  for(const x of [-.747,.747])m.banner(x,1.238,1.792,.325,.774);
+  m.move(Motion.Orbit,()=>{
+    m.halo(0,3.192,0,.799,.135,p.accent,n);
+    for(let i=0;i<4;i++)m.at(0,3.162,0,i*TAU/4,()=>{
+      m.block(0,0,.796,.427,.418,.163,p.frame,.079,.086,0,age>=17?.218:.077,p.accent);
+    });
+  });
+  hatch(m,0,.115,1.743,1.121,.977,p.accent);
+  for(const x of [-.747,.747])m.drape(x,1.238,1.792,.325,.774);
 }
 
-function laser(m:Masonry,tall:boolean):void {
-  const n=m.fine?10:7;
+export function laser(m:Masonry,tall:boolean,age=15):void {
+  const p=periods[age]!;
+  const n=m.fine?10:6;
   const h=tall ? 1.883 : .805;
   const radius=tall ? .374 : .656;
-  m.drum(0,.012,0,.896,.428,carbon,.739,n,false);
-  m.drum(0,.357,0,.766,.11,team(ivory,.41),.724,n);
-  m.drum(0,.438,0,.632,h-.407,glass,radius*.89,n,false);
-  m.drum(0,h-.04,0,radius,.051,blue,radius,n,false);
-  m.drum(0,h+.008,0,radius,.109,steel,radius*.816,n);
+  m.drum(0,.012,0,.896,.428,team(carbon,.37),.739,n,iron);
+  m.drum(0,.428,0,.632,h-.405,tall?[S.Wisp,age===15?0xb242f7:age===16?0x5bcaff:age===17?0x42ff9c:0xed54ff]:p.pane,radius,n,p.frame);
+  if(m.fine)m.drum(0,h-.065,0,radius+.039,.094,alloy,radius+.037,n,false);
   for(let i=0;i<4;i++)m.at(0,0,0,i*Math.PI/2,()=>{
-    const cuts:Cuts=tall ? [[0,.821,.231,.269],[.48,.644,.211,.262],[1.118,.386,.156,.19],[h,.331,.138,.14]] :
-      [[0,.831,.312,.247],[.561,.591,.236,.22]];
-    spine(m,cuts,ceramic,team(alloy,.67),iron);
-    if(tall && m.fine)m.panel(0,.673,.693,.071,.551,blue,.051,-.226);
-    if(m.fine)m.panel(0,.119,.909,.07,.24,steel,.047,-.081);
+    m.block(0,.014,.813,.284,h-.057,.248,age===15?ceramic:p.roof,.112,.104,0,radius-.813,p.frame);
+    if(m.fine)m.panel(0,.119,.914,.07,.217,steel,.047,tall?-.071:-.052);
+    if(age>15){
+      // Swept shell leaves around the fixed geometric ornament.
+      const rise=(tall?.58:.227)*(age-15);
+      m.block(0,.236,.85,.247,rise,.192,p.frame,.043,.047,.142,.037,p.accent);
+      m.face([-.051,.242,.953],[.051,.242,.953],[.149,.24+rise*.873,.921],[.104,.24+rise*.873,.921],p.accent);
+    }
   });
-  m.banner(0,.534,.862,.27,.449);
-  m.at(0,h+.102,0,-.645,()=>{
-    // Single high-energy aperture or paired point-defense apertures.
+  m.drape(0,.534,.859,.27,.449);
+  if(!tall)m.move(Motion.Orbit,()=>{
+    m.halo(0,1.273,0,.817,.032,p.accent,n);
+    for(let i=0;i<8;i++){
+      const a=i*TAU/8;
+      m.deck(Math.sin(a)*.817,1.285,Math.cos(a)*.817,.126,.118,[S.Lamp,0xffddb4]);
+    }
+  });
+  m.at(0,h+.029,0,-.645,()=>{
     m.block(0,0,0,.491,.267,.517,alloy,.424,.387);
     m.at(0,.202,-.249,0,()=>{
       m.block(0,-.058,0,tall?.426:.685,.497,.425,ceramic,tall?.381:.623,.342);
-      if(m.fine)for(const s of [-1,1])m.block((tall?.215:.334)*s,.01,0,.074,.334,.316,team(alloy));
+      if(m.fine)for(const s of sides)m.panel((tall?.172:.283)*s,.032,.214,.068,.302,team(alloy),.061,-.023);
       for(const x of tall ? [0] : [-.169,.169]){
-        m.drum(x,.43,0,.122,.731,iron,.094,m.fine?8:5,violet);
-        m.panel(x,.531,.113,.073,.597,blue,.054,-.011);
+        m.drum(x,.43,0,.122,.731,iron,.094,m.fine?7:5,violet);
+        m.panel(x,.531,.114,.073,.597,blue,.054,-.011);
         if(m.fine)m.drum(x,1.055,0,.131,.119,alloy,.12,7,violet);
       }
     },1.215);
   });
-  if(!tall && m.fine){
-    m.block(-.507,.466,-.376,.031,.742,.036,iron);
-    m.block(-.414,.461,-.482,.047,.516,.037,steel);
+}
+
+export function anchor(m:Masonry,age=16):void {
+  const p=periods[age]!,n=m.fine?14:8;
+  m.drum(0,.006,0,1.423,.51,team(carbon,.27),1.236,n,p.roof);
+  m.drum(0,.498,0,.791,.838,p.pane,.437,n,p.accent);
+  m.drum(0,1.331,0,.209,1.738+.239*(age-16),[S.Wisp,age===16?0x65e5ff:age===17?0x40ff93:0xff5ed5],.052,n);
+  for(const s of sides){
+    m.at(0,0,0,s*Math.PI/2,()=>{
+      spine(m,[[0,1.278,.433,.352],[.639,1.027,.399,.327],[1.634,1.249,.224,.177],
+        [2.484,.945,.171,.137],[3.079,.423,.048,.051]],p.roof,p.frame,glass);
+      if(m.fine)m.panel(0,1.486,1.364,.099,.228,p.accent,.097,-.015);
+    });
+    m.move(s===1?Motion.Orbit:Motion.Reverse,()=>{
+      m.at(0,1.903+.34*s,0,0,()=>{
+        m.halo(0,0,0,1.014,.078,p.accent,n);
+        m.deck(0,.01,1.008,.141,.231,p.frame);
+      },(.42+.103*(age-16))*s);
+    });
+  }
+  hatch(m,0,.016,1.286,.651,.69,p.accent);
+  m.drape(0,1.125,.83,.356,.573);
+  if(m.fine)for(const a of [-.674,.674,-2.08,2.08])m.at(0,0,0,a,()=>{
+    m.block(0,.009,1.279,.259,.602,.29,ceramic,.173,.173,0,-.107,p.accent);
+  });
+}
+
+const gilt:Paint=[S.Metal,0xffbe64];
+const oxblood:Paint=[S.Metal,0x704638];
+const lunar:Paint=[S.Current,0x80eaff];
+const plasma:Paint=[S.Current,0x7221f6];
+const onyx:Paint=[S.Plate,0x262337];
+const alabaster:Paint=[S.Metal,0xfff3db];
+
+/** The terminal and core share a stepped, ribbed concourse. Broad lit
+ * galleries and suspended accents are cut from the same material sheet. */
+function concourse(m:Masonry,r:number,y:number,h:number,n:number,stellar:boolean):void {
+  m.drum(0,y,0,r,h,stellar?S.Tier:S.Cycler,r-.113,n,carbon);
+  if(m.fine){
+    m.halo(0,y+h+.009,0,r-.206,.038,gilt,n);
   }
 }
 
-function anchor(m:Masonry):void {
-  const n=m.fine?14:8;
-  m.drum(0,.006,0,1.423,.507,carbon,1.236,n,false);
-  m.drum(0,.44,0,1.278,.128,team(ceramic,.42),1.23,n);
-  m.drum(0,.514,0,.791,.821,glass,.437,n);
-  m.drum(0,1.253,0,.463,.103,alloy,.454,n,violet);
-  m.drum(0,1.321,0,.128,1.59,blue,.049,7);
-  if(m.fine){
-    for(const sign of [-1,1])m.block(.193*sign,1.294,0,.228,1.779,.186,ceramic,.066,.064,-.086*sign,0);
-    m.drum(0,1.643,0,.26,.08,iron,.219,7);
-  }
+function terminalDoor(m:Masonry,z:number,w:number,light:Paint):void {
+  m.block(0,.15,z-.012,w,.88,.374,onyx,w*.83,.314,0,-.034,alloy);
+  m.panel(0,.16,z+.192,w*.671,.657,light,w*.47,-.049);
+  m.panel(0,.17,z+.204,w*.494,.546,glass,w*.344,-.048);
+  m.panel(0,.18,z+.215,.041,.533,light,.039,-.049);
   for(const s of [-1,1]){
-    m.at(0,0,0,s*Math.PI/2,()=>{
-      spine(m,[[0,1.278,.433,.352],[.639,1.027,.399,.327],[1.01,.971,.285,.173],
-        [1.634,1.249,.224,.177],[2.186,1.181,.171,.137],[2.579,.824,.112,.116],
-        [2.896,.469,.048,.051]],ivory,alloy,glass);
-      if(m.fine)m.panel(0,1.496,1.371,.099,.212,violet,.097,-.015);
-    });
-    m.at(0,0,0,s*2.493,()=>{
-      spine(m,[[.124,.984,.351,.334],[1.309,.289,.201,.198],[2.621,.21,.083,.064]],alloy);
-    });
+    m.bar([s*w*.458,.116,z+.16],[s*w*.351,1.047,z+.098],.098,gilt);
+    if(m.fine)m.bar([s*w*.374,.067,z+.302],[s*w*.374,.167,z+.189],.047,gilt);
   }
-  m.halo(0,2.041,0,1.036,.054,blue,m.fine?22:12);
-  hatch(m,0,.016,1.286,.651,.69,violet);
-  m.banner(0,1.125,.83,.356,.573);
-  if(m.fine)for(const a of [-.674,.674,-2.08,2.08])m.at(0,0,0,a,()=>{
-    m.block(0,.009,1.279,.259,.602,.29,ceramic,.207,.211,0,-.107);
-  });
+  m.block(0,1.014,z-.021,w*.824,.311,.295,alabaster,.081,.181,0,-.116);
+  m.steps(0,.009,z+.182,w*.67,.175,.144,alloy);
 }
 
 function tether(m:Masonry):void {
-  const n=m.fine?14:9;
-  m.drum(0,0,0,2.445,.583,carbon,2.162,n,false);
-  m.drum(0,.524,0,2.204,.184,team(ivory,.44),2.185,n);
-  m.drum(0,.663,0,1.921,.133,glass,1.922,n,steel);
-  m.halo(0,.807,0,1.644,.097,blue,n);
-  // A very narrow bright axis, bracketed by a tapering counterweight cage.
-  m.drum(0,.744,0,1.178,1.409,steel,.512,n);
-  m.drum(0,1.976,0,.509,.201,alloy,.437,n);
-  m.drum(0,2.137,0,.214,3.804,violet,.084,8);
-  const ribs=m.fine?6:4;
-  for(let i=0;i<ribs;i++)m.at(0,0,0,(i+.5)*TAU/ribs,()=>{
-    spine(m,[[0,2.113,.471,.576],[.816,1.724,.455,.508],[1.022,1.214,.381,.474],
-      [2.216,.559,.312,.361],[3.544,.431,.249,.224],[4.922,.278,.149,.183],
-      [5.684,.246,.066,.059]],ivory,alloy,steel);
+  const n=m.fine?18:12;
+  concourse(m,2.369,0,.679,n,false);
+  m.halo(0,.694,0,1.853,.11,lunar,n);
+  m.lathe(0,.677,0,[[1.472,0],[1.226,.398],[.643,.81],[.392,1.34]],n,glass,iron);
+  if(m.fine){
+    m.drum(0,.864,0,1.424,.167,alloy,1.347,n,false);
+    m.drum(0,1.028,0,1.334,.066,lunar,1.29,n,false);
+    m.halo(0,.701,0,1.591,.037,gilt,n);
+  }
+  m.drum(0,1.896,0,.532,.194,gilt,.464,n,lunar);
+  // Four great recurved bridge pylons. Leave clear vertical windows
+  // between them for the moving capsule line.
+  for(let i=0;i<4;i++)m.at(0,0,0,TAU*i/4,()=>{
+    const ribs:Cuts=m.fine?
+      [[0,2.102,.749,.609],[.75,1.926,.583,.532],[1.1,1.334,.418,.398],
+       [1.961,.767,.344,.291],[3.144,.495,.229,.226],[5.081,.405,.206,.161],
+       [5.934,.461,.223,.171],[6.68,.176,.039,.036]]:
+      [[0,2.102,.749,.609],[.79,1.876,.541,.515],[1.961,.767,.344,.291],
+       [3.272,.461,.219,.225],[5.85,.428,.21,.162],[6.68,.176,.039,.036]];
+    spine(m,ribs,alabaster,gilt,steel);
     if(m.fine){
-      m.panel(0,1.201,1.357,.135,.551,glass,.115,-.341);
-      m.panel(0,2.828,.724,.064,.522,blue,.053,-.081);
+      for(let j=1;j<ribs.length;j++){
+        const [y,z,w,d]=ribs[j-1]!,[Y,Z,W,D]=ribs[j]!;
+        m.panel(0,y,z+d*.5+.011,w*.364,Y-y,j<3?oxblood:j===7?gilt:lunar,W*.364,Z-z+(D-d)*.5);
+      }
     }
   });
-  m.drum(0,3.823,0,.728,.071,team(alloy),.735,n,false);
-  m.halo(0,3.896,0,.741,.091,blue,n);
-  hatch(m,0,.186,2.168,1.173,1.022,violet);
-  m.steps(0,.003,2.153,.636,.212,.286,ivory);
-  for(const s of [-1,1])m.banner(1.107*s,.908,1.981,.374,.703);
+  // Moving insignia on the guide loop make its rotation readable even
+  // when it is projected as a narrow ellipse from the player's camera.
+  m.move(Motion.Orbit,()=>{
+    m.halo(0,3.55,0,1.302,.069,lunar,n);
+    if(m.fine)m.halo(0,3.56,0,1.406,.031,gilt,n);
+    for(let i=0;i<4;i++)m.at(0,3.555,0,i*Math.PI/2,()=>{
+      m.block(0,-.073,1.312,.188,.18,.38,gilt,.066,.094,0,.047,lunar);
+    });
+  });
+  m.drum(0,2.056,0,.173,4.597,lunar,.095,6,false);
+  m.drum(0,6.651,0,.087,1.618,lunar,.009,5);
+  for(const phase of [0,2]){
+    m.move(Motion.Capsule,()=>{
+      // The two local origins encode a half-cycle offset.
+      m.lathe(.179,phase,.179,[[.067,-.18],[.126,-.094],[.123,.096],[.061,.177]],m.fine?7:4,gilt,lunar);
+      if(m.fine)m.drum(.179,phase-.043,.179,.13,.116,lunar,.13,7,false);
+    });
+  }
+  terminalDoor(m,2.164,1.058,lunar);
+  for(const s of [-1,1]){
+    m.banner(s*.972,1.017,2.181,.371,.782);
+    m.block(s*.968,.068,2.107,.436,.964,.179,steel,.368,.172);
+  }
+}
+
+/** Curled, tapered vanes, each sampled as a solid sweep. The bright
+ * outer face and bronze cut edge stay on the same orbit as the shell. */
+function crescent(m:Masonry,upper:boolean,start:number):void {
+  const n=m.fine?10:6;
+  function cut(i:number){
+    const t=i/n,s=Math.sin(t*Math.PI);
+    const theta=start+t*2.557;
+    const r=upper?.587+1.068*s+.347*t:1.168+.57*s-.064*t;
+    const y=upper?4.897-1.337*t:2.315+1.068*t;
+    const half=.018+.242*s,h=.013+.128*s;
+    const vertex=(dr:number,dy:number):Point=>[(r+dr)*Math.sin(theta),y+dy,(r+dr)*Math.cos(theta)];
+    return [vertex(half,-h),vertex(half,h),vertex(-half,h*.56),vertex(-half,-h),
+      vertex(half*.78,h+.007),vertex(half*.58,h+.007)] as const;
+  }
+  let a=cut(0);
+  for(let i=1;i<=n;i++){
+    const b=cut(i);
+    m.face(a[0],b[0],b[1],a[1],plasma,1/n,1,(i-1)/n);
+    m.face(a[1],b[1],b[2],a[2],upper?alabaster:ceramic,.25,.71);
+    m.face(a[2],b[2],b[3],a[3],gilt,.25,.68);
+    m.face(a[3],b[3],b[0],a[0],onyx,.25,.66);
+    if(m.fine)m.face(a[4],b[4],b[5],a[5],oxblood);
+    a=b;
+  }
 }
 
 function core(m:Masonry):void {
-  const n=m.fine?16:10;
-  // Three concentrically stepped ramparts and two pairs of rising horns
-  // leave the suspended armillary sphere clear at strategy distance.
-  for(let i=0;i<3;i++){
-    const r=2.792-i*.476,h=.612+i*.078,y=i===0?0:i===1?.593:1.261;
-    m.drum(0,y,0,r,h,carbon,r-.25,n,false);
-    m.drum(0,y+h-.146,0,r-.129,.166,team(ceramic,.21),r-.158,n,alloy);
-    if(m.fine)m.drum(0,y+h-.209,0,r-.099,.048,i===2?violet:blue,r-.104,n,false);
-  }
-  const ribs=m.fine?8:4;
+  const n=m.fine?20:12;
+  concourse(m,2.807,0,.776,n,true);
+  concourse(m,2.278,.774,.612,n,true);
+  m.drum(0,1.368,0,1.864,.288,onyx,1.709,n,steel);
+  m.halo(0,1.67,0,1.519,.096,gilt,n);
+  m.halo(0,1.676,0,1.315,.096,plasma,n);
+  const ribs=m.fine?10:6;
   for(let i=0;i<ribs;i++)m.at(0,0,0,(i+.5)*TAU/ribs,()=>{
-    spine(m,[[.013,2.686,.453,.531],[.619,2.517,.378,.533],[1.446,2.082,.323,.356],[2.031,1.659,.291,.271]],
-      ivory,team(alloy,.72),steel);
-    if(m.fine)m.block(0,.112,2.653,.131,.652,.087,alloy,.1,.067,0,-.181);
+    spine(m,[[.015,2.687,.367,.473],[.813,2.492,.309,.438],[1.43,2.127,.245,.37],
+      [1.992,1.866,.067,.088]],ivory,gilt,carbon);
+    if(m.fine){
+      m.panel(0,.081,2.921,.175,.732,oxblood,.102,-.201);
+      m.panel(0,.794,2.716,.099,.654,plasma,.067,-.386);
+      m.at(0,1.681,.898,0,()=>m.deck(0,0,0,.064,.632,gilt));
+    }
   });
-  m.drum(0,1.976,0,.826,.311,alloy,.624,n,violet);
-  m.drum(0,2.211,0,.191,.581,violet,.094,8);
+  m.drum(0,1.665,0,.697,.234,oxblood,.536,n,plasma);
+  m.drum(0,1.891,0,.112,.944,plasma,.058,7);
+  m.move(Motion.Orbit,()=>{for(const a of [0,Math.PI])crescent(m,true,a);});
+  m.move(Motion.Reverse,()=>{for(const a of [1.344,1.344+Math.PI])crescent(m,false,a);});
+  m.lathe(0,3.48,0,[[.047,-.793],[.49,-.651],[.727,-.332],[.806,0],[.727,.332],[.49,.651],[.047,.793]],
+    m.fine?16:10,S.Nucleus,S.Nucleus);
+  m.move(Motion.Reverse,()=>m.at(0,3.48,0,.427,()=>{
+    m.halo(0,0,0,1.198,.036,[S.Current,0xe39cfe],m.fine?28:14);
+    if(m.fine)m.halo(0,.037,0,1.259,.018,plasma,28);
+  },.48));
+  terminalDoor(m,2.649,1.103,plasma);
   for(const s of [-1,1]){
-    m.at(0,0,0,s*Math.PI/2,()=>{
-      spine(m,[[2.012,1.158,.584,.404],[2.812,1.658,.452,.321],[3.527,1.61,.374,.293],
-        [4.114,1.302,.251,.219],[4.583,.872,.057,.075]],ceramic,brass,carbon);
-      if(m.fine)spine(m,[[2.003,.947,.296,.291],[2.73,1.317,.198,.209],[3.241,1.249,.065,.107]],alloy,glass,violet);
-    });
-    m.banner(s*.999,1.767,2.509,.429,1.018);
+    m.banner(s*.858,1.372,2.672,.435,1.031);
+    m.block(s*.855,.15,2.561,.468,1.263,.148,onyx,.441,.136,0,-.018,gilt);
   }
-  // Outer shells and their tilted track share one draw. The pulse on the
-  // inner shell uses the local sphere coordinates, without a VFX pass.
-  m.at(0,3.478,0,-.221,()=>{
-    const r=.91;
-    m.lathe(0,0,0,[[.043,-r],[.485,-.779],[.817,-.408],[.91,0],[.817,.408],[.485,.779],[.043,r]],
-      n,S.Orb,ivory);
-    m.ring(0,0,0,1.14,.065,brass,n);
-    if(m.fine)m.halo(0,.046,0,1.134,.041,blue,n);
-    m.at(0,0,0,0,()=>m.ring(0,0,0,.942,.105,ivory,n),1.449);
-  },.396,-.44);
-  if(m.fine){
-    m.halo(0,2.068,0,1.431,.061,violet,n);
-    m.halo(0,1.332,0,2.047,.073,blue,n);
-  }
-  hatch(m,0,.357,2.527,.934,1.091,violet);
-  m.steps(0,.022,2.531,.933,.356,.418,ivory);
-  if(m.fine)for(const a of [-2.316,-.83,.83,2.316])m.at(0,0,0,a,()=>{
-    m.drum(0,1.265,1.986,.144,1.549,ivory,.067,6,blue);
-    m.drum(0,2.804,1.986,.088,.229,blue,.012,6);
-  });
 }
 
 export const arcologyBuilders={

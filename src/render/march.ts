@@ -1,3 +1,4 @@
+import { ORNAMENT_LIGHT } from "./eraUnits/ornamentMotion";
 import * as THREE from "three";
 export { MarchPoses, type MarchActionStyle } from "./marchPoses";
 export { marchRig, type MarchRig } from "./marchRig";
@@ -9,14 +10,26 @@ import { STEALTH_ALPHA } from "./teamColors";
 // The same directional shadows and linear daylight as the Hearth. Work out
 // sky fill, edge light and owner dye at the vertices of the coloured rings.
 // One small shared surface sample over the colour pass, no separate pose draw.
+// All native actors stand on the same ground plane. Send just the two
+// varying matrix coefficients and the translation. A second transform in
+// Three's default depth chunk would leave the shadow behind at the origin.
+const placement = /* glsl */ `
+  vec4 t = instancePlanar;
+  mat2 yaw = mat2(t.x,-t.y,t.y,t.x);
+  vec3 placed = transformed;
+  placed.xz = yaw*transformed.xz+t.zw;
+  placed.y += ${MARCH_LIFT};
+  vec4 localPosition = vec4(placed,1.);
+  vec4 mvPosition = modelViewMatrix * localPosition;
+  gl_Position = projectionMatrix * mvPosition;
+`;
+
 const vertexShader = /* glsl */ `
 #include <common>
 #include <shadowmap_pars_vertex>
 attribute vec3 instanceTeamColor;
 attribute vec4 instanceMarch;
-#ifdef MARCH_PLANAR
 attribute vec4 instancePlanar;
-#endif
 attribute vec3 marchMotion;
 attribute float teamMask;
 uniform float uMarchTime;
@@ -30,26 +43,12 @@ void main(){
   vec3 transformed = position;
   vec3 posedNormal = normal;
   ${MARCH_VERTEX}
-  #ifdef MARCH_PLANAR
-    // A yaw and two translations suffice on the shadow-free path. Apply
-    // them to the vertex directly instead of building another mat4.
-    vec4 t = instancePlanar;
-    mat2 yaw = mat2(t.x,-t.y,t.y,t.x);
-    vec3 placed = transformed;
-    placed.xz = yaw*transformed.xz+t.zw;
-    placed.y += ${MARCH_LIFT};
-    vec4 localPosition = vec4(placed,1.);
-    vec3 n = posedNormal;
-    n.xz = yaw*posedNormal.xz;
-    n = normalize(n);
-  #else
-    vec4 localPosition = instanceMatrix * vec4(transformed,1.);
-    vec3 n = normalize(mat3(instanceMatrix)*posedNormal);
-  #endif
+  ${placement}
+  vec3 n = posedNormal;
+  n.xz = yaw*posedNormal.xz;
+  n = normalize(n);
   vec4 worldPosition = modelMatrix * localPosition;
   vec3 transformedNormal = mat3(viewMatrix)*n;
-  vec4 mvPosition = modelViewMatrix * localPosition;
-  gl_Position = projectionMatrix * mvPosition;
   #include <shadowmap_vertex>
   vec3 viewDir = vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z);
   vec3 dye = instanceTeamColor * instanceTeamColor;
@@ -60,15 +59,31 @@ void main(){
     dye*=1.-.87*smoothstep(.04,.49,fall);
   }
   float value = dot(paint, vec3(.28,.56,.16));
-  vec3 base = mix(paint, dye * (.27 + value*.61), teamMask*teamMask);
-  float ao = .49 + .51*smoothstep(.01,.56,transformed.y);
-  vec3 sky = mix(vec3(.23,.165,.119),vec3(.48,.55,.67),n.y*.5+.5);
-  float rim = 1.-clamp(dot(n,viewDir),0.,1.);
+  float finish = mod(floor(teamMask*255.+.5),4.);
+  float mask = teamMask - finish*(1./255.);
+  vec3 base = mix(paint,dye*(.31+value*.69),mask*mask);
+  // A soft key on the camera side of the face keeps the eyes legible
+  // under a brim. Cool satin on plate and a warm, narrower polished edge
+  // help distinguish a lapel from a pauldron at ordinary camera distance.
+  float ao = .51+.49*smoothstep(.01,.56,transformed.y);
+  float polished = step(1.5,finish);
+  float face = float(finish==1.);
+  float brass = step(2.5,finish);
+  float front = clamp(dot(n,viewDir),0.,1.);
+  float rim = 1.-front;
+  vec3 sky = mix(vec3(.20,.149,.108),vec3(.47,.537,.664),n.y*.5+.5);
+  sky += (.14+.31*face)*front*vec3(1.14,1.,.91);
   float spec = max(0.,dot(n,normalize(uSunDir+viewDir)));
   spec *= spec; spec *= spec; spec *= spec;
-  float light = max(0.,.09+.91*dot(n,uSunDir));
-  vSky = base*sky*ao + vec3(.018,.023,.033)*rim*rim;
-  vSun = (base*light + (.023+value*.108)*spec*spec)*vec3(1.25,1.082,.834)*ao;
+  float light = max(0.,.135+.865*dot(n,uSunDir));
+  vec3 edge=mix(vec3(.039,.045,.066),vec3(.135,.16,.198),polished);
+  edge+=vec3(.113,.029,-.094)*brass;
+  vSky = (base*sky+edge*rim*rim)*ao;
+  float highlight=spec*spec;
+  highlight=mix(highlight,highlight*highlight,brass);
+  vSun = (base*light + (.018+value*.09+polished*.28+brass*.16)*highlight)*vec3(1.29,1.116,.864)*ao;
+  if (marchMotion.z==-78.) vSky+=base*(.89+.44*max(0.,instanceMarch.z))+vec3(.132,.088,.054);
+  ${ORNAMENT_LIGHT}
 }
 `;
 const fragmentShader = /* glsl */ `
@@ -86,8 +101,12 @@ varying vec2 vDetail;
 void main() {
   float shade = getShadowMask();
   float grain = texture2D(uSurface,vDetail).r;
-  float value = .052 + 2.11 * grain * grain;
-  gl_FragColor = vec4((vSky*(.78+.22*shade)+vSun*shade)*value+uShadowLift, uOpacity);
+  float value = .048 + 2.21*grain*grain;
+  // The top of the single-channel swatch is reserved for metal thread.
+  // Its specular return stays distinct from ordinary ivory stripes.
+  float gilt = clamp((grain-.915)*14.,0.,1.);
+  vec3 lit = (vSky*(.82+.18*shade)+vSun*shade)*value;
+  gl_FragColor = vec4(lit+vec3(.43,.235,.061)*gilt+uShadowLift, uOpacity);
   #include <colorspace_fragment>
 }
 `;
@@ -104,12 +123,12 @@ export function marchSheetBytes(material:THREE.ShaderMaterial):number {
   return material.uniforms.uSurface?.value ? SWATCH_BYTES : 0;
 }
 
-export function marchMaterial(hearth: THREE.ShaderMaterial, stealth: boolean, planar = false, foot = false): THREE.ShaderMaterial {
+export function marchMaterial(hearth: THREE.ShaderMaterial, stealth: boolean, foot = false): THREE.ShaderMaterial {
   const sheet = sheets.get(hearth) ?? {value:null, users:0};
   sheet.users++;
   sheets.set(hearth,sheet);
   const material = new THREE.ShaderMaterial({
-    defines: { ...(planar ? { MARCH_PLANAR: 1 } : {}), ...(foot ? { MARCH_FOOT: 1 } : {}) },
+    defines: foot ? { MARCH_FOOT: 1 } : {},
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
       uMarchTime: {value: 0},
@@ -143,7 +162,7 @@ export function marchMaterial(hearth: THREE.ShaderMaterial, stealth: boolean, pl
  * silhouette on the terrain. Use identical motion, including the final
  * fall, with the same per-frame uniform and no additional shadow pass. */
 export function marchDepthMaterial(daylight:THREE.ShaderMaterial):THREE.MeshDepthMaterial {
-  const depth=new THREE.MeshDepthMaterial();
+  const depth=new THREE.MeshDepthMaterial({colorWrite:false});
   const foot=!!daylight.defines.MARCH_FOOT;
   depth.name=foot?"March · infantry depth":"March · depth";
   depth.customProgramCacheKey=()=>depth.name;
@@ -154,13 +173,14 @@ export function marchDepthMaterial(daylight:THREE.ShaderMaterial):THREE.MeshDept
       #include <common>
       attribute vec3 marchMotion;
       attribute vec4 instanceMarch;
+      attribute vec4 instancePlanar;
       uniform float uMarchTime;
       ${MARCH_HELPERS}
     `).replace("#include <begin_vertex>",`
       #include <begin_vertex>
       vec3 posedNormal = normal;
       ${MARCH_VERTEX}
-    `);
+    `).replace("#include <project_vertex>",placement);
   };
   return depth;
 }
@@ -171,8 +191,8 @@ export function marchDepthMaterial(daylight:THREE.ShaderMaterial):THREE.MeshDept
 const orientations=new Float64Array(64*3).fill(NaN);
 
 /** Yaw-only specialization of Three's Euler → quaternion → Matrix4.compose.
- * Keep the CPU matrix (bounds, picking, shadow pass). In the absence of a
- * depth pass, the colour shader needs just four of its original floats. */
+ * Keep Three's CPU matrix for bounds and picking. Both rendering passes
+ * read the same four coefficients directly from the placement stream. */
 export function writeMarchTransform(mesh: THREE.InstancedMesh, i:number, x:number, z:number, facing:number): boolean {
   const entry=3*(Math.floor(facing*(32/Math.PI))&63);
   let xx:number,xz:number;

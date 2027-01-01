@@ -3,10 +3,10 @@ import {Box3,Frustum,Matrix4,OrthographicCamera,Vector3} from "three";
 import {structureInView,translatedStructureInView} from "./shelter";
 
 describe("translated actor culling",()=>{
-  it("matches the existing no-shadow box decision across camera poses and near edges",()=>{
+  it("matches the translated box and projected shadow across camera poses and near edges",()=>{
     const camera=new OrthographicCamera(-28,28,18,-18,.1,220);
     const view=new Frustum(),matrix=new Matrix4(),translated=new Box3(),offset=new Vector3();
-    const suns=[null];
+    const suns=[null,new Vector3(-.41,.7,.52),new Vector3(.82,.31,-.27)];
     let seed=93182;
     const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/0x100000000;};
     for(let i=0;i<8;i++){
@@ -18,7 +18,7 @@ describe("translated actor culling",()=>{
             new Vector3(random()*4,random()*7,random()*4));
           const x=(random()-.5)*140,z=(random()-.5)*140;
           const before=structureInView(view,translated.copy(local).translate(offset.set(x,0,z)),sun);
-          expect(translatedStructureInView(view,local,x,z)).toBe(before);
+          expect(translatedStructureInView(view,local,x,z,sun)).toBe(before);
         }
       }
     }

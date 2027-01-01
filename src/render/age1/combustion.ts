@@ -24,8 +24,9 @@ void main(){
       return;
     }
   #endif
-  origin.xy += position.xy*instanceMatrix[0][0];
-  vSoot=clamp(instanceMatrix[1][1]-1.,-.5,1.);
+  vSoot=instanceMatrix[1][1]-1.;
+  // The lens is centred on its nucleus. Plumes rise above their source.
+  origin.xy += vec2(position.x,position.y-(vSoot==2.?1.58:0.))*instanceMatrix[0][0];
   vLocal = uv;
   vSeed = dot(instanceMatrix[3].xz, vec2(.17, .114));
   gl_Position = projectionMatrix * origin;
@@ -93,8 +94,35 @@ void main(){
 `;
 
 const plume = noise + /* glsl */ `
-void main(){
-  float t = uTime*.57+vSeed;
+// Bounded caustics on the same translucent, depth-tested quad as steam.
+// No scene copy or full-screen sampling. The vanes can pass in front.
+vec4 lens(vec2 p,float t){
+  float radius=length(p);
+  vec2 q=p/max(radius,.001);
+  float caustic=sin(q.x*4.+t)*cos(q.y*6.-t*.7);
+  float flare=pow(max(0.,q.y+.12*q.x),8.);
+  float halo=radius-.837+.031*caustic;
+  float ray=1.-smoothstep(.0,.013,abs(halo));
+  float prismatic=1.-smoothstep(.009,.051,abs(halo+.029*q.x));
+  float corona=1.-smoothstep(.0,.147,abs(radius-.363-.013*sin(uTime*1.58)));
+  float glow=1.-smoothstep(.0,.159,abs(halo));
+  float shimmer=.49+.47*sin(11.*q.x-4.*q.y+t*1.13);
+  vec3 fringe=mix(vec3(.697,.265,1.),vec3(.371,.712,1.),.5+.5*caustic);
+  vec3 hue=mix(fringe,vec3(1.,.592,.293),shimmer*glow);
+  float light=corona*.49+(ray*.74+prismatic*.28+glow*.19)*(.12+.84*shimmer)*(.51+.49*flare);
+  return vec4(hue+ray*.376,min(1.,light));
+}
+vec4 atmosphere(){
+  float t=uTime*.57+vSeed;
+  if(vSoot==2.)return lens((vLocal-.5)*vec2(2.,2.107),t);
+  if(vSoot==3.){
+    // Fine, cool spray over a spillway. Water itself is solid geometry.
+    float y=vLocal.y;
+    float x=(vLocal.x-.5)*2.;
+    float plume=max(.0,noise2(vec2(x*7.,y*6.-t*3.))-.37);
+    float coverage=(1.-smoothstep(.07,.88,dot(vec2(x,y*1.3),vec2(x,y*1.3))))*smoothstep(.0,.1,y);
+    return vec4(.755,.921,1.,plume*coverage);
+  }
   float damage=max(vSoot,0.);
   float wisp=max(-2.*vSoot,0.);
   float y=vLocal.y;
@@ -120,7 +148,10 @@ void main(){
   float lit=smoothstep(.48,.72,density+.12*gust);
   rgb+=vec3(.112,.071,.026)*lit*(1.-damage);
   mask*=1.-wisp*(.35+.23*gust);
-  gl_FragColor=vec4(rgb,mask*(.266+.55*density+.262*damage)*smoothstep(.167,.65,density));
+  return vec4(rgb,mask*(.266+.55*density+.262*damage)*smoothstep(.167,.65,density));
+}
+void main(){
+  gl_FragColor=atmosphere();
   #include <colorspace_fragment>
 }
 `;

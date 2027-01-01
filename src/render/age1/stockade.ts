@@ -216,6 +216,14 @@ export function stockade(close:boolean, fortified:boolean, phase:Phase="complete
     }
   }
   if(fortified){
+    if(marked && !broken){
+      for(const s of [-1,1]){
+        add(strip(2,i=>{
+          const x=(i-1)*.117;
+          return [[x-.119,.541+.105*Math.abs(i-1),s*.179],[x-.119,.962,s*.185]];
+        },s<0),T.PlasterBand,0xff1a09);
+      }
+    }
     // Carry each binding around its last post at exposed flanks and
     // outside bends. Straight sections hide these two small returns.
     const loose=phase==="roof";

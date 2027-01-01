@@ -338,19 +338,20 @@ export class Age1UnitLayer {
     }
   }
 
-  applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog): void {
+  applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog,
+    actors:readonly SnapshotEntity[]=snapshot.entities): void {
     if (snapshot.tick < this.tickId) this.resetPlayback();
     this.contacts.mesh.count = 0;
     this.tickId = snapshot.tick;
-    prepareAge1Spread(snapshot.entities, catalog);
-    this.triage.prepare(snapshot, catalog, this.civilizations);
+    prepareAge1Spread(actors, catalog);
+    this.triage.prepare(snapshot,catalog,this.civilizations,actors);
     this.workSites.begin();
     this.workwear.read(snapshot.buildings);
     // Refresh render positions once. Keep the off-camera entries to
     // distinguish movement and disappearances from a camera pan.
     const serial = ++this.serial;
     this.drawn.length = 0;
-    for (const entity of snapshot.entities) {
+    for (const entity of actors) {
       const unitId = catalog.unitIdByTypeIndex[entity.typeIndex] ?? catalog.units[entity.typeIndex]?.id;
       if (unitId === undefined || !isAge1RenderedUnit(unitId)) continue;
       const { slot, owner } = entity;
@@ -365,7 +366,7 @@ export class Age1UnitLayer {
         this.live.set(slot, pose);
       }
       pose.seen = serial;
-      if(unitId==="civilian") pose.workwear=this.workwear.forOwner(owner);
+      if(unitId==="civilian") pose.workwear=this.workwear.forOwner(owner,entity);
       pose.entity = entity;
       pose.spread = spread;
       // The last cut can deplete the site and clear its assignment before
@@ -477,7 +478,9 @@ export class Age1UnitLayer {
         n += (mesh.geometry.index?.count ?? mesh.geometry.getAttribute("position").count) * mesh.count / 3;
       }
     }
-    for (const mesh of this.carry.values()) n += mesh.geometry.getAttribute("position").count * mesh.count / 3;
+    for (const mesh of this.carry.values()) {
+      n += (mesh.geometry.index?.count ?? mesh.geometry.getAttribute("position").count) * mesh.count / 3;
+    }
     return n + this.shelter.triangles + 2 * this.contacts.mesh.count;
   }
 
@@ -884,13 +887,13 @@ export class Age1UnitLayer {
     if (!mesh.visible) return;
     const team = mesh.geometry.getAttribute("instanceTeamColor") as THREE.InstancedBufferAttribute;
     const anim = instanceAnim(mesh);
-    writeInstanceTeamColors(team, owners);
+    writeInstanceTeamColors(team, owners, true);
     const blend = mesh.geometry.getAttribute("instancePoseMix") as THREE.InstancedBufferAttribute | undefined;
-    for (const attr of [mesh.instanceMatrix, team, anim, blend]) {
+    for (const attr of [mesh.instanceMatrix, anim, blend]) {
       if (!attr) continue;
       attr.clearUpdateRanges();
       attr.addUpdateRange(0, mesh.count * attr.itemSize);
-      if (attr !== team) attr.needsUpdate = true;
+      attr.needsUpdate = true;
     }
   }
 
