@@ -146,10 +146,14 @@ export class SkirmishLobbyScreen implements ScreenMount {
 
     const diff = this.doc.createElement("select");
     diff.dataset.testid = `lobby-diff-${slot.slot}`;
+    diff.setAttribute("aria-label",`Player ${slot.slot+1} AI difficulty`);
+    diff.title="AI strategy difficulty; resources follow game mode and handicap.";
     for (const label of this.data.lobby.ai_difficulties) {
       const el = this.doc.createElement("option");
       el.value = label;
-      el.textContent = label;
+      // Preserve the serialized difficulty identifier, not the legacy
+      // income multiplier in its player-facing name.
+      el.textContent = label.split(" (")[0] ?? label;
       if (slot.aiDifficulty === label) el.selected = true;
       diff.append(el);
     }

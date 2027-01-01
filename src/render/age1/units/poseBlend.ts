@@ -3,6 +3,7 @@ import { SCALE } from "../../../sim/math/fixed";
 import type { RenderCatalog, RenderSnapshot, SnapshotEntity, SnapshotResource } from "../../types";
 import { Age1Clip, clipInfo } from "./clips";
 import type { HearthFrames } from "./hearth";
+import { ORDER_GATHER } from "./selectAnim";
 
 export const SLING_RELEASE = 9 / 16; // First visibly empty pouch in the 17-sample throw.
 const TRANSITION = .115;
@@ -125,49 +126,37 @@ export class WorkSites {
   }
 }
 
-/** Align working hands with a nearby visible matching resource or foundation.
- * Order targets do not travel over the render wire. Fall back to the last
- * simulation heading if there is no plausible visible site. */
-export function workDirection(snapshot: RenderSnapshot, catalog: RenderCatalog, e: SnapshotEntity, clip: Age1Clip,
+/** Use native heading for assigned construction/repair and gather work. For
+ * unassigned work poses, retain the matching visible site fallback. */
+export function workDirection(snapshot: RenderSnapshot, _catalog: RenderCatalog, e: SnapshotEntity, clip: Age1Clip,
   index?: WorkSites): number | undefined {
+  // Native production faces the actual wall, and gather faces the actual
+  // assigned site on arrival. The nearest matching visible object may be
+  // a different job (even behind the worker), or a multi-tile footprint.
+  if (clip === Age1Clip.Build || e.orderType === ORDER_GATHER) return e.facing / SCALE;
   const x = e.posX / SCALE, z = e.posY / SCALE;
   let best = WORK_RANGE ** 2, heading: number | undefined;
-  if (clip === Age1Clip.Build) {
-    for (const b of snapshot.buildings) {
-      if (b.owner !== e.owner || b.buildProgress >= SCALE) continue;
-      const def = catalog.buildings[b.typeIndex];
-      const width = def?.footprintW ?? 1, height = def?.footprintH ?? 1;
-      const dx = Math.max(b.tileX - x, 0, x - b.tileX - width);
-      const dz = Math.max(b.tileY - z, 0, z - b.tileY - height);
-      const sq = dx * dx + dz * dz;
-      if (sq < best) {
-        best = sq;
-        heading = Math.atan2(b.tileY + height * .5 - z, b.tileX + width * .5 - x);
-      }
+  const sites = snapshot.resources;
+  const hits = index?.near(sites,x,z);
+  const count = hits?.length ?? sites.length;
+  let winner = -1;
+  for (let n=0; n<count; n++) {
+    const i = hits ? hits[n]! : n;
+    const site = sites[i]!;
+    if (site.resourceIndex !== e.carryResource || site.remaining <= 0) continue;
+    if (clip === Age1Clip.Hunt && !isHerdSite(site.siteKind)) continue;
+    if (clip === Age1Clip.Gather && isHerdSite(site.siteKind)) continue;
+    const dx = site.tileX + .5 - x, dz = site.tileY + .5 - z;
+    const sq = dx * dx + dz * dz;
+    // Preserve snapshot order on ties, even across a cell boundary.
+    if (sq > .01 && (sq < best || (sq === best && i < winner))) {
+      best = sq;
+      winner = i;
     }
-  } else {
-    const sites = snapshot.resources;
-    const hits = index?.near(sites,x,z);
-    const count = hits?.length ?? sites.length;
-    let winner = -1;
-    for (let n=0; n<count; n++) {
-      const i = hits ? hits[n]! : n;
-      const site = sites[i]!;
-      if (site.resourceIndex !== e.carryResource || site.remaining <= 0) continue;
-      if (clip === Age1Clip.Hunt && !isHerdSite(site.siteKind)) continue;
-      if (clip === Age1Clip.Gather && isHerdSite(site.siteKind)) continue;
-      const dx = site.tileX + .5 - x, dz = site.tileY + .5 - z;
-      const sq = dx * dx + dz * dz;
-      // Preserve snapshot order on ties, even across a cell boundary.
-      if (sq > .01 && (sq < best || (sq === best && i < winner))) {
-        best = sq;
-        winner = i;
-      }
-    }
-    if (winner >= 0) {
-      const target = sites[winner]!;
-      heading = Math.atan2(target.tileY+.5-z, target.tileX+.5-x);
-    }
+  }
+  if (winner >= 0) {
+    const target = sites[winner]!;
+    heading = Math.atan2(target.tileY+.5-z, target.tileX+.5-x);
   }
   return heading;
 }

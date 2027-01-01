@@ -322,7 +322,9 @@ export class LobbyScreen implements ScreenMount {
     for (const label of this.data.lobby.ai_difficulties) {
       const el = this.doc.createElement("option");
       el.value = label;
-      el.textContent = label;
+      // Preserve the serialized difficulty identifier, not the legacy
+      // income multiplier in its player-facing name.
+      el.textContent = label.split(" (")[0] ?? label;
       if (slot.aiDifficulty === label) el.selected = true;
       diff.append(el);
     }
@@ -360,6 +362,7 @@ export class LobbyScreen implements ScreenMount {
     label(stance, "Diplomatic stance");
     label(color, "Color");
     label(diff, "AI difficulty");
+    diff.title="AI strategy difficulty; resources follow game mode and handicap.";
     label(handicap, "Handicap");
     const level = this.doc.createElement("div");
     level.className = "lm-seat-level";
