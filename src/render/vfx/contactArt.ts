@@ -23,7 +23,7 @@ export function exposureFor(id:string, profile:ContactProfile):Exposure {
     case "burst": return id==="orbital_bomber" ? Flight.Plasma : "burst";
     case "energy":
       switch(id){
-        case "swarm_titan": return Flight.Swarm;
+        case "swarm_titan": case "drone_carrier": return Flight.Swarm;
         case "stellar_siege_titan": return Flight.Titan;
         case "plasma_artillery": case "plasma_sea_fortress": return Flight.Plasma;
         case "rail_sniper": case "phase_sniper": case "railgun_cruiser": case "railgun_tank":

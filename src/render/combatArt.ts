@@ -248,6 +248,20 @@ export function unitArt(id:string):CombatArt {
   return actors.get(id) ?? unknown;
 }
 
+/** A utility role need not be unarmed. Only a confirmed native attack
+ * can use these secondary cues. Scanning, hauling, idle deck activity
+ * and proximity to a damaged actor never call this path. */
+export function confirmedProfile(id:string):ContactProfile {
+  switch(id) {
+    case "scout_hound": return "blunt";
+    case "merc_privateer_sapper": return "ram";
+    case "fleet_carrier": return "shell";
+    case "supercarrier": return "rocket";
+    case "drone_carrier": return "energy";
+    default: return unitArt(id).profile;
+  }
+}
+
 export type StructureSurface = "wood" | "earth" | "stone" | "armor" | "energy" | "concrete";
 const structures = new Map<string, {surface:StructureSurface | "evolving"; profile:ContactProfile}>();
 function structure(id:string, surface:StructureSurface | "evolving", profile:ContactProfile):void {

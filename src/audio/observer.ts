@@ -1,6 +1,6 @@
 /** Read only fog-filtered snapshots. A disappearing unit is not necessarily a death. */
 
-import { buildingProfile, buildingSurface, unitArt, type ContactProfile, type Surface } from "../render/combatArt";
+import { buildingProfile, buildingSurface, confirmedProfile, unitArt, type ContactProfile, type Surface } from "../render/combatArt";
 import type { EraProfile } from "../sim/data/presentation";
 import type { ImpactEvent } from "../sim/world/fieldEvents";
 import { SCALE } from "../sim/math/fixed";
@@ -293,7 +293,7 @@ function indexContacts(pairs: Int32Array, units: readonly (SnapshotEntity | unde
     } else {
       const actor = units[source];
       if (!actor) continue;
-      profile = unitArt(catalog.unitIdByTypeIndex[actor.typeIndex] ?? "").profile;
+      profile = confirmedProfile(catalog.unitIdByTypeIndex[actor.typeIndex] ?? "");
     }
     const previous = targets.get(target);
     if (weight[profile] > (previous ? weight[previous] : 0)) targets.set(target,profile);

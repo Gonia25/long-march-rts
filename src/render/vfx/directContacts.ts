@@ -1,5 +1,5 @@
 import { SCALE } from "../../sim/math/fixed";
-import { buildingProfile, buildingSurface, unitArt, type ContactProfile, type Surface } from "../combatArt";
+import { buildingProfile, buildingSurface, confirmedProfile, unitArt, type ContactProfile, type Surface } from "../combatArt";
 import type { RenderCatalog, RenderSnapshot, SnapshotBuilding, SnapshotEntity } from "../types";
 import { exposureFor, surfaceContact } from "./contactArt";
 import type { BuildingDebris } from "./debris";
@@ -74,7 +74,7 @@ export class DirectContacts {
       const body=era.units[source.typeIndex];
       if(!body)return;
       id=catalog.unitIdByTypeIndex[source.typeIndex]!;
-      profile=unitArt(id).profile;
+      profile=confirmedProfile(id);
       x=source.posX/SCALE;
       z=source.posY/SCALE;
       y=body.body;
@@ -86,6 +86,8 @@ export class DirectContacts {
         case "shortbowman": case "composite_bow": nose=1.09; y=1.02; side=.16; break;
         case "heavy_crossbow": nose=.83; y=.95; side=.06; break;
         case "horse_archer": nose=.81; y=1.32; side=.13; break;
+        case "fleet_carrier": case "supercarrier": case "drone_carrier":
+          nose=1.03; y=id==="supercarrier"?.72:.68; side=.15; break;
         case "rocket_artillery": nose=.12; y=1.27; break;
         case "field_cannon": nose=.69; y=.94; break;
         case "heavy_howitzer": nose=1.14; y=1.25; break;
@@ -146,7 +148,7 @@ export class DirectContacts {
     }
     const p=this.pool, dx=X-x,dy=Y-y,dz=Z-z;
     if(typeof kind==="number"){
-      const count=id==="rocket_artillery"||id==="swarm_titan"?3:1;
+      const count=id==="rocket_artillery"||kind===Flight.Swarm?3:1;
       const size=id==="stellar_siege_titan"?1.22:id==="combat_walker"?1.29:1;
       if(kind===Flight.Rocket){
         p.scatter("flash",x,y,z,-nx,-nz,1,seed,1.16);

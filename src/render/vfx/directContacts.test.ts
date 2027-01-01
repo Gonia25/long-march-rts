@@ -4,7 +4,7 @@ import { PerspectiveCamera, type InstancedMesh } from "three";
 import { DATA_FILE_NAMES, DataRegistry, type DataBundleInput } from "../../sim/data/registry";
 import { presentation } from "../../sim/data/presentation";
 import { SCALE } from "../../sim/math/fixed";
-import { buildingProfile, buildingSurface, familyProfile, hasBuildingArt, hasUnitArt,
+import { buildingProfile, buildingSurface, confirmedProfile, familyProfile, hasBuildingArt, hasUnitArt,
   unitArt, type Surface } from "../combatArt";
 import { catalogFromRegistry } from "../renderConfig";
 import { applyFogToSnapshot } from "../visibleSnapshot";
@@ -90,6 +90,30 @@ describe("observed contact art",()=>{
     expect(buildingSurface("field_clinic",13)).toBe("wood");
     expect(buildingSurface("field_clinic",14)).toBe("armor");
     expect(buildingSurface("granary_silo",18)).toBe("wood");
+  });
+
+  it("keeps passive roles quiet and gives every armed later kit a direct response",()=>{
+    const contacts=[...registry.units.filter(u=>u.age>1),...registry.mercenaries].filter(u=>u.attack);
+    expect(contacts.length).toBe(138);
+    for(const u of contacts){
+      expect(["utility","support"],u.id).not.toContain(confirmedProfile(u.id));
+    }
+    const quiet=contacts.filter(u=>unitArt(u.id).profile==="utility");
+    expect(quiet.map(u=>u.id).sort()).toEqual(["drone_carrier","fleet_carrier",
+      "merc_privateer_sapper","scout_hound","supercarrier"]);
+    for(const u of quiet){
+      const a=unit(u.id,0,1),b=unit("troop_galley",1,7,1);
+      const {display,mesh,vfx}=stage();
+      try {
+        display(frame(0,[a,b]));
+        display(frame(1,[a,b]));
+        expect(mesh.count).toBe(0);
+        display(frame(2,[{...a,cooldownTicks:22},{...b,hp:87}],[0,1]));
+        const count=u.id==="drone_carrier"?3:u.id.endsWith("carrier")?1:0;
+        expect(mesh.count,u.id).toBe(count);
+        expect(vfx.liveParticleCount()).toBeGreaterThan(0);
+      }finally{vfx.dispose();}
+    }
   });
 
   it("shows a blade glint only against a confirmed guarded surface",()=>{
