@@ -1,20 +1,29 @@
-import type { EraProfile } from "../sim/data/presentation";
 /** Read only fog-filtered snapshots. A disappearing unit is not necessarily a death. */
 
+import type { EraProfile } from "../sim/data/presentation";
+import type { ImpactEvent } from "../sim/world/fieldEvents";
 import { SCALE } from "../sim/math/fixed";
-import { ORDER_ATTACK, ORDER_ATTACK_MOVE } from "../sim/pathing/session";
+import { ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_HOLD } from "../sim/pathing/session";
 import { OrderKind, SiteKind } from "../sim/world/session";
-import { ANIM_BIT_HUNT, isHerdSite } from "../sim/world/siteDisplay";
+import { NavalOrder } from "../sim/world/navalOrders";
+import { ANIM_BIT_ATTACKING, ANIM_BIT_CAST, ANIM_BIT_DELAY, ANIM_BIT_HUNT, ANIM_BIT_MOVING, isHerdSite } from "../sim/world/siteDisplay";
+import { canGiveSupport } from "../render/visibleSnapshot";
+import { marchRig, marchPhase, MARCH_KIND } from "../render/marchRig";
+import { hasEraUnit, lookFor, type Model } from "../render/eraUnits/wardrobe";
+import { audibleRadius, type Listener } from "./soundscape";
 import type { VillageFoley } from "./village";
 import type { PlayerCommand } from "../sim/types";
 import type { RenderSnapshot, SlingRelease, SnapshotBuilding, SnapshotEntity, SnapshotResource } from "../render/types";
 import { gatherSfxForResource, pick, voiceClassForUnit, type SfxId, type VoiceAction, type VoiceClass, type VoiceKind } from "./catalog";
 
-export type CueGroup = "step" | "work" | "build" | "impact" | "hit" | "fall" | "deposit" | "heal" | "trained" | "complete" | "wildlife" | "tree" | "cart" | "charge" | "windup";
+export type CueGroup = "step" | "work" | "build" | "impact" | "hit" | "fall" | "deposit" | "heal" | "trained" | "complete" | "wildlife" | "tree" | "cart" | "charge" | "windup" | "care" | "cast";
 
 export interface Point { x: number; y: number }
 export interface AudioCue {
-  era?:EraProfile;
+  era?: EraProfile;
+  model?: Model | undefined;
+  field?: ImpactEvent["kind"];
+  workAge?: number;
   sfx?: SfxId;
   voiceClass?: VoiceClass;
   voiceKind?: VoiceKind;
@@ -69,29 +78,48 @@ function gatherAction(site: SnapshotResource | undefined, catalog?: ObserverCata
   }
 }
 
-/** Speak once on behalf of the largest group, matching the portrait for mixed selections. */
-export function cueFromSelection(typeIds: readonly string[], slots: readonly number[] = [], catalog?: ObserverCatalog): AudioCue | undefined {
-  if (!typeIds.length) return undefined;
-  let later=0;
-  const byType = new Map<VoiceClass, { count: number; slot: number }>();
-  for (let i = 0; i < typeIds.length; i++) {
-    if (catalog?.eraProfiles?.has(typeIds[i]??"")) { later++; continue; }
-    const role = voiceClassForUnit(typeIds[i] ?? "");
-    const found = byType.get(role);
-    if (found) found.count++;
-    else byType.set(role, { count: 1, slot: slots[i] ?? 0 });
+/** The unmeshed costume table distinguishes, for example, a balloon
+ * from a fighter. A survivor keeps the equipment it was trained with. */
+function modelFor(id: string): Model | undefined {
+  return hasEraUnit(id) ? lookFor(id).model : undefined;
+}
+
+function speaker(id: string, era: EraProfile, model: Model | undefined): VoiceClass | undefined {
+  if (id.startsWith("hero_")) return "hero";
+  if (era.machine) {
+    // Manned pre-digital crews answer orders. Drones, autonomous ships
+    // and late machinery acknowledge through the equipment link instead.
+    if (era.age >= 13) return;
+    return model === "balloon" || model === "prop" || model === "jet" || model === "rotor" ? "scout" : "ram";
   }
-  let best: VoiceClass = "civilian";
-  let bestCount = 0;
-  let slot = 0;
-  for (const [role, group] of byType) {
-    if (group.count <= bestCount) continue;
-    best = role;
-    bestCount = group.count;
+  if (model === "oracle" || model === "healer") return "shaman";
+  if (model === "scout" || model === "marksman" || model === "assassin" || model === "shooter") return "scout";
+  if (era.strike === "blade" || model === "heavy" || model === "launcher") return "clubman";
+  return "slinger";
+}
+
+/** One speaker for the largest cohort. Don't combine unrelated later units
+ * into a single bloc that can drown out a larger group of workers. */
+export function cueFromSelection(typeIds: readonly string[], slots: readonly number[] = [], catalog?: ObserverCatalog): AudioCue | undefined {
+  const groups = new Map<string, { count: number; slot: number }>();
+  for (let i = 0; i < typeIds.length; i++) {
+    const id = typeIds[i] ?? "";
+    const found = groups.get(id);
+    if (found) found.count++;
+    else groups.set(id, { count: 1, slot: slots[i] ?? 0 });
+  }
+  let best = "", size = 0, slot = 0;
+  for (const [id, group] of groups) {
+    if (group.count <= size) continue;
+    best = id;
+    size = group.count;
     slot = group.slot;
   }
-  if(later>=bestCount)return {sfx:"ui_click"};
-  return { voiceClass: best, voiceKind: "select", slot, sfx: "ui_click" };
+  if (!size) return;
+  const era = catalog?.eraProfiles?.get(best);
+  if (!era) return { voiceClass: voiceClassForUnit(best), voiceKind: "select", slot, sfx: "ui_click" };
+  const voiceClass = speaker(best, era, modelFor(best));
+  return { era, ...(voiceClass ? { voiceClass } : {}), voiceKind: "select", slot, sfx: "ui_click" };
 }
 
 export function cuesFromCommands(
@@ -103,7 +131,14 @@ export function cuesFromCommands(
   const cues: AudioCue[] = [];
   for (const command of commands) {
     if (!("entityIds" in command)) {
-      cues.push({ sfx: "ui_confirm" });
+      // Building slots and entity slots can overlap. A silo launch must
+      // never speak for a unit with the same numeric slot.
+      const source = command.type === "land" ? command.transport :
+        command.type === "ability" && command.action !== "launch" ? command.source : undefined;
+      const type = source === undefined ? undefined : unitTypeBySlot.get(source);
+      const cue = source !== undefined && type ? cueFromSelection([type], [source], catalog) : undefined;
+      cues.push(cue ? { ...cue, sfx: "ui_confirm", voiceKind: "command", action: command.type === "ability" ? "attack" : "move" }
+        : { sfx: "ui_confirm" });
       continue;
     }
     const ids = command.entityIds.filter(id => unitTypeBySlot.has(id));
@@ -150,20 +185,60 @@ function attackEffect(type: string): SfxId {
   return pick(["club_thud_1", "club_thud_2", "club_thud_3", "club_thud_4"]);
 }
 
-/** Footfalls are indexed by distance traveled, just like the render gait. */
-function stepped(old: SnapshotEntity, unit: SnapshotEntity, type: string, strides: Map<number, number>): boolean {
+// Cache immutable gait data by catalogue index. Large armies often use
+// just a few types. Never cache live entities or a player's current age.
+interface Gait {
+  era: EraProfile;
+  model: Model | undefined;
+  stride: number;
+  plants: boolean;
+}
+const gaits = new WeakMap<ObserverCatalog, readonly (Gait | undefined)[]>();
+function gaitsFor(catalog: ObserverCatalog) {
+  if (!catalog.eraProfiles) return;
+  let table = gaits.get(catalog);
+  if (!table) {
+    table = catalog.unitIdByTypeIndex.map(id => {
+      const era = catalog.eraProfiles?.get(id);
+      if (!era) return;
+      const rig = marchRig(id);
+      const plants = rig.kind <= MARCH_KIND.walker;
+      return { era, model: modelFor(id), plants, stride: plants ? rig.cycle / 2 : .775 };
+    });
+    gaits.set(catalog, table);
+  }
+  return table;
+}
+
+function stepped(old: SnapshotEntity, unit: SnapshotEntity, type: string, strides: Map<number, number>,
+  gait: Gait | undefined, span: number): boolean {
+  if (gait && span > 4) {
+    strides.delete(unit.slot);
+    return false;
+  }
+  if (gait && unit.animBits !== undefined && !(unit.animBits & ANIM_BIT_MOVING)) return false;
   const dx = (old.posX - unit.posX) / SCALE;
   const dy = (old.posY - unit.posY) / SCALE;
   const distance = Math.sqrt(dx * dx + dy * dy);
   if (distance < .002) return false;
-  if (distance > 1.5) {
-    strides.delete(unit.slot);
+  if (distance > 1.5 * (gait ? span : 1)) {
+    if (!gait) strides.delete(unit.slot);
     return false;
   }
-  const stride = type === "trail_scout" || type === "hero_a1" ? 1.05 : .775;
-  const progress = (strides.get(unit.slot) ?? 0) + distance;
+  const stride = gait?.stride ?? (type === "trail_scout" || type === "hero_a1" ? 1.05 : .775);
+  let previous = strides.get(unit.slot);
+  if (gait && previous === undefined) {
+    // Match the visible foot plant. Start a motor or wake as soon as the
+    // chassis moves appreciably. Preserve phase on stops and camera pans.
+    previous = gait.plants ? (marchPhase(unit.slot) * 2 * stride) % stride : stride - .12;
+  }
+  const progress = (previous ?? 0) + distance;
+  if (progress < stride) {
+    strides.set(unit.slot, progress);
+    return false;
+  }
   strides.set(unit.slot, progress % stride);
-  return progress >= stride;
+  return true;
 }
 
 /** Remember local slots across visibility omissions (garrisoning, embarking).
@@ -193,15 +268,22 @@ export class LocalArrivals {
 export function cuesFromSnapshots(
   prev: RenderSnapshot | undefined, curr: RenderSnapshot, catalog: ObserverCatalog,
   localPlayer: number, strides = new Map<number, number>(), foley?: VillageFoley, arrivals?: ReadonlySet<number>,
+  listener?: Listener,
 ): AudioCue[] {
   if (!prev || curr.tick <= prev.tick) return [];
   const cues: AudioCue[] = [];
-  const before = indexBySlot(prev.entities);
+  // Snapshot slots are uint16. A temporary direct index avoids building
+  // and erasing a Map entry for every unit on every tick. Visit deaths
+  // in the original order, including for sparse, fog-filtered snapshots.
+  const before = new Array<SnapshotEntity | undefined>(prev.entities.length);
+  for (const unit of prev.entities) before[unit.slot] = unit;
+  const equipment = gaitsFor(catalog);
+  const reachSq = listener ? audibleRadius(listener) ** 2 : Infinity;
   for(const hit of curr.impacts??[]){
     if(hit.tick<=prev.tick || hit.tick>curr.tick)continue;
     const strike=hit.kind==="warhead" || hit.kind==="seismic"?"shell":
       hit.kind==="ashfall" || hit.kind==="tremor"?"siege":hit.kind==="gravity"?"beam":"pulse";
-    cues.push({at:{x:hit.x,y:hit.y},group:"impact",combat:hit.kind==="warhead",
+    cues.push({at:{x:hit.x,y:hit.y},field:hit.kind,group:"impact",combat:hit.kind==="warhead",
       era:{age:0,range:hit.radius,travel:"building",machine:false,strike}});
   }
   const local = (unit: SnapshotEntity) => unit.owner === localPlayer;
@@ -214,6 +296,10 @@ export function cuesFromSnapshots(
   let alarm = false;
   let village: "fire"|"help"|undefined;
   let healed: SnapshotEntity | undefined;
+  let assisted: SnapshotEntity | undefined;
+  let converted: SnapshotEntity | undefined;
+  // Read only the player's visible buildings, as with the workwear layer.
+  const workAge = catalog.eraProfiles ? curr.buildings.find(b => b.owner === localPlayer && b.ownerAge)?.ownerAge ?? 1 : 1;
   let legacyGather = false;
   // Target positions must come from this same visible frame. A cooldown
   // alone can play a release, but cannot tell us where the stone went.
@@ -224,43 +310,78 @@ export function cuesFromSnapshots(
   const walls = releases ? indexBySlot(curr.buildings) : undefined;
 
   for (const unit of curr.entities) {
-    const old = before.get(unit.slot);
-    before.delete(unit.slot);
+    const old = before[unit.slot];
+    if (old) before[unit.slot] = undefined;
     if (!old || old.owner !== unit.owner || old.typeIndex !== unit.typeIndex) {
       strides.delete(unit.slot);
+      if (old && local(unit) && old.owner !== unit.owner && old.typeIndex === unit.typeIndex &&
+          old.hp === unit.hp && old.hpMax === unit.hpMax &&
+          (old.posX - unit.posX) ** 2 + (old.posY - unit.posY) ** 2 <= (.45 * SCALE) ** 2) converted = unit;
       if (local(unit) && !old && (!arrivals || arrivals.has(unit.slot))) cues.push({ group: "trained", at: position(unit) });
       continue;
     }
     const type = typeName(unit);
-    const era=catalog.eraProfiles?.get(type);
+    const gait = equipment?.[unit.typeIndex];
+    const era = gait?.era;
     if (unit.hp < old.hp && unit.hpMax === old.hpMax) {
       if (local(unit)) {
         alarm = true;
         if(type==="civilian")village="help";
       }
-      const material = type === "spiked_ram_cart" ? "timber" : type === "clubman" || type === "hero_a1" ? "hide" : "body";
-      if(era?.machine)cues.push({at:position(unit),slot:unit.slot,group:"hit",combat:local(unit),era});
+      const timber = era?.machine && era.age < 9;
+      const material = type === "spiked_ram_cart" || timber ? "timber" : type === "clubman" || type === "hero_a1" ? "hide" : "body";
+      if (era?.machine && !timber)cues.push({at:position(unit),slot:unit.slot,group:"hit",combat:local(unit),era});
       else cues.push({ at: position(unit), slot: unit.slot, group: "hit", material, combat: local(unit),
         sfx: material === "timber" ? "hammer_3" : "spear_impact", voiceClass: voiceClassForUnit(type) });
-    } else if (unit.hp > old.hp && old.hpMax === unit.hpMax && local(unit)) {
-      healed = unit;
+    } else if (unit.hp > old.hp && old.hpMax === unit.hpMax) {
+      if (local(unit)) healed = unit;
+      else if (catalog.eraProfiles && canGiveSupport(curr, localPlayer, unit.owner)) assisted = unit;
     }
     const flight = type === "rock_slinger" ? releases?.get(unit.slot) : undefined;
     const cooldown = unit.cooldownTicks ?? 0;
     const prior = old.cooldownTicks ?? 0;
     const ordered = unit.orderType === ORDER_ATTACK || unit.orderType === ORDER_ATTACK_MOVE;
-    const stride = stepped(old, unit, type, strides);
-    if(era){
-      if(cooldown>prior && era.strike!=="none" && era.strike!=="heal"){
-        cues.push({at:position(unit),slot:unit.slot,group:"impact",era,owner:unit.owner,combat:local(unit)});
+    const stride = stepped(old, unit, type, strides, gait, curr.tick - prev.tick);
+    if (gait && era) {
+      const bits = unit.animBits ?? 0;
+      const moving = !!(bits & ANIM_BIT_MOVING) || old.posX !== unit.posX || old.posY !== unit.posY;
+      if (era.strike === "arc") {
+        // The source is audible only if visible. The field event alone
+        // owns the impact at the destination, which may be out of view.
+        if (bits & ANIM_BIT_CAST) cues.push({ at: position(unit), slot: unit.slot, group: "cast", era });
+      } else if (era.strike !== "none" && era.strike !== "heal") {
+        if (curr.tick - prev.tick <= 4 && cooldown > prior && !(bits & ANIM_BIT_DELAY) && (unit.animBits === undefined || bits & ANIM_BIT_ATTACKING)) {
+          cues.push({ at: position(unit), slot: unit.slot, group: "impact", era, model: gait.model,
+            owner: unit.owner, civ: curr.playerCivIndex[unit.owner] ?? 0, combat: local(unit) });
+        } else if (era.strike === "blade" && (ordered || unit.orderType === ORDER_HOLD) && !moving && cooldown > 0 && cooldown <= 3 && prior > 3) {
+          // A preparatory swish, never a speculative strike or hit.
+          cues.push({ at: position(unit), group: "windup", voiceClass: voiceClassForUnit(type) });
+        }
       }
-      if(stride){
-        if(era.travel==="foot" && !era.machine)cues.push({at:position(unit),group:"step",sfx:"step_1"});
-        else cues.push({at:position(unit),group:"step",era});
+      // Movement alone has no strategic or alert semantics. Reject it
+      // before allocating a point and cue, after updating the gait.
+      if (stride && (!listener || (unit.posX / SCALE - listener.x) ** 2 +
+          (unit.posY / SCALE - listener.y) ** 2 < reachSq)) {
+        const model = gait.model;
+        if (model === "cart" || model === "engine" || model === "carriage") {
+          cues.push({ at: position(unit), group: "cart", sfx: pick(["cart_1", "cart_2", "cart_3"]) });
+        } else if ((era.travel === "foot" && !era.machine) || (model === "leader" && era.age < 13)) {
+          cues.push({ at: position(unit), group: "step", workAge: era.age });
+        } else cues.push({ at: position(unit), group: "step", era, model });
+      }
+      if (local(unit) && era.travel === "wake") {
+        const load = unit.carryAmount ?? 0, before = old.carryAmount ?? 0;
+        if (!moving && load > before && (unit.orderType === NavalOrder.Fishing ||
+            old.orderType === NavalOrder.Fishing && unit.orderType === NavalOrder.FishDropoff)) {
+          cues.push({ at: position(unit), group: "work", resource: "fish", workAge: era.age });
+        } else if (old.orderType === NavalOrder.FishDropoff && before > 0 && unit.carryAmount === 0 &&
+            unit.orderType === NavalOrder.Fishing) {
+          cues.push({ at: position(unit), group: "deposit", resource: "fish", workAge: era.age });
+        }
       }
       continue;
     }
-    if (flight || cooldown > prior) {
+    if (flight || (cooldown > prior && !((unit.animBits ?? 0) & ANIM_BIT_DELAY))) {
       const cue: AudioCue = {
         at: position(unit), slot: unit.slot, group: "impact", sfx: attackEffect(type),
         voiceClass: voiceClassForUnit(type), combat: local(unit), owner: unit.owner, civ: curr.playerCivIndex[unit.owner] ?? 0,
@@ -288,21 +409,22 @@ export function cuesFromSnapshots(
       } else {
         const sfx = pick<SfxId>(["step_1", "step_2", "step_3", "step_4", "step_5", "step_6"]);
         const resource = type === "civilian" && unit.carryAmount ? catalog.resourceIdByIndex[unit.carryResource ?? -1] : undefined;
-        cues.push({ at: position(unit), group: "step", sfx, scout: type === "trail_scout", ...(resource ? { resource } : {}) });
+        cues.push({ at: position(unit), group: "step", sfx, scout: type === "trail_scout", workAge: type === "civilian" ? workAge : 1, ...(resource ? { resource } : {}) });
       }
     }
     if (!local(unit) || type !== "civilian") continue;
     // Carried amounts also work for deposits that don't deplete, and the final cut on a tree.
     if (unit.carryAmount === undefined) legacyGather = true;
     const first = foley?.firstStroke(old, unit, curr, catalog);
-    if (first || (unit.carryAmount ?? 0) > (old.carryAmount ?? 0)) {
+    const gained = (unit.carryAmount ?? 0) > (old.carryAmount ?? 0);
+    if (first || gained) {
       const resource = catalog.resourceIdByIndex[unit.carryResource ?? -1];
       const hunting = ((unit.animBits ?? 0) & ANIM_BIT_HUNT) !== 0;
       if (resource) cues.push({ sfx: hunting ? "spear_impact" : gatherSfxForResource(resource), at: position(unit),
-        group: "work", resource, hunting, huntOpening: hunting && !!first });
+        group: "work", workAge, resource, hunting, huntOpening: hunting && !!first, ...(gained && workAge > 1 ? {slot: unit.slot} : {}) });
     } else if (old.orderType === OrderKind.Dropoff && (old.carryAmount ?? 0) > 0 && unit.carryAmount === 0) {
       const resource = catalog.resourceIdByIndex[old.carryResource ?? -1];
-      cues.push({ sfx: "deposit", group: "deposit", at: position(unit), slot: unit.slot, ...(resource ? { resource } : {}) });
+      cues.push({ sfx: "deposit", group: "deposit", workAge, at: position(unit), slot: unit.slot, ...(resource ? { resource } : {}) });
     }
   }
   if (healed) {
@@ -310,15 +432,52 @@ export function cuesFromSnapshots(
     const priest = curr.entities.find(u => local(u) && u !== target && typeName(u) === "hearth_shaman" &&
       Math.hypot(u.posX - target.posX, u.posY - target.posY) <= (catalog.healingRanges?.[curr.playerCivIndex[localPlayer]??-1]??6) * SCALE);
     if (priest) cues.push({ group: "heal", at: position(priest), slot: priest.slot, voiceClass: "shaman", voiceKind: "command", action: "heal" });
+    else if (catalog.eraProfiles) careCue(target, false);
+  } else if (assisted) careCue(assisted, false);
+  if (converted && catalog.eraProfiles) careCue(converted, true);
+
+  // Require a visible recovery or conversion involving the player. Like the
+  // renderer, use proximity to associate an eligible visible caregiver.
+  // Limit to one scan per kind even for mass area healing.
+  function careCue(target: SnapshotEntity, conversion: boolean): void {
+    const patient = catalog.eraProfiles?.get(typeName(target));
+    const machine = patient?.machine || typeName(target) === "spiked_ram_cart";
+    for (const source of curr.entities) {
+      if (source === target || (!local(source) && !local(target))) continue;
+      if (conversion ? !local(source) : !canGiveSupport(curr, source.owner, target.owner)) continue;
+      const id = typeName(source), era = catalog.eraProfiles?.get(id);
+      if (era?.strike !== "heal") continue;
+      if (conversion) {
+        if (!["temple_oracle", "field_chaplain", "psi_splicer", "singularity_harmonizer"].includes(id)) continue;
+      } else {
+        if (id === "field_chaplain" || patient?.travel === "wake" || patient?.travel === "fly") continue;
+        if (machine && !["nano_medic", "bio_restorer", "psi_splicer", "singularity_harmonizer"].includes(id)) continue;
+      }
+      if ((source.posX - target.posX) ** 2 + (source.posY - target.posY) ** 2 > (era.range * SCALE) ** 2) continue;
+      cues.push({ at: position(source), slot: source.slot, group: "care", era });
+      return;
+    }
+    if (conversion) return;
+    const clinic = catalog.eraProfiles?.get("field_clinic");
+    if (!clinic?.range) return;
+    for (const b of curr.buildings) {
+      if (b.buildProgress < SCALE || catalog.buildingIdByTypeIndex?.[b.typeIndex] !== "field_clinic" ||
+          (b.owner !== localPlayer && !local(target)) || !canGiveSupport(curr, b.owner, target.owner)) continue;
+      const at = center(b);
+      if ((target.posX / SCALE - at.x) ** 2 + (target.posY / SCALE - at.y) ** 2 > clinic.range ** 2) continue;
+      cues.push({ at, structure: true, group: "care", era: clinic, workAge: b.ownerAge || workAge });
+      return;
+    }
   }
-  for (const old of before.values()) {
+  for (const old of prev.entities) {
+    if (!before[old.slot]) continue;
     strides.delete(old.slot);
     if (curr.confirmedDeaths && !curr.confirmedDeaths.has(old.slot)) continue;
     if (old.orderType === OrderKind.Populate) continue; // Populating a structure removes the civilian from the active table.
     if (local(old)) alarm = true;
     const era=catalog.eraProfiles?.get(typeName(old));
-    if(era?.machine)cues.push({era,at:position(old),slot:old.slot,group:"fall",combat:local(old)});
-    else cues.push({ sfx: typeName(old) === "spiked_ram_cart" ? "timber_break" : pick(["death_1", "death_2"]), group: "fall", at: position(old), slot: old.slot, voiceClass: voiceClassForUnit(typeName(old)), combat: local(old) });
+    if (era?.machine && era.age >= 9) cues.push({era,at:position(old),slot:old.slot,group:"fall",combat:local(old)});
+    else cues.push({ sfx: era?.machine || typeName(old) === "spiked_ram_cart" ? "timber_break" : pick(["death_1", "death_2"]), group: "fall", at: position(old), slot: old.slot, voiceClass: voiceClassForUnit(typeName(old)), combat: local(old) });
   }
 
   const structures = indexBySlot(prev.buildings);
@@ -340,8 +499,8 @@ export function cuesFromSnapshots(
     if (!friendly) continue;
     if (old.buildProgress < SCALE && b.buildProgress >= SCALE) {
       cues.push({ sfx: "building_complete", at, group: "complete" });
-    } else if (b.buildProgress > old.buildProgress || (b.buildProgress >= SCALE && b.hp > old.hp)) {
-      cues.push({ sfx: pick(["hammer_1", "hammer_2", "hammer_3", "hammer_4"]), at, group: "build", buildProgress: b.buildProgress / SCALE });
+    } else if (b.buildProgress > old.buildProgress || (b.buildProgress >= SCALE && b.hp > old.hp && b.hpMax === old.hpMax)) {
+      cues.push({ sfx: pick(["hammer_1", "hammer_2", "hammer_3", "hammer_4"]), at, group: "build", workAge: b.ownerAge || workAge, buildProgress: b.buildProgress / SCALE });
     }
   }
   for (const b of structures.values()) {

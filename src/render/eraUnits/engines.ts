@@ -1,6 +1,6 @@
 import { Surface } from "./surfaces";
 import { barrel, wheel } from "./chassis";
-import { BOTH, Form, OPEN, RECOIL, REST, SIDES, dye, tint, type Point } from "./form";
+import { BOTH, Form, OPEN, RECOIL, REST, SIDES, dye, tint, type Motion, type Point } from "./form";
 import { draughtOx } from "./riders";
 import type { Look } from "./wardrobe";
 
@@ -20,11 +20,19 @@ function axle(f:Form,l:Look,x:number,z:number,r:number):void {
   }
 }
 
+// The ram beam drives through the front of the carriage at contact.
+export const RAM_STROKE:Motion=[0,0,.284];
+
 function crew(f:Form,l:Look,x:number,y:number,z:number):void {
   const bronze=l.period<=4;
   if(!f.close) {
     f.loft("y",[[x,y,z,.186,.11,dye(l.cloth,4)],[x,y+.366,z+.039,.125,.111,dye(l.cloth,3)],
       [x,y+.577,z+.11,0,0,BEAM]],3);
+    if(bronze) {
+      const spear=f.mark;
+      f.shaft([x+.124,y+.193,z+.153],[x+.124,y+.944,z+.329],.069,l.metal,0,l.trim,3,OPEN);
+      f.articulate(spear,"thrust",y+.284,z+.05);
+    }
     return;
   }
   f.loft("y",[
@@ -37,8 +45,12 @@ function crew(f:Form,l:Look,x:number,y:number,z:number):void {
     [x,y+.517,z+.065,.097,.097,bronze?0x463125:l.shell],
     [x,y+.581,z+.036,.061,.038,bronze?BEAM:l.shell],
   ]);
+  const arm=f.mark;
   f.shaft([x+.144,y+.284,z+.05],[x+.134,y+.201,z+.262],.066,l.cloth,.05,0xb78055);
-  if(bronze) f.shaft([x+.134,y+.094,z+.251],[x+.134,y+.944,z+.329],.026,BEAM,.021,l.metal);
+  if(bronze) {
+    f.shaft([x+.134,y+.094,z+.251],[x+.134,y+.944,z+.329],.026,BEAM,.021,l.metal);
+    f.articulate(arm,"thrust",y+.284,z+.05);
+  }
 }
 
 function chariot(f:Form,l:Look):void {
@@ -57,7 +69,7 @@ function wagon(f:Form,l:Look):void {
   for(const s of SIDES) axle(f,l,.527,.552*s,.245);
   f.block(0,.356,0,.949,.201,1.722,dye(tint(OAK,.794),1));
   if(ram) {
-    f.pose=RECOIL;
+    f.pose=RAM_STROKE;
     f.loft("z",[
       [0,.55,-.917,.166,.156,BEAM],
       [0,.562,1.064,.156,.169,OAK],
@@ -70,7 +82,9 @@ function wagon(f:Form,l:Look):void {
       f.block(s*.528,.791,.071,.049,.39,.464,dye(l.cloth,5));
       if(f.close) {
         for(const i of SIDES) f.shaft([s*.46,.417,i*.632],[s*.348,1.081,i*.632],.067,OAK,.063,BEAM,4);
+        f.pose=RAM_STROKE;
         f.shaft([s*.131,.634,1.269],[s*.279,.738,1.158],.05,l.metal,0,l.trim);
+        f.pose=REST;
       }
     }
   } else {

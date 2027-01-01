@@ -146,6 +146,8 @@ export class VillageFoley {
       const delay = group === "work" && tools++ > 0 ? .09 : 0;
       const level = timing.gain * gain * (fighting && group !== "complete" ? .55 : 1);
       const pitch = .92 + Math.random() * .16;
+      const industrial = (cue.workAge ?? 1) >= 9;
+      const powered = (cue.workAge ?? 1) >= 13;
       const play = (id: SfxId, scale = 1, rate = pitch, after = 0) => {
         const part = mix.start("effects", "sfx", {
           slice: EFFECTS[id], gain: level * scale, pan, rate, delay: delay + after, proximity: gain,
@@ -159,7 +161,7 @@ export class VillageFoley {
       switch (group) {
         case "step": {
           const foot = this.takes.pick("foot", cue.sfx);
-          play(foot, foot === "step_1" ? .78 : 1, pitch * (cue.scout ? 1.17 : cue.resource ? .89 : 1));
+          play(foot, foot === "step_1" ? .78 : 1, pitch * (cue.scout ? 1.17 : cue.resource ? .89 : industrial ? .91 : 1));
           if (!fighting && secondFoot && secondFoot.gain > .20 && Math.abs(secondFoot.pan - pan) > .09) {
             mix.start("effects", "sfx", {
               slice: EFFECTS[this.takes.pick("foot")], gain: level * .64 * secondFoot.gain / gain,
@@ -188,6 +190,10 @@ export class VillageFoley {
               })) heard = cut;
               else play(this.takes.pick("foliage"), .44, pitch * .71);
             }
+          } else if (cue.resource === "fish") {
+            play(this.takes.pick("water"), .95, pitch * .86);
+            if (close) play(industrial ? this.takes.pick("stone") : this.takes.pick("hammer"),
+              .47, pitch * (powered ? 1.36 : .82), .137);
           } else if (cue.resource === "wood") {
             const chop = this.takes.pick("wood", cue.sfx);
             play(chop, chop === "axe_chop_2" ? 1 : .83);
@@ -205,6 +211,12 @@ export class VillageFoley {
           break;
         case "build": {
           const phase = cue.buildProgress ?? 1;
+          if (industrial) {
+            // Rivets or short powered fasteners over a duller frame.
+            play(this.takes.pick("stone"), .92, pitch * (powered ? 1.28 : .95));
+            if (close) play(this.takes.pick("hammer"), .68, pitch * (.71 + .21 * phase), powered ? .043 : .115);
+            break;
+          }
           // Bedding in the foundation, setting frame timbers, then quick finishing taps.
           play(this.takes.pick("hammer", cue.sfx), 1, pitch * (.85 + .21 * phase));
           if (close && Math.random() < .48) {
@@ -215,15 +227,10 @@ export class VillageFoley {
         }
         case "deposit": {
           play("deposit", .85, pitch * .88);
-          const water = cue.resource === "water", food = cue.resource === "food";
+          const water = cue.resource === "water" || cue.resource === "fish", food = cue.resource === "food";
           const cargo = water ? this.takes.pick("water") : food ? this.takes.pick("foliage") :
             cue.resource === "wood" ? this.takes.pick("hammer") : this.takes.pick("stone");
           if (cue.resource) play(cargo, .76, pitch * .79, .095);
-          if (voiceEnabled && close && cue.resource && cue.slot !== undefined && !water && !food && now >= this.effortAt) {
-            const slice = cue.slot % 2 ? VOICES.forager_6 : VOICES.worker_6;
-            mix.start("voices", "call", { slice, gain: .27 * gain, rate: pitch, pan, proximity: gain });
-            this.effortAt = now + 13 + Math.random() * 12;
-          }
           break;
         }
         case "tree":
@@ -242,6 +249,15 @@ export class VillageFoley {
         case "complete":
           play("building_complete", 1, 1);
           break;
+      }
+      // A real heavy load (not an opening gesture) can draw one breath
+      // from the crew. Gathering and unloading share a long cooldown.
+      const effort = group === "deposit" || (group === "work" && !cue.hunting && (cue.workAge ?? 1) > 1);
+      const heavy = cue.resource && cue.resource !== "fish" && cue.resource !== "water" && cue.resource !== "food";
+      if (voiceEnabled && close && effort && heavy && cue.slot !== undefined && now >= this.effortAt) {
+        const slice = cue.slot % 2 ? VOICES.forager_6 : VOICES.worker_6;
+        mix.start("voices", "call", { slice, gain: (group === "work" ? .22 : .27) * gain, rate: pitch, pan, proximity: gain });
+        this.effortAt = now + 13 + Math.random() * 12;
       }
     }
     return heard;

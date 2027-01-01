@@ -3,6 +3,7 @@
  * Reads sim state; never writes it.
  */
 
+import { ANIM_BIT_DELAY } from "../../sim/world/siteDisplay";
 import { SCALE } from "../../sim/math/fixed";
 import { OrderKind } from "../../sim/world/session";
 import type { RenderSnapshot, SnapshotBuilding, SnapshotEntity } from "../types";
@@ -73,7 +74,7 @@ export function swings(prev: RenderSnapshot | null, curr: RenderSnapshot, ranges
   const before = prior ?? new Map(prev.entities.map(e => [e.slot, e]));
   const out: Swing[] = [];
   for (const source of curr.entities) {
-    if (source.typeIndex === slinger || !source.cooldownTicks) continue;
+    if (source.typeIndex === slinger || !source.cooldownTicks || ((source.animBits ?? 0) & ANIM_BIT_DELAY)) continue;
     const old = before.get(source.slot);
     if (!old || old.typeIndex !== source.typeIndex || old.owner !== source.owner ||
         source.cooldownTicks <= (old.cooldownTicks ?? 0)) continue;

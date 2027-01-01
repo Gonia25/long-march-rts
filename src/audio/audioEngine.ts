@@ -177,21 +177,23 @@ export class AudioEngine {
     this.lastUiTime = now;
   }
 
-  playVoice(unitClass: VoiceClass, kind: VoiceKind, slot = 0, action: VoiceAction = "move", gain = 1, pan = 0): void {
+  playVoice(unitClass: VoiceClass, kind: VoiceKind, slot = 0, action: VoiceAction = "move", gain = 1, pan = 0, era?: AudioCue["era"]): void {
     const mix = this.ready();
     if (!mix || !this.levels.master || !this.levels.voice || !this.recordings.buffers.has("voices")) return;
     const now = mix.ctx.currentTime;
     // The short village call takes precedence over a unit acknowledgement.
     // Always retain the immediate click, command, and order marker.
     if(now<this.elderPlayingUntil)return;
-    const line = this.voices.pick(unitClass, kind, now * 1000, slot, action, this.civ);
+    const line = this.voices.pick(unitClass, kind, now * 1000, slot, action, this.civ, !!era);
     if (!line) return;
     if (this.speech && this.lastVoiceEnd > now) mix.stop(this.speech, .016);
     const slice = VOICES[line.id];
-    const level = line.id === "shaman_2" || line.id === "clubman_3" ? .78 : .92;
+    const level = era ? unitClass === "clubman" ? .69 : .8 :
+      line.id === "shaman_2" || line.id === "clubman_3" ? .78 : .92;
     if (kind === "select") this.lastSelectionAt = now;
     const current = mix.start("voices", "voice", {
       slice, gain: level * gain, rate: line.rate, pan,
+      ...(era && era.age >= 10 ? { highpass: era.age >= 13 ? 235 : 310 } : {}),
       onEnd: () => { if (this.speech === current) this.speech = undefined; },
     });
     this.speech = current;
@@ -226,6 +228,9 @@ export class AudioEngine {
   private feedback(cue: AudioCue): void {
     if (this.score.ended || this.paused) return;
     this.playUi(cue.sfx === "ui_click" ? "click" : "confirm");
+    if (cue.era && this.isUnlocked && this.mix && this.levels.master && this.levels.sfx) {
+      this.lastCue = this.period.acknowledge(this.mix, cue) ?? this.lastCue;
+    }
     if (!cue.voiceClass || !cue.voiceKind || !this.levels.master || !this.levels.voice) {
       this.pending=undefined;
       return;
@@ -235,16 +240,20 @@ export class AudioEngine {
       return;
     }
     const now = this.mix?.ctx.currentTime ?? 0;
-    if (cue.voiceKind === "command" && (now < this.responseAt() || now < this.elderPlayingUntil)) {
+    if (cue.voiceKind === "command" && now < this.responseAt(cue)) {
       // Retain only the most recent order during a short selection or elder line.
       this.pending = { cue, expires: performance.now() + 840 };
       return;
     }
     this.pending = undefined;
-    this.playVoice(cue.voiceClass, cue.voiceKind, cue.slot, cue.action);
+    if (cue.era && now < this.lastVoiceEnd) return;
+    this.playVoice(cue.voiceClass, cue.voiceKind, cue.slot, cue.action, 1, 0, cue.era);
   }
 
-  private responseAt(): number {
+  private responseAt(cue: AudioCue): number {
+    // The local switch and order marker are immediate. For later crews,
+    // finish a spoken word before answering the newest command.
+    if (cue.era) return Math.max(this.elderPlayingUntil, this.lastVoiceEnd + .06);
     return Math.max(this.elderPlayingUntil, this.lastSelectionAt + .25,
       Math.min(this.lastVoiceEnd + .035, this.lastSelectionAt + .6));
   }
@@ -275,7 +284,7 @@ export class AudioEngine {
       if(report)this.elder.observe(report,t);
     }
     if (!mix || !previous || previous.tick === snapshot.tick) return;
-    const cues = cuesFromSnapshots(previous, snapshot, this.catalog, localPlayer, this.strides, this.village, arrivals);
+    const cues = cuesFromSnapshots(previous, snapshot, this.catalog, localPlayer, this.strides, this.village, arrivals, this.camera);
     let contacts = 0;
     let threat = false;
     const nearest = new Map<keyof typeof TIMING, { cue: AudioCue; gain: number; pan: number }>();
@@ -387,11 +396,11 @@ export class AudioEngine {
         }
       }
     }
-    if (this.pending && this.recordings.buffers.has("voices") && this.mix.ctx.currentTime >= this.responseAt()) {
+    if (this.pending && this.recordings.buffers.has("voices") && this.mix.ctx.currentTime >= this.responseAt(this.pending.cue)) {
       const { cue, expires } = this.pending;
       this.pending = undefined;
       if (expires > performance.now() && cue.voiceClass && cue.voiceKind) {
-        this.playVoice(cue.voiceClass, cue.voiceKind, cue.slot, cue.action);
+        this.playVoice(cue.voiceClass, cue.voiceKind, cue.slot, cue.action, 1, 0, cue.era);
       }
     }
   }

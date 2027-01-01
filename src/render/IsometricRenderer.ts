@@ -46,7 +46,7 @@ import { airAnchor } from "./eraUnits/air";
 import { buildEraBuilding, createEraBuildingMaterial, EraWallLayout, hasEraBuilding } from "./era2/architecture";
 import { instanceData, instanceGeometry, MAX_INSTANCES } from "./age1/units/instanceBuffers";
 import { GroundContacts } from "./age1/units/contact";
-import { MarchPoses, marchMaterial, marchSheetBytes, writeMarchTransform, type MarchActionStyle } from "./march";
+import { MarchPoses, marchRig, type MarchRig, marchDepthMaterial, marchMaterial, marchSheetBytes, writeMarchTransform, type MarchActionStyle } from "./march";
 import { SIM_TICK_HZ } from "../sim/world/clock";
 import { teamColorRgb } from "./teamColors";
 import { VfxLayer, type OrderMarker, type VfxSelection } from "./vfx/index";
@@ -181,10 +181,11 @@ export class IsometricRenderer {
   private masonry?: THREE.ShaderMaterial;
   private masonryBytes = 0;
   private readonly march: THREE.ShaderMaterial;
+  private readonly marchDepth: THREE.MeshDepthMaterial;
   private readonly concealed: THREE.ShaderMaterial;
   private readonly poses = new MarchPoses();
   private readonly marchStyles:MarchActionStyle[];
-  private readonly marchFlinch:boolean[];
+  private readonly marchRigs:MarchRig[];
   private readonly marchTracking:boolean;
   private readonly marchEligible:Uint8Array;
   private readonly inks = Array.from({length:8}, (_,i)=>teamColorRgb(i));
@@ -251,10 +252,14 @@ export class IsometricRenderer {
     this.vfx = new VfxLayer(this.quality === "low" || this.quality === "auto_ipad");
     this.vfx.setCatalog(this.catalog);
     this.marchTracking=!options.hearthOnly;
+    if(this.marchTracking) {
+      const limit=this.quality==="auto_ipad" || this.quality==="low" ? 32 : 64;
+      this.vfx.onMarchFall=(actor,tick)=>this.poses.fall(actor,tick,limit);
+    }
     this.marchEligible=Uint8Array.from(this.catalog.unitIdByTypeIndex,id=>isAge1RenderedUnit(id)?0:1);
     const profiles=this.registry&&this.marchTracking?presentation(this.registry):undefined;
     if(profiles)this.vfx.setProfiles(profiles);
-    this.marchFlinch=this.catalog.unitIdByTypeIndex.map(id=>{const travel=profiles?.get(id)?.travel;return travel==="foot"||travel==="horse";});
+    this.marchRigs=this.catalog.unitIdByTypeIndex.map(marchRig);
     this.marchStyles=this.catalog.unitIdByTypeIndex.map(id=>{
       const profile=profiles?.get(id);
       if(profile?.strike==="heal")return "support";
@@ -275,6 +280,7 @@ export class IsometricRenderer {
     // Three's built-in depth pass consumes full instance matrices.
     const planar = this.budget.shadowMapSize === 0;
     this.march = marchMaterial(this.age1Material, false, planar);
+    this.marchDepth = marchDepthMaterial(this.march);
     this.concealed = marchMaterial(this.age1Material, true, planar);
     const baseUrl = typeof import.meta !== "undefined" && import.meta.env?.BASE_URL ? import.meta.env.BASE_URL : "/";
     loadAge1BuildingAtlas(this.age1Material, baseUrl, (texture) => {
@@ -505,6 +511,7 @@ export class IsometricRenderer {
     this.poses.begin(-1);
     this.contacts?.dispose();
     this.masonry?.dispose();
+    this.marchDepth.dispose();
     this.march.dispose();
     this.concealed.dispose();
     for (const batch of [...this.unitBatches.values(), ...this.buildingBatches.values(), ...this.resourceBatches.values()]) {
@@ -576,6 +583,7 @@ export class IsometricRenderer {
     const kit = hasEraUnit(id) ? buildEraUnitKit(id) : buildUnitMesh(id);
     const active = kit.close.hasAttribute("marchMotion");
     const batch = this.createBatch("unit:"+id,kit,active?this.march:this.opaqueMaterial);
+    if(active)batch.opaque.customDepthMaterial=this.marchDepth;
     if(active && kit.close.boundingBox)this.vfx.setUnitBounds(id,kit.close.boundingBox);
     const def = this.registry?.unitsById.get(id) ?? this.registry?.mercenariesById.get(id);
     batch.wideContact = !!def && !["light_bio","heavy_bio","stealth_bio"].includes(def.armor_class);
@@ -632,7 +640,12 @@ export class IsometricRenderer {
         // Airframes and their ground rings can cross opposite screen edges
         // independently. Keep either end visible even with shadows off.
         if(material===this.march) bound.min.y=Math.min(0,bound.min.y);
-        unitBounds=material===this.march ? bound.expandByScalar(.3) : bound;
+        // Account for the reach of a thrust, overhead cuts and aircraft bank.
+        if (material===this.march) {
+          const reach=bound.max.y>1.82 && bound.max.z<1.6 ? 1.16 : .8;
+          bound.expandByVector(this.dummy.position.set(reach,.51,reach));
+        }
+        unitBounds=bound;
       }
     }
     const opaque = makeInstanced(geometry, material, opaqueTeam, structure);
@@ -683,6 +696,7 @@ export class IsometricRenderer {
     next.count=mesh.count;
     next.instanceMatrix.array.set(mesh.instanceMatrix.array);
     next.castShadow=mesh.castShadow;next.visible=mesh.visible;
+    if (mesh.customDepthMaterial) next.customDepthMaterial=mesh.customDepthMaterial;
     this.scene.remove(mesh);
     if (!batch.structure) mesh.geometry.dispose();
     mesh.dispose();
@@ -858,7 +872,8 @@ export class IsometricRenderer {
         writeMarchTransform(mesh,mesh.count,pose.x,pose.z,pose.facingRad);
         const attr=mesh.geometry.getAttribute("instanceMarch") as THREE.InstancedBufferAttribute;
         const style=this.marchStyles[entity.typeIndex]??"ranged";
-        const stride=this.poses.write(entity,frame,attr,mesh.count,style,this.marchFlinch[entity.typeIndex]??false,style==="support"?this.vfx.supportGesture(entity.slot,snap.tick):0);
+        const support=style==="support" ? this.vfx.supportGesture(entity.slot,frame) : 0;
+        const stride=this.poses.write(entity,frame,attr,mesh.count,style,true,support,this.marchRigs[entity.typeIndex]);
         if (!stealthed) {
           if (!this.contacts) {
             this.contacts=new GroundContacts(MAX_INSTANCES);
@@ -876,6 +891,24 @@ export class IsometricRenderer {
         mesh.setMatrixAt(mesh.count,this.dummy.matrix);
       }
       mesh.count++;
+    }
+    // Append only retained, previously visible losses. No new mesh,
+    // simulation slot, picker, ring or health bar follows a falling actor.
+    for (const f of this.poses.fallen) {
+      const batch=this.unitBatches.get(this.catalog.unitIdByTypeIndex[f.type]!);
+      const rig=this.marchRigs[f.type];
+      if (!rig || !batch || !this.unitFrustum.intersectsSphere(
+        this.sceneryBounds.set(this.dummy.position.set(f.x,1,f.z),4))) continue;
+      const t=Math.max(0,Math.min(1,(frame-f.tick+1)/f.duration));
+      const mesh=this.instanceSlot(batch);
+      const i=mesh.count++;
+      batch.lastUsed=this.serial;
+      const rgb=this.inks[f.owner] ?? teamColorRgb(f.owner);
+      batch.opaqueTeam.setXYZ(i,rgb.r,rgb.g,rgb.b);
+      writeMarchTransform(mesh,i,f.x,f.z,f.facing);
+      mesh.geometry.getAttribute("instanceMarch").setXYZW(i,f.driveX,f.driveY,
+        f.gesture*Math.max(0,1-t*3),-1-2*rig.kind-t);
+      if (rig.kind<4) this.contacts?.addFallen(f.x,f.z,f.facing,t,1-t,rig.kind!==0);
     }
     this.contacts?.flush();
     for (const batch of this.unitBatches.values()) {

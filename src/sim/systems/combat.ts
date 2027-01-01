@@ -1,3 +1,4 @@
+import { recordFieldAction } from "../world/fieldEvents";
 import { commanderContact, commanderVolley, commandMultiplier, heroCooldown } from "./commanders";
 import { damageAfterDome } from "./shieldAnchor";
 import { getModernSim,isPoweredTurret } from "./powerGrid";
@@ -360,6 +361,7 @@ export function stepCombat(world: SimWorld): void {
       const dSq = fxDistSq(e.posX[slot] ?? 0, e.posY[slot] ?? 0, e.posX[target] ?? 0, e.posY[target] ?? 0);
       if (dSq <= BigInt(range) * BigInt(range) && dSq >= BigInt(stats.minRangeFx) * BigInt(stats.minRangeFx)) {
         fireAtUnit(session, slot, target);
+        if (stats.armorClass === "light_machine" || stats.armorClass === "heavy_armor") recordFieldAction(world,slot,"fire");
       }
       continue;
     }
@@ -376,6 +378,7 @@ export function stepCombat(world: SimWorld): void {
       if (dx * dx + dy * dy <= range * range) {
         e.facing[slot] = fxAtan2(dy, dx);
         fireAtBuilding(session, slot, target);
+        if (stats.armorClass === "light_machine" || stats.armorClass === "heavy_armor") recordFieldAction(world,slot,"fire");
       }
     }
   }

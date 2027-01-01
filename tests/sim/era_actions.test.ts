@@ -1,3 +1,5 @@
+import {decodeRenderSnapshot} from "../../src/render/snapshot";
+import {ANIM_BIT_CAST} from "../../src/sim/world/siteDisplay";
 import {recordImpact} from "../../src/sim/world/fieldEvents";
 import { embarked,fortTarget } from "../../src/sim/world/navalOrders";
 import { resolveLoss } from "../../src/sim/systems/casualties";
@@ -60,6 +62,8 @@ describe("later-age field orders",()=>{
     const before=w.entities.hp[bio]!, safe=w.entities.hp[friendly]!, tower=w.buildings.hp[radar]!;
     enqueueCommand(w,order(seer,action));
     stepDawnRuntime(rt,"none");
+    const cast=()=>decodeRenderSnapshot(serializeSnapshot(rt).snapshot).entities.filter(e=>(e.animBits??0)&ANIM_BIT_CAST).map(e=>e.slot);
+    expect(cast()).toEqual([seer]);
     const status=getAntiquity(w);
     expect(serializeSnapshot(rt).hud.era?.cooldowns["u"+seer]).toBe(60);
     expect(w.entities.hp[friendly]).toBe(safe);
@@ -82,6 +86,7 @@ describe("later-age field orders",()=>{
     enqueueCommand(w,order(seer,action,0,1));
     stepDawnRuntime(rt,"none");
     expect(serializeSnapshot(rt).hud.era?.result?.text).toContain("cooldown");
+    expect(cast()).toEqual([]);
   });
   it("rejects disabled, wrong-line, foreign and out-of-range requests before consuming a charge",()=>{
     for(const variant of ["disabled","foreign","unavailable","out of range"]){

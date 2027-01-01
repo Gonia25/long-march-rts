@@ -11,12 +11,15 @@ export function wheel(f:Form,s:number,x:number,y:number,z:number,r:number,w:numb
   if(f.close) rows.push([face+s*.014,y,z,r*.63,r*.63,dye(hub,1)]);
   else rows[1]![5]=tint(hub,.68);
   if(s<0) rows.reverse();
-  f.loft("x",rows,f.close?6:4,s>0?TOP:2,Surface.Tread,Surface.Wheel);f.wheel(start,y,z);
+  // Four-sided lofts are boxes measured across their flats. The fifth
+  // side keeps the rotating tyre inside its hub radius at combat zoom.
+  f.loft("x",rows,f.close?6:5,s>0?TOP:2,Surface.Tread,Surface.Wheel);
+  f.wheel(start,y,z);
 }
 
 export function barrel(f:Form,l:Look,x:number,y:number,z:number,r:number,length:number,lift:number):void {
   const near=tint(l.metal,.56),prior=f.pose;
-  f.pose=[prior[0],prior[1],-.105];
+  f.pose=[prior[0],prior[1],length<0?.126:-.139];
   const rail=l.period>=13;
   const rows:Section[]=[
     [x,y,z,r*1.19,r*1.19,near],
@@ -46,6 +49,18 @@ export function pod(f:Form,l:Look,x:number,y:number,z:number,w:number,h:number,d
   f.pose=prior;
 }
 
+/** A turning hub seen through the track skirt, or on a far silhouette.
+ * Only its outward-facing side is exposed. */
+export function wheelFace(f:Form,x:number,y:number,z:number,r:number,ink:number,compact=false):void {
+  const start=f.mark,surface=f.surface;
+  const points:Point[]=[[x,y-r,z],[x,y,z-r],[x,y+r,z]];
+  if(!compact) points.push([x,y,z+r]);
+  f.surface=Surface.Wheel;
+  f.panel(points,ink,x<0);
+  f.wheel(start,y,z);
+  f.surface=surface;
+}
+
 function belt(f:Form,l:Look,s:number,w:number,length:number,h:number):void {
   const x=s*(w-.132), z=length, rhomboid=l.id==="landship_tank";
   const rows:Section[]=[
@@ -56,9 +71,11 @@ function belt(f:Form,l:Look,s:number,w:number,length:number,h:number):void {
   ];
   if(!f.close) rows.splice(1,1);
   f.loft("z",rows,4,BOTH,Surface.Tread);
-  if(!f.close) return;
   const side=x+s*.156;
   const ink=l.period===10?l.trim:l.metal;
+  const radius=Math.min(.181,h*.31);
+  for(const end of SIDES) wheelFace(f,side+s*.017,radius+.029,end*z*.438,radius,tint(ink,.83));
+  if(!f.close) return;
   f.panel([[side,h*.179,-z*.675],[side,h*.19,z*.625],[side,h*.748,z*.814],[side,h*.754,-z*.817]],tint(ink,.53),s>0);
   if(rhomboid) {
     f.block(x+s*.1,h*.534,0,.281,.367,.644,dye(l.shell,4),.75);
@@ -118,10 +135,12 @@ export function tracked(f:Form,l:Look):void {
       f.shaft([.267,turret+.178,inset-.146],[.281,turret+.702,inset-.205],.021,BLACK,.008,l.trim);
     }
     if(id==="plasma_artillery") {
+      f.pose=[0,0,-.139];
       f.loft("y",[[0,gunY+.831,1.741,0,0,l.lining],[0,gunY+1.052,1.818,.175,.185,l.glass],
         [0,gunY+1.234,1.818,0,0,0xfbedff]],5);
     }
   }
+  f.pose=REST;
 }
 
 export function truck(f:Form,l:Look):void {
@@ -152,9 +171,12 @@ export function truck(f:Form,l:Look):void {
   }
   if(radar) {
     f.shaft([0,.58,-.51],[0,1.23,-.51],.114,tint(l.shell,.66),.076,l.metal,5);
+    const dish=f.mark;
     f.loft("z",[[0,1.237,-.61,0,0,UNDER],[0,1.338,-.399,.518,.367,l.metal],
       [0,1.357,-.361,.445,.293,dye(l.metal,4)]],f.close?9:5);
     f.shaft([0,1.331,-.379],[0,1.489,-.164],.045,BLACK,.037,l.glass);
+    // The relay tips skywards on a cast around its mast bearing.
+    f.swing(dish,[0,1.237,-.51],"dish");
   } else if(id==="mobile_sam") {
     pod(f,l,0,1.019,-.411,.841,.328,.951);
   } else if(!jeep) {
@@ -164,8 +186,9 @@ export function truck(f:Form,l:Look):void {
     if(id==="mobile_flak") {
       for(const s of SIDES) barrel(f,l,s*.14,base+.134,turret,.049,.735,.674);
     } else barrel(f,l,0,base+.053,turret,.051,.837,car?.048:.314);
-  } else if(f.close) {
-    f.block(0,.61,-.453,.586,.141,.411,l.lining);
+  } else {
+    if(f.close) f.block(0,.61,-.453,.586,.141,.411,l.lining);
+    barrel(f,l,0,roof+.054,.121,.068,.771,.094);
   }
 }
 
@@ -175,6 +198,7 @@ export function skimmer(f:Form,l:Look):void {
   const pd=id==="orbital_pd_skimmer", grav=id==="grav_skimmer";
   const x=armored?.717:carrier?.602:.439,z=armored?1.276:carrier?1.113:.838;
   const start=f.mark;
+  if(!carrier) f.pose=[0,-.042,-.05];
   f.loft("z",[
     [0,.517,-z,x*.755,.181,l.lining],
     [0,.558,-z*.513,x,.247,dye(l.shell,2)],
@@ -193,6 +217,8 @@ export function skimmer(f:Form,l:Look):void {
   }
   for(const s of SIDES) {
     const xPad=x*s*.991;
+    const mount=f.pose;
+    if(!armored && !pd && !carrier) f.pose=RECOIL;
     if(pd || grav || carrier) {
       f.loft("y",[
         [xPad,.212,-.131,x*.583,x*.642,l.glass],
@@ -206,6 +232,7 @@ export function skimmer(f:Form,l:Look):void {
         [xPad,.327,z*1.103,0,0,tint(l.shell,1.288)],
       ],4,BOTH);
     }
+    f.pose=mount;
     if(f.close) {
       const fin:Point=[xPad*1.208,.945,-z*1.05];
       if(!carrier) f.fabric([[xPad,.565,-z*.391],[xPad*.787,.659,-z*.832],fin],dye(l.metal,3));
@@ -213,4 +240,5 @@ export function skimmer(f:Form,l:Look):void {
     }
   }
   f.floatFrom(start,[0,-.042,0]);
+  f.pose=REST;
 }

@@ -23,10 +23,10 @@ function studio(){
   return {mix,ctx,playBuffer,start};
 }
 describe("Later equipment stays on the game effects bus",()=>{
-  it("avoids borrowed Hearth voices and weapons, honors fog and retains actual alerts",()=>{
-    expect(cueFromSelection(["landship_tank"],[1],catalog)).toEqual({sfx:"ui_click"});
+  it("acknowledges orders as a crew but never borrows a ram strike, honors fog and retains actual alerts",()=>{
+    expect(cueFromSelection(["landship_tank"],[1],catalog)).toMatchObject({sfx:"ui_click",era,voiceClass:"ram",voiceKind:"select"});
     const order=cuesFromCommands([{type:"stop",tick:1,playerId:0,entityIds:[1]}],new Map([[1,"landship_tank"]]),undefined,catalog);
-    expect(order[0]?.voiceClass).toBeUndefined();
+    expect(order[0]).toMatchObject({voiceClass:"ram",voiceKind:"command",action:"hold",era});
     const before=snapshot(1,[tank]);
     const cues=cuesFromSnapshots(before,snapshot(2,[{...tank,hp:75,cooldownTicks:25}]),catalog,0);
     expect(cues.map(c=>c.group??c.sfx)).toEqual(["hit","impact","under_attack_horn"]);

@@ -1,5 +1,5 @@
 import { Surface } from "./surfaces";
-import { BREATHE, BOTH, FLOAT, Form, OPEN, REST, SIDES, TOP, dye, tint,
+import { BREATHE, BOTH, FLIGHT, Form, OPEN, REST, SIDES, TOP, dye, tint,
   type Motion, type Point, type Section } from "./form";
 import { equipment, type Grip } from "./equipment";
 import type { Costume, Look } from "./wardrobe";
@@ -162,13 +162,13 @@ function arms(f:Form,l:Look,role:Costume,grip:Grip,skin:number,breadth:number):v
       f.shaft([hand[0],hand[1]-.032,hand[2]-.016],
         [hand[0],hand[1]+.045,hand[2]+.025],.066*w,glove,.052*w,tint(glove,1.26),3,BOTH);
     }
+    if(f.close && role==="healer") {
+      f.pose=BREATHE;
+      f.loft("y",[[s*.276*breadth,1.02,.064,.096,.096,IVORY],[s*.266*breadth,1.114,.046,.098,.094,IVORY]],
+        5,OPEN,Surface.Grain);
+    }
     if(mode) f.articulate(armStart,mode,shoulder[1],shoulder[2]);
     if(f.close) {
-      if(role==="healer") {
-        f.pose=BREATHE;
-        f.loft("y",[[s*.276*breadth,1.02,.064,.096,.096,IVORY],[s*.266*breadth,1.114,.046,.098,.094,IVORY]],
-          5,OPEN,Surface.Grain);
-      }
       if(armor || role==="leader") {
         f.pose=BREATHE;
         f.surface=l.period>=13?Surface.Ceramic:Surface.Scale;
@@ -334,6 +334,6 @@ export function figure(f:Form,l:Look,role:Costume,mounted=false):void {
   f.pose=REST;
   if(role==="avatar" || l.id==="merc_void_corsair") {
     f.fit(start,1,0,.235);
-    f.floatFrom(start,FLOAT);
+    f.floatFrom(start,FLIGHT);
   } else if(hero && !mounted) f.fit(start,1.07);
 }

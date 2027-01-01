@@ -1,3 +1,7 @@
+import { encodeLmr1Snapshot } from "../../src/sim/serialization/renderSnapshot";
+import { ANIM_BIT_DELAY } from "../../src/sim/world/siteDisplay";
+import { decodeRenderSnapshot } from "../../src/render/snapshot";
+import { swings } from "../../src/render/vfx/detect";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DATA_FILE_NAMES, DataRegistry, type DataBundleInput } from "../../src/sim/data/registry";
@@ -146,14 +150,23 @@ describe("Warrior Heroes, Ages 7 to 18", () => {
   });
 
   it("arcs to the nearest two hostile vehicles once each and delays return fire", () => {
-    const { unit, fire, hit, e } = arena();
+    const { unit, fire, hit, e, world, session } = arena();
+    const tied = unit("main_battle_tank", 1, 14);
     const hero = unit("hero_a14", 0, 10);
     const primary = unit("main_battle_tank", 1, 15);
     const far = unit("main_battle_tank", 1, 18);
     const near = unit("main_battle_tank", 1, 16);
-    const tied = unit("main_battle_tank", 1, 14);
     const guard = unit("assault_marine", 1, 15.5);
+    // This tank already fired earlier in the very same step.
+    e.orderType[tied] = ORDER_ATTACK;
+    e.orderTarget[tied] = hero;
+    session.targetKind[tied] = TARGET_UNIT;
+    const before = decodeRenderSnapshot(encodeLmr1Snapshot(world));
     fire(hero, primary);
+    world.tick++;
+    const after = decodeRenderSnapshot(encodeLmr1Snapshot(world));
+    expect(after.entities.filter(r=>(r.animBits??0)&ANIM_BIT_DELAY).map(r=>r.slot)).toEqual([near]);
+    expect(swings(before,after,[]).map(s=>s.source.slot)).toEqual([tied,hero]);
     expect(hit(near)).toBeGreaterThan(0);
     expect(hit(near)).toBe(hit(tied));
     expect(hit(far)).toBe(0);

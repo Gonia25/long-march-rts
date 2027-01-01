@@ -1,9 +1,17 @@
 import { Surface } from "./surfaces";
 import { barrel } from "./chassis";
-import { BOTH, Form, OPEN, SIDES, SWELL, TOP, dye, tint, type Section } from "./form";
+import { BOTH, Form, OPEN, SIDES, SWELL, TOP, dye, tint, type Motion, type Section } from "./form";
 import type { Look } from "./wardrobe";
 
 const OAK=0x92613a, DARK=0x56331e, SAIL=0xdbca9f, IRON=0x333a42, BRIDGE=0x455d69;
+
+/** A launch shifts the hull on its waterline. Working tackle and ferries
+ * use their own motion and never move the hull during a cargo pulse. */
+export function hullMotion(l:Look):Motion {
+  if(l.model==="raft" || l.id==="fishing_boat" || l.id==="steam_trawler" ||
+    l.id==="auto_harvester_ship" || l.id==="troop_galley" || l.id==="steam_transport") return SWELL;
+  return [0,-.031,l.model==="sub"?-.126:-.079];
+}
 
 function raft(f:Form,l:Look):void {
   const ferry=l.id==="log_ferry", length=ferry?.927:.811;
@@ -18,7 +26,9 @@ function raft(f:Form,l:Look):void {
     f.block(0,.232,0,.877,.084,length*1.536,0xb28b61);
     for(const s of SIDES) {
       f.block(s*.409,.346,0,.079,.214,1.451,dye(DARK,2));
+      const oar=f.mark;
       f.shaft([s*.494,.318,-.376],[s*.829,.059,-.835],.031,OAK,.067,DARK);
+      f.rigMotion(oar,.318,-.376,91);
     }
   } else {
     f.loft("y",[
@@ -118,9 +128,13 @@ function galleys(f:Form,l:Look):void {
     rig(f,l,.089,small?1.512:1.768,small?.481:big?.843:.689);
     for(const s of SIDES) {
       f.shaft([0,.179,s*z*.848],[0,.621,s*z*1.031],.091,DARK,.062,l.trim);
-      if(f.close && !small) {
-        for(let k=-2;k<=2;k++) {
-          const oar=f.mark;f.shaft([x*s*.879,.266,k*.271],[s*(x+.483),.023,k*.271-.352],.018,l.trim,.037,OAK,3,OPEN);f.rigMotion(oar,.266,k*.271,91);
+      if(!small) {
+        const extent=f.close?2:1;
+        for(let k=-extent;k<=extent;k++) {
+          const z=k*(f.close?.271:.454);
+          const oar=f.mark;
+          f.shaft([x*s*.879,.266,z],[s*(x+.483),.023,z-.352],f.close?.018:.034,l.trim,.037,OAK,3,OPEN);
+          f.rigMotion(oar,.266,z,91);
         }
       }
     }
@@ -160,7 +174,10 @@ function steam(f:Form,l:Look):void {
     f.block(0,.489,0,.851,.397,z*1.467,dye(l.shell,2),.686);
     for(const s of SIDES) {
       f.block(0,.661,s*.779,.463,.228,.442,l.metal,.861);
+      const hull=f.pose;
+      f.pose=[0,-.031,-s*.164];
       f.block(0,.689,s*1.023,.116,.072,.232,IRON);
+      f.pose=hull;
     }
   } else {
     f.block(0,.469,0,.559,.313,z*1.309,dye(0xc7bda8,2),.87);
@@ -173,14 +190,14 @@ function steam(f:Form,l:Look):void {
     [0,.591,-.206,.135,.135,IRON],[0,1.054,-.206,.103,.103,dye(0x9d4533,4)],
     [0,1.163,-.206,.117,.117,IRON],
   ],f.close?7:4);
-  if(f.close) {
-    f.block(0,.696,.275,.418,.201,.301,0x968473);
-    if(transport) for(const s of SIDES) {
-      const paddle=f.mark;f.loft("x",[
-        [Math.min(.318*s,.473*s),.361,-.219,.281,.348,dye(0x9e4b37,2)],
-        [Math.max(.318*s,.473*s),.361,-.219,.281,.348,dye(0x9e4b37,2)],
-      ],8,BOTH,Surface.Timber,Surface.Wheel);f.wheel(paddle,.361,-.219);
-    }
+  if(f.close) f.block(0,.696,.275,.418,.201,.301,0x968473);
+  if(transport) for(const s of SIDES) {
+    const paddle=f.mark;
+    f.loft("x",[
+      [Math.min(.318*s,.473*s),.361,-.219,.281,.348,dye(0x9e4b37,2)],
+      [Math.max(.318*s,.473*s),.361,-.219,.281,.348,dye(0x9e4b37,2)],
+    ],f.close?8:6,BOTH,Surface.Timber,Surface.Wheel);
+    f.wheel(paddle,.361,-.219);
   }
 }
 
@@ -226,7 +243,9 @@ function steelFleet(f:Form,l:Look):void {
     if(drone) for(const s of SIDES) f.block(s*.581,top-.067,.041,.141,.115,z*1.738,l.glass);
     conningTower(f,l,.394,top+.08,-.296,.151);
     for(const s of SIDES) f.block(-.151+s*.246,top+.104,.06,.041,.014,z*1.871,dye(l.metal,4));
-    if(f.close) for(let i=-1;i<2;i++) {
+    // The forward deck cradle advances on the existing launch cue.
+    for(let i=f.close?-1:1;i<2;i++) {
+      if(i===1) f.pose=[0,-.031,.212];
       const zz=i*.728;
       const h=top+(modern?.154:.117);
       if(drone) {
@@ -251,7 +270,7 @@ function steelFleet(f:Form,l:Look):void {
         const zz=s*z*(.633-i*.235);
         const y=top+.089+i*.132;
         f.block(0,y,zz,w,.211,.279,dye(l.shell,4),.833);
-        if(f.close) barrel(f,l,0,y+.048,zz,.043,.586*s,.083);
+        barrel(f,l,0,y+.048,zz,f.close?.043:.069,.586*s,.083);
       }
     }
     if(id==="missile_destroyer" || id==="orbital_corvette") {
@@ -266,7 +285,7 @@ function steelFleet(f:Form,l:Look):void {
 
 export function fleet(f:Form,l:Look):void {
   const start=f.mark;
-  f.pose=SWELL;
+  f.pose=hullMotion(l);
   f.surface=l.period<9?Surface.Timber:Surface.Alloy;
   if(l.model==="raft") raft(f,l);
   else if(l.model==="sail") galleys(f,l);

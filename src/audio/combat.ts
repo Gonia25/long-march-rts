@@ -11,7 +11,7 @@ import { playFoley } from "./foley";
  * All limits are on the audio clock, even during accelerated replay. */
 const GAP = {
   ram: .42, cart: .68, club: .105, spear: .16, sling: .135, windup: .32,
-  wall: .19, wound: .17, fall: .34, collapse: .75, charge: 5.2,
+  effort: .37, wall: .19, wound: .17, fall: .34, collapse: .75, charge: 5.2,
 };
 type Lane = keyof typeof GAP;
 type Contact = keyof typeof CONTACT;
@@ -24,7 +24,13 @@ type Variation = keyof typeof variations;
 interface Source extends Placement { cue: AudioCue; lane: Lane }
 
 function laneFor(cue: AudioCue): Lane | undefined {
-  if(cue.era)return;
+  if (cue.era) {
+    // Share the existing crowd and voice clocks. Only human attackers
+    // exert themselves and the equipment mix owns the actual weapon.
+    if (cue.group === "impact" && !cue.era.machine &&
+        (cue.era.strike === "blade" || cue.era.strike === "bow")) return "effort";
+    return;
+  }
   switch (cue.group) {
     case "cart": case "charge": case "windup": return cue.group;
     case "impact":
@@ -85,6 +91,7 @@ export class CombatFoley {
     for (const cue of cues) {
       const lane = laneFor(cue);
       if (!lane || !cue.at) continue;
+      if (lane === "effort" && (!voice || now < this.busyUntil || (now < this.cryAt && now < this.crowdAt))) continue;
       if (cue.flight) {
         const { target, building, due } = cue.flight;
         let shots = this.incoming.get(due);
@@ -115,7 +122,7 @@ export class CombatFoley {
       // fogged target never produces an impact from the flight record alone.
       const key = cue.slot === undefined ? undefined : keyOf(cue.slot, cue.structure);
       const stone = key !== undefined && [tick, tick - 1, tick - 2].some(t => this.incoming.get(t)?.has(key));
-      if (sfx && lane !== "charge") {
+      if (sfx && lane !== "charge" && lane !== "effort") {
         const id = this.strike(mix, src, camera, stone);
         if (id) heard = id;
       }
@@ -123,11 +130,11 @@ export class CombatFoley {
       const attack = lane === "charge" || cue.group === "impact";
       const crowd = (warriors.get(cue.owner ?? -1) ?? 0) >= 3 && now >= this.crowdAt;
       if (attack && now >= this.busyUntil && (now >= this.cryAt || crowd) && cue.voiceClass !== "civilian") {
-        const solo = lane === "charge" || lane === "ram" || now > this.cryAt + 2;
+        const solo = lane !== "effort" && (lane === "charge" || lane === "ram" || now > this.cryAt + 2);
         const id = this.variant(crowd ? "group" : solo ? "cry" : "effort");
         const rate = identity(cue.civ ?? 0).rate * varying() * (cue.voiceClass === "hero" ? .88 : 1);
         const params = { gain: gain * (crowd ? .85 : .98), pan, rate, proximity: gain, delay: crowd ? .10 : .025 };
-        if (!mix.start("contact", "call", { ...params, slice: CONTACT[id] })) {
+        if (!mix.start("contact", "call", { ...params, slice: CONTACT[id] }) && lane !== "effort") {
           mix.start("voices", "call", { ...params, slice: lane === "sling" ? VOICES.slinger_9 : VOICES.clubman_8 });
         }
         if (crowd) this.crowdAt = now + 7;

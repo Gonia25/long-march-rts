@@ -1,6 +1,6 @@
 import { MARCH_LIFT } from "./motion";
 import { Surface } from "./surfaces";
-import { BOTH, FLOAT, Form, OPEN, REST, SIDES, dye, tint, type Point } from "./form";
+import { BOTH, FLIGHT, Form, OPEN, REST, SIDES, dye, tint, type Point } from "./form";
 import { hasEraUnit, lookFor, type Look } from "./wardrobe";
 
 const GLASS=0x2a3843, RUBBER=0x252322, ENGINE=0x3e4047;
@@ -208,7 +208,7 @@ function drone(f:Form,l:Look):void {
 }
 
 export function aircraft(f:Form,l:Look):void {
-  f.pose=[FLOAT[0],FLOAT[1],-.06];
+  f.pose=FLIGHT;
   f.surface=Surface.Alloy;
   if(l.model==="balloon") balloon(f,l);
   else if(l.model==="prop") airscrew(f,l);

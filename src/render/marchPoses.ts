@@ -1,0 +1,256 @@
+import type { BufferAttribute } from "three";
+import { SCALE } from "../sim/math/fixed";
+import { ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_HOLD } from "../sim/pathing/session";
+import { SIM_TICK_HZ } from "../sim/world/clock";
+import { NavalOrder } from "../sim/world/navalOrders";
+import { ANIM_BIT_ATTACKING, ANIM_BIT_CAST, ANIM_BIT_DELAY, ANIM_BIT_MOVING } from "../sim/world/siteDisplay";
+import { MARCH_KIND, FOOT_RIG, marchPhase, type MarchRig } from "./marchRig";
+import type { SnapshotEntity } from "./types";
+
+export type MarchActionStyle = "legacy" | "melee" | "ranged" | "work" | "support";
+const TAU=2*Math.PI;
+
+interface Pose {
+  type:number;
+  owner:number;
+  tick:number;
+  span:number;
+  x:number;
+  z:number;
+  facing:number;
+  distance:number;
+  step:number;
+  weight:number;
+  priorWeight:number;
+  bank:number;
+  priorBank:number;
+  phase:number;
+  cooldown:number;
+  contact:number;
+  period:number;
+  prep:number;
+  priorPrep:number;
+  hp:number;
+  hpMax:number;
+  hit:number;
+  severity:number;
+  carry:number;
+  work:number;
+  haul:number;
+  cast:number;
+  drawn:number;
+  driveX:number;
+  driveY:number;
+  gesture:number;
+}
+
+interface Fall {
+  type:number;
+  owner:number;
+  x:number;
+  z:number;
+  facing:number;
+  tick:number;
+  duration:number;
+  driveX:number;
+  driveY:number;
+  gesture:number;
+}
+
+function ease(t:number):number { return t*t*(3-2*t); }
+
+// Raise into guard only in a proven, stationary exchange. Approach the
+// strike from the top of the arc, but never cross zero on a prediction.
+function prepare(order:number|undefined, remaining:number, period:number):number {
+  if (order !== ORDER_ATTACK && order !== ORDER_ATTACK_MOVE && order !== ORDER_HOLD) return 0;
+  const window = Math.min(12, period*.46);
+  if (!remaining || remaining >= window) return 0;
+  const top = window*.34;
+  return remaining >= top ? -ease((window-remaining)/(window-top)) : -ease(remaining/top);
+}
+
+function actionAt(p:Pose, frame:number, fraction:number, style:MarchActionStyle):number {
+  const age = frame - p.contact;
+  if (style === "legacy") {
+    const recovery = Math.max(0,1-Math.max(0,age)/6);
+    return recovery*recovery;
+  }
+  if (frame-p.cast < 16) {
+    const t = Math.max(0,(frame-p.cast+1)/17);
+    return t < .26 ? ease(t/.26) : ease((1-t)/.74);
+  }
+  if (!p.period) return 0;
+  const melee = style === "melee";
+  const guard = melee ? .76 : .58;
+  // Playback is one worker packet behind. Spend that interpolation interval
+  // driving through contact *only* after the native release has arrived.
+  if (age < 0) return p.priorPrep*guard*(1-fraction)+.82*fraction;
+  const duration = Math.min(melee ? 12 : 8, p.period*.58);
+  if (age < duration) {
+    const follow = Math.min(duration*.35,melee ? 2 : 1.35);
+    return age < follow ? .82+.18*ease(age/follow) : ease((duration-age)/(duration-follow));
+  }
+  return (p.priorPrep+(p.prep-p.priorPrep)*fraction)*guard;
+}
+
+/** One compact state per visible slot. No per-draw allocation and no writes
+ * to simulation, selection or snapshot data. */
+export class MarchPoses {
+  private readonly live:(Pose|undefined)[]=[];
+  readonly fallen:Fall[]=[];
+
+  /** Called only by the existing confirmed-death detector. Keep the final
+   * painted pose independently of the slot, which may be reused next tick.
+   * Distant losses still use normal impact VFX without retaining a model. */
+  fall(input:SnapshotEntity,tick:number,limit:number):void {
+    const p=this.live[input.slot];
+    if (!p || p.owner!==input.owner || p.type!==input.typeIndex || tick-p.tick!==1) return;
+    this.live[input.slot]=undefined;
+    if (tick-p.drawn>4 || this.fallen.length>=limit) return;
+    this.fallen.push({
+      type:p.type,owner:p.owner,x:p.x/SCALE,z:p.z/SCALE,facing:p.facing/SCALE,tick,
+      duration:22+Math.floor(p.phase*6),driveX:p.driveX,driveY:p.driveY,gesture:p.gesture,
+    });
+  }
+  private tick = -1;
+  private priorTick = -1;
+
+  begin(tick:number):void {
+    if (tick === this.tick) return;
+    if (tick < this.tick) {
+      this.live.length=0;
+      this.fallen.length=0;
+      this.priorTick=-1;
+    } else {
+      this.priorTick=this.tick;
+      for (let i=this.fallen.length-1;i>=0;i--) {
+        const f=this.fallen[i]!;
+        if (tick-f.tick>=f.duration) {
+          const last=this.fallen.pop()!;
+          if (i<this.fallen.length) this.fallen[i]=last;
+        }
+      }
+    }
+    if (tick % SIM_TICK_HZ === 0) {
+      for (let id=0; id<this.live.length; id++) {
+        const p=this.live[id];
+        if (p && p.tick<tick-SIM_TICK_HZ) this.live[id]=undefined;
+      }
+    }
+    this.tick=tick;
+  }
+
+  /** Observe every filtered packet, even when several precede a paint. */
+  observe(input:SnapshotEntity):Pose {
+    const {slot,typeIndex,owner,posX,posY,facing,hp,hpMax,cooldownTicks=0,animBits=0,carryAmount=0}=input;
+    const tick=this.tick;
+    let p=this.live[slot];
+    if (!p || p.type!==typeIndex || p.owner!==owner || tick-p.tick>4 || p.tick<this.priorTick) {
+      // Never reconstruct a contact, walk or death from the far side of fog.
+      this.live[slot]=p={
+        type:typeIndex,owner,tick,span:1,x:posX,z:posY,facing,distance:0,step:0,
+        weight:0,priorWeight:0,bank:0,priorBank:0,
+        phase:marchPhase(slot),
+        cooldown:cooldownTicks,contact:-100,period:0,prep:0,priorPrep:0,
+        hp,hpMax,hit:-100,severity:0,carry:carryAmount,work:-100,haul:-100,cast:-100,
+        drawn:-100,driveX:0,driveY:0,gesture:0,
+      };
+      return p;
+    }
+    if (p.tick===tick) return p;
+    p.span=tick-p.tick;
+    const moving=!!(animBits & ANIM_BIT_MOVING);
+    const dx=posX-p.x, dz=posY-p.z;
+    // Do not march in place against an obstruction, run through a teleport
+    // or count knockback, idle formation offsets or a camera redraw as steps.
+    const delta=moving ? Math.sqrt(dx*dx+dz*dz)/SCALE : 0;
+    p.step=delta<=1.5*p.span ? delta : 0;
+    p.distance+=p.step;
+    p.priorWeight=p.weight;
+    p.weight=p.step>0 ? Math.min(1,p.weight+.62*p.span) : Math.max(0,p.weight-.4*p.span);
+    p.priorBank=p.bank;
+    let turn=p.step>0 ? (facing-p.facing)/SCALE : 0;
+    if (turn>Math.PI) turn-=TAU;
+    else if (turn< -Math.PI) turn+=TAU;
+    p.bank=p.bank*.63+Math.min(.13,Math.max(-.13,turn*.52));
+    p.x=posX; p.z=posY; p.facing=facing;
+
+    p.priorPrep=p.prep;
+    const delay=animBits & ANIM_BIT_DELAY;
+    if (!delay && cooldownTicks>p.cooldown && (animBits & ANIM_BIT_ATTACKING)) {
+      p.contact=tick;
+      p.period=cooldownTicks;
+    }
+    p.prep=!delay && !moving && tick-p.contact<=p.period ?
+      prepare(input.orderType,cooldownTicks,p.period) : 0;
+    if (animBits & ANIM_BIT_CAST) p.cast=tick;
+    if (hpMax===p.hpMax && hp<p.hp && hp>0) {
+      p.hit=tick;
+      p.severity=Math.min(1,.54+3*(p.hp-hp)/Math.max(1,hpMax));
+    }
+    // The final catch changes the order to FishDropoff on that same
+    // tick. Let the tackle finish lifting as the laden hull heads home.
+    const returning=input.orderType===NavalOrder.FishDropoff && carryAmount>0;
+    if (!returning && (input.orderType!==NavalOrder.Fishing || moving || carryAmount<p.carry)) p.work=-100;
+    else if (!moving && carryAmount>p.carry) {
+      if (tick-p.work>=14) p.haul=tick;
+      p.work=tick;
+    }
+    p.carry=carryAmount; p.cooldown=cooldownTicks; p.hp=hp; p.hpMax=hpMax; p.tick=tick;
+    return p;
+  }
+
+  write(input:SnapshotEntity, frame:number, attr:BufferAttribute, index:number, style:MarchActionStyle="legacy",
+    flinch=false, supportPulse=0, rig:MarchRig=FOOT_RIG):number {
+    const known=this.live[input.slot];
+    const p=known && known.tick===this.tick && known.type===input.typeIndex && known.owner===input.owner ?
+      known : this.observe(input);
+    const behind=Math.max(0,Math.min(1,(p.tick-frame)/p.span));
+    const weight=p.weight+(p.priorWeight-p.weight)*behind;
+    let action=actionAt(p,frame,1-behind,style);
+    if (style==="work" && frame-p.work<14) {
+      // Several consecutive gains belong to the same haul, not 20 restarts/s.
+      const wave=Math.sin(Math.max(0,frame-p.haul)*Math.PI/14);
+      const start=ease(Math.max(0,Math.min(1,frame-p.haul+1)));
+      action=(.36+.63*wave*wave)*start*Math.min(1,(14-frame+p.work)/4);
+    }
+    if (style==="support" && !((input.animBits??0)&ANIM_BIT_MOVING)) action=Math.max(action,supportPulse);
+    const t=frame-p.hit;
+    const hit=flinch && t<5 ? p.severity*(t<.65 ? ease(Math.max(0,(t+1)/1.65)) : ease((5-t)/4.35)) : 0;
+    const kind=rig.kind;
+    let x:number, y:number, stride=0;
+    const tiles=p.distance-p.step*behind;
+    if (kind<=MARCH_KIND.walker) {
+      // Triangle motion translates the planted sole back at the same rate
+      // the actor advances. The other foot clears the ground on the return.
+      if (weight>0) {
+        const cycles=tiles/rig.cycle+p.phase;
+        const u=cycles-Math.floor(cycles);
+        x=(1-Math.abs(4*u-2))*weight;
+        y=Math.sin(TAU*u)*weight;
+        stride=.18*x;
+      } else {
+        x=y=0;
+      }
+      if (weight<1) {
+        // Crossfade breathing and foot clearance through starts and stops.
+        // Leave the low bits for signed lift, in [-1,1]. Full-speed travel
+        // needs no packing and no idle sine.
+        const breath=Math.sin(frame*.13+p.phase*TAU)*(1-weight);
+        y+=4*(513+Math.round(512*breath));
+      }
+    } else {
+      x=kind>=MARCH_KIND.air ? p.bank+(p.priorBank-p.bank)*behind : (tiles/rig.cycle%1)*TAU;
+      // Preserve a stable bob/rotor offset independently of drive speed.
+      y=2*Math.floor(p.phase*64)+weight;
+    }
+    p.drawn=p.tick;
+    p.driveX=x;
+    p.driveY=y;
+    p.gesture=action;
+    // Same four floats at every detail level, including concealed meshes.
+    if (attr.itemSize>=4) attr.setXYZW(index,x,y,action,kind*2+hit);
+    else attr.setXYZ(index,x,y,action);
+    return stride;
+  }
+}
