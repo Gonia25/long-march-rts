@@ -9,8 +9,9 @@ import { preferAccessibleArmy, reserveForAge, reserveForConstruction, navalOrAir
 import { waterFocusedMap } from "./strategicMap";
 import { getLobbyMatch } from "../serialization/matchRules";
 import type { UnitDef } from "../data/schema";
-import { canAfford, latestLineUnit } from "./content";
+import { canAfford, latestLineUnit, trainingCostResolver } from "./content";
 import { cmdTick, pushCommand } from "./commands";
+import { getPlayerStock } from "../worldState";
 import type { DirectorContext } from "./types";
 
 export interface CounterScore {
@@ -114,19 +115,21 @@ function productionSlot(ctx: DirectorContext, buildingId: string): number | unde
 }
 
 export function runCounterCompDirector(ctx: DirectorContext): void {
+  const costOf=trainingCostResolver(ctx);
+
   if(getLobbyMatch(ctx.world)&&ctx.perception.age>=4 && waterFocusedMap(ctx) &&
       !ctx.perception.scoutedEnemies.length&&!ctx.perception.visibleEnemyBuildings.length){
     const registry=ctx.runtime.registry;
     const isScout=(u:UnitDef)=>u.upgrade_line==="scout_detector" && u.armor_class==="air_unit";
     const ownsAirScout=ctx.perception.military.some(i=>{const u=registry.units[ctx.world.entities.typeIndex[i]??-1];return u&&isScout(u);});
     if(!ownsAirScout){
-      const scout=registry.units.filter(u=>u.age<=ctx.perception.age&&isScout(u)&&productionSlot(ctx,u.building_id)!==undefined&&canAfford(ctx.world,registry,ctx.playerId,u.cost)).sort((a,b)=>b.age-a.age||a.id.localeCompare(b.id))[0];
+      const scout=registry.units.filter(u=>u.age<=ctx.perception.age&&isScout(u)&&productionSlot(ctx,u.building_id)!==undefined&&canAfford(ctx.world,registry,ctx.playerId,costOf(u))).sort((a,b)=>b.age-a.age||a.id.localeCompare(b.id))[0];
       if(scout&&issueScout(ctx,scout))return;
     }
     const isNavalScout=(u:UnitDef)=>u.upgrade_line==="naval_light_warship";
     const ownsBoat=ctx.perception.military.some(i=>{const u=registry.units[ctx.world.entities.typeIndex[i]??-1];return u&&isNavalScout(u);});
     if(!ownsBoat){
-      const ship=registry.units.filter(u=>u.age<=ctx.perception.age&&isNavalScout(u)&&productionSlot(ctx,u.building_id)!==undefined&&canAfford(ctx.world,registry,ctx.playerId,u.cost)).sort((a,b)=>b.age-a.age||a.id.localeCompare(b.id))[0];
+      const ship=registry.units.filter(u=>u.age<=ctx.perception.age&&isNavalScout(u)&&productionSlot(ctx,u.building_id)!==undefined&&canAfford(ctx.world,registry,ctx.playerId,costOf(u))).sort((a,b)=>b.age-a.age||a.id.localeCompare(b.id))[0];
       if(ship&&issueScout(ctx,ship))return;
     }
   }
@@ -137,13 +140,13 @@ export function runCounterCompDirector(ctx: DirectorContext): void {
     const guards=units.filter(u=>!navalOrAir(u)&&u.attack>0).length;
     if(needsAccessibleAirGroup(ctx)){
       const available=registry.units.filter(u=>u.age<=ctx.perception.age&&u.attack>0&&u.armor_class==="air_unit"&&
-        (u.upgrade_line==="air_bomber"||u.upgrade_line==="air_gunship")&&productionSlot(ctx,u.building_id)!==undefined&&canAfford(ctx.world,registry,ctx.playerId,u.cost)).sort((a,b)=>b.age-a.age||b.attack-a.attack||a.id.localeCompare(b.id))[0];
+        (u.upgrade_line==="air_bomber"||u.upgrade_line==="air_gunship")&&productionSlot(ctx,u.building_id)!==undefined&&canAfford(ctx.world,registry,ctx.playerId,costOf(u))).sort((a,b)=>b.age-a.age||b.attack-a.attack||a.id.localeCompare(b.id))[0];
       if(available)issueScout(ctx,available);
       return;
     }
     if(guards>=5 && mobile<Math.max(3,Math.floor(guards/2))){
-      const available=registry.units.filter(u=>u.age<=ctx.perception.age&&u.attack>0&&navalOrAir(u)&&productionSlot(ctx,u.building_id)!==undefined&&canAfford(ctx.world,registry,ctx.playerId,u.cost)).sort((a,b)=>b.age-a.age||b.attack-a.attack||a.id.localeCompare(b.id))[0];
-      if(available&&(mobile===0||reserveForConstruction(ctx,available.cost))&&issueScout(ctx,available))return;
+      const available=registry.units.filter(u=>u.age<=ctx.perception.age&&u.attack>0&&navalOrAir(u)&&productionSlot(ctx,u.building_id)!==undefined&&canAfford(ctx.world,registry,ctx.playerId,costOf(u))).sort((a,b)=>b.age-a.age||b.attack-a.attack||a.id.localeCompare(b.id))[0];
+      if(available&&(mobile===0||reserveForConstruction(ctx,costOf(available)))&&issueScout(ctx,available))return;
       // An army confined to its island can defend five guards, but a sixth
       // identical ground recruit does not unlock a route or an airfield.
       return;
@@ -157,50 +160,91 @@ export function runCounterCompDirector(ctx: DirectorContext): void {
   // is safe, but a visible local threat takes priority over that reserve.
   const workerReserve = advancedBrutal && ctx.perception.civilians.length < 20 && ctx.perception.military.length >= 4 && !localDanger(ctx);
   const worker = ctx.runtime.registry.unitsById.get("civilian")!;
-  const canKeepWorkerBudget = (candidate: UnitDef) => !workerReserve || canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, {
-    food: candidate.cost.food + worker.cost.food, water: candidate.cost.water + worker.cost.water,
-    wood: candidate.cost.wood + worker.cost.wood, stone: candidate.cost.stone + worker.cost.stone,
-    gold: candidate.cost.gold + worker.cost.gold, copper: candidate.cost.copper + worker.cost.copper,
-  });
+  const canKeepWorkerBudget = (candidate: UnitDef):boolean => {
+    if(!workerReserve)return true;
+    const c=costOf(candidate),w=costOf(worker);
+    return canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, {
+      food:c.food+w.food,water:c.water+w.water,wood:c.wood+w.wood,
+      stone:c.stone+w.stone,gold:c.gold+w.gold,copper:c.copper+w.copper,
+    });
+  };
   // Rank only counters that can be recruited now, without adding stock
   // or reading the unseen opponent. Keep other difficulty behavior intact.
   const availableCounter = (unit: UnitDef) => unit.attack > 0 && unit.pop <= remainingPop &&
-    productionSlot(ctx, unit.building_id) !== undefined && reserveForAge(ctx, unit.cost) &&
-    canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, unit.cost) && canKeepWorkerBudget(unit);
+    productionSlot(ctx, unit.building_id) !== undefined && reserveForAge(ctx, costOf(unit)) &&
+    canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, costOf(unit)) && canKeepWorkerBudget(unit);
   let unit = advancedBrutal ? chooseCounterUnit(ctx, availableCounter) : chooseCounterUnit(ctx);
   // At a late start the top counter can cost more copper than the
   // starting reserve. Do not deadlock the opening on that single pick.
   if (ctx.perception.age >= 4 && ctx.perception.military.length < 5 &&
-      ((!unit && advancedBrutal) || (unit && !canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, unit.cost)))) {
+      ((!unit && advancedBrutal) || (unit && !canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, costOf(unit))))) {
     let affordable: UnitDef | undefined;
     for (const candidate of ctx.runtime.registry.units) {
       if (candidate.age > ctx.perception.age || !candidate.attack || candidate.building_id === "home_base" ||
           candidate.upgrade_line === "hero_warrior" || candidate.armor_class === "air_unit" ||
           candidate.armor_class === "naval_hull" ||
-          !canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, candidate.cost) ||
-          (advancedBrutal && (!canKeepWorkerBudget(candidate) || !reserveForAge(ctx, candidate.cost))) ||
+          !canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, costOf(candidate)) ||
+          (advancedBrutal && (!canKeepWorkerBudget(candidate) || !reserveForAge(ctx, costOf(candidate)))) ||
           productionSlot(ctx, candidate.building_id) === undefined) continue;
       if (!affordable || candidate.age > affordable.age ||
           (candidate.age === affordable.age && candidate.attack > affordable.attack)) affordable = candidate;
     }
     unit = affordable;
   }
+  // Deathmatch has a real larger starting stock and late-era producers.
+  // Don't idle an available factory because a better counter is in a busy
+  // queue elsewhere. Standard's restrained economy is left untouched.
+  if(getLobbyMatch(ctx.world)?.config.gameModeId==="deathmatch" && ctx.perception.age>=10 &&
+    !waterFocusedMap(ctx) && ctx.difficulty!=="easy" && (!unit||!availableCounter(unit))){
+    const available=chooseCounterUnit(ctx,availableCounter);
+    if(available)unit=available;
+  }
+  const age=ctx.perception.age;
+  if (getLobbyMatch(ctx.world)?.config.gameModeId==="standard" && !waterFocusedMap(ctx) &&
+      (ctx.difficulty==="normal"||ctx.difficulty==="hard") && age>=10 &&
+      ctx.perception.civilians.length>=10 && ctx.perception.military.length>=3 &&
+      !localDanger(ctx) && (!unit||unit.age<age-3) &&
+      ctx.perception.military.filter(i=>{
+        const type=ctx.world.entities.typeIndex[i]!;
+        return ((ctx.runtime.registry.units[type]??ctx.runtime.registry.mercenaries[type-ctx.runtime.registry.units.length])?.attack??0)>0;
+      }).length>=3) {
+    // When the economy and garrison are established, retain a small
+    // budget for a near-current unit rather than endlessly buying legacy
+    // units. Never postpone a visible local defence or an opening escort.
+    const keys=["food","water","wood","stone","gold","copper"] as const;
+    let plan:UnitDef|undefined,bestDeficit=Infinity,bestValue=-1;
+    for(const candidate of ctx.runtime.registry.units){
+      if(candidate.age>age||candidate.age<age-2||candidate.attack<=0||
+        candidate.upgrade_line==="civilian"||candidate.upgrade_line==="hero_warrior"||
+        candidate.building_id==="home_base"||navalOrAir(candidate)||
+        candidate.pop>remainingPop||productionSlot(ctx,candidate.building_id)===undefined)continue;
+      const cost=costOf(candidate);
+      const deficit=Math.max(...keys.map((k,r)=>cost[k]?Math.max(0,cost[k]-getPlayerStock(ctx.world,ctx.playerId,r))/cost[k]:0));
+      const value=candidate.attack/Math.max(.1,candidate.attack_cooldown_s);
+      if(deficit<bestDeficit||(deficit===bestDeficit&&(value>bestValue||(value===bestValue&&(!plan||candidate.id<plan.id))))){
+        plan=candidate;bestDeficit=deficit;bestValue=value;
+      }
+    }
+    if(plan&&bestDeficit===0&&reserveForAge(ctx,costOf(plan)))unit=plan;
+    else if(plan&&bestDeficit<=.5)return;
+  }
   if (unit === undefined) return;
   const slot = productionSlot(ctx, unit.building_id);
   if (slot === undefined) return;
-  if(!reserveForAge(ctx,unit.cost))return;
+  const unitCost=costOf(unit);
+  if(!reserveForAge(ctx,unitCost))return;
   const nextAge = ctx.runtime.registry.agesById.get(ctx.perception.age + 1);
   if (nextAge !== undefined && ctx.perception.age < 2) {
     const reserved = {
-      food: unit.cost.food + nextAge.cost.food,
-      water: unit.cost.water + nextAge.cost.water,
-      wood: unit.cost.wood + nextAge.cost.wood,
-      stone: unit.cost.stone + nextAge.cost.stone,
-      gold: unit.cost.gold + nextAge.cost.gold,
-      copper: unit.cost.copper + nextAge.cost.copper,
+      food: unitCost.food + nextAge.cost.food,
+      water: unitCost.water + nextAge.cost.water,
+      wood: unitCost.wood + nextAge.cost.wood,
+      stone: unitCost.stone + nextAge.cost.stone,
+      gold: unitCost.gold + nextAge.cost.gold,
+      copper: unitCost.copper + nextAge.cost.copper,
     };
     if (!canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, reserved)) return;
-  } else if (!canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, unit.cost)) {
+  } else if (!canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, unitCost)) {
     return;
   }
   const pop = ctx.world.players.pop[ctx.playerId] ?? 0;

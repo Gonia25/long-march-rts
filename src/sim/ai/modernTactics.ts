@@ -18,6 +18,7 @@ import {
   buildingByTypeIndex,
   buildingTypeIndex,
   canAfford,
+  quotedTrainingCost,
   latestLineUnit,
   unitByTypeIndex,
 } from "./content";
@@ -324,7 +325,7 @@ function issueTrain(ctx: DirectorContext, unit: UnitDef): boolean {
   const slot = productionSlot(ctx, unit.building_id);
   if (slot === undefined) return false;
   if (ctx.commands.some((command) => command.type === "train" && command.buildingSlot === slot)) return false;
-  if (!canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, unit.cost)) return false;
+  if (!canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, quotedTrainingCost(ctx,unit))) return false;
   const pop = ctx.world.players.pop[ctx.playerId] ?? 0;
   const popCap = ctx.world.players.popCap[ctx.playerId] ?? 0;
   if (pop + unit.pop > popCap) return false;

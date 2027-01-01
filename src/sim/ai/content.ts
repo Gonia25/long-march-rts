@@ -5,6 +5,9 @@
  * Mercenary typeIndex = units.length + index in registry.mercenaries.
  */
 
+import { trainingFlags,trainingQuote } from "../data/advances";
+import { hearthCiv } from "../data/hearthBonuses";
+import type { DirectorContext } from "./types";
 import type { DataRegistry } from "../data/registry";
 import type { BuildingDef, MercenaryDef, ResourceCost, UnitDef } from "../data/schema";
 import { getPlayerStock, RESOURCE_CHANNEL_COUNT, type SimWorld } from "../worldState";
@@ -58,6 +61,32 @@ export function resourceIndex(registry: DataRegistry, id: string): number {
 
 export function costEntries(cost: ResourceCost): Array<[ResourceKey, number]> {
   return RESOURCE_IDS.map((id) => [id, cost[id]]);
+}
+
+/** Match the actual production quote, including the player's researched
+ * discounts. AI affordability/reservation checks must not insist on paying
+ * the obsolete list price. This lookup never mutates stock or research. */
+export function quotedTrainingCost(ctx: DirectorContext, unit: UnitDef | MercenaryDef): ResourceCost {
+  const {world,runtime,playerId}=ctx;
+  const flags=trainingFlags(runtime.researchedTechs[playerId]);
+  const civ=hearthCiv(world,playerId);
+  return flags || civ>=0 ? trainingQuote(runtime.registry,civ,unit,flags).cost : unit.cost;
+}
+
+/** A counter director may evaluate many candidates; resolve its seat's
+ * quote modifiers once, and allocate a cache only when they are active. */
+export function trainingCostResolver(ctx: DirectorContext): (unit: UnitDef) => ResourceCost {
+  const {world,runtime,playerId}=ctx;
+  const flags=trainingFlags(runtime.researchedTechs[playerId]);
+  const civ=hearthCiv(world,playerId);
+  if(!flags&&civ<0)return unit=>unit.cost;
+  const quotes=new Map<string,ResourceCost>();
+  return unit=>{
+    const cached=quotes.get(unit.id);if(cached)return cached;
+    const cost=trainingQuote(runtime.registry,civ,unit,flags).cost;
+    quotes.set(unit.id,cost);
+    return cost;
+  };
 }
 
 export function canAfford(world: SimWorld, registry: DataRegistry, playerId: number, cost: ResourceCost): boolean {
