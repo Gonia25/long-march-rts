@@ -12,9 +12,9 @@ import {
 import { uvFor } from "./scorpion-textiles.mjs";
 
 const SKIN=0xb4704b, BLUSH=0xae6344, SHADE=0x8c4c33;
-const LEATHER=0x693d26, HIDE=0x915632, LACE=0xac7040, SOLE=0x321f18, EDGE=0x482818;
-const BRONZE=0x804222, COPPER=0xbe7737, GOLD=0xeaa95b, GLINT=0xffcf80, PATINA=0x513025;
-const LAPIS=0x293d63, FAIENCE=0x37958e;
+const LEATHER=0x805945, HIDE=0x956e56, LACE=0xc8996b, SOLE=0x48352a, EDGE=0x543b2a;
+const BRONZE=0x673b1d, COPPER=0xad713b, GOLD=0xd79c5e, PATINA=0x412624;
+const LAPIS=0x223653;
 const TAU=2*Math.PI;
 const saturate=x=>Math.max(0,Math.min(1,x));
 const pigment=new Color();
@@ -120,6 +120,12 @@ function armBinding(j,y,u,v){
   return [j.arm,"Chest",saturate((y-1.345)*3.58+medial*medial*.49-.153*u)];
 }
 
+// The unarmed forearm hangs a little lower. Apply the extension in
+// bind space along the forearm only, leaving the elbow pivot and the
+// native HandL weights intact. The wrist and palm translate together.
+const handDrop=.035;
+const forearmDrop=(side,y)=>side>0?handDrop*saturate((1.157-y)/.237):0;
+
 // Anatomical landmarks are authored in longitudinal sections, not a row
 // of overlapping muscle primitives. The back of the forearm, shoulder
 // cap and bicipital groove have different silhouettes on the two axes.
@@ -128,76 +134,91 @@ function arm(s,side,j) {
   const wrist=side>0?.010:.020;
   // y, outward centre, forward centre, two radii, value, pigment, finish
   const heel=pole(.854,.399,wrist+.004,0,0,.68,SHADE);
-  const joint=[.899,.393,wrist+.002,.038,.041,1.03,SKIN];
-  const cuff=[.935,.383,wrist-.002,.054,.052,1.22,COPPER,-1.62];
-  const lip=[1.086,.341,-.002,.073,.076,1.16,COPPER,-1.61];
-  const elbow=[1.157,.32,-.012,.059,.063,.94,BLUSH];
-  const biceps=[1.257,.283,-.001,.073,.085,1.06,SKIN];
-  const deltoid=[1.41,.231,.002,.091,.092,1.07,SKIN];
+  const joint=[.899,.393,wrist+.002,.041,.043,1.07,SKIN];
+  const cuff=[.935,.383,wrist-.002,.049,.048,1.09,0x995833,-1.87];
+  const lip=[1.077,.344,-.001,.07,.073,1.026,0x955732,-1.86];
+  const elbow=[1.157,.32,-.009,.061,.065,.979,SKIN];
+  const biceps=[1.257,.283,-.001,.077,.085,1.12,SKIN];
+  const deltoid=[1.41,.231,.002,.092,.094,1.09,SKIN];
   const cap=pole(1.485,.198,-.003,0,0,.94,SKIN);
   const rows=[
-    [heel,joint,[.923,.388,wrist-.002,.041,.045,.78,BLUSH],
+    [heel,joint,[.923,.388,wrist-.002,.041,.043,.73,BLUSH],
       [.949,.378,wrist-.005,.039,.038,.72,BLUSH],
-      [1.08,.343,-.002,.061,.064,.52,BLUSH],
-      [1.113,.334,-.005,.067,.068,1.03,SKIN],
-      [1.143,.325,-.009,.061,.063,1.02,SKIN],
-      elbow,[1.18,.311,-.009,.06,.062,.96,SKIN],
-      [1.216,.3,-.004,.065,.074,1.02,SKIN],
-      biceps,[1.286,.269,.003,.077,.086,1.01,SKIN],
-      [1.322,.259,.004,.073,.081,.92,SKIN],
-      [1.357,.249,.005,.076,.083,1,SKIN],
-      [1.387,.24,.004,.087,.09,1.06,SKIN],
-      deltoid,[1.444,.218,-.002,.08,.08,1.09,SKIN],
-      [1.47,.208,-.005,.061,.058,1.06,SKIN],cap],
+      [1.063,.346,0,.053,.057,.52,BLUSH],
+      [1.097,.337,-.003,.061,.064,.936,SKIN],
+      [1.131,.327,-.006,.061,.065,1.015,SKIN],
+      elbow,[1.18,.311,-.007,.063,.065,1.024,SKIN],
+      [1.216,.3,-.003,.069,.073,1.08,SKIN],
+      biceps,[1.286,.269,.003,.078,.084,1.06,SKIN],
+      [1.322,.259,.004,.071,.077,.88,SKIN],
+      [1.357,.249,.005,.078,.084,1.03,SKIN],
+      [1.387,.24,.004,.09,.093,1.09,SKIN],
+      deltoid,[1.444,.218,-.002,.085,.081,1.05,SKIN],
+      [1.466,.208,-.005,.066,.059,.96,SKIN],cap],
     [heel,joint,cuff,[.974,.372,wrist*.54,.054,.059,.78,BRONZE,-1.53],
-      lip,[1.104,.337,-.003,.067,.069,1,SKIN],elbow,biceps,
-      [1.306,.263,.004,.079,.081,.98,side>0?COPPER:SKIN],
+      lip,[1.104,.337,-.003,.063,.066,1,SKIN],elbow,biceps,
+      [1.306,.263,.004,.079,.081,.98,SKIN],
       [1.346,.253,.003,.073,.08,.94,SKIN],deltoid,cap],
     [heel,joint,cuff,lip,elbow,biceps,deltoid,cap],
     [heel,cuff,lip,elbow,biceps,deltoid,cap],
   ][d];
   const size=[1,1.067,1.15,1.28][d];
   const n=[10,5,4,3][d];
-  const course=(slice,mapped=false)=>s.loft(slice,n,([y,x,z,w,h,light,colour,finish=1],u,v,k)=>{
-    const front=Math.max(0,v), back=Math.max(0,-v), outer=Math.max(0,u);
-    const hollow=Math.exp(-((y-1.164)**2)/.00068);
-    const belly=Math.exp(-((y-1.268)**2)/.0038);
-    const shoulder=Math.exp(-((y-1.386)**2)/.0027);
-    const groove=Math.exp(-((u-.47)**2)/.071)*front*shoulder;
-    // The tendon of insertion tapers down the outer arm. The two
-    // adjacent folds broaden towards the shoulder, then merge again.
-    const septum=outer*Math.exp(-((v-.295)**2)/.066)*belly;
-    const insertion=outer*Math.exp(-((y-1.326-.048*Math.abs(v))**2)/.001);
-    const flexor=Math.exp(-((y-1.117)**2)/.00061)*front;
-    const dx=u*w*size-.0048*septum+.003*insertion;
-    const tilt=y>1.17?.353*saturate((1.487-y)/.072):.257;
-    // The biceps pulls forward. The flatter triceps has a high outer
-    // head and drops into the rear point of the elbow.
-    const dz=h*v*size+.009*belly*front**3-.009*groove+.004*flexor-
-      (.015*back**3+.009*front)*hollow-.008*belly*back*outer;
-    const inner=Math.max(0,-u);
-    const plane=.88+.094*u+.066*v+.047*outer*back;
-    const muscle=1+.192*belly*front-.38*hollow*front-.32*groove-.219*septum+.082*insertion+.092*flexor;
-    const underarm=1-saturate((y-1.226)/.13)*(.53*inner**2+.064);
-    const sleeve=side<0?1-.32*saturate((y-1.147)/.095):1;
-    const blood=light*plane*muscle*underarm*sleeve;
-    if(mapped){
-      const uTile=.18+.64*(1-Math.abs(1-2*k/n));
-      return s.vertex(side*(x+dx),y+dx*tilt,z+dz,0xffe6d5,.88+.14*u,j.fore,-1.62,
-        "metal",uTile,1-saturate((y-.935)/.151));
+  const course=slice=>s.loft(slice,n,([y,x,z,w,h,light,colour,finish=1],u,v)=>{
+    // Concentrate the existing facets on the exposed front plane of
+    // the arm. Keep a gentler arc around the broad back of the triceps.
+    if(!d && side>0 && y>1.08) {
+      const relief=Math.exp(-((y-1.255)**2)/.013);
+      const angle=Math.atan2(u,v)-.218*u*relief;
+      u=Math.sin(angle);v=Math.cos(angle);
     }
-    return s.vertex(side*(x+dx),y+dx*tilt,z+dz,colour,blood,armBinding(j,y,u,v),finish);
+    const front=Math.max(0,v), back=Math.max(0,-v), outer=Math.max(0,u);
+    const inner=Math.max(0,-u);
+    // Offset muscle bellies. The outer head of the triceps sits higher
+    // than the front of the biceps. Leave a plane between them for the
+    // brachialis as it narrows into the forearm.
+    const hollow=Math.exp(-((y-1.159)**2)/.00059);
+    const belly=Math.exp(-((y-1.244-.018*u)**2)/.00288);
+    const triceps=Math.exp(-((y-1.272-.026*u)**2)/.0048);
+    const shoulder=Math.exp(-((y-1.395)**2)/.0024);
+    const groove=Math.exp(-((u-.52)**2)/.108)*front*shoulder;
+    const septum=outer*Math.exp(-((v-.295)**2)/.081)*belly;
+    const insertion=outer*Math.exp(-((y-1.337-.047*Math.abs(v))**2)/.0013);
+    const flexor=Math.exp(-((y-1.121)**2)/.0025)*front;
+    const ridge=outer*Math.exp(-((y-1.161+.04*v)**2)/.0038);
+    // The short head on the inside runs down to the flexor. Keep
+    // the shoulder insertion and the long head visibly distinct.
+    const short=side>0?Math.exp(-((y-1.243-.029*u)**2)/.0019)*front:0;
+    const tendon=side>0?Math.exp(-((y-1.213-.033*v)**2)/.0035)*
+      Math.exp(-((u+.741)**2)/.055)*front:0;
+    const cleft=side>0?Math.exp(-((y-1.37+.027*v)**2)/.00067)*front:0;
+    const peak=side>0?shoulder*(front**2+.41*outer):0;
+    const dx=u*w*size-.0068*septum+.0032*insertion+.0034*ridge+
+      .006*peak*outer-.008*short*inner+.004*tendon+
+      .004*shoulder*outer+.007*outer*back*triceps;
+    const tilt=y>1.17?.353*saturate((1.487-y)/.072):.257;
+    // The tendon under the shoulder is flatter than the contracting
+    // biceps. The elbow has a bony back and a soft inner crease.
+    const dz=h*v*size+.012*belly*front**3-.01*groove+.0046*flexor-
+      (.009*back**3+.0048*front)*hollow-.008*triceps*back*(.4+outer)+
+      .008*short-.013*tendon-.005*cleft+.005*peak;
+    const plane=.82+.098*u+.089*v+.08*outer*back;
+    const muscle=1+.26*belly*front-.167*hollow*front-.332*groove-.24*septum+
+      .132*insertion+.074*flexor+.116*ridge+.088*triceps*back+.087*shoulder;
+    const underarm=1-saturate((y-1.222)/.123)*(.47*inner**2+.081);
+    const sleeve=side<0?1-.37*saturate((y-1.149)/.095):1;
+    const band=side>0?1-.3*Math.exp(-((y-1.307)**2)/.00094):1;
+    const planes=1+.192*short+.232*peak-.306*cleft-.365*tendon-
+      .083*front*shoulder*inner+.087*insertion;
+    const blood=light*plane*muscle*underarm*sleeve*band*planes;
+    return s.vertex(side*(x+dx),y+dx*tilt-forearmDrop(side,y),z+dz,colour,blood,armBinding(j,y,u,v),finish);
   });
   if(d){
-    // Use the same chasing at distance without a second guard mesh.
-    const start=rows.indexOf(cuff),end=rows.indexOf(lip);
-    course(rows.slice(0,start+1));
-    course(rows.slice(start,end+1),true);
-    course(rows.slice(end));
+    // At range the skin and bronze share one profile and one set of rims.
+    course(rows);
     if(side>0 && d===1){
-      s.loft([[1.286,.27,.09],[1.326,.259,.087]],5,([y,x,r],u,v,k,i)=>
-        s.vertex(x+u*r,y+.345*u*r,.003+v*(r+.009),0xffead6,1,j.arm,-1.59,
-          "belt",.19+.57*(1-Math.abs(1-k/2.5)),1-i));
+      s.loft([[1.289,.269,.09],[1.322,.26,.087]],5,([y,x,r],u,v,i,k)=>
+        s.vertex(x+u*r,y+.345*u*r,.003+v*(r+.01),k?COPPER:LAPIS,.96,j.arm,-1.64));
     }
   } else {
     // Both open edges tuck inside the opaque guard.
@@ -208,67 +229,58 @@ function arm(s,side,j) {
   }
 }
 
-// Raised edges, darker returns, segmented copper ribs and a chased
-// central panel set into a leather lining. The lip rolls over the rim.
+// A hammered bronze sleeve follows the taper of the forearm. Rolled
+// ends with recessed dark beads frame three broad burnished panels.
+// The ridges are pressed into the sleeve rather than separate objects.
 function vambrace(s,side,j,wrist) {
   const rows=[
-    [.93,.036,EDGE,0],[.929,.051,BRONZE,-1.49],
-    [.934,.055,GOLD,-1.69],[.941,.056,COPPER,-1.6],
-    [.945,.053,PATINA,0],[.953,.053,GOLD,-1.67],
-    [.959,.052,BRONZE,-1.54],[1.008,.06,COPPER,-1.61],
-    [1.067,.073,BRONZE,-1.56],
-    [1.071,.074,GOLD,-1.68],[1.076,.074,PATINA,0],
-    [1.081,.078,COPPER,-1.66],[1.09,.079,GOLD,-1.7],
-    [1.094,.075,BRONZE,-1.48],[1.092,.059,EDGE,0],
+    [.938,.035,EDGE,0],[.937,.048,BRONZE,-1.62],
+    [.941,.051,GOLD,-1.93],[.946,.05,COPPER,-1.82],
+    [.95,.046,PATINA,-1.59],[.955,.047,COPPER,-1.85],
+    [1.01,.054,0xa06432,-1.84],[1.061,.064,COPPER,-1.83],
+    [1.065,.064,PATINA,-1.59],[1.07,.069,GOLD,-1.92],
+    [1.079,.07,BRONZE,-1.78],[1.077,.057,EDGE,0],
   ];
   function point(y,u,v,r) {
     const x=.39-.28*(y-.91), z=wrist-(y-.91)*(wrist+.01)*4;
-    return [side*(x+u*r),y+.262*u*r-.082*v*r,z+v*r*1.024];
+    return [side*(x+u*r),y+.262*u*r-.082*v*r-forearmDrop(side,y),z+v*r*1.024];
   }
-  // Separate returns and chased faces at a narrow crease. All three
-  // corners of each face stay inside a single atlas swatch.
-  const roll=([y,r,c,metal],u,v,k)=>{
-    const value=(.91+.094*u+.055*v)*(k%3===2?1.21:.99);
-    return s.vertex(...point(y,u,v,r),c,value,j.fore,metal);
-  };
-  s.loft(rows.slice(0,6),12,roll);
-  s.loft(rows.slice(5,10),12,([y,r,c,metal],u,v,k,i)=>{
-    const rib=k%3===1 && i>0 && i<4;
-    const value=(.86+.14*u+.085*v)*(rib?1.19:k%3===2?.68:.95);
-    const tileU=.07+.85*(1-Math.abs(1-k/6));
-    const tileV=1-(y-.953)/.118;
-    const ink=c===BRONZE?0xc99f84:c===GOLD?0xffefcf:0xf9dfbb;
-    return s.vertex(...point(y,u,v,r+(rib?.002:0)),ink,value,j.fore,metal,"metal",tileU,tileV);
+  s.loft(rows,12,([y,r,c,metal],u,v,k,i)=>{
+    const face=i>=5&&i<=7;
+    const seam=k%4;
+    const rise=face?[.0018,-.0009,0,.0006][seam]:0;
+    const grade=face?[1.28,.49,1.08,1.17][seam]:1.06;
+    const value=(.837+.138*u+.069*v)*grade;
+    return s.vertex(...point(y,u,v,r+rise),c,value,j.fore,metal);
   });
-  s.loft(rows.slice(9),12,roll);
-  // A small chased lozenge on the outside of each cuff. Its four facets
-  // follow the slope of the guard, so the bezel catches turning light.
-  const centre=Math.PI*.25;
-  function plaque(height,width,lift,colours){
-    return [[0,-1],[1,0],[0,1],[-1,0]].map(([u,v],k)=>{
-      const y=1.011+height*v,a=centre+width*u;
-      const r=.060+(y-1.008)*(y<1.008?.164:.221)+lift;
-      return s.vertex(...point(y,Math.sin(a),Math.cos(a),r),colours[k],1,j.fore,-1.61);
-    });
+  // Three chased seams catch narrow highlights along the dark return.
+  for(let k=0;k<3;k++){
+    let last;
+    for(const i of [5,6,7]){
+      const [y,r]=rows[i];
+      const next=[-.132,0,.107].map((a,joint)=>{
+        const angle=k*TAU/3+a;
+        const height=[.001,.0041,.0008][joint];
+        return s.vertex(...point(y,Math.sin(angle),Math.cos(angle),r+height),
+          [BRONZE,GOLD,PATINA][joint],1.035,j.fore,-1.86);
+      });
+      if(last)s.join(last,next,false);
+      last=next;
+    }
   }
-  const low=plaque(.055,.399,.002,[BRONZE,PATINA,BRONZE,BRONZE]);
-  const rim=plaque(.047,.326,.008,[COPPER,GOLD,GLINT,COPPER]);
-  const gem=plaque(.035,.223,.008,[LAPIS,LAPIS,FAIENCE,LAPIS]);
-  const stud=s.vertex(...point(1.011,Math.sin(centre),Math.cos(centre),.074),FAIENCE,1.13,j.fore,-1.58);
-  for(const [a,b] of [[low,rim],[rim,gem],[gem,[stud]]])s.join(a,b);
 }
 
 function armlet(s,j){
-  // Set a narrow strip of the indigo girdle weave into the armlet.
+  // Indigo inlay seated between fine copper lips on the upper arm.
   const courses=[
-    [1.283,.072,.77],[1.286,.085,1.12],[1.305,.082,1.06],
-    [1.326,.082,1.11],[1.33,.069,.86],
+    [1.282,.072,BRONZE],[1.286,.086,COPPER],[1.291,.087,0xffcb78],
+    [1.298,.085,LAPIS],[1.315,.083,LAPIS],[1.32,.084,0xffc674],
+    [1.327,.084,COPPER],[1.331,.069,BRONZE],
   ];
-  s.loft(courses,10,([y,r,value],u,v,k)=>{
+  s.loft(courses,10,([y,r,ink],u,v)=>{
     const x=.27-(y-1.284)*.318;
-    const t=1-saturate((y-1.286)/.04);
-    return s.vertex(x+u*r,y+.345*u*r,.003+v*(r+.009),
-      0xfff0d7,value*(.94+.14*u+.08*v),j.arm,-1.59,"belt",.18+.64*(1-Math.abs(1-k/5)),t);
+    return s.vertex(x+u*r,y+.345*u*r,.003+v*(r+.011),
+      ink,1.04+.177*u+.112*v,j.arm,ink===LAPIS?-1.49:-1.84);
   });
 }
 
@@ -282,14 +294,16 @@ function clenched(s,j) {
     // Spread index to little finger across the mace. Preserve the
     // shaft diameter and broaden only the dorsal planes of the grip.
     const pad=saturate((Math.hypot(x,z)-.017)/.029);
-    const swell=1+.088*pad;
-    x*=swell;
-    z*=1+.068*pad;
-    y*=left?1.061:1.123;
-    const occlusion=.71+.29*pad;
+    // The shaft contact stays at its original radius. Give the
+    // knuckles their mass outside it and taper towards the little finger.
+    const outer=left?.135:.302;
+    x*=1+outer*pad;
+    z*=1+(left?.137:z>0?.308:.177)*pad;
+    y*=left?1.125:1.5;
+    const occlusion=.66+.34*pad;
     if(!left)return s.vertex(x,y,z,ink,value*occlusion,null,1);
-    const close=x*.96;
-    return s.vertex(.399-.967*close+.254*z,.858-.254*close-.967*z,
+    const close=x*.975;
+    return s.vertex(.399-.967*close+.254*z,.858-.254*close-.967*z-handDrop,
       .018+y,ink,value*occlusion,j.hand,1);
   };
   if(d){
@@ -321,13 +335,13 @@ function clenched(s,j) {
     [-.055,.002,.001,.030,.031,.81],
     [-.041,.001,0,.036,.041,.98],
     [-.032,-.004,.001,.036,.044,1.01],
-    [-.019,left?-.004:-.017,.001,left?.035:.024,.044,.93],
-    [-.003,left?-.006:-.026,0,left?.033:.016,.045,1.03],
-    [.012,left?-.006:-.029,.001,left?.029:.013,.043,1.02],
-    pole(.025,left?-.003:-.024,.001,0,0,.91),
+    [-.019,left?.001:-.017,left?.004:.001,left?.037:.024,.044,.93],
+    [-.003,left?0:-.026,left?.005:0,left?.036:.016,.045,1.03],
+    [.012,left?-.003:-.029,left?.004:.001,left?.031:.013,.043,1.02],
+    pole(.026,left?-.002:-.024,.001,0,0,.91),
   ],8,([z,x,y,w,h,light],u,v)=>{
-    const root=saturate((z+.061)/.027);
-    const ridge=u<0?.0032*root*(1-v*v):0;
+    const root=saturate((z+.062)/.028);
+    const ridge=u<0?.0048*root*(1-v*v):0;
     const dx=u*w*(1-.056*v)-ridge;
     const value=(.97-.078*u+.045*v)*(.64+.36*root);
     return vertex(x+dx,y-v*h,z+.002*v,SKIN,light*value);
@@ -340,7 +354,7 @@ function clenched(s,j) {
     const points=path.map(([x,y,z])=>new Vector3(x,y,z));
     const tangent=new Vector3(),across=new Vector3(),out=new Vector3();
     const length=path.length;
-    s.loft(path,thumb?6:5,([x,y,z,r,light],u,v,k,i)=>{
+    s.loft(path,6,([x,y,z,r,light],u,v,k,i)=>{
       if(!k) {
         tangent.subVectors(points[Math.min(i+1,length-1)],points[Math.max(0,i-1)]).normalize();
         across.set(0,thumb?1:-1,0);
@@ -350,18 +364,18 @@ function clenched(s,j) {
       const fold=thumb?i===5:i===2 || i===5;
       const knuckle=i===1 || i===4;
       const ridge=knuckle?.17:fold?-.084:0;
-      const a=u*r*(knuckle || thumb?1.057:1.09), b=v*r*((thumb?.984:1.146)+ridge);
+      const a=u*r*(thumb?1.057:knuckle?1.185:1.155), b=v*r*((thumb?.984:1.146)+ridge);
       const ink=fold?BLUSH:SKIN;
       // The visible joint ridge and a darker flattened crease where
       // fingers meet survive a tactical camera's subpixel sampling.
-      const tone=light*(.82+.24*v+.058*u-.153*u*u)*(knuckle?1.16:fold?.91:1);
+      const tone=light*(.891+.276*v+.071*u-.236*u*u)*(knuckle?1.136:fold?.955:1);
       return vertex(x+a*across.x+b*out.x,y+a*across.y+b*out.y,z+a*across.z+b*out.z,ink,tone);
     });
   }
   for(const [y,width,length,bend] of [
-    [.032,.0113,.97,-.002],[.010,.0121,1.055,-.0005],[-.012,.0114,1,.001],[-.032,.0101,.89,.0025],
+    [.032,.0119,.98,-.0028],[.01,.0124,1.07,-.0008],[-.012,.0115,1.006,.0014],[-.032,.0103,.88,.0033],
   ]){
-    const gap=left?.93:1;
+    const gap=left?.972:1;
     const z=length*gap, r=width*1.04;
     digit(left?[
       [-.026,y,-.008,r,1],
@@ -369,8 +383,8 @@ function clenched(s,j) {
       [-.021,y,.031*z,r*1.12,1.1],
       [-.003,y,.036*z,r,1.17],
       [.015,y+bend,.031*z,r,1.09],
-      [.022,y+bend,.015*z,r*1.02,1.04],
-      pole(.013,y+bend,-.004,0,.78),
+      [.023,y+bend,.017*z,r*1.072,1.04],
+      pole(.014,y+bend,-.003,0,.78),
     ]:[
       [-.028,y,-.008,r*1.11,.94],
       [-.033,y,.013*z,r*1.05,1.13],
@@ -385,16 +399,16 @@ function clenched(s,j) {
   }
   // Opposing thumb sweeping across the index. The nail occupies a
   // shallow convex plane, separate from the warm edge of its cuticle.
-  const tuck=left?-.007:0;
+  const tuck=left?-.01:0;
   digit([
     [.005,.015,-.04,.016,.95],
     [.018,.025,-.032,.019,1.04],
-    [.026,.034,-.021,.017,1.08],
-    [.036,.036,-.006,.014,1.06],
-    [.042+tuck,.03,.008,.013,1.11],
+    [.026,.033,-.021,.017,1.08],
+    [left?.033:.036,.035,-.006,.015,1.06],
+    [.042+tuck,.03,.008,.014,1.11],
     [.042+tuck,.021,.018,.012,.98],
     [.034+tuck,.014,.026,.011,1.14],
-    pole(.023+tuck,.007,.031,0,.91),
+    pole(.022+tuck,.005,.033,0,.91),
   ],true);
   const cuticle=[
     [.0503,.0237,.0224,0xc47e5b,.89],
@@ -413,30 +427,30 @@ function clenched(s,j) {
 function leg(s,side,j) {
   const d=s.level;
   // y, outward centre, forward centre, two radii, value, pigment
-  const heel=[.092,.17,-.021,.049,.054,.67,EDGE];
-  const ankle=[.158,.168,-.02,.051,.056,.97,LEATHER];
-  const calf=[.324,.16,-.024,.078,.084,1.08,HIDE];
-  const top=[.401,.156,-.012,.075,.078,1.26,LACE];
-  const neck=[.445,.154,.001,.058,.063,.87,BLUSH];
-  const knee=[.508,.15,.011,.069,.069,1.04,SKIN];
-  const thigh=[.64,.141,.008,.092,.107,.98,SKIN];
+  const heel=[.092,.17,-.021,.045,.051,.77,EDGE];
+  const ankle=[.158,.168,-.02,.045,.049,1.04,LEATHER];
+  const calf=[.324,.16,-.024,.076,.077,1.04,HIDE];
+  const top=[.401,.156,-.012,.072,.076,1.07,LACE];
+  const neck=[.445,.154,.001,.057,.061,.92,BLUSH];
+  const knee=[.508,.15,.011,.068,.066,1.04,SKIN];
+  const thigh=[.64,.141,.008,.091,.104,1,SKIN];
   const hip=[.779,.127,-.003,.042,.054,.51,SHADE];
   const rows=[
-    [heel,[.122,.17,-.021,.057,.061,.9,LEATHER],ankle,
-      [.19,.166,-.02,.054,.06,1.03,HIDE],
-      [.25,.164,-.021,.067,.074,.96,LEATHER],calf,
-      [.373,.157,-.016,.071,.077,.98,LEATHER],
-      [.378,.157,-.016,.076,.08,.72,EDGE],
-      [.384,.157,-.016,.078,.081,1.14,LACE],
-      [.393,.156,-.014,.077,.08,.9,HIDE],top,
+    [heel,[.122,.17,-.021,.049,.054,.94,LEATHER],ankle,
+      [.19,.166,-.02,.049,.055,.99,HIDE],
+      [.25,.164,-.021,.062,.068,1.03,LEATHER],calf,
+      [.373,.157,-.016,.069,.073,.95,LEATHER],
+      [.378,.157,-.016,.072,.075,.82,EDGE],
+      [.384,.157,-.016,.074,.077,1.08,LACE],
+      [.393,.156,-.014,.073,.076,.98,HIDE],top,
       [.407,.156,-.011,.064,.071,.76,EDGE],
       [.413,.156,-.009,.063,.07,.72,BLUSH],neck,
-      [.478,.151,.006,.064,.065,.96,BLUSH],knee,
-      [.536,.147,.014,.07,.074,1.02,SKIN],
-      [.568,.144,.012,.075,.088,1,SKIN],
-      [.603,.143,.009,.084,.098,1,SKIN],thigh,
+      [.478,.151,.006,.062,.062,.96,BLUSH],knee,
+      [.536,.147,.014,.066,.072,1.07,SKIN],
+      [.568,.144,.012,.074,.085,1.03,SKIN],
+      [.603,.143,.009,.081,.096,1.09,SKIN],thigh,
       [.696,.136,.002,.073,.082,.7,SKIN],hip],
-    [heel,ankle,[.236,.165,-.02,.066,.07,1.1,HIDE],calf,
+    [heel,ankle,[.236,.165,-.02,.059,.063,1.05,HIDE],calf,
       [.381,.157,-.015,.072,.077,.84,LEATHER],top,
       neck,knee,thigh,hip],
     [heel,ankle,calf,top,knee,thigh,hip],
@@ -444,26 +458,39 @@ function leg(s,side,j) {
   ][d];
   function binding(y,v) {
     if(y<.161)return [j.foot,j.shin,saturate((y-.069)/.098)];
-    if(y<.45)return j.shin;
-    if(y<.575)return [j.shin,j.thigh,saturate(.49+(y-.51)*(8+1.6*v))];
+    if(y<=.269)return j.shin;
+    if(y<.648 || (y<.7 && v<-.05)){
+      // The leading patella follows a short arc. Spread the fold at
+      // the back of the knee into the top of the wraps so that the
+      // calf and thigh surfaces do not turn through each other.
+      const halfSpan=.103-.044*Math.max(0,v)+(d===3?.194:.127)*Math.max(0,-v);
+      const blend=.5+(y-.51)*(.5/halfSpan);
+      return [j.shin,j.thigh,saturate(blend)];
+    }
     // Inside the hem the upper thigh turns with the pleats. A fully
     // thigh-weighted rim would pierce them on the high knee of the run.
     return [j.thigh,"Hips",saturate((y-.648)*3.9)];
   }
   function fit(y,x,z,w,h,u,v){
-    const peak=Math.exp(-((y-.505)**2)/.00113);
-    const mass=Math.exp(-((y-.574)**2)/.003);
-    const soleus=Math.exp(-((y-.291)**2)/.0048);
+    const peak=Math.exp(-((y-.51)**2)/.00076);
+    const mass=Math.exp(-((y-.583-.016*u)**2)/.00235);
+    const soleus=Math.exp(-((y-.296-.014*u)**2)/.0048);
     const front=Math.max(0,v);
     const tear=front*Math.max(0,-u);
     const scale=[1,1.063,1.153,1.292][d];
-    const radius=w*scale+.021*mass*tear+.005*soleus*(1-v);
-    // Flatten the rear crease. Raise the tendon just below a distinct
-    // patella. The line down the shin remains visible under the wraps.
+    const outer=Math.max(0,u);
+    const lateral=outer*Math.exp(-((y-.608+.023*v)**2)/.00155);
+    const flare=.003*peak*(1-v*v)-.006*mass*Math.max(0,-v)*(1-v*v);
+    const radius=w*scale+(.024*tear+.003)*mass+.006*soleus*(1-v)+.007*lateral+flare;
+    // A broad patellar plane, inset tendon on each side, asymmetric
+    // quadriceps meeting the knee just above its bony outer landmark.
+    const facet=(.013*front+.012*front**2+.013*Math.max(0,-v)**4)*peak;
+    const tendon=Math.exp(-((y-.46)**2)/.00184)*front;
+    const pad=mass*(.012*front**3+.021*tear-.011*outer*front)+.004*front*lateral;
     return [
       side*(x+radius*u),
-      y+u*(.011*peak+.009*soleus+.005*mass),
-      z+h*v*scale+.013*peak*v**4+.008*mass*front+.006*soleus*front**4,
+      y+u*(.009*peak+.006*soleus+.005*mass),
+      z+h*v*scale+facet+pad+.011*tendon**4-.007*tendon*outer+.005*soleus*front**4,
     ];
   }
   const n=[10,5,4,3][d];
@@ -473,15 +500,18 @@ function leg(s,side,j) {
     if(bare){
       // Shadow from the skirt and from the top of the binding,
       // with the cap of the knee rolling into a cooler tendon.
-      const tendon=Math.exp(-((y-.481)**2)/.00091);
-      const knee=Math.exp(-((y-.514)**2)/.00056);
+      const tendon=Math.exp(-((y-.477)**2)/.00064);
+      const knee=Math.exp(-((y-.518)**2)/.00048);
       const front=Math.max(0,v), back=Math.max(0,-v);
-      const upper=saturate((y-.536)/.143);
-      const cast=(1-.39*upper*upper)*(1-.25*saturate((.447-y)/.036));
-      const cap=1+.15*front**3-.314*tendon*(1-v**4)-.124*Math.max(0,-u);
-      tone*=cast*cap*(1+.166*knee*front**4-.28*back*knee);
+      const upper=saturate((y-.568)/.138);
+      const cast=(1-.46*upper*upper)*(1-.32*saturate((.451-y)/.039));
+      const cap=1+.094*front**3-.337*tendon*(1-v**4)-.171*Math.max(0,-u);
+      const muscle=Math.exp(-((y-.577-.014*u)**2)/.00184);
+      const cut=muscle*(.274*front**4-.463*front*Math.max(0,u)+.114*back);
+      const line=.223*tendon*front**4+.132*muscle*Math.max(0,u)**3;
+      tone*=cast*cap*(1+.34*knee*front**3-.276*back*knee+cut+line);
     }
-    const base=tile==="hide" && c===LEATHER?0x704933:c;
+    const base=tile==="hide" && c===LEATHER?0x8c6750:c;
     return s.vertex(...fit(y,x,z,w,h,u,v),base,tone,binding(y,v),bare?1:0,
       tile,1-Math.abs(1-2*i/n),saturate((y-.09)/.319));
   });
@@ -508,9 +538,11 @@ function leg(s,side,j) {
         const first=rows[k-1],last=rows[k];
         const w=saturate((y-first[0])/(last[0]-first[0]));
         const q=n=>first[n]+(last[n]-first[n])*w;
-        const rise=depth*(i===0||i===steps?-.55:1);
+        // Tuck one edge and let the other stand proud. Light follows
+        // the rolled leather through changes of foot and calf angle.
+        const rise=depth*(i===0||i===steps?-.55:edge>0?.59:1.47);
         const p=fit(y,q(1),q(2),q(3)+rise,q(4)+rise,u,v);
-        const value=(edge>0?1.36:.66)*(.93+.174*u+.105*v);
+        const value=(edge>0?1.635:.488)*(.93+.091*u+.074*v);
         next.push(s.vertex(...p,ink,value,binding(y,v),0,"hide",.5-.5*v,.51+.065*edge));
       }
       if(last)s.join(last,next,false);
@@ -519,9 +551,9 @@ function leg(s,side,j) {
   }
   // Opposite helices interlock along the midline, one broad and sombre,
   // the other a lighter edge of rawhide with a second turn at the ankle.
-  lace(.144,.364,2.6,2,1,.0017,.015,0x966c45);
-  lace(.144,.368,2.6,-2,-1,.0033,.01,0xb78862);
-  lace(.131,.153,1.3,4,-1,.0046,.009,0x9c7049);
+  lace(.144,.364,2.4,2,1,.0032,.014,0xb18760);
+  lace(.144,.368,2.2,-2,-1,.0047,.009,0xc19568);
+  lace(.131,.153,1.1,4,-1,.0041,.009,0x9e795c);
 }
 
 // Asymmetric leather last, modelled from heel to toe, with a firm
@@ -530,17 +562,17 @@ function leg(s,side,j) {
 function boot(s,side,j) {
   const d=s.level;
   // forward, width, upper, sole, centre bias
-  const heel=pole(-.103,0,.063,.063,0);
-  const back=[-.086,.046,.128,.012,-.003];
-  const arch=[-.025,.065,.165,.008,-.002];
-  const instep=[.046,.065,.126,.011,-.003];
-  const ball=[.109,.072,.089,.009,.001];
-  const toe=[.166,.061,.073,.014,-.003];
-  const tip=pole(.204,0,.041,.041,-.015);
+  const heel=pole(-.097,0,.058,.058,0);
+  const back=[-.081,.04,.113,.012,-.003];
+  const arch=[-.025,.057,.151,.008,-.002];
+  const instep=[.046,.058,.112,.011,-.003];
+  const ball=[.109,.066,.081,.009,.001];
+  const toe=[.166,.06,.068,.011,-.003];
+  const tip=pole(.204,0,.034,.034,-.012);
   const rows=[
-    [heel,[-.101,.027,.109,.016,0],back,arch,[.012,.063,.155,.01,-.003],
-      instep,[.071,.068,.107,.009,0],ball,[.141,.07,.082,.009,-.001],toe,
-      [.187,.045,.064,.021,-.007],tip],
+    [heel,[-.095,.023,.09,.015,0],back,arch,[.012,.056,.139,.01,-.003],
+      instep,[.071,.061,.095,.009,0],ball,[.141,.065,.075,.009,-.001],toe,
+      [.192,.042,.058,.014,-.007],tip],
     [heel,back,arch,instep,ball,toe,tip],
     [heel,back,instep,toe,tip],
     [heel,arch,ball,tip],
@@ -548,14 +580,14 @@ function boot(s,side,j) {
   // Longitudinal profile. Each section shares the seam with its
   // neighbours. The sole-to-upper edge has a narrow raised return.
   const contour=[
-    [0,0,SOLE,.76],[.91,.008,SOLE,.87],
-    [1,.193,LACE,.96],[.94,.242,LEATHER,.89],[.86,.649,HIDE,.95],
-    [.551,.914,LEATHER,1.28],[0,1,HIDE,1.08],[-.551,.914,LEATHER,1.28],
-    [-.86,.649,HIDE,.95],[-.94,.242,LEATHER,.89],[-1,.193,LACE,.96],
-    [-.91,.008,SOLE,.87],
+    [0,0,SOLE,.76],[.855,.006,SOLE,.94],
+    [1,.143,HIDE,.97],[.96,.204,EDGE,.94],[.886,.614,LEATHER,1.04],
+    [.56,.915,HIDE,1.04],[0,1,HIDE,1.12],[-.56,.915,HIDE,1.04],
+    [-.886,.614,LEATHER,1.04],[-.96,.204,EDGE,.94],[-1,.143,HIDE,.97],
+    [-.855,.006,SOLE,.94],
   ];
   const width=[1,1.08,1.14,1.31][d];
-  const profile=[contour,[
+  const profile=[contour.slice(1),[
     [-.88,0,SOLE,1],[.88,0,SOLE,1],[1,.479,HIDE,.83],[.289,1,LACE,1],[-.76,.86,LEATHER,1.19],
   ],[
     [-.86,0,SOLE,1],[.86,0,SOLE,1],[.79,.891,HIDE,1.03],[-.77,.911,HIDE,1.21],
@@ -568,15 +600,15 @@ function boot(s,side,j) {
     return [
       side*(.17+.112*(z+.02)+dx),
       dy,
-      z-.112*dx-.007*x*saturate((z-.125)/.07),
+      z-.112*dx-.003*x*saturate((z-.125)/.07),
     ];
   };
   s.loft(rows,profile.length,([z,w,h,bias,shift],u,v,i)=>{
     const [x,y,c,light]=w?profile[i]:[0,.5,LEATHER,1.04];
     const p=project(z,w,h,bias,shift,x,y);
-    const tone=light*(.91+.106*x+.11*y)*(1-.145*saturate((.117-z)/.1));
+    const tone=light*(1.015+.054*x+.072*y)*(1-.105*saturate((.094-z)/.097));
     const ankle=saturate((p[1]-.08)*6.2)*saturate((.09-z)*8);
-    const base=c===HIDE?0x81573b:c===LEATHER?0x70492e:c;
+    const base=c===HIDE?0x99765d:c===LEATHER?0x94684e:c;
     return s.vertex(...p,base,tone,[j.foot,j.shin,ankle],0,"hide",.5+.48*x,saturate((z+.104)/.312));
   });
   if(d)return;
@@ -588,30 +620,43 @@ function boot(s,side,j) {
     for(let i=3;i<=9;i++){
       const [x,y]=contour[i];
       const next=[];
-      for(const edge of [1,-1]){
+      for(const edge of [1,.38,-1]){
         const z=at+x*skew+edge*halfWidth;
         const k=rows.findIndex(r=>r[0]>=z);
         const first=rows[k-1],end=rows[k];
         const w=saturate((z-first[0])/(end[0]-first[0]));
         const q=n=>first[n]+(end[n]-first[n])*w;
-        const high=i===3||i===9?-.003:.0023;
+        const high=i===3||i===9?-.003:edge===.38?.0036:.0015;
         const p=project(z,q(1)+high,q(2)+high,q(3),q(4),x,y);
         const ankle=saturate((p[1]-.08)*6.2)*saturate((.09-z)*8);
-        next.push(s.vertex(...p,edge>0?0xb38054:0x5d3926,1,
+        next.push(s.vertex(...p,edge===.38?0xbc956d:edge>0?0x826040:0x573829,1,
           [j.foot,j.shin,ankle],0,"hide",.5+.5*x,.5+edge*.045));
       }
       if(last)s.join(last,next,false);
       last=next;
     }
   }
-  strap(.054,.027,.01);
-  strap(.095,-.011,.009);
-  strap(.136,-.005,.007);
+  strap(.052,.031,.009);
+  strap(.1,-.027,.007);
+  strap(.148,-.005,.0079);
+  // A low longitudinal strap holds the crossed tapes against the instep.
+  let previous;
+  for(let i=8;i>=4;i--){
+    const [z,w,h,bias,shift]=rows[i];
+    const next=[-.206,-.127,.106,.205].map((x,k)=>{
+      const p=project(z,w,h+(k===1||k===2?.007:.003),bias,shift,x,.988);
+      const ankle=saturate((p[1]-.08)*6.2)*saturate((.09-z)*8);
+      return s.vertex(...p,[0x61442d,0xcd9d6a,0xa77954,0x543627][k],1.04,
+        [j.foot,j.shin,ankle],0,"hide",.5+x,saturate((z+.104)/.312));
+    });
+    if(previous)s.join(previous,next,false);
+    previous=next;
+  }
   toeSeam(s,side,j.foot,rows,contour,project);
 }
 
 // A narrow saddle seam follows the edge of the vamp. The dark groove
-// and twenty-four slanted flax stitches use the existing material and
+// and twelve slanted flax stitches use the existing material and
 // rig addresses, with no second draw or embroidery map.
 function toeSeam(s,side,foot,rows,contour,project) {
   function surface(row,column){
@@ -642,10 +687,8 @@ function toeSeam(s,side,foot,rows,contour,project) {
       const left=prevA.clone().lerp(a,t), right=prevB.clone().lerp(b,t);
       return point(left.lerp(right,offset),normals[i-1].clone().lerp(normal,t),.00218,c);
     };
-    for(const start of [.068,.568]){
-      s.join([thread(start,.35,0x84532f),thread(start,.72,0xedc486)],
-        [thread(start+.352,.244,0x724121),thread(start+.352,.622,0xd3985c)],false);
-    }
+    s.join([thread(.086,.355,0x745038),thread(.086,.66,0xcc9d6c)],
+      [thread(.84,.24,0x70472e),thread(.84,.53,0xc38963)],false);
   }
 }
 

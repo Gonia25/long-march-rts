@@ -90,7 +90,7 @@ function nearCut(d) {
       a*(1-weight)+b*weight,d.rig[i*4+3]/255],10*i);
   }
   const [indices]=MeshoptSimplifier.simplifyWithAttributes(Uint32Array.from(d.index),p,3,
-    attr,10,[.005,.005,.005,.19,.19,.017,.017,.017,.015,.09],null,7850*3,.03,
+    attr,10,[.005,.005,.005,.19,.19,.017,.017,.017,.015,.09],null,7550*3,.03,
     ["Permissive","RegularizeLight","Prune"]);
   console.log("Scorpion II near cut",indices.length/3);
   return encode(indices);

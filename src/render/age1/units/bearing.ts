@@ -59,7 +59,7 @@ function plant(chain: Leg, hips: THREE.Quaternion, key: number, bend: number) {
  * Occupations, carrying, casts and falls keep their original takes. */
 export function refineBearing(animations: THREE.AnimationClip[], role: string): void {
   if (!Object.hasOwn(stances,role)) return;
-  const pose = stances[role as keyof typeof stances];
+  const stance = stances[role as keyof typeof stances];
   const melee = role === "clubman" || role === "trail_scout" || role === "hero_a1";
   const fighter = melee || role === "rock_slinger";
   const angles = new THREE.Euler(), delta = new THREE.Quaternion();
@@ -71,6 +71,10 @@ export function refineBearing(animations: THREE.AnimationClip[], role: string): 
     const run = clip.name === "run", travelling = run || clip.name === "walk";
     const strike = melee && clip.name === "attack";
     if (!travelling && !strike && clip.name !== "idle") continue;
+    const restingKing = role === "hero_a1" && !travelling && !strike;
+    const pose = restingKing
+      ? { width: .112, lead: .121, sink: .026, lean: .055, turn: -.101 }
+      : stance;
     const tracks = new Map(clip.tracks.map(track => [track.name,track]));
     const root = tracks.get("Hips.position"), pelvis = tracks.get("Hips.quaternion");
     const left = leg(tracks,"L"), right = leg(tracks,"R");
@@ -101,6 +105,7 @@ export function refineBearing(animations: THREE.AnimationClip[], role: string): 
         l.hip.fromArray(l.upper.values,key).premultiply(hips);
         l.knee.fromArray(l.lower.values,key).premultiply(l.hip);
         l.sole.fromArray(l.foot.values,key).premultiply(l.knee);
+        if (restingKing && l === right) l.sole.premultiply(rotation(0,-.513));
         // Preserve the authored ankle paths on each support interval.
         l.ray.set(0,thigh,0).applyQuaternion(l.hip)
           .add(axis.set(0,shin,0).applyQuaternion(l.knee));
@@ -128,8 +133,8 @@ export function refineBearing(animations: THREE.AnimationClip[], role: string): 
       // Hold the gaze up as the shoulders advance. Preserve the individual
       // glances, breathing and follow-through already in the performance.
       const focus = strike ? smooth(phase,.29,.5) - smooth(phase,.53,.80) : 0;
-      const gaze = strike ? .079*guard + .165*focus : travelling ? .155 : role==="hero_a1" ? .231 : fighter ? .228 : .177;
-      turnJoint("Head", rotation(-lean-gaze,(role==="hero_a1" && !travelling && !strike ? -.43 : -.90)*turn,-.73*roll));
+      const gaze = strike ? .079*guard + .165*focus : travelling ? .155 : restingKing ? .222 : fighter ? .228 : .177;
+      turnJoint("Head", rotation(-lean-gaze,restingKing ? .26 : -.90*turn,-.73*roll));
       if (role === "clubman" && !strike) {
         // Bring the free fist up and present the club ahead of the hip.
         // Convert from chest space through the mirrored bind shoulders.

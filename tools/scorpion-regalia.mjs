@@ -4,7 +4,7 @@
  * identical texture coordinates on the carved and the tactical versions.
  */
 import * as T from "three";
-import { uvFor } from "./scorpion-textiles.mjs";
+import { shoulderSeal, uvFor } from "./scorpion-textiles.mjs";
 
 const { sin, cos, PI, abs, min, max, exp, sqrt } = Math;
 const tau=2*PI;
@@ -131,19 +131,14 @@ function body(g) {
     const offset=roll+pull+lift;
     return [[(w+offset)*s,y-.017*s*s*t*t,z+(d+offset)*c-.025*smooth(t,.69,.93)*f**5],{
       bone:keep("Spine","Chest",smooth(y,1.065,1.315)),tile:"linen",u,v:.78*(1-t),
-      light:.82+roll*16+pull*16,occlusion:.62+.38*smooth(y,1.023,1.13),cloth:.07}];
+      light:.98+roll*19+pull*13,occlusion:(.54+.46*smooth(y,1.101,1.19))*(1-.34*s*s),cloth:.07}];
   },true);
   if(!g.level) {
-    // Leather binding along the armhole, tucked under the collar pins.
-    // Run the edge down the serratus and then back over the scapula.
-    for(const side of [-1,1])for(const line of [0,1]) {
-      g.seam(16,4,t=>{
-        const a=PI*t;
-        const x=side*(.154+.059*sin(a)-.007*line);
-        const y=1.384-(.188+.014*line)*sin(a);
-        const z=(.113+.012*line)*cos(a);
-        return [[x,y,z],line?.004:.012,{bone:keep("Spine","Chest",smooth(y,1.065,1.315))}];
-      },[1,0,0],{pigment:line?0xac7144:0x6c3e28,dye:line?-1.63:0});
+    // Two strands return around the neck into the faience bib.
+    for(let i=0;i<13;i++){
+      const a=(i+.5)*1.75/13;
+      g.jewel([-.124*sin(a),1.487+.032*sin(a),.121*cos(a)],[-sin(a),.8,cos(a)],
+        .014,.016,.011,{pigment:i%3===1?indigo:brass,dye:i%3===1?-1.55:metal},5);
     }
   }
   // The shirt opening sits below the sternomastoid and the base of the jaw.
@@ -151,26 +146,31 @@ function body(g) {
     [1.539,.062,.07],[1.593,.066,.069],[1.639,.073,.072]]:[[1.434,.148,.109],[1.532,.067,.072],[1.634,.07,.071]];
   g.lathe(g.count(24,8,6,5),collar,{pigment:neck,skin:1},(p,o,a,t)=>{
     p[2]+=.007*t;
-    const cord=.0035*cos(6*a)*cos(a);
+    const chord=cos(6*a-2.1*t);
+    const cord=.006*chord*cos(a);
     p[2]+=cord;
-    o.light=.84+.12*sin(PI*t)+cord*12;
+    o.light=(.73+.17*sin(PI*t)+cord*13)*(1-.36*smooth(t,.27,.71));
     o.bone=keep("Chest","Neck",smooth(p[1],1.48,1.56));
   });
 
   // Pleated overskirt. Front and rear pleats favour the stepping thigh.
   const lower=(s,h,c)=>{
-    const b=(1-h)**1.4*(.31+.69*smooth(abs(s),.03,.54));
+    // Tuck the inner folds under the hanging central band. They share
+    // its hip weight at the centre and pick up the leg at the side.
+    const under=smooth(c,.76,.97);
+    const b=(1-h)**1.4*mix(.31+.69*smooth(abs(s),.03,.54),.125,under);
     return keep("Hips",s>0?"ThighL":"ThighR",b+.56*b*(1-b)*smooth(c,-.06,.48)*smooth(abs(s),.22,.52));
   };
   const skirt=(u,t)=>{
     const a=tau*(u-.5),s=sin(a),c=cos(a);
     const k=1-t;
-    const pleat=cos(a*24+.45*t), fold=sin(a*8+.35*t);
-    const flute=(.008*pleat+.009*fold+.006*sin(15*a+1.1*t))*k;
-    const w=.172+.078*k**1.08+flute, d=.128+.079*k+flute;
-    const y=1.031-.401*k+(.011*fold+.012*s*s-.013*c)*k;
-    return [[w*s,y,d*c+.011*k],{bone:lower(s,t,c),tile:"linen",u,v:k,
-      occlusion:.62+.38*smooth(k,.1,.48),light:.911+.17*k*pleat+.098*fold,cloth:.095}];
+    const pleat=cos(a*15+.65*t+.54*sin(4*a)), fold=sin(a*8+.35*t);
+    const flute=(.021*pleat+.025*fold+.006*sin(19*a+1.1*t))*k;
+    const w=.172+.089*k**1.08+flute, d=.131+.092*k+flute;
+    const lift=.018*Math.exp(-((a+1.13)**2)*4);
+    const y=1.112-.466*k+(.015*fold+.016*s*s-.014*c+lift)*k;
+    return [[w*s,y,d*c+.011*k-.028*k*smooth(c,.8,.98)],{bone:lower(s,t,c),tile:"linen",u,v:k,
+      occlusion:.62+.38*smooth(k,.1,.48),light:.988+.37*k*pleat+.26*fold,cloth:.031}];
   };
   g.grid(g.count(48,16,10,7),g.count(7,3,2,1),skirt,true);
   if(!g.level) {
@@ -179,7 +179,7 @@ function body(g) {
       const [p,o]=skirt(u,t);p[0]*=.872;p[2]*=.872;p[1]+=.015;
       return [p,{...o,light:.57,tile:"plain",pigment:0x664129}];
     },true,true);
-    g.grid(48,2,(u,t)=>{
+    g.grid(48,1,(u,t)=>{
       const [p,o]=skirt(u,0);p[0]*=(1-.13*t);p[2]*=(1-.13*t);p[1]+=.016*t*t;
       return [p,{...o,light:.48,tile:"plain",pigment:0x9a6643}];
     },true,true);
@@ -187,12 +187,12 @@ function body(g) {
 
   // The central woven fall has a long gathered fold and unequal corners.
   const apron=(s,t)=>{
-    const x=s*2-1,k=1-t,w=.061+.043*k;
-    const crease=.004*cos(4*PI*x+t);
-    return [[x*w-.016*k,1.021-.497*k+.018*x*k+.018*x*x*k,
-      .151+.131*k+.023*sin(k*PI)-.019*x*x+crease],{
+    const x=s*2-1,k=1-t,w=.064+.041*k;
+    const crease=.002*cos(2*PI*x+t);
+    return [[x*w-.026*k,1.123-.661*k+.006*x*k+.008*x*x*k,
+      .17+.111*k+.032*sin(k*PI)-.01*x*x+crease],{
         tile:"fall",u:s,v:k,light:.89+.15*sin(3*x+t)+crease*16,
-        bone:keep("Hips",x>0?"ThighL":"ThighR",k*(.245+.145*abs(x))),flex:-k,
+        bone:keep("Hips",x>0?"ThighL":"ThighR",k*(.145+.088*abs(x))),flex:-k,
       }];
   };
   g.grid(g.count(12,4,2,2),g.count(9,3,2,1),apron);
@@ -206,37 +206,37 @@ function body(g) {
   }
   // Diagonal indigo border; the lower edge runs over the hip pleats.
   if(g.level<2)for(const sign of [-1,1]){
-    g.grid(g.count(10,4),g.count(3,1),(u,t)=>{
+    g.grid(g.count(16,4),g.count(3,1),(u,t)=>{
       const q=sign<0?1-u:u;
-      const a=sign*(.117+1.926*q);
-      const h=.078+.73*(1-q)+.172*t;
+      const a=sign*(.21+1.414*q);
+      const h=.221+.712*(1-q)+.065*t;
       const [p,o]=skirt(a/tau+.5,h);
-      const wide=.022-.036*smooth(q,.92,1);
+      const wide=.028-.044*smooth(q,.91,1);
       p[0]+=sin(a)*wide;p[2]+=cos(a)*wide;
-      return [p,{...o,tile:"belt",u:q,v:1-t,light:.98}];
+      return [p,{...o,tile:"belt",u:q,v:1-t,light:.56}];
     });
     if(g.level===0)for(let j=0;j<28;j++) {
       // A comb of flax tassels hangs from each end of the woven sash.
       g.grid(1,1,(u,t)=>{
         const q=(j+.48+.73*(u-.5)*sign)/29;
-        const a=sign*(.117+1.926*q);
-        const [p,o]=skirt(a/tau+.5,.078+.73*(1-q)+.018);
-        const lip=(.025+.004*(1-t))*(1-smooth(q,.79,1));
+        const a=sign*(.21+1.414*q);
+        const [p,o]=skirt(a/tau+.5,.221+.712*(1-q)+.005);
+        const lip=(.033+.007*(1-t))*(1-smooth(q,.79,1));
         p[0]+=sin(a)*lip;p[2]+=cos(a)*lip;
-        p[1]-=(1-t)*(.030+.008*sin(j*37));
+        p[1]-=(1-t)*(.04+.005*sin(j*37));
         return [p,{...o,tile:"plain",pigment:j%3?0xd1a76f:0xab7c52}];
       });
     }
   }
   // Girdle, rolled leather borders and a hammered sun-shaped buckle.
-  const belt=g.level?[[.984,.201,.156],[1.065,.18,.145]]:
-   [[.975,.184,.142,.6],[.982,.201,.156,.67],[.993,.203,.157],[1.053,.185,.15],[1.064,.182,.146],[1.07,.17,.131,.61]];
+  const belt=g.level?[[1.076,.192,.153],[1.143,.18,.145]]:
+   [[1.065,.182,.14,.63],[1.073,.191,.154,.86],[1.079,.192,.155],[1.134,.185,.15],[1.14,.186,.151],[1.149,.17,.129,.61]];
   g.lathe(g.count(32,12,8,6),belt,{tile:"belt"},(p,o,a,t)=>{
-    p[1]-=.009*cos(a);o.bone=keep("Hips","Spine",.52*t);
+    p[1]+=.011+.009*cos(a);o.bone=keep("Hips","Spine",.77);
   });
   if(g.level===0){
-    g.jewel([0,1.014,.148],[0,.22,1],.047,.049,.024,{bone:"Hips",pigment:brass,dye:metal},16);
-    g.jewel([0,1.017,.17],[0,.22,1],.026,.027,.012,{bone:"Hips",pigment:0xa14c25,dye:-1.78},14);
+    g.jewel([0,1.127,.156],[-.19,.14,1],.043,.045,.021,{bone:keep("Hips","Spine",.77),pigment:brass,dye:metal},16);
+    g.jewel([-.004,1.129,.176],[-.19,.14,1],.029,.03,.012,{bone:keep("Hips","Spine",.77),pigment:0xcd7734,dye:-1.78},14);
   }
 }
 
@@ -245,7 +245,7 @@ function collar(g) {
   const bib=(u,t)=>{
     const x=2*u-1, f=(sqrt(x*x+.012)-.11)/.895;
     const a=(1-t);
-    const y=1.457-.295*a+(.042+.173*a)*f;
+    const y=1.483-.228*a+(.037+.122*a)*f;
     const h=(.105+.111*Math.pow(a,.72));
     const z=.115+.041*sin(PI*a*.87)+.052*a+.014*exp(-((a-.53)**2)*28)-(.076-.012*a)*x*x;
     return [[h*x,y,z],{tile:"gorget",u,v:a,light:.98,occlusion:.94,bone:"Chest"}];
@@ -282,19 +282,19 @@ function mantle(g) {
     const a=.185+.105*sin(PI*min(1,v*2.7))+.193*v+.073*sin(PI*v)*max(0,-s);
     const fold=sin(4.8*PI*s+1.8*v+.7*cos(8*s+v));
     const fine=sin(9*PI*s+.8-v*.9);
-    const x=s*a-.031-.153*v+.024*fold*v;
-    const y=1.502-1.108*v+.048*v*s*s+.048*v*s+.036*v*fold-.061*(1-s*s)*v-.075*t*s*s;
+    const x=s*a-.031-.146*v+.024*fold*v+.158*v*max(-s,0)**4;
+    const y=1.502-1.138*v+.03*v*s*s+.019*v*s+.038*v*fold-.095*(1-s*s)*v-.075*t*s*s;
     const z=-.094-.426*v**.74+.106*s*s*(1-.18*v)-.029*(1-s*s)-.014*v*v
       +(.014+.063*v)*fold+.008*fine+(inner?.011:0);
-    return [[x,y,z],{tile:inner?"linen":"train",u,v,bone:keep("Chest","Spine",smooth(v,.095,.93)*.73),
-      light:(inner?.37:.87)+.20*fold+.068*fine,occlusion:.65+.35*smooth(v,.03,.19),flex:v**1.45}];
+    return [[x,y,z],{tile:inner?"linen":"train",u,v:inner?.87*v:v,bone:keep("Chest","Spine",smooth(v,.095,.93)*.73),
+      light:(inner?.61:.87)+.23*fold+.068*fine,occlusion:.65+.35*smooth(v,.03,.19),flex:v**1.45}];
   };
-  const w=g.count(24,9,6,5),h=g.count(10,3,2,2);
+  const w=g.count(22,9,6,5),h=g.count(8,3,2,2);
   g.grid(w,h,(u,t)=>train(u,t));
   g.grid(w,h,(u,t)=>train(u,t,true),false,true);
   if(!g.level){
     for(const u of [0,1]){
-      g.seam(22,5,t=>{
+      g.seam(16,4,t=>{
         const [p,o]=train(u,t);return [p,.006,{bone:o.bone,flex:o.flex}];
       },[1,0,0],{pigment:0xc48e54,dye:-1.53});
     }
@@ -306,89 +306,123 @@ function mantle(g) {
     });
   }
 
-  // A folded side of the mantle turns forwards at the outside of the
-  // weapon shoulder. It carries its own narrow river stripe. The underside
-  // is flax. Both faces share their hem and their two joint weights.
-  if (g.level<3) {
+  // A length of wool doubled back on the right shoulder. These knots trace
+  // the hem from its hidden return at the back, around two broad rolls,
+  // to the lining. Follow the same curves in coarser cuts and in motion.
+  if(g.level<3) {
+    const hem=[
+      [-.348,.322,-.479,.4],[-.524,.49,-.503,.65],
+      [-.592,.668,-.606,.96],[-.68,.729,-.566,1.18],
+      [-.59,.589,-.513,.76],[-.546,.504,-.422,.3],
+      [-.683,.577,-.44,.63],[-.859,.605,-.402,.93],
+      [-.846,.64,-.337,1.17],[-.705,.556,-.279,1.09],
+      [-.528,.412,-.212,.8],[-.493,.309,-.334,.5],
+      [-.458,.327,-.371,.56],
+    ];
     const overfold=(u,t,inside=false)=>{
-      const v=1-t;
-      const [x,y,z,r,drop,spread]=cubic(v,[
-        [-.192,1.397,-.087,.072,.024,.025],
-        [-.277,1.238,-.238,.108,.032,.039],
-        [-.399,1.001,-.327,.154,.044,.054],
-        [-.449,.85,-.395,.204,.105,.09],
-        [-.44,.61,-.452,.213,.114,.066],
-        [-.455,.43,-.474,.231,.082,.023],
-      ]);
-      const a=2*u-1,k=u*PI;
-      const sag=sin(PI*v);
-      const fold=sin(3.41*k+2.25*v)+.44*cos(5.29*k-1.48*v);
-      const wave=(.002+.044*v+.014*sag)*fold;
-      const bend=.072*sin(PI*a)*sag;
-      const X=x+r*a+.028*cos(k)*sag-.082*sin(PI*v*1.16)+wave*.62;
-      const Y=y+drop*a*.54+(.046*fold-.072*sin(k))*v+.046*abs(a)*t;
-      const Z=z-.068*sin(k)*sag+.035*cos(k)*v-spread*a+wave+bend+.033*v*v;
-      const inset=(inside?.009:0)*sin(k);
-      return [[X+inset,Y,Z-inset],{
-        tile:inside?"linen":"train",u:inside?u:.082+.141*u,v,light:(inside?.37:.68)+.251*fold,
-        bone:keep("Chest","Spine",smooth(v,.095,.93)*.73),flex:v**1.48}];
+      const v=1-t,swell=sin(PI*v),k=sin(PI*u);
+      const [x,y,z,l]=cubic(u,hem);
+      const f=v**.82;
+      const X=mix(-.171-.115*u,x,f)-.046*swell+.084*k*swell*cos(PI*v*2.13);
+      const Y=mix(1.394+.044*k,y,v)+.067*swell*cos(u*PI*3);
+      const Z=mix(-.107+.12*u,z,f)-swell*(.056+.03*k+.074*cos(v*PI*2))+.012*v*cos(PI*u*6);
+      const bevel=inside?.014*min(1,t*14):0;
+      return [[X+bevel,Y,Z-bevel],{
+        tile:inside?"linen":"train",u:inside?u:mix(.129+.153*u,.017+.93*u,smooth(v,.66,.84)),v:inside?.84*v:.02+.89*v,
+        light:inside?.54+.18*l:.21+.86*l,occlusion:.79+.21*l,
+        bone:keep("Chest","Spine",smooth(v,.095,.93)*.73),flex:v**1.45}];
     };
-    const a=g.count(18,6,3),b=g.count(14,4,2);
-    g.grid(a,b,(u,t)=>overfold(u,t),false,true);
-    g.grid(a,b,(u,t)=>overfold(u,t,true));
+    const a=g.count(24,8,4),b=g.count(10,3,1);
+    g.grid(a,b,(u,t)=>overfold(u,t));
+    g.grid(a,b,(u,t)=>overfold(u,t,true),false,true);
     if(!g.level) {
-      g.seam(19,4,t=>{
-        const [p,o]=overfold(0,t);return [p,.005,{bone:o.bone,flex:o.flex}];
-      },[0,0,1],{pigment:0xd5a45f,dye:-1.6});
-      for(let i=0;i<28;i++)g.grid(1,1,(s,t)=>{
-        const [p,o]=overfold((i+.075+.84*s)/28,0);
-        p[1]-=(.016+.026*abs(sin(i*52)))*(1-t);
-        p[2]+=.008*(1-t);
-        return [p,{...o,tile:"plain",pigment:i%3?0xc39560:0xe4bc77,light:.69+.05*cos(i)}];
-      },false,true);
+      // The curled lip catches the sky. A shorter run of ribs picks up
+      // the same warm linen that is visible underneath the shoulder.
+      g.seam(24,4,u=>{
+        const [p,o]=overfold(u,0);return [p,.005,{bone:o.bone,flex:o.flex}];
+      },[0,1,0],{pigment:0xdbb176});
+      g.grid(72,1,(u,t,i)=>{
+        const [p,o]=overfold(u,0);
+        p[1]-=(.051+.007*abs(sin(i*52)))*(1-t);
+        p[2]+=.009*(1-t);
+        return [p,{...o,tile:"plain",pigment:i%3?0xf2d1a2:0xae7143,light:.88+.15*cos(i)}];
+      });
+      // Carry a pleated lining around the inside of the roll. Thread
+      // weights agree with the two wool panels right down to the fringe.
+      const lining=(u,t)=>{
+        const [p,o]=overfold(1,t);
+        const [q]=train(.57+.43*(1-u),t,true);
+        const w=sin(PI*u);
+        const v=1-t;
+        return [[mix(p[0],q[0],u)-.057*v*w,mix(p[1],q[1],u)-.006*w*v,
+          mix(p[2],q[2],u)+(.118+.031*cos(16*u+v))*w*v],{
+          ...o,tile:"linen",u,v:v*.82,light:.54+.22*cos(16*u+v)}];
+      };
+      g.grid(13,6,lining);
+      g.grid(30,1,(u,t,i)=>{
+        const [p,o]=lining(u,0);p[1]-=(.034+.008*sin(71*i))*(1-t);
+        return [p,{...o,tile:"plain",pigment:i%2?0xc59060:0xf0c684,light:.38}];
+      });
     }
   }
 
-  // Shoulder cloth flows around, rather than straight through, the arm.
-  // It is pinned at the neck, rides the arm at the outside and tapers back.
+  // The curled side of the mantle spreads behind the arm. Keep the
+  // sleeve with the deltoid, then blend the trailing fold into the train.
   const cape=(u,t)=>{
     const v=1-t,a=(u-.5)*PI*1.14+.18;
     const c=cos(a),s=sin(a);
     const [y,r,rx,rz]=cubic(t,[
-      [1.226,.284,.122,.146],[1.293,.277,.108,.133],
-      [1.37,.25,.117,.137],[1.421,.223,.114,.127],
-      [1.47,.19,.113,.118],[1.503,.144,.084,.104],
-      [1.512,.097,.028,.085],
+      [1.173,.319,.138,.171],[1.256,.29,.13,.158],
+      [1.365,.251,.131,.166],[1.437,.226,.127,.155],
+      [1.502,.2,.117,.144],[1.52,.144,.09,.111],
+      [1.516,.097,.028,.085],
     ]);
-    const lift=.35*rx*c*smooth(1.5-y,0,.125);
-    const fold=(.009*cos(a*9-y*5)+.006*sin(a*6+6*y))*v;
-    const x=-(r+(rx+fold)*c)+.07*s**4;
-    const z=(rz+fold)*s-.024*v+.008*v*cos(4*a);
-    const chest=Math.min(1,Math.max(0,(y-1.345)*3.58+.123*(1-c)**2-.137*c));
-    const weight=mix(chest,1,smooth(y,1.452,1.512));
-    return [[x,y+lift-.057*(1-c)*v+.036*s*v-.056*max(0,s)**4*t*t,z],{
-      tile:"shoulder",u:u-.043*sin(u*PI),v,bone:keep("UpperArmR","Chest",weight),
-      light:.94+fold*16-.12*cos(a*4),flex:.058*v}];
+    const tail=(1-smooth(u,.06,.49))*v**1.535;
+    const tuck=smooth(u,.41,1)*v;
+    const lift=.026*c*smooth(1.5-y,0,.125);
+    const fold=(.008*cos(a*8-y*5)+.006*sin(a*6+6*y))*v;
+    const x=-(r+(rx+fold)*c)+.048*s**4-.329*tail+.014*tuck-.042*tail*(1-tail);
+    const z=(rz+fold)*s-.014*v+.008*v*cos(4*a)-.076*tail+.031*tuck+.035*tail*(1-tail);
+    const chest=max(0,min(1,(y-1.345)*3.58+.123*(1-c)**2-.137*c));
+    const weight=mix(chest,1,max(smooth(y,1.452,1.512),tail,tuck*.83));
+    const knot=smooth(u,.811,1);
+    const hem=y+lift-.155*tail+.214*tuck+.047*s*v-.056*max(0,s)**4*t*t;
+    const edge=.008*sin(PI*u*5+2.8*v)*smooth(u,.3,.64);
+    // The outer selvedge arcs down the face of the wool. A broad
+    // return here avoids twisting the border under the elbow in stride.
+    const outer=(1-smooth(u,.012,.423))*(1-smooth(t,.575,.917));
+    const [ex,ey,ez]=cubic(t,[
+      [-.87,1.081,-.137],[-.735,1.167,-.155],[-.575,1.25,-.168],
+      [-.459,1.36,-.176],[-.328,1.451,-.16],[-.195,1.506,-.12],[-.108,1.514,-.083],
+    ]);
+    const X=mix(mix(x,-.133-.034*v,knot),ex+.731*u,outer);
+    const Y=mix(mix(hem,1.49-.052*v,knot),ey+.112*u,outer);
+    const Z=mix(mix(z,.126+.031*v,knot)+edge,ez+.482*u+.027*sin(24*u)*v,outer);
+    const anchor=mix(mix(weight,1,knot),1,outer);
+    return [[X,Y,Z],{
+      tile:"shoulder",u,v,bone:keep("UpperArmR","Chest",anchor),
+      light:.83+fold*14+edge*18-.09*cos(a*4),flex:.12*tail}];
   };
   g.grid(g.count(18,7,5,3),g.count(12,4,3,2),cape);
   if(!g.level) {
     // Raised gold stitches follow the embroidered back and curved tail
     // of the scorpion even as the shoulder and chest separate in motion.
     const stitch=(x,y,w,h)=>{
-      const a=.834*cos(.384),b=.834*sin(.384);
-      const u=.581+(x*a-y*b)/316,v=.574+(y*a+x*b)/350;
-      const [p,o]=cape(u+.043*sin(u*PI),1-v);
-      const dx=V(...cape(u+.043*sin(u*PI)+.01,1-v)[0]).sub(V(...p));
-      const dy=V(...cape(u+.043*sin(u*PI),1-v+.01)[0]).sub(V(...p));
+      const a=shoulderSeal.tilt*PI/180;
+      const u=shoulderSeal.u+(x*cos(a)-y*sin(a))*shoulderSeal.sx/316;
+      const v=shoulderSeal.v+(x*sin(a)+y*cos(a))*shoulderSeal.sy/350;
+      const [p,o]=cape(u,1-v);
+      const dx=V(...cape(u+.01,1-v)[0]).sub(V(...p));
+      const dy=V(...cape(u,1-v+.01)[0]).sub(V(...p));
       const normal=dx.cross(dy).normalize();
       g.jewel(p,normal.toArray(),w,h,.0055,
         {pigment:0xd89046,bone:o.bone,flex:o.flex,dye:-1.91},5);
     };
     for(const [x,y] of [[0,29],[5,47],[19,64],[39,75],[59,92],[55,112],[33,125],[8,126],[-15,121],[-37,113],[-52,97]]) {
-      stitch(x,y,.009,.008);
+      stitch(x,y,.008,.008);
     }
-    for(let i=0;i<6;i++)stitch(0,-37+i*12,.014,.0055);
-    g.grid(18,12,(u,t)=>{
+    for(let i=0;i<6;i++)stitch(0,-37+i*12,.015,.0065);
+    g.grid(13,6,(u,t)=>{
       const [p,o]=cape(u,t);p[0]+=.009;p[1]-=.009;return [p,{...o,tile:"plain",pigment:0x5c251f}];
     },false,true);
     g.seam(24,6,s=>{
@@ -422,9 +456,9 @@ function mantle(g) {
     }
   }
   if(!g.level){
-    const pin=[-.142,1.443,.131];
-    g.jewel(pin,[-.3,.44,1],.046,.048,.022,{pigment:brass,dye:metal},14);
-    g.jewel([-.147,1.451,.147],[-.3,.44,1],.026,.027,.012,{pigment:0xb95325,dye:metal},12);
+    const pin=[-.157,1.488,.17];
+    g.jewel(pin,[-.61,.46,1],.044,.046,.023,{pigment:brass,dye:metal},14);
+    g.jewel([-.168,1.496,.188],[-.61,.46,1],.029,.031,.014,{pigment:0xcc7230,dye:metal},12);
   }
 }
 
@@ -445,19 +479,19 @@ export function headdress(level,bones) {
   ];
   const choice=[[0,1,2,3,4,5,6,7,8,9,10],[0,2,5,8,10],[0,2,6,10],[0,2,9,10]][level];
   const tilt=(p,o,a)=>{
-    const y=p[1];p[2]-=.003+.108*smooth(y,.122,.403);
+    const y=p[1];p[2]-=.003+.087*smooth(y,.122,.403);
     p[1]+=(.027*cos(a)+.012*max(0,cos(a)))*(1-smooth(y,.137,.298));
     o.light*=.94+.039*cos(a*16);
   };
   g.lathe(g.count(20,10,7,5),choice.map(i=>crown[i]),{tile:"crown"},tilt);
   g.lathe(g.count(20,10,7,5),level?[[.088,.111,.128],[.132,.111,.129]]:[
-    [.079,.098,.119,.54],[.084,.11,.13,.74],[.09,.113,.134,1.18],[.099,.11,.129,.9],
+    [.079,.098,.119,.54],[.084,.11,.13,.74],[.09,.113,.134,1.24],[.099,.11,.129,.9],
     [.126,.107,.128,1],[.131,.11,.131,1.12],[.134,.104,.125,.73]],{tile:"metal",dye:metal},tilt);
   if(level<2) {
     const knots=level?[0]:[-2,-1,0,1,2];
     for(const s of knots) {
-      const ray=t=>[s*(.006+.022*sin(PI*t*.58)),.152+t*(.120-.012*abs(s)),.141-.061*t*t-.004*abs(s)*t];
-      if(!level)g.seam(10,6,t=>[ray(t),.004+.010*sin(PI*t),{}],[0,0,1],{pigment:s%2?0x873b21:brass,dye:metal});
+      const ray=t=>[s*(.006+.022*sin(PI*t*.58)),.152+t*(.120-.012*abs(s)),.146-.061*t*t-.004*abs(s)*t];
+      if(!level)g.seam(8,5,t=>[ray(t),.004+.010*sin(PI*t),{}],[0,0,1],{pigment:s%2?0x873b21:brass,dye:metal});
       else g.grid(2,2,(u,t)=>[[.041*(2*u-1)*(1-t*.81),.128+.108*t,.135-.041*t*t+.01*sin(u*PI)],{pigment:gold,dye:metal}]);
     }
     if(!level){
@@ -473,13 +507,13 @@ export function headdress(level,bones) {
     const rib=sin(11*a+v*.77);
     const w=(.104+.069*v+.012*exp(-((v-.66)**2)*38)+.008*v*rib);
     const recessed=back?.008*sin(u*PI):0;
-    return [[sin(a)*(w-recessed),.103-.209*v-.039*c+.014*v*rib,
-      -.001-(.123+.031*v)*c-.151*v**1.39-.013*rib*v+recessed],{
+    return [[sin(a)*(w-recessed),.103-.185*v-.039*c+.014*v*rib,
+      -.001-(.123+.031*v)*c-.113*v**1.39-.013*rib*v+recessed],{
         tile:back?"hide":"linen",u,v,pigment:0xf7dfc2,light:.85+.175*rib,flex:v*.06}];
   };
   g.grid(g.count(20,6,4,2),g.count(8,2,1,1),(u,t)=>nape(u,t));
   if(!level) {
-    g.grid(20,8,(u,t)=>nape(u,t,true),false,true);
+    g.grid(14,5,(u,t)=>nape(u,t,true),false,true);
     for (const u of [.039,.143,.352,.648,.857,.961]){
       g.grid(2,8,(s,t)=>{
         const [p,o]=nape(u+.061*(s-.5),t);
@@ -498,27 +532,28 @@ export function headdress(level,bones) {
 
 export function scepter(level,bones){
   const g=new Cloth(level,bones);
-  const n=g.count(14,6,5,4),head=g.count(32,8,6,4);
+  const n=g.count(14,6,5,4),head=g.count(48,8,6,4);
   // Keep the original contact extent and grip axis of the heirloom.
-  g.lathe(n,level?[[-.225,.024],[.51,.022]]:[
-    [-.228,.01],[-.214,.031],[-.199,.032],[-.18,.022],[-.096,.018],
-    [.087,.017],[.117,.021],[.209,.019],[.33,.021],[.403,.023],[.465,.023],[.51,.032]
-  ],{pigment:0x764227,tile:"hide"});
+  g.lathe(n,level?[[-.547,.024],[.51,.022]]:[
+    [-.549,.01],[-.531,.032],[-.502,.032],[-.472,.021],[-.096,.02],
+    [.096,.02],[.117,.023],[.209,.019],[.33,.021],[.403,.023],[.465,.023],[.51,.032]
+  ],{pigment:0xae764f,tile:"hide"});
   if(!level) {
-    for(const [y,r,h] of [[-.184,.028,.025],[-.098,.023,.018],[.081,.023,.018],[.159,.022,.009],
+    for(const [y,r,h] of [[-.49,.029,.026],[-.318,.025,.018],[-.293,.024,.009],[-.117,.024,.015],
       [.177,.022,.008],[.345,.024,.024],[.446,.027,.033],[.485,.039,.03]]){
       g.lathe(7,[[y,r*.86],[y+.003,r],[y+h-.003,r],[y+h,r*.83]],{dye:metal,tile:"metal"});
     }
-    g.lathe(12,[[-.247,.005],[-.241,.023],[-.22,.034],[-.198,.032],[-.183,.018]],{dye:metal,pigment:brass});
+    g.lathe(10,[[-.14,.021],[-.115,.024],[.122,.024],[.148,.022]],{pigment:0x424f6a,tile:"hide",dye:-1.53});
+    g.lathe(12,[[-.565,.005],[-.558,.025],[-.535,.038],[-.51,.034],[-.496,.018]],{dye:metal,pigment:brass});
   }
   const boss=level?[ [.486,.034],[.545,.098],[.651,.104],[.701,.065],[.737,.007] ]:[
     [.474,.031],[.482,.058],[.498,.068],[.513,.064],[.533,.087],
     [.565,.104],[.614,.112],[.659,.098],[.688,.075],[.697,.055],[.711,.059],[.717,.043],[.737,.008]];
   g.lathe(head,boss,{dye:-1.8},(p,o,a,t,i)=>{
     const rib=(i>=3 && i<=8 && !level);
-    o.pigment=rib && cos(a*8)>-.15?0x2c3a50:i===0?shadow:0xd78235;
+    o.pigment=rib && cos(a*8)>-.39?0x394b6a:i===0?shadow:0xd78235;
     o.light=rib?.92+.26*sin(8*a):.85+.075*cos(5*a);
-    if(rib){ const f=1-.053*cos(8*a);p[0]*=f;p[2]*=f; }
+    if(rib){ const f=.936-.084*cos(8*a);p[0]*=f;p[2]*=f; }
     o.dye=o.pigment===0xd78235?metal:-1.56;
   });
   if(!level) {
@@ -529,7 +564,7 @@ export function scepter(level,bones){
     const a=i*PI/4;
     g.seam(7,4,t=>{
       const [y,r]=cubic(t,boss.slice(3,10));
-      return [[sin(a)*r,y,cos(a)*r],.0035+.002*sin(t*PI),{}];
+      return [[sin(a)*r*.874,y,cos(a)*r*.874],.0025+.0007*sin(t*PI),{}];
     },[sin(a),0,cos(a)],{pigment:gold,dye:metal});
   }
   return g.finish(false);
