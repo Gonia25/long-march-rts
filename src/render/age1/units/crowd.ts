@@ -69,12 +69,16 @@ export class CrowdSpacing {
   private bodies = new Map<number, Body>();
   private scratch = new Map<number, Body>();
   private readonly cells = new Map<number, Body>();
+  private denseHeads = new Int32Array(0);
+  private readonly rowList: Body[] = [];
   private updatedAt = -Infinity;
 
   clear(): void {
     this.bodies.clear();
     this.scratch.clear();
     this.cells.clear();
+    this.rowList.length = 0;
+    this.denseHeads = new Int32Array(0);
     this.updatedAt = -Infinity;
   }
 
@@ -122,7 +126,45 @@ export class CrowdSpacing {
     const last = this.bodies;
     this.bodies = this.scratch;
     this.scratch = last;
-    for (let pass = 0; pass < 3 && this.bodies.size > 1; pass++) {
+    // The usual bounded battlefield allows direct indexed cell heads.
+    // Keep the identical encounter order, links, stack cap and goal math;
+    // sparse/huge or non-finite custom coordinates use the original map.
+    this.rowList.length=0;
+    let minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity, bounded=true;
+    if(this.bodies.size>=512 && Number.isFinite(blend) && Number.isFinite(retain)){
+      for(const b of this.bodies.values()){
+        this.rowList.push(b);
+        if(!(Math.abs(b.goalX)<1 && Math.abs(b.goalZ)<1))bounded=false;
+        minX=Math.min(minX,b.x);maxX=Math.max(maxX,b.x);
+        minZ=Math.min(minZ,b.z);maxZ=Math.max(maxZ,b.z);
+      }
+    }
+    const x0=Math.floor(minX/cellSize)-2,z0=Math.floor(minZ/cellSize)-2;
+    const nx=Math.floor(maxX/cellSize)-x0+3,nz=Math.floor(maxZ/cellSize)-z0+3;
+    const length=nx*nz;
+    const dense=bounded&&nx>0&&nz>0&&nx<=1024&&nz<=1024&&length<=this.bodies.size*128&&length<=524288;
+    if(dense){
+      if(this.denseHeads.length<length)this.denseHeads=new Int32Array(length);
+      const heads=this.denseHeads,rows=this.rowList;
+      for(let pass=0;pass<3;pass++){
+        heads.fill(0,0,length);
+        let changed=false;
+        for(let i=0;i<rows.length;i++){
+          const b=rows[i]!;
+          const cell=(Math.floor((b.x+b.goalX)/cellSize)-x0)*nz+Math.floor((b.z+b.goalZ)/cellSize)-z0;
+          for(let ix=-1;ix<=1;ix++)for(let iz=-1;iz<=1;iz++){
+            const head=heads[cell+nz*ix+iz]!;let neighbour=head?rows[head-1]:undefined;
+            for(let n=0;neighbour&&n<12;n++){
+              if(separate(b,neighbour))changed=true;
+              neighbour=neighbour.next;
+            }
+          }
+          const head=heads[cell]!;b.next=head?rows[head-1]:undefined;
+          heads[cell]=i+1;
+        }
+        if(!changed)break;
+      }
+    }else for (let pass = 0; pass < 3 && this.bodies.size > 1; pass++) {
       this.cells.clear();
       let changed = false;
       for (const b of this.bodies.values()) {

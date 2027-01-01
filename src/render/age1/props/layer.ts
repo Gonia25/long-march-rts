@@ -98,39 +98,40 @@ export class Age1PropsLayer {
   }
 
   applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog): void {
-    const nextBuildings: PropBuilding[] = [];
+    let changed=false, buildingCount=0, resourceCount=0;
+    // Preserve the first matching catalog entry, as the original find did;
+    // large cities avoid scanning the full 18-age catalog for every building.
+    const defs=snapshot.buildings.length>=128?new Map<string,RenderCatalog["buildings"][number]>():undefined;
+    if(defs)for(let i=catalog.buildings.length-1;i>=0;i--){
+      const def=catalog.buildings[i]!;defs.set(def.id,def);
+    }
     for (const building of snapshot.buildings) {
       const id = catalog.buildingIdByTypeIndex[building.typeIndex] ?? catalog.buildings[building.typeIndex]?.id;
-      const def = catalog.buildings.find((entry) => entry.id === id);
       if (id === undefined) continue;
-      nextBuildings.push({
-        id,
-        tileX: building.tileX,
-        tileY: building.tileY,
-        footprintW: def?.footprintW ?? 1,
-        footprintH: def?.footprintH ?? 1,
-        owner: building.owner,
-      });
+      const def=defs?defs.get(id):catalog.buildings.find(entry=>entry.id===id);
+      const footprintW=def?.footprintW??1, footprintH=def?.footprintH??1;
+      const prev=this.buildings[buildingCount];
+      const placementChanged=!prev||prev.tileX!==building.tileX||prev.tileY!==building.tileY||prev.id!==id||prev.owner!==building.owner;
+      if(placementChanged||prev.footprintW!==footprintW||prev.footprintH!==footprintH){
+        this.buildings[buildingCount]={id,tileX:building.tileX,tileY:building.tileY,footprintW,footprintH,owner:building.owner};
+      }
+      if(placementChanged)changed=true;
+      buildingCount++;
     }
-    // Wood is already represented by the woodland tile mask. Discovering
-    // another living tree does not invalidate every village on the map.
-    const nextResources: PropResource[] = snapshot.resources.filter(r =>
-      r.resourceIndex !== 2 && !isHerdSite(r.siteKind) && r.siteKind !== 8 && r.siteKind !== 9 && r.remaining > 0
-    ).map((site) => ({
-      resourceIndex: site.resourceIndex,
-      tileX: site.tileX,
-      tileY: site.tileY,
-    }));
-    const changed =
-      nextBuildings.length !== this.buildings.length ||
-      nextResources.length !== this.resources.length ||
-      nextResources.some((r,i) => r.resourceIndex!==this.resources[i]?.resourceIndex || r.tileX!==this.resources[i]?.tileX || r.tileY!==this.resources[i]?.tileY) ||
-      nextBuildings.some((stamp, i) => {
-        const prev = this.buildings[i];
-        return prev === undefined || prev.tileX !== stamp.tileX || prev.tileY !== stamp.tileY || prev.id !== stamp.id || prev.owner !== stamp.owner;
-      });
-    this.buildings = nextBuildings;
-    this.resources = nextResources;
+    // Wood is represented by the woodland mask. Retain the immutable copy
+    // of each accepted resource placement while stocks/counts change, instead
+    // of allocating a filtered list and one object per site every tick.
+    for(const site of snapshot.resources){
+      if(site.resourceIndex===2||isHerdSite(site.siteKind)||site.siteKind===8||site.siteKind===9||!(site.remaining>0))continue;
+      const prev=this.resources[resourceCount];
+      if(!prev||prev.resourceIndex!==site.resourceIndex||prev.tileX!==site.tileX||prev.tileY!==site.tileY){
+        this.resources[resourceCount]={resourceIndex:site.resourceIndex,tileX:site.tileX,tileY:site.tileY};
+        changed=true;
+      }
+      resourceCount++;
+    }
+    if(this.buildings.length!==buildingCount){this.buildings.length=buildingCount;changed=true;}
+    if(this.resources.length!==resourceCount){this.resources.length=resourceCount;changed=true;}
     if (changed || this.dirty) this.rebuild();
   }
 

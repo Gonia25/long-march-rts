@@ -138,25 +138,49 @@ export class NavGrid {
       throw new Error("NavGrid dimensions must match the tile map");
     }
     let changed = false;
-    for (let y = 0; y < this.height; y++) {
-      for (let x = 0; x < this.width; x++) {
-        const idx = this.index(x, y);
-        const terrain = map.tiles[idx] ?? Terrain.Water;
-        const elevation = map.elevation[idx] ?? 0;
-        if ((this.elevation[idx] ?? 0) !== elevation) {
-          this.elevation[idx] = elevation;
-          changed = true;
+    const n=this.walk.length;
+    const tiles=map.tiles, elevations=map.elevation, occupied=map.occupied;
+    const walk=this.walk, heights=this.elevation, manual=this.manualBlocked, owners=this.gateOwner;
+    const scalar=(idx:number):void=>{
+      const terrain=tiles[idx]??Terrain.Water, elevation=elevations[idx]??0;
+      if ((heights[idx]??0)!==elevation) {heights[idx]=elevation;changed=true;}
+      const next=terrain===Terrain.Water?TILE_BLOCKED:(owners[idx]??-1)>=0?TILE_GATE:
+        (occupied[idx]??0)!==0||(manual[idx]??0)!==0?TILE_BLOCKED:TILE_OPEN;
+      if ((walk[idx]??TILE_OPEN)!==next) {walk[idx]=next;changed=true;}
+    };
+    let i=0;
+    // All four byte lanes get the same independent comparison. Native word
+    // order does not matter because the lane masks are byte symmetric.
+    // Malformed/short/nonaligned input and cells with gates stay scalar.
+    if (tiles.length>=n && elevations.length>=n && occupied.length>=n &&
+        ((tiles.byteOffset|elevations.byteOffset|occupied.byteOffset)&3)===0) {
+      const length=n>>>2;
+      const t=new Uint32Array(tiles.buffer,tiles.byteOffset,length);
+      const h=new Uint32Array(elevations.buffer,elevations.byteOffset,length);
+      const o=new Uint32Array(occupied.buffer,occupied.byteOffset,length);
+      const w=new Uint32Array(walk.buffer,walk.byteOffset,length);
+      const e=new Uint32Array(heights.buffer,heights.byteOffset,length);
+      const m=new Uint32Array(manual.buffer,manual.byteOffset,length);
+      const g=new Uint32Array(owners.buffer,owners.byteOffset,length*2);
+      for(let word=0;word<length;word++){
+        const elevation=h[word]!;
+        // Int8 storage historically compares against uint8 source values:
+        // values >127 therefore invalidate each sync even if bytes match.
+        if(e[word]!==elevation || (elevation&0x80808080)!==0){e[word]=elevation;changed=true;}
+        if(g[word*2]!==0xffffffff || g[word*2+1]!==0xffffffff){
+          for(let j=word*4;j<word*4+4;j++)scalar(j);
+          continue;
         }
-        let next = TILE_OPEN;
-        if (terrain === Terrain.Water) next = TILE_BLOCKED;
-        else if ((this.gateOwner[idx] ?? -1) >= 0) next = TILE_GATE;
-        else if ((map.occupied[idx] ?? 0) !== 0 || (this.manualBlocked[idx] ?? 0) !== 0) next = TILE_BLOCKED;
-        if ((this.walk[idx] ?? TILE_OPEN) !== next) {
-          this.walk[idx] = next;
-          changed = true;
-        }
+        const diff=t[word]!^0x01010101;
+        const water=(~(((diff&0x7f7f7f7f)+0x7f7f7f7f)|diff)&0x80808080)>>>7;
+        const blocked=o[word]!|m[word]!;
+        const solid=((((blocked&0x7f7f7f7f)+0x7f7f7f7f)|blocked)&0x80808080)>>>7;
+        const next=(water|solid)>>>0;
+        if(w[word]!==next){w[word]=next;changed=true;}
       }
+      i=length*4;
     }
+    for(;i<n;i++)scalar(i);
     if (changed) this.costVersion += 1;
   }
 

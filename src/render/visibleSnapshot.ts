@@ -98,7 +98,7 @@ export function applyFogToSnapshot(
   // cross this boundary, never hidden positions or a list of hidden units.
   const confirmedDeaths = missingSlots(previousVisible?.entities,snapshot.entities,snapshot.concealedSlots);
   const destroyedBuildings=missingSlots(previousVisible?.buildings,snapshot.buildings);
-  for (const b of previousVisible?.buildings??[]) {
+  if(destroyedBuildings.size)for (const b of previousVisible?.buildings??[]) {
     if (b.owner!==localPlayer && fogAt(fog,mapWidth,b.tileX,b.tileY)!==FOG_VISIBLE) destroyedBuildings.delete(b.slot);
   }
   const visible: DecodedSnapshot = {
@@ -118,10 +118,23 @@ export function applyFogToSnapshot(
   };
   if (visible.concealedSlots) delete visible.concealedSlots;
   if(snapshot.slingReleases?.length){
-    const units=new Set(visible.entities.map(e=>e.slot));
-    const buildings=new Set(visible.buildings.map(b=>b.slot));
-    visible.slingReleases=snapshot.slingReleases.filter(r=>units.has(r.from) &&
-      (r.building?buildings:units).has(r.target));
+    // A few projectiles in a full lobby should not need two complete
+    // participant Sets. For sorted visible rows use binary membership;
+    // large volleys and arbitrary replay order retain the original Set path.
+    if(snapshot.slingReleases.length<=64&&ascending(visible.entities)&&ascending(visible.buildings)){
+      const has=(rows:readonly {slot:number}[],slot:number):boolean=>{
+        let lo=0,hi=rows.length-1;
+        while(lo<=hi){const mid=(lo+hi)>>>1,v=rows[mid]!.slot;if(v===slot)return true;if(v<slot)lo=mid+1;else hi=mid-1;}
+        return false;
+      };
+      visible.slingReleases=snapshot.slingReleases.filter(r=>has(visible.entities,r.from)&&
+        has(r.building?visible.buildings:visible.entities,r.target));
+    }else{
+      const units=new Set(visible.entities.map(e=>e.slot));
+      const buildings=new Set(visible.buildings.map(b=>b.slot));
+      visible.slingReleases=snapshot.slingReleases.filter(r=>units.has(r.from) &&
+        (r.building?buildings:units).has(r.target));
+    }
   }
   return visible;
 }

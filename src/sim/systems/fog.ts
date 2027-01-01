@@ -32,6 +32,7 @@ const packed = new WeakMap<CombatPathingSession, Coverage>();
 // Expand each nibble into four bytes in this host's own byte order.
 const lanes = new Uint32Array(16);
 const laneBytes = new Uint8Array(lanes.buffer);
+const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 for (let mask = 0; mask < 16; mask++) {
   for (let j = 0; j < 4; j++) laneBytes[4 * mask + j] = (mask >> j) & 1;
 }
@@ -52,7 +53,26 @@ function beginCoverage(session: CombatPathingSession): Coverage | undefined {
     packed.set(session, scratch);
   }
   const [low, middle] = scratch.visibleTerrain;
-  for (let i = 0; i < length; i += 32) {
+  if(littleEndian && elevation.byteOffset%4===0){
+    // Elevations are byte lanes 0..3. The second bit encodes >=2;
+    // both low bits encode exactly 3. Gather the four lane bits into a
+    // nibble in the same tile order as the scalar mask writer.
+    const words=new Uint32Array(elevation.buffer,elevation.byteOffset,length/4);
+    for(let i=0;i<words.length;i+=8){
+      let aboveOne=0,aboveTwo=0;
+      for(let j=0;j<8;j++){
+        const w=words[i+j]!;
+        if(!w)continue;
+        if(w&0xfcfcfcfc)return;
+        const second=(w>>>1)&0x01010101;
+        const third=second&w;
+        aboveOne |= (Math.imul(second,0x01020408)>>>24)<<(j*4);
+        aboveTwo |= (Math.imul(third,0x01020408)>>>24)<<(j*4);
+      }
+      low![i>>>3]=~aboveOne;
+      middle![i>>>3]=~aboveTwo;
+    }
+  }else for (let i = 0; i < length; i += 32) {
     let aboveOne = 0, aboveTwo = 0;
     for (let j = 0; j < 32; j++) {
       const h = elevation[i + j]!;
@@ -72,12 +92,39 @@ function resolveCoverage(bytes: Uint8Array, mask: Uint32Array, fog: boolean): vo
   const words = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4);
   for (let i = 0; i < mask.length; i++) {
     let bits = mask[i]!;
+    if(bits===0xffffffff){
+      const value=fog?0x02020202:0x01010101;
+      const start=i*8;
+      words[start]=words[start+1]=words[start+2]=words[start+3]=
+        words[start+4]=words[start+5]=words[start+6]=words[start+7]=value;
+      continue;
+    }
     for (let j = 8 * i; bits; j++, bits >>>= 4) {
       const lane = lanes[bits & 15]!;
       // Overwrite only the visible bytes. Other cells keep their shroud.
       words[j] = fog ? (words[j]! & ~(lane * 255)) | (lane << 1) : lane;
     }
   }
+}
+
+// Exact tile/half-tile geometry templates indexed by fixed-point radius and
+// centre phase; moving fractional positions bypass this bounded table.
+const centered: Array<Int16Array|undefined> = [];
+function centeredSpans(radius:Fixed, cx:Fixed, cy:Fixed):Int16Array{
+  const k=((radius>>>15)<<2)|((cx>>>15)&1)|(((cy>>>15)&1)<<1);
+  const old=centered[k];if(old)return old;
+  const x=cx&0xffff,y=cy&0xffff;
+  const left=(-radius+x+FX_HALF-1)>>16,right=(radius+x-FX_HALF)>>16;
+  const top=(-radius+y+FX_HALF-1)>>16,bottom=(radius+y-FX_HALF)>>16;
+  const rows:number[]=[];const sq=radius*radius;
+  for(let dy=top;dy<=bottom;dy++){
+    const d=(dy<<16)+FX_HALF-y,rowSq=sq-d*d;
+    let x0=left,x1=right;
+    while(x0<=x1&&((x0<<16)+FX_HALF-x)**2>rowSq)x0++;
+    while(x1>=x0&&((x1<<16)+FX_HALF-x)**2>rowSq)x1--;
+    if(x0<=x1)rows.push(dy,x0,x1);
+  }
+  const spans=Int16Array.from(rows);centered[k]=spans;return spans;
 }
 
 function stampCircle(
@@ -88,7 +135,8 @@ function stampCircle(
   radiusFx: Fixed,
   value: number,
   owner: number,
-  scratch?: Coverage,
+  scratch: Coverage|undefined,
+  knownElevation?:number,
 ): void {
   if (radiusFx <= 0) return;
   const { width, height, elevation } = session.grid;
@@ -102,10 +150,23 @@ function stampCircle(
   // only narrows. Clip the two ends instead of testing every cell in
   // the bounding square. All squared offsets stay in exact integer range.
   const mid = Math.min(bottom, Math.max(top, cy >> 16));
-  const maxElev = maxVisibleElevation(session, cx, cy);
+  const maxElev = knownElevation===undefined?maxVisibleElevation(session,cx,cy):knownElevation+1;
   const rSq = radiusFx * radiusFx;
   const allowed = scratch?.visibleTerrain[Math.min(2, maxElev - 1)];
   const coverage = value === FOG_VISIBLE ? scratch?.fog[owner] : scratch?.detection[owner];
+  if(coverage&&allowed&&radiusFx>=8*FX_ONE&&radiusFx<=128*FX_ONE&&((radiusFx|cx|cy)&0x7fff)===0){
+    const spans=centeredSpans(radiusFx,cx,cy), bx=cx>>16, by=cy>>16;
+    for(let i=0;i<spans.length;i+=3){
+      const y=by+spans[i]!;if(y<0||y>=height)continue;
+      const x0=Math.max(0,bx+spans[i+1]!),x1=Math.min(width-1,bx+spans[i+2]!);if(x0>x1)continue;
+      const row=y*width,start=row+x0,end=row+x1;
+      let first=start>>5,leftMask=-1<<(start&31);
+      const last=end>>5,rightMask=-1>>>(31-(end&31));
+      while(first<last){coverage[first]=coverage[first]!|(allowed[first]!&leftMask);first++;leftMask=-1;}
+      coverage[last]=coverage[last]!|(allowed[last]!&leftMask&rightMask);
+    }
+    return;
+  }
   for (let dir = -1; dir <= 1; dir += 2) {
     let x0 = left, x1 = right;
     let dx0 = (x0 << 16) + FX_HALF - cx, dx1 = (x1 << 16) + FX_HALF - cx;
@@ -192,13 +253,13 @@ export function stepFog(world: SimWorld): void {
     if (elev > 0) {
       vision = vision + session.rules.highGround.downhillRangeBonusFx;
     }
-    stampCircle(session, fog, e.posX[slot] ?? 0, e.posY[slot] ?? 0, vision, FOG_VISIBLE, owner, scratch);
+    stampCircle(session, fog, e.posX[slot] ?? 0, e.posY[slot] ?? 0, vision, FOG_VISIBLE, owner, scratch,elev);
     let detect = stats.detectionFx;
     if (detect > 0 && keenWatchActive(world, owner)) {
       detect = detect + session.rules.keenWatchBonusFx;
     }
     if (detect > 0) {
-      stampCircle(session, det, e.posX[slot] ?? 0, e.posY[slot] ?? 0, detect, 1, owner, scratch);
+      stampCircle(session, det, e.posX[slot] ?? 0, e.posY[slot] ?? 0, detect, 1, owner, scratch,elev);
     }
   }
 

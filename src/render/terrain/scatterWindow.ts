@@ -4,6 +4,42 @@ type Item = { readonly x: number; readonly z: number; readonly scale: number };
 type Cell<T> = { x: number; z: number; scale: number; items: T[] };
 const SIDE = 12;
 
+interface CameraWindow {
+  projection:THREE.Matrix4;
+  inverse:THREE.Matrix4;
+  combined:THREE.Matrix4;
+  frustum:THREE.Frustum;
+  planes:Float64Array;
+  valid:boolean;
+}
+const cameraWindows=new WeakMap<THREE.Camera,CameraWindow>();
+/** All static scatter batches see the same camera. Compare complete
+ * matrices (not object identity) and share the exact combined frustum. */
+function cameraWindow(camera:THREE.Camera):CameraWindow{
+  let view=cameraWindows.get(camera);
+  if(!view){
+    view={projection:new THREE.Matrix4(),inverse:new THREE.Matrix4(),combined:new THREE.Matrix4(),
+      frustum:new THREE.Frustum(),planes:new Float64Array(24),valid:false};
+    cameraWindows.set(camera,view);
+  }
+  if(!view.valid||!view.projection.equals(camera.projectionMatrix)||!view.inverse.equals(camera.matrixWorldInverse)){
+    view.valid=true;view.projection.copy(camera.projectionMatrix);view.inverse.copy(camera.matrixWorldInverse);
+    view.combined.multiplyMatrices(view.projection,view.inverse);
+    view.frustum.setFromProjectionMatrix(view.combined);
+    for(let i=0;i<6;i++){
+      const plane=view.frustum.planes[i]!,o=i*4;
+      view.planes[o]=plane.normal.x;view.planes[o+1]=plane.normal.y;view.planes[o+2]=plane.normal.z;view.planes[o+3]=plane.constant;
+    }
+  }
+  return view;
+}
+/** Identical six plane dot products to Three's intersectsSphere. */
+function sphereVisible(p:Float64Array,x:number,y:number,z:number,radius:number):boolean{
+  const limit=-radius;
+  for(let i=0;i<24;i+=4)if(p[i]!*x+p[i+1]!*y+p[i+2]!*z+p[i+3]!<limit)return false;
+  return true;
+}
+
 /**
  * An InstancedMesh's one bounding sphere otherwise covers the entire map.
  * Retain the immutable placement list while uploading only visible instances.
@@ -14,9 +50,7 @@ export class ScatterWindow<T extends Item> {
   private cells: Cell<T>[] = [];
   private readonly visible: T[] = [];
   private readonly last = new THREE.Matrix4();
-  private readonly next = new THREE.Matrix4();
-  private readonly frustum = new THREE.Frustum();
-  private readonly bound = new THREE.Sphere();
+
   private dirty = true;
   private unculled = false;
   private shadows = false;
@@ -52,13 +86,12 @@ export class ScatterWindow<T extends Item> {
       this.dirty = false;
       return this.all;
     }
-    this.next.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    const view=cameraWindow(camera),planes=view.planes;
     const rebuild = this.dirty || this.unculled || shadows !== this.shadows;
-    if (!rebuild && this.last.equals(this.next)) return undefined;
+    if (!rebuild && this.last.equals(view.combined)) return undefined;
     this.unculled = false;
     this.shadows = shadows;
-    this.last.copy(this.next);
-    this.frustum.setFromProjectionMatrix(this.next);
+    this.last.copy(view.combined);
     let count = 0;
     let changed = rebuild;
     this.dirty = false;
@@ -68,20 +101,15 @@ export class ScatterWindow<T extends Item> {
     for (let k=0; k<Math.max(1,this.cells.length); k++) {
       const cell = this.cells[k];
       if (cell) {
-        this.bound.center.set(cell.x,0,cell.z);
-        this.bound.radius = SIDE*Math.SQRT1_2 + .25 + reach*cell.scale;
-        if (!this.frustum.intersectsSphere(this.bound)) continue;
+        if(!sphereVisible(planes,cell.x,0,cell.z,SIDE*Math.SQRT1_2+.25+reach*cell.scale))continue;
       }
       for (const item of cell?.items ?? this.all) {
         const h = height * item.scale;
-        this.bound.radius = radius * item.scale + .25;
-        this.bound.center.set(item.x, h * .5, item.z);
-        if (!this.frustum.intersectsSphere(this.bound)) {
+        const r=radius*item.scale+.25;
+        if (!sphereVisible(planes,item.x,h*.5,item.z,r)) {
           if (!shadows) continue;
           // LightingRig projects away from (-.74,.66,.38).
-          this.bound.center.set(item.x + .561 * h, 0, item.z - .288 * h);
-          this.bound.radius += .64 * h;
-          if (!this.frustum.intersectsSphere(this.bound)) continue;
+          if(!sphereVisible(planes,item.x+.561*h,0,item.z-.288*h,r+.64*h))continue;
         }
         changed ||= this.visible[count] !== item;
         this.visible[count++] = item;

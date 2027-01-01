@@ -256,11 +256,23 @@ export function createSimWorld(options: CreateSimWorldOptions): SimWorld {
   return world;
 }
 
-function findFreeSlot(alive: Uint8Array, count: number, capacity: number, orders?: Uint8Array): number {
-  for (let i = 0; i < capacity; i++) {
-    if (alive[i] === 0 && orders?.[i] !== NavalOrder.Embarked) return i;
+function findFreeSlot(alive: Uint8Array, _count: number, capacity: number, orders?: Uint8Array): number {
+  // Native typed-array search skips occupied prefixes without maintaining
+  // an allocator cache that could miss direct simulation/save writes.
+  // Embarked passengers still reserve their original slot, and callers'
+  // command/resource reservations continue to decide the final candidate.
+  let slot=alive.indexOf(0);
+  while(slot>=0&&slot<capacity){
+    if(orders?.[slot]!==NavalOrder.Embarked)return slot;
+    // Large embarked blocks would otherwise make one native search per
+    // reserved passenger. Scan a short exact run, then skip the next
+    // occupied prefix natively.
+    const end=Math.min(capacity,slot+64);
+    for(let i=slot+1;i<end;i++){
+      if(alive[i]===0&&orders?.[i]!==NavalOrder.Embarked)return i;
+    }
+    slot=alive.indexOf(0,end);
   }
-  if (count >= capacity) return -1;
   return -1;
 }
 

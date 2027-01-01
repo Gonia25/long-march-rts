@@ -80,6 +80,16 @@ export function stampWear(
   }
 
   const centers = stamps.map(b => localOffset(b, 0, 0));
+  // Nearby targets must be within 14 tiles. A 14-tile cell index leaves
+  // the exact original weighted distance rule and stamp-order tie intact
+  // while avoiding a complete all-building scan in a large settlement.
+  const key=(x:number,z:number)=>Math.floor(x/14)*65536+Math.floor(z/14);
+  const local=stamps.length>=64&&centers.every(p=>Math.abs(p.x)<32768&&Math.abs(p.z)<32768)?
+    new Map<number,number[]>():undefined;
+  if(local)for(let i=0;i<centers.length;i++){
+    const p=centers[i]!,k=key(p.x,p.z),list=local.get(k);
+    if(list)list.push(i);else local.set(k,[i]);
+  }
   for (const [i, stamp] of stamps.entries()) {
     const center = centers[i]!;
     const size = Math.max(stamp.footprintW, stamp.footprintH) * .5;
@@ -103,14 +113,34 @@ export function stampWear(
     // adjacent houses. Other isolated buildings form local paths.
     let nearest: BuildingStamp | undefined;
     let score = Infinity;
-    for (const [j, other] of stamps.entries()) {
-      if (j === i) continue;
-      const pos = centers[j]!;
-      const dist = Math.hypot(center.x - pos.x, center.z - pos.z);
-      const cost = other.centralHearth && size <= 1.5 ? dist * .24 : dist;
-      if (dist < 14 && cost < score) {
-        nearest = other;
-        score = cost;
+    if(local){
+      let nearestIndex=Infinity;
+      const k=key(center.x,center.z);
+      for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){
+        const list=local.get(k+dx*65536+dz);
+        if(!list)continue;
+        for(const j of list){
+          if(j===i)continue;
+          const other=stamps[j]!,pos=centers[j]!;
+          const dist=Math.hypot(center.x-pos.x,center.z-pos.z);
+          const cost=other.centralHearth&&size<=1.5?dist*.24:dist;
+          if(dist<14&&(cost<score||(cost===score&&j<nearestIndex))){
+            nearest=other;score=cost;nearestIndex=j;
+          }
+        }
+      }
+    }else{
+      // Keep the compact linear path for small villages and custom
+      // coordinates outside the indexed range.
+      for (const [j, other] of stamps.entries()) {
+        if (j === i) continue;
+        const pos = centers[j]!;
+        const dist = Math.hypot(center.x - pos.x, center.z - pos.z);
+        const cost = other.centralHearth && size <= 1.5 ? dist * .24 : dist;
+        if (dist < 14 && cost < score) {
+          nearest = other;
+          score = cost;
+        }
       }
     }
     if (!nearest) continue;
