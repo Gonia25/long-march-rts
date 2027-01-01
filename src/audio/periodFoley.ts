@@ -19,6 +19,8 @@ const family = {
   thrust: [.24, .15, .43], latch: [.26, .15, .39], powder: [.46, .22, .42],
   phase: [.56, .26, .35], cast: [.31, .46, .19], restore: [.38, 2.8, .2],
   breech: [.35, .13, .39], launch: [.49, .24, .38], gust: [.73, .55, .28],
+  chip: [.28, .19, .32], spall: [.32, .19, .33], rubble: [.79, .64, .45],
+  ping: [.19, .16, .26], barrier: [.28, .16, .29], discharge: [.60, .51, .38],
   radio: [.122, .16, .26], link: [.158, .16, .27],
 } as const;
 type Sound = keyof typeof family;
@@ -26,6 +28,19 @@ type Sound = keyof typeof family;
 function sound(cue: AudioCue, era: EraProfile): Sound | undefined {
   switch(cue.group) {
     case "impact":
+      if (cue.structure) {
+        // Only confirmed, visible tower fire. Passive structures and
+        // area damage never supply an inferred weapon or target.
+        switch (cue.contact) {
+          case "arrow": return "bow";
+          case "rifle": return "rifle";
+          case "aa": return "breech";
+          case "burst": case "shell": return "shell";
+          case "rocket": return "launch";
+          case "energy": return "phase";
+          default: return;
+        }
+      }
       // Only a fog-filtered field event can supply the area texture.
       switch (cue.field) {
         case "gale": case "blight": case "ashfall": return "gust";
@@ -51,8 +66,18 @@ function sound(cue: AudioCue, era: EraProfile): Sound | undefined {
       }
     case "cast": return "cast";
     case "care": return "restore";
-    case "fall": return "wreck";
-    case "hit": return "armor";
+    case "fall":
+      if (cue.surface === "energy") return "discharge";
+      if (cue.surface === "stone" || cue.surface === "concrete") return "rubble";
+      return "wreck";
+    case "hit":
+      if (cue.surface === "energy") return "barrier";
+      if (cue.surface === "stone") return "chip";
+      if (cue.surface === "concrete") return "spall";
+      switch (cue.contact) {
+        case "rifle": case "aa": case "powder": case "arrow": case "pierce": return "ping";
+        default: return "armor";
+      }
     case "step":
       switch (cue.model) {
         case "drone": case "hover": case "avatar": return "hover";
@@ -167,6 +192,30 @@ function transient(ctx: AudioContext, key: Sound): AudioBuffer {
           .12*drop(145,781,24)+.29*mid)*Math.exp(-(long?10:19)*t);
         break;
       }
+      case "ping":
+        // Short, bright glancing contact with an inharmonic plate ring.
+        v=.69*high*snap+(.18*drop(763,517,68)+.14*tone(1831)+.26*mid)*Math.exp(-24*t);
+        break;
+      case "chip": case "spall": {
+        // A stone chip skips twice. Concrete sheds a lower powdery tail.
+        const hard=key==="chip";
+        v=(.71*high+.37*drop(hard?257:142,252,54))*snap+
+          (.68*mid+1.23*low)*Math.exp(-(hard?28:17)*t)+
+          (hard?.61*high+.28*mid:.17*high+.91*mid)*(.67*echo(.041,70)+.51*echo(.093,65)+.26*echo(.141,57));
+        break;
+      }
+      case "rubble":
+        v=(.61*mid+.32*drop(73,98,22))*Math.exp(-12*t)+
+          low*(1.9*Math.exp(-5*t)+1.4*echo(.114,13)+.67*echo(.273,11))+
+          (.33*high+.53*mid)*(snap+echo(.063,33)+.88*echo(.146,24)+.57*echo(.247,16)+.34*echo(.4,18)+.21*echo(.528,27));
+        break;
+      case "barrier":
+        v=.39*high*snap+(.23*drop(218,720,26)+.17*drop(319,1060,23)+.34*mid)*Math.exp(-16*t);
+        break;
+      case "discharge":
+        v=(.23*drop(73,608,8)+.22*drop(109,930,9)+.52*mid)*Math.exp(-7*t)+
+          1.15*low*echo(.15,8)+.31*high*(snap+.41*echo(.098,31));
+        break;
       case "armor":
         v=.71*mid*snap+(.23*tone(439)+.18*tone(1245)+.51*low)*Math.exp(-25*t);
         break;
@@ -237,9 +286,15 @@ export class PeriodFoley {
   }
 
   private speed(key: Sound, cue: AudioCue): number {
-    if (key === "armor" || key === "wreck") {
+    if (key === "armor" || key === "ping" || key === "wreck") {
+      if (cue.surface === "sub") return .68;
       if (cue.era?.travel === "wake" || cue.structure) return .75;
       if (cue.era?.travel === "fly") return 1.16;
+    }
+    if (key === "rubble" && cue.surface === "concrete") return .78;
+    if (key === "chip" || key === "spall" || key === "barrier") {
+      if (cue.contact === "shell" || cue.contact === "ram" || cue.contact === "stone") return .81;
+      if (cue.contact === "arrow" || cue.contact === "rifle") return 1.22;
     }
     if (key === "gust") return cue.field === "blight" ? .67 : cue.field === "ashfall" ? 1.45 : 1;
     if (cue.model === "sub") return .73;
@@ -292,10 +347,18 @@ export class PeriodFoley {
         }
       }
       const speed = this.speed(key, cue);
-      mix.playBuffer(this.clip(mix, key), "sfx", {gain: gain * family[key][2], rate: rate * speed, ...spatial});
+      const weight = cue.group === "hit" && cue.damageFraction !== undefined ?
+        .84 + Math.min(.25, cue.damageFraction * 1.7) : 1;
+      mix.playBuffer(this.clip(mix, key), "sfx", {gain: gain * family[key][2] * weight, rate: rate * speed, ...spatial});
       // One close detail for the entire clash. No extra emitters for a
       // volley, distant actors or unconfirmed destinations.
-      if (gain > .30 && now >= this.detailAt && cue.group === "impact") {
+      if (gain > .30 && now >= this.detailAt && (cue.group === "hit" || cue.group === "fall") &&
+          (cue.surface === "metalHull" || cue.surface === "sub")) {
+        const sunk = cue.group === "fall";
+        mix.start("effects", "sfx", {slice: sunk ? EFFECTS.water_scoop_2 : EFFECTS.water_scoop,
+          gain: gain * (sunk ? .47 : .28), rate: rate * (sunk ? .77 : 1.42), delay: sunk ? .16 : .047, ...spatial});
+        this.detailAt = now + .55;
+      } else if (gain > .30 && now >= this.detailAt && cue.group === "impact") {
         if (key === "blade" || key === "thrust") {
           mix.start("contact", "sfx", {slice: this.serial % 2 ? CONTACT.swing_1 : CONTACT.swing_2,
             gain: gain * .39, rate: rate * 1.25, ...spatial});

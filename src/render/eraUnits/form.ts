@@ -6,8 +6,9 @@ export type Point = [x:number, y:number, z:number];
 export type Motion = [stride:number, clearance:number, strike:number];
 /** Rigid presentation channels, encoded in the existing signed motion byte. */
 export const ARM_MOTION={
+  bracer:82, wing:83,
   slash:84, thrust:85, guard:86, cast:87, bow:88, recoil:89, floatCast:90,
-  free:96, draw:97, gauntlet:98, floatRecoil:99,
+  free:96, draw:97, gauntlet:98, floatRecoil:99, arrow:100,
 } as const;
 export type ArmMotion=keyof typeof ARM_MOTION;
 export type Section = [x:number, y:number, z:number, radiusA:number, radiusB:number, ink:number, pose?:Motion];
@@ -250,6 +251,12 @@ export class Form {
       // Ships and skimmers keep the separate throws of their deck fittings.
       if(mode[2]) this.motion[i+2]=Math.round(mode[2]*256);
     }
+  }
+
+  /** Smaller body on the scout's shared instance. Keep the scaled hoof
+   * travel but double its cadence independently of the handler. */
+  houndFrom(start:number):void {
+    for(let i=start*3+2;i<this.motion.length;i+=3) this.motion[i]=81;
   }
 
   /** Rotate a rigid blade about a hub in the horizontal or vertical plane. */

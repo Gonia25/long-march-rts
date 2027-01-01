@@ -9,7 +9,7 @@ const inks = Array.from({length: TEAM_COLOR_COUNT}, (_,owner) => teamColorRgb(ow
 // unanimated shadow silhouette. Transparent outer edges survive zooming.
 export class GroundContacts {
   readonly mesh: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
-  private readonly matrix = new THREE.Matrix4();
+  private tintChanged=false;
   private origin: THREE.InstancedBufferAttribute;
   private tint: THREE.InstancedBufferAttribute;
   private pose: THREE.InstancedBufferAttribute;
@@ -45,9 +45,7 @@ export class GroundContacts {
           vPoint = p.xz;
           // Linear dyed pigment, with indigo held below the sky highlights.
           vTeam = instanceTeamColor*instanceTeamColor*vec3(.55,.52,.33);
-          mat4 placement = mat4(1.);
-          placement[3].xyz = instanceOrigin;
-          gl_Position = projectionMatrix * modelViewMatrix * placement * vec4(p,1.);
+          gl_Position = projectionMatrix * (modelViewMatrix * vec4(p+instanceOrigin,1.));
         }`,
       uniforms:{uShowTeam:{value:1},uFoot:{value:.036}},
       fragmentShader: `
@@ -141,17 +139,29 @@ export class GroundContacts {
   // All contacts are translations. Keep Three's CPU transform for bounds
   // and sorting, but stream only the three varying components to WebGL.
   private place(i:number, x:number, y:number, z:number):void {
-    this.mesh.setMatrixAt(i, this.matrix.makeTranslation(x, y, z));
+    // Three initializes each matrix to identity. reserveInstance grows
+    // with zeroed rows, so initialize a newly used diagonal once.
+    const m=this.mesh.instanceMatrix.array, k=i*16;
+    if(!m[k+15])m[k]=m[k+5]=m[k+10]=m[k+15]=1;
+    m[k+12]=x; m[k+13]=y; m[k+14]=z;
     this.origin.setXYZ(i, x, y, z);
   }
   add(x: number, z: number, owner: number, facing=0, stride=0, cart=false, animal=false, projected=false): void {
+    this.addAligned(x,z,owner,Math.cos(facing),Math.sin(facing),stride,cart,animal,projected);
+  }
+  /** Later kits already have this exact body direction in the yaw matrix. */
+  addAligned(x:number,z:number,owner:number,c:number,s:number,stride:number,cart:boolean,animal:boolean,projected:boolean):void {
     const i = this.mesh.count;
     if (!this.reserve()) return;
     this.place(i, x, .105, z);
     const { r, g, b } = inks[owner] ?? teamColorRgb(owner);
-    this.tint.setXYZ(i, r, g, b);
+    const k=i*3, a=this.tint.array;
+    if(a[k]!==Math.fround(r) || a[k+1]!==Math.fround(g) || a[k+2]!==Math.fround(b)){
+      this.tint.setXYZ(i,r,g,b);
+      this.tintChanged=true;
+    }
     // Fractional flag keeps both kinds of shadow in the same batch.
-    this.pose.setXYZW(i,Math.cos(facing),Math.sin(facing),stride,(animal?-1:cart?1:0)+(projected ? .25 : 0));
+    this.pose.setXYZW(i,c,s,stride,(animal?-1:cart?1:0)+(projected ? .25 : 0));
     this.mesh.count++;
   }
   addFallen(x:number, z:number, facing:number, phase:number, fade:number, cart:boolean):void {
@@ -163,6 +173,7 @@ export class GroundContacts {
     const c = Math.cos(facing), s = Math.sin(facing);
     this.place(i,x - center*c - .58,.095,z - center*s + .32);
     this.tint.setXYZ(i,0,0,0);
+    this.tintChanged=true;
     this.pose.setXYZW(i,c*length,s*length,fade,cart ? -4 : -3);
   }
   addOutcrop(x:number,z:number):void {
@@ -170,12 +181,20 @@ export class GroundContacts {
     if (!this.reserve()) return;
     this.place(i,x,.095,z);
     this.tint.setXYZ(i,0,0,0);
+    this.tintChanged=true;
     this.pose.setXYZW(i,0,0,0,-2);
     this.mesh.count++;
   }
   flush(): void {
     if (!this.mesh.count) return;
-    for (const attr of [this.origin, this.tint, this.pose]) {
+    if(this.tintChanged){
+      const end=Math.max(this.mesh.count*3,this.tint.updateRanges[0]?.count??0);
+      this.tint.clearUpdateRanges();
+      this.tint.addUpdateRange(0,end);
+      this.tint.needsUpdate=true;
+      this.tintChanged=false;
+    }
+    for (const attr of [this.origin, this.pose]) {
       attr.clearUpdateRanges();
       attr.addUpdateRange(0, this.mesh.count * attr.itemSize);
       attr.needsUpdate = true;

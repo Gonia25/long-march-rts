@@ -6,8 +6,8 @@
 import * as THREE from "three";
 
 type ContactKind = "fibre" | "wood" | "fleck" | "powder" | "grit" | "alloy" | "mortar" |
-  "slag" | "soot" | "spray" | "ion" | "flash" | "plasma" | "recovery";
-export type RibbonKind = "streak" | "bolt" | "scree" | "pulse" | "beam" | "filament" | "wake" | "track" | "scuff";
+  "halo" | "violetGlow" | "chalk" | "slag" | "soot" | "spray" | "ion" | "flash" | "plasma" | "recovery";
+export type RibbonKind = "glint" | "exhaust" | "violet" | "streak" | "bolt" | "scree" | "pulse" | "beam" | "filament" | "wake" | "track" | "scuff";
 export type ParticleKind = "fire" | "smoke" | "dust" | "spark" | "blood" | "ember" | "heal" | "splinter" | "droplet" | "chaff" | "trace" | ContactKind | RibbonKind;
 
 interface Particle {
@@ -35,6 +35,12 @@ interface ParticleStyle {
 }
 
 const STYLE: Record<ParticleKind, ParticleStyle> = {
+  exhaust: { color: [.93, .75, .55], opacity: .56, size: .121, life: .23, ribbon:-3 },
+  violet: { color: [1.06, .51, 2.36], opacity: .945, size: .14, life: .162, ribbon:-3 },
+  halo: { color: [.32, 1.55, 2.73], opacity: .89, size: .68, life: .244, motion:"cloud" },
+  violetGlow: { color: [1.25, .50, 2.12], opacity: .93, size: .556, life: .195, motion:"cloud" },
+  chalk: { color: [.635,.64,.613], opacity: .64, size: .641, life: .416, motion:"cloud" },
+  glint: { color: [1.93, 1.56, .91], opacity: .98, size: .088, life: .153, ribbon:-3 },
   streak: { color: [1.93, .96, .32], opacity: .89, size: .058, life: .105, ribbon:-3 },
   bolt: { color: [.30, .138, .031], opacity: .98, size: .089, life: .137, ribbon:-3 },
   scree: { color: [.384, .311, .226], opacity: .86, size: .238, life: .17, ribbon:-3 },
@@ -124,8 +130,11 @@ export class ParticlePool {
         varying vec2 vLocal;
         varying float vCore;
         void main() {
-          float coverage = 1.0 - smoothstep(vCore < 0. ? .48 : vCore, 1.0, length(vLocal));
-          if (vCore < -1.5) {
+          float coverage = 1.0 - smoothstep(vCore < 0. ? .48 : min(.97,vCore), 1.0, length(vLocal));
+          if(vCore>1.5){
+            float d=abs(length(vLocal)-.74);
+            coverage=1.-smoothstep(.019,.136,d);
+          } else if (vCore < -1.5) {
             float u = vLocal.y * .5 + .5;
             if (vCore < -5.5) coverage = 1.-smoothstep(.23,.94,length(vLocal));
             else if (vCore < -4.5) {
@@ -270,11 +279,15 @@ export class ParticlePool {
     const elapsed = Math.max(0, dt);
     const clamped = Math.min(0.05, elapsed);
     let written = 0;
+    const limit=this.population;
     this.population=0;
     const matrix=this.mesh.instanceMatrix.array;
     const colors=this.mesh.instanceColor!.array;
-    for (const p of this.particles) {
-      if (!p.alive) continue;
+    // Compact into the live prefix while writing the GPU stream. Preserve
+    // translucent draw order and reuse retired slots in O(1) on the next
+    // burst, without visiting any of the unused reserve.
+    for (let i=0;i<limit;i++) {
+      const p=this.particles[i]!;
       const trace = p.kind === "trace";
       const style = STYLE[p.kind];
       const ribbon = style.ribbon;
@@ -310,7 +323,13 @@ export class ParticlePool {
           continue;
         }
       } else if(!ribbon)p.vy -= (p.kind==="splinter"?4.9:0.35) * clamped;
-      if(p.alive)this.population++;
+      if(p.alive){
+        const dst=this.population++;
+        if (dst!==i) {
+          this.particles[i]=this.particles[dst]!;
+          this.particles[dst]=p;
+        }
+      }
       const fade = p.life / style.life;
       const size = style.size * (p.kind === "smoke" ? 1.4 - fade * 0.4 : 0.45 + fade * 0.55);
       // The only non-identity entries consumed by the shader are scale,
@@ -342,7 +361,7 @@ export class ParticlePool {
         matrix[at+14]=p.z+p.vx*offset;
       }
       colors[written*3]=style.color[0];colors[written*3+1]=style.color[1];colors[written*3+2]=style.color[2];
-      const edge=trace ? -2 : chip ? -1 : p.kind === "droplet" ? .66 :
+      const edge=p.kind==="halo" ? 2 : trace ? -2 : chip ? -1 : p.kind === "droplet" ? .66 :
         p.kind === "spark" || p.kind === "ember" || p.kind === "splinter" ? .48 : 0;
       this.edge.setXY(written,style.opacity*fade,ribbon??edge);
       written += 1;
@@ -365,20 +384,11 @@ export class ParticlePool {
   }
 
   private alloc(): Particle {
-    for (let i = 0; this.population<this.capacity && i < this.capacity; i++) {
-      const idx = (this.cursor + i) % this.capacity;
-      const p = this.particles[idx];
-      if (p !== undefined && !p.alive) {
-        this.population++;
-        this.cursor = (idx + 1) % this.capacity;
-        return p;
-      }
-    }
-    const fallback = this.particles[this.cursor] ?? this.particles[0];
-    this.cursor = (this.cursor + 1) % this.capacity;
-    if (fallback === undefined) {
-      throw new Error("particle pool is empty");
-    }
+    if (this.population<this.capacity) return this.particles[this.population++]!;
+    // Saturation never allocates or waits. Each overflow replaces a
+    // different live particle, just as on the original circular queue.
+    const fallback=this.particles[this.cursor]!;
+    this.cursor=(this.cursor+1)%this.capacity;
     return fallback;
   }
 }

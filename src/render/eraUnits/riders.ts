@@ -76,6 +76,7 @@ export function hound(f:Form,l:Look):void {
   quadruped(f,0xae7449,true);
   f.shaft([0,.93,.438],[0,1.038,.51],.246,dye(l.cloth,4),.234,l.trim,5,OPEN);
   f.fit(start,.409,.496,0,-.108,.401,.435);
+  f.houndFrom(start);
   f.pose=REST;
 }
 

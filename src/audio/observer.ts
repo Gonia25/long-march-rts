@@ -1,5 +1,6 @@
 /** Read only fog-filtered snapshots. A disappearing unit is not necessarily a death. */
 
+import { buildingProfile, buildingSurface, unitArt, type ContactProfile, type Surface } from "../render/combatArt";
 import type { EraProfile } from "../sim/data/presentation";
 import type { ImpactEvent } from "../sim/world/fieldEvents";
 import { SCALE } from "../sim/math/fixed";
@@ -45,6 +46,10 @@ export interface AudioCue {
   owner?: number;
   material?: "timber" | "hide" | "body";
   structure?: boolean;
+  surface?: Surface;
+  /** A direct source only when visible at both ends of a confirmed native contact. */
+  contact?: ContactProfile | undefined;
+  damageFraction?: number;
   group?: CueGroup;
 }
 
@@ -265,6 +270,41 @@ export class LocalArrivals {
   }
 }
 
+// A volley can contain many sources on a single target, but the aggregate
+// HP change gives us only one material response. Prefer the larger contact.
+// A sling has its own delayed lifecycle. Never pair it by proximity.
+const weight: Record<ContactProfile,number> = {
+  utility:0, support:0, rifle:1, powder:1, arrow:1, blade:1, pierce:1, blunt:1,
+  energy:2, aa:2, air:2, naval:2, burst:2, rocket:3, shell:3, ram:3, stone:3,
+};
+function indexContacts(pairs: Int32Array, units: readonly (SnapshotEntity | undefined)[],
+  buildings: ReadonlyMap<number,SnapshotBuilding>, catalog: ObserverCatalog) {
+  const targets = new Map<number,ContactProfile>();
+  let towers: Set<number> | undefined;
+  for (let i=0; i+1<pairs.length; i+=2) {
+    const source = pairs[i]!, target = pairs[i+1]!;
+    if (source === target) continue;
+    let profile: ContactProfile;
+    if (source < 0) {
+      const b = buildings.get(~source);
+      if (!b || b.buildProgress < SCALE) continue;
+      profile = buildingProfile(catalog.buildingIdByTypeIndex?.[b.typeIndex] ?? "");
+      if (weight[profile]) (towers ??= new Set()).add(b.slot);
+    } else {
+      const actor = units[source];
+      if (!actor) continue;
+      profile = unitArt(catalog.unitIdByTypeIndex[actor.typeIndex] ?? "").profile;
+    }
+    const previous = targets.get(target);
+    if (weight[profile] > (previous ? weight[previous] : 0)) targets.set(target,profile);
+  }
+  return {targets,towers};
+}
+
+// Primal structures have no training-age entry. A later owner can still
+// upgrade their architecture to masonry, concrete or plated equipment.
+const legacySite: EraProfile = {age:1, machine:false, travel:"building", strike:"none", range:0};
+
 export function cuesFromSnapshots(
   prev: RenderSnapshot | undefined, curr: RenderSnapshot, catalog: ObserverCatalog,
   localPlayer: number, strides = new Map<number, number>(), foley?: VillageFoley, arrivals?: ReadonlySet<number>,
@@ -277,6 +317,9 @@ export function cuesFromSnapshots(
   // in the original order, including for sparse, fog-filtered snapshots.
   const before = new Array<SnapshotEntity | undefined>(prev.entities.length);
   for (const unit of prev.entities) before[unit.slot] = unit;
+  const structures = indexBySlot(prev.buildings);
+  const contacts = curr.contacts?.length && curr.tick===prev.tick+1 ?
+    indexContacts(curr.contacts, before, structures, catalog) : undefined;
   const equipment = gaitsFor(catalog);
   const reachSq = listener ? audibleRadius(listener) ** 2 : Infinity;
   for(const hit of curr.impacts??[]){
@@ -323,15 +366,18 @@ export function cuesFromSnapshots(
     const type = typeName(unit);
     const gait = equipment?.[unit.typeIndex];
     const era = gait?.era;
-    if (unit.hp < old.hp && unit.hpMax === old.hpMax) {
+    if (unit.hp < old.hp && unit.hpMax > 0 && unit.hpMax === old.hpMax) {
       if (local(unit)) {
         alarm = true;
         if(type==="civilian")village="help";
       }
-      const timber = era?.machine && era.age < 9;
+      const surface = unitArt(type).surface;
+      const timber = era?.machine && era.age < 9 && surface !== "armor";
       const material = type === "spiked_ram_cart" || timber ? "timber" : type === "clubman" || type === "hero_a1" ? "hide" : "body";
-      if (era?.machine && !timber)cues.push({at:position(unit),slot:unit.slot,group:"hit",combat:local(unit),era});
-      else cues.push({ at: position(unit), slot: unit.slot, group: "hit", material, combat: local(unit),
+      const contact = contacts?.targets.get(unit.slot);
+      if (era?.machine && !timber) cues.push({at:position(unit),slot:unit.slot,group:"hit",combat:local(unit),era,
+        surface,contact,damageFraction:(old.hp-unit.hp)/Math.max(1,unit.hpMax)});
+      else cues.push({ at: position(unit), slot: unit.slot, group: "hit", material, surface, contact, combat: local(unit),
         sfx: material === "timber" ? "hammer_3" : "spear_impact", voiceClass: voiceClassForUnit(type) });
     } else if (unit.hp > old.hp && old.hpMax === unit.hpMax) {
       if (local(unit)) healed = unit;
@@ -476,40 +522,60 @@ export function cuesFromSnapshots(
     if (old.orderType === OrderKind.Populate) continue; // Populating a structure removes the civilian from the active table.
     if (local(old)) alarm = true;
     const era=catalog.eraProfiles?.get(typeName(old));
-    if (era?.machine && era.age >= 9) cues.push({era,at:position(old),slot:old.slot,group:"fall",combat:local(old)});
-    else cues.push({ sfx: era?.machine || typeName(old) === "spiked_ram_cart" ? "timber_break" : pick(["death_1", "death_2"]), group: "fall", at: position(old), slot: old.slot, voiceClass: voiceClassForUnit(typeName(old)), combat: local(old) });
+    const surface=unitArt(typeName(old)).surface;
+    if (era?.machine && (era.age >= 9 || surface==="armor")) cues.push({era,surface,at:position(old),slot:old.slot,group:"fall",combat:local(old)});
+    else cues.push({ surface, sfx: era?.machine || typeName(old) === "spiked_ram_cart" ? "timber_break" : pick(["death_1", "death_2"]), group: "fall", at: position(old), slot: old.slot, voiceClass: voiceClassForUnit(typeName(old)), combat: local(old) });
   }
 
-  const structures = indexBySlot(prev.buildings);
+  function structureSound(b: SnapshotBuilding, group: "hit" | "fall", damageFraction: number): void {
+    const id = catalog.buildingIdByTypeIndex?.[b.typeIndex] ?? "";
+    const surface = buildingSurface(id, b.ownerAge);
+    const era = catalog.eraProfiles?.get(id);
+    const cue: AudioCue = { at: center(b), group, surface, damageFraction, slot: b.slot, structure: true,
+      combat: b.owner===localPlayer, contact: contacts?.targets.get(~b.slot) };
+    if (catalog.eraProfiles && surface!=="wood" && surface!=="earth") cue.era = era ?? legacySite;
+    else {
+      cue.material = "timber";
+      cue.sfx = group==="hit" ? "hammer_2" : "timber_break";
+    }
+    cues.push(cue);
+  }
+
   for (const b of curr.buildings) {
     const old = structures.get(b.slot);
     structures.delete(b.slot);
-    if (!old || old.owner !== b.owner || old.typeIndex !== b.typeIndex) continue;
-    const at = center(b);
+    if (!old || old.owner !== b.owner || old.typeIndex !== b.typeIndex ||
+        b.tileX!==old.tileX || b.tileY!==old.tileY) continue;
     const friendly = b.owner === localPlayer;
-    if (b.hp < old.hp && b.hpMax === old.hpMax) {
+    const completed = b.buildProgress >= SCALE && old.buildProgress >= SCALE;
+    if (completed && contacts?.towers?.has(b.slot)) {
+      const id = catalog.buildingIdByTypeIndex?.[b.typeIndex] ?? "";
+      const era = catalog.eraProfiles?.get(id);
+      // A tower has no unit cooldown. Its confirmed contact is the only
+      // authority for its own report, once even if several targets fell.
+      if (era) cues.push({ at:center(b), era, structure:true, group:"impact", contact:buildingProfile(id) });
+    }
+    if (b.hp < old.hp && b.hpMax > 0 && b.hpMax === old.hpMax) {
       if (friendly) {
         alarm = true;
-        if (b.buildProgress >= SCALE && b.hpMax > 0 && b.hp * 2 < b.hpMax && old.hp * 2 >= old.hpMax) village = "fire";
+        if (completed && b.hpMax > 0 && b.hp * 2 < b.hpMax && old.hp * 2 >= old.hpMax &&
+            buildingSurface(catalog.buildingIdByTypeIndex?.[b.typeIndex] ?? "", b.ownerAge) === "wood") village = "fire";
       }
-      const era=catalog.eraProfiles?.get(catalog.buildingIdByTypeIndex?.[b.typeIndex]??"");
-      if(era?.machine)cues.push({era,at,slot:b.slot,structure:true,group:"hit",combat:friendly});
-      else cues.push({ at, group: "hit", slot: b.slot, structure: true, material: "timber", sfx: "hammer_2", combat: friendly });
+      if (completed) structureSound(b,"hit",(old.hp-b.hp)/Math.max(1,b.hpMax));
     }
     if (!friendly) continue;
     if (old.buildProgress < SCALE && b.buildProgress >= SCALE) {
-      cues.push({ sfx: "building_complete", at, group: "complete" });
-    } else if (b.buildProgress > old.buildProgress || (b.buildProgress >= SCALE && b.hp > old.hp && b.hpMax === old.hpMax)) {
-      cues.push({ sfx: pick(["hammer_1", "hammer_2", "hammer_3", "hammer_4"]), at, group: "build", workAge: b.ownerAge || workAge, buildProgress: b.buildProgress / SCALE });
+      cues.push({ sfx: "building_complete", at:center(b), group:"complete" });
+    } else if (b.buildProgress > old.buildProgress || (completed && b.hp > old.hp && b.hpMax > 0 && b.hpMax === old.hpMax)) {
+      cues.push({ sfx: pick(["hammer_1", "hammer_2", "hammer_3", "hammer_4"]), at:center(b), group:"build",
+        workAge:b.ownerAge || workAge, buildProgress:b.buildProgress / SCALE });
     }
   }
   for (const b of structures.values()) {
-    const friendly = b.owner === localPlayer;
-    if (b.buildProgress < SCALE || (!friendly && !curr.destroyedBuildings?.has(b.slot))) continue;
+    const friendly = b.owner===localPlayer;
+    if (b.buildProgress < SCALE || !(curr.destroyedBuildings?.has(b.slot) ?? friendly)) continue;
     if (friendly) alarm = true;
-    const era=catalog.eraProfiles?.get(catalog.buildingIdByTypeIndex?.[b.typeIndex]??"");
-    if(era?.machine)cues.push({era,at:center(b),slot:b.slot,structure:true,group:"fall",combat:friendly});
-    else cues.push({ at: center(b), group: "fall", slot: b.slot, structure: true, sfx: "timber_break", combat: friendly });
+    structureSound(b,"fall",1);
   }
   if (alarm) cues.push({ alert: true, sfx: "under_attack_horn", ...(village?{village}:{}) });
 

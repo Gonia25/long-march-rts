@@ -1,10 +1,15 @@
-import { Frustum, Matrix4, Sphere, type Box3, type Camera } from "three";
+import { Frustum, Matrix4, Sphere, type Box3, type Group, type Camera } from "three";
 import { EntityFlag } from "../../sim/worldState";
 import type { EraProfile } from "../../sim/data/presentation";
 import type { RenderCatalog, SnapshotBuilding } from "../types";
 import type { DustEvent, Swing } from "./detect";
 import type { ParticlePool } from "./particles";
 import type { BuildingDebris, DebrisMaterial } from "./debris";
+
+import { buildingSurface } from "../combatArt";
+import { rubbleFor } from "./contactArt";
+import { FlightBatch } from "./flightBatch";
+import { DirectContacts } from "./directContacts";
 
 interface Envelope extends EraProfile {
   top:number;
@@ -27,6 +32,8 @@ const clamp=(x:number,lo:number,hi:number)=>Math.max(lo,Math.min(x,hi));
  * Trajectories below are very short exposures of instantaneous contacts.
  * They do not predict future HP changes or dispatch a second hit on arrival. */
 export class EraEffects {
+  readonly flights:FlightBatch;
+  readonly direct:DirectContacts;
   readonly units: (Envelope|undefined)[];
   private readonly buildings: (EraProfile|undefined)[];
   readonly clinic:number;
@@ -46,7 +53,10 @@ export class EraEffects {
     private readonly particles:ParticlePool,
     private readonly debris:BuildingDebris,
     private readonly low:boolean,
+    group?:Group,
   ) {
+    this.flights=new FlightBatch(particles,debris,low,group);
+    this.direct=new DirectContacts(catalog,this,particles,debris,low);
     this.units=catalog.unitIdByTypeIndex.map(id=>{
       const profile=profiles.get(id);
       return profile && envelope(profile);
@@ -92,10 +102,12 @@ export class EraEffects {
 
   reset():void {
     this.ready=false;
+    this.flights.reset();
     this.beginTick();
   }
 
   beginTick():void {
+    this.direct.clear();
     this.fired.clear();
     this.allowance=this.low?122:326;
     this.wakes=0;
@@ -103,7 +115,7 @@ export class EraEffects {
 
   /** Reserve space in the common particle batch for Hearth, work and damage
    * signs. Movement marks yield first when many units cross the same view. */
-  private reserve(count:number):boolean {
+  reserve(count:number):boolean {
     if(this.allowance<count || this.particles.liveCount()+count>this.particles.capacity*.86)return false;
     this.allowance-=count;
     return true;
@@ -126,18 +138,18 @@ export class EraEffects {
       return false;
     }
     if(this.wakes++ >= (this.low?22:54) || !this.reserve(3))return true;
-    const length=boat?clamp(body.depth*1.14,this.low?1.86:1.18,1.98):this.low?1.47:.816;
+    const length=boat?clamp(body.depth*1.54,this.low?1.86:1.4,2.78):this.low?1.47:.816;
     const width=body.girth*(boat?.942:.928);
     const back=body.depth*(boat?.17:.374);
     for(const side of [-1,1]){
       const X=x-dx*back-dz*width*side,Z=z-dz*back+dx*width*side;
       // Let each crest spread at the matching speed of the moving hull.
       // An older sample then meets the tail of its successor at the turn.
-      const flare=boat?side*.157:0;
+      const flare=boat?side*.224:0;
       const drift=flare*clamp(step.tilesPerTick*20,0,7);
       const y=boat?.093:.049;
       this.particles.ribbon(boat?"wake":"track",X-(dx+dz*flare)*length,y,Z-(dz-dx*flare)*length,
-        X,y,Z,body.travel==="wheel"?.493:1,drift);
+        X,y,Z,body.travel==="wheel"?.493:boat?1.13:1,drift);
     }
     if(!this.low){
       if(boat)this.particles.scatter("spray",x-dx*back,.118,z-dz*back,-dx,-dz,1,seed,.376);
@@ -233,7 +245,7 @@ export class EraEffects {
    * trajectory or damage. Confirmed impact traces retain their old budget. */
   release(swing:Swing,seed:number):void {
     const source=this.units[swing.source.typeIndex];
-    if(this.allowance<=0||!source || (swing.source.flags & EntityFlag.Stealthed) ||
+    if(this.direct.fired.has(swing.source.slot)||this.allowance<=0||!source || (swing.source.flags & EntityFlag.Stealthed) ||
       source.strike==="none" || source.strike==="heal" || source.strike==="blade" && source.travel!=="fly" ||
       source.strike==="siege" && source.range<=2)return;
     const strike=source.travel==="fly"&&source.strike==="blade"?"shell":source.strike;
@@ -308,13 +320,7 @@ export class EraEffects {
 
   material(b:SnapshotBuilding):DebrisMaterial {
     const id=this.catalog.buildingIdByTypeIndex[b.typeIndex];
-    const profile=this.buildings[b.typeIndex];
-    const age=b.ownerAge??0;
-    if((id==="home_base" || id==="dwelling") && age>=4)return age<13?"stone":"metal";
-    if(id==="farm_plot" && age>=9 || id==="field_clinic" && age>=14)return "metal";
-    if(!profile || id==="watchtower" || id==="timber_fort" || id==="wall_gate" || id==="dockyard" ||
-        id==="field_clinic" || id==="corral_stables")return "wood";
-    return profile.machine ? "metal" : "stone";
+    return rubbleFor(buildingSurface(id??"",b.ownerAge));
   }
 
   wall(material:DebrisMaterial,x:number,z:number,swing:Swing|undefined,seed:number):void {

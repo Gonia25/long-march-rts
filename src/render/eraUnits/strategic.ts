@@ -1,11 +1,12 @@
 import { BALLOON_LIFT, flightLevel } from "./air";
 import { wheelFace } from "./chassis";
 import { RAM_STROKE } from "./engines";
-import { leaderGesture } from "./equipment";
+import { assassinGesture, leaderGesture } from "./equipment";
 import { hullMotion } from "./fleet";
 import { BREATHE, FLIGHT, RECOIL, REST, SIDES, Form, OPEN, dye, tint, type ArmMotion } from "./form";
 import { mountedRole } from "./riders";
 import type { Costume, Look } from "./wardrobe";
+import { walkerProfile } from "./walkerProfiles";
 
 /** Keep the gripping shoulder and the business end of the silhouette.
  * A seated rider reuses the same socket transform as the combat mesh. */
@@ -49,7 +50,8 @@ function equipment(f:Form,l:Look,role:Costume,mounted=false):void {
       }
       kind="cast";break;
     default:
-      kind=role==="leader"?leaderGesture(l.period):role==="scout"?"thrust":"slash";
+      kind=role==="leader"?leaderGesture(l.period):role==="scout"?"thrust":
+        role==="assassin"?assassinGesture(l.id):"slash";
       if(mounted) {
         f.shaft([-.219,1.185,.06],[-.416,kind==="slash"?1.552:.976,.68],.118,l.metal,0,l.trim,3,OPEN);
       } else {
@@ -165,16 +167,20 @@ export function strategic(l:Look):Form {
       const h=l.period>=17?1.314:l.id==="plasma_suppressor"?.649:
         l.id==="laser_aa_walker" || l.id==="aa_mech" || l.id==="siege_walker"?.796:1;
       const fist=l.id==="singularity_colossus" || l.id==="swarm_titan";
+      // Preserve the actual stride of the close mesh after chassis scaling.
+      const {step}=walkerProfile(l.id);
       f.pose=BREATHE;
       f.stance([0,1.342*h,0,.618*h,.394*h,dye(l.shell,2)],[0,1.885*h,.031,0,0,l.metal],
-        [0,.756*h,0],[.418*h,.026,.093],.235*h,.153*h,shadow);
+        [0,.756*h,0],[.418*h,.026,.093],step/64,.153*h,shadow);
       if(fist) {
         const arms=f.mark;
         for(const s of SIDES) f.shaft([s*.462*h,1.52*h,0],[s*.603*h,.752*h,.465*h],.204*h,l.shell,0,l.glass,3,OPEN);
         f.articulate(arms,"gauntlet",1.52*h,0);
       } else {
+        const start=f.mark;
         f.pose=RECOIL;
         f.shaft([0,1.291*h,.299*h],[0,1.294*h,.951*h],.177*h,l.glass,0,l.metal,3,OPEN);
+        if(l.id==="combat_walker" || l.id==="stellar_siege_titan") f.articulate(start,"bracer",1.52*h,0);
       }
       break;
     }

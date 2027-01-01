@@ -1,6 +1,7 @@
 /** Lodge fire, rising embers and cooking smoke. Effects are anchored to
  * the actual pit and roof vent. The larger materials carry their own glow. */
 import * as THREE from "three";
+import { buildingSurface } from "../combatArt";
 import { isAge1BuildingId } from "./buildings";
 import { HOMELAND } from "./traditions";
 import type { ArchitectureSetId, GraphicsQualityPreset, RenderCatalog, RenderSnapshot } from "../types";
@@ -94,7 +95,8 @@ export class HearthFireLayer {
       }
       // Scorch, smoulder and open flames share the two existing draw calls.
       // No damage fire on unfinished sites or structures hidden by fog.
-      if(hp>.64 || smoke>=MAX_FLAMES-MAX_HEARTHS)continue;
+      if(hp>.64 || hp<=0 || smoke>=MAX_FLAMES-MAX_HEARTHS)continue;
+      if(buildingSurface(id,building.ownerAge)!=="wood")continue;
       const severe=hp<.4;
       const strength=(.64-hp)/.64;
       const radius=.34+strength*.67;
@@ -103,7 +105,7 @@ export class HearthFireLayer {
       // Keep the flame tips just above the roof at every level of damage.
       const hut=id==="dwelling";
       const height=hall ? region.vent : hut ? region.hut[2]![1]+.28 :
-        id==="farm_plot" ? .22 : w===1 ? 1.1 : id==="granary_silo" ? 1.8 : 1.43;
+        w===1 ? 1.1 : id==="granary_silo" ? 1.8 : 1.43;
       const sourceY=height*(severe?.68:.82);
       const px=x-w*(hall?.14:.24),pz=z+d*(hall?.337:.22);
       this.smoke.setMatrixAt(smoke++,this.matrix.makeScale(.48+strength*.75,1.74+.21*strength,1).setPosition(px,sourceY,pz));

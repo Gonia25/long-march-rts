@@ -57,13 +57,32 @@ a gap over four ticks or a rewind resets the pose. A visible cooldown
 reset starts a release unless the packet marks a delay. A cast, a support
 gesture or a stationary fishing gain drives the corresponding equipment.
 
+The visual heading follows the shortest arc across native waypoints. The
+turn rate depends on the chassis. Interpolation retains the incoming tangent
+when the next turn continues in the same direction. A reversal discards that
+tangent immediately, and a confirmed release uses the actual aim. Only the
+orientation changes. Travel, terrain, selection and collision still use the
+native path. Fixed-wing models bank during travel and settle in place when
+the game stops them. They have no extra orders, route smoothing or circling.
+
+The four-float pose attribute is shared by every tier and by the depth pass.
+On walking rigs, X stores stride plus four times the gait variant and Y
+stores signed foot lift plus the idle breath. On machines, X is a turning
+angle or the rolling/rowing phase. Y stores the drive weight and stable
+phase, including a signed hull roll for vessels, plus 2,048 times the
+chassis variant. Z blends a negative guard or anticipation into a positive
+confirmed action and back to readiness. W stores rig kind and hit or fall.
+The eight walker profiles in `walkerProfiles.ts` share the fitted foot
+travel between the close mesh, strategic silhouette and audio stride clock.
+
 Each vertex stores three signed bytes. Ordinary points encode stride,
 clearance and throw. Articulated parts use two offsets from a pivot in
 1/64-tile steps and a tag. `ARM_MOTION` defines the arm tags. The drawing
 hand, string centre and nock share a pivot, while the outer ends of the
-strings follow the bow limbs. Wheel faces, tackle, propellers, the relay
-dish and siege arms use their own pivots. Assign these after building the
-part and before scaling it with `Form.fit`.
+strings follow the bow limbs. The close-tier arrow folds away on release
+so it cannot remain nocked alongside the departing visual. Wheel faces,
+tackle, propellers, the relay dish and siege arms use their own pivots.
+Assign these after building the part and before scaling it with `Form.fit`.
 
 The equipment and bearer share the instanced colour pass. The directional
 shadow pass uses the same pose where shadows are enabled. Ground contacts

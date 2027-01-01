@@ -15,7 +15,8 @@ import {stepMatch} from "../../sim/step";
 import {ANIM_BIT_MOVING} from "../../sim/world/siteDisplay";
 import {encodeLmr1Snapshot} from "../../sim/serialization/renderSnapshot";
 import {decodeRenderSnapshot} from "../snapshot";
-import {MarchPoses,type MarchActionStyle} from "../march";
+import {MarchPoses,marchRig,type MarchActionStyle} from "../march";
+import {interpolateSnapshots} from "../visibleSnapshot";
 import {isAge1RenderedUnit,selectAge1Clip} from "../age1/units";
 import {Age1Clip} from "../age1/units/clips";
 import {buildEraUnitKit} from ".";
@@ -50,12 +51,57 @@ function stage(age:number,water=false){
 }
 function observe(poses:MarchPoses,entity:any,tick:number,attr:BufferAttribute,id:string,support=0){
  poses.begin(tick);
- if(!isBaseline)poses.observe(entity);
+ const rig=marchRig(id);
+ if(!isBaseline)poses.observe(entity,rig);
  // In the baseline-only audit, runtime JS ignores the new extra arguments.
- poses.write(entity,tick,attr,0,style(id),true,support);
+ poses.write(entity,tick,attr,0,style(id),true,support,rig);
  return attr.getZ(0);
 }
 describe("actual native animation coverage, all ages and shared classes",()=>{
+ it.each([["biplane_fighter",10,false],["supersonic_jet",12,false],
+   ["attack_heli",12,false],["war_trireme",5,true],["fleet_carrier",11,true],
+   ["main_battle_tank",12,false],["combat_walker",14,false],["bastion_knight",6,false]] as const)(
+   "turns and accepts new native moves without a staged path or an offset selection point for %s",(id,age,water)=>{
+    const {world,unit,tick}=stage(age,water);
+    const actor=unit(id,16.5,16.5);
+    unit("civilian",36,36,1);
+    const rig=marchRig(id),poses=new MarchPoses(),attr=new BufferAttribute(new Float32Array(4),4);
+    const frame=()=>decodeRenderSnapshot(encodeLmr1Snapshot(world));
+    let prev=frame(),previous=prev.entities.find(e=>e.slot===actor)!;
+    poses.begin(prev.tick);poses.observe(previous,rig);
+    let peak=0,rawPeak=0,prior=0,steps=0;
+    const move=(x:number,y:number)=>enqueueCommand(world,
+      {type:"move",tick:world.tick,playerId:0,entityIds:[actor],x:fx(x),y:fx(y)});
+    for(let i=0;i<30;i++){
+      if(i===0)move(16.5,32.5);
+      if(i===7)move(16.5,2.5);
+      if(i===11)move(19.5,32.5);
+      if(i===20)enqueueCommand(world,{type:"stop",tick:world.tick,playerId:0,entityIds:[actor]});
+      if(i===23)move(14.5,3.5);
+      tick();
+      const snap=frame(),e=snap.entities.find(row=>row.slot===actor)!;
+      poses.begin(snap.tick);poses.observe(e,rig);
+      const turn=(e.facing-previous.facing)/65536;
+      rawPeak=Math.max(rawPeak,Math.abs(Math.atan2(Math.sin(turn),Math.cos(turn))));
+      if(e.animBits!&ANIM_BIT_MOVING)steps++;
+      for(const alpha of [0,.5,1]){
+        const view=interpolateSnapshots(prev,snap,alpha),draw=view.entities.find(row=>row.slot===actor)!;
+        const centre=[draw.posX,draw.posY];
+        poses.write(draw,view.displayTick??view.tick,attr,0,style(id),true,0,rig);
+        const d=poses.facingRad-prior;
+        peak=Math.max(peak,Math.abs(Math.atan2(Math.sin(d),Math.cos(d))));
+        prior=poses.facingRad;
+        expect([draw.posX,draw.posY]).toEqual(centre);
+        expect(attr.getZ(0)).toBe(0);
+      }
+      if(water)expect(world.match.tiles[(e.posY>>16)*40+(e.posX>>16)]).toBe(Terrain.Water);
+      prev=snap;previous=e;
+    }
+    expect(steps).toBeGreaterThan(15);
+    expect(rawPeak).toBeGreaterThan(1.7);
+    expect(peak).toBeLessThan(rig.turn*.7);
+    console.log("NATIVE_TURN "+JSON.stringify({id,steps,rawPeak,peak,hash:String(computeSimStateHash64(world))}));
+  });
  it("audits all 168 authored regular/Guild unit kits by model and age",()=>{
   const counts:Record<string,number>={},inventory:any[]=[];
   for(const u of [...registry.units,...registry.mercenaries]){

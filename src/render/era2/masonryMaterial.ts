@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { BUILDING_WEAR } from "../buildingWear";
 import { createAge1BuildingMaterial } from "../age1/material";
 import { sunFilter } from "../lighting/sunFilter";
 
@@ -30,6 +31,7 @@ varying vec4 vSheet;
   varying vec3 vWorldPos;
 #endif
 
+${BUILDING_WEAR}
 void main() {
   int id = int(vFinish.x);
   vec2 t = vSheet.zw;
@@ -134,13 +136,9 @@ void main() {
   } else if (id==11) {
     rgb += base*.145;
   }
-  // Keep marks fixed on the shell as it is damaged and repaired.
-  if (vFinish.z>.12 && vLocal.y>.055) {
-    vec3 p=vLocal.xyz;
-    float edge = .14*sin(dot(p,vec3(-2.,4.3,3.2)))+.084*sin(dot(p,vec3(7.,2.3,6.2)));
-    float front = vFinish.z-.53+edge+.135*paint.g-.055*p.x;
-    rgb *= mix(vec3(1.),vec3(.175,.144,.11),smoothstep(-.18,.18,front));
-    rgb += vec3(.36,.081,.013)*uPulse*(1.-smoothstep(.01,.08,abs(front)))*smoothstep(.5,.86,vFinish.z);
+  if (vFinish.z>.04 && vLocal.y>.04 && id!=14) {
+    bool powered = id==6 || id==7 || id==16 || id==12;
+    rgb = weatherShell(rgb,vLocal.xyz,vFinish,paint.g,powered,vInk.w>.5);
   }
   #ifdef HEARTH_UNGRADED
     rgb = mix(rgb,vec3(dot(rgb,vec3(.29,.59,.12))),.12)*vec3(.91,.947,.99);

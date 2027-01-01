@@ -1,5 +1,6 @@
 import {placementRisk} from "./world/placementRisk";
 import { DEFAULT_MAP_LAYOUT_VERSION } from "./world/maps/types";
+import { visibleContacts,clearContacts } from "./world/visibleContacts";
 import { fieldEvents,resetFieldEvents,type ImpactEvent } from "./world/fieldEvents";
 import { enjoysWonder } from "./world/wonderBenefits";
 import { embarked, fortTarget } from "./world/navalOrders";
@@ -143,6 +144,7 @@ export interface SnapshotPacket {
   hashHi: number;
   snapshot: ArrayBuffer;
   friendlySupportMasks: number[];
+  contacts:Int32Array;
   events: Uint8Array;
   hud: HudPayload;
 }
@@ -625,6 +627,7 @@ export function serializeSnapshot(runtime: DawnRuntime): SnapshotPacket {
     hashHi,
     snapshot: encodeLmr1Snapshot(runtime.world, 0),
     friendlySupportMasks: friendlySupportMasks(runtime.world),
+    contacts: visibleContacts(runtime.world,0,fogPlane(runtime.world.match,0)),
     events: Uint8Array.from(runtime.pendingEvents),
     hud: hudPayload(runtime),
   };
@@ -722,6 +725,7 @@ export function restoreDawnGame(runtime: DawnRuntime, save: ArrayBuffer, history
   }
   loadWorldBinary(save, world, runtime.registry);
   clearLaterObjectiveReport(world);
+  clearContacts(world);
   resetFieldEvents(world); // Only discard active presentation effects after a valid load.
   if (watch) runtime.economy.prologue = copyPrologue(watch);
   restoreProduction(runtime.economy);
@@ -862,6 +866,7 @@ function startWorkerLoop(): void {
           hashHi: packet.hashHi,
           snapshot: packet.snapshot,
           friendlySupportMasks: packet.friendlySupportMasks,
+          contacts: packet.contacts,
           events,
           fog,
           hud: packet.hud,

@@ -4,6 +4,7 @@
  * Reads render snapshots and client selection; never mutates simulation state.
  */
 
+import { buildingSurface } from "../combatArt";
 import { fieldImpact } from "./fieldEvents";
 import * as THREE from "three";
 import { capitalVisualKey } from "../era2/capitals";
@@ -14,7 +15,7 @@ import type { EraProfile } from "../../sim/data/presentation";
 import { SCALE } from "../../sim/math/fixed";
 import { canGiveSupport } from "../visibleSnapshot";
 import { teamColorRgb } from "../teamColors";
-import type { RenderCatalog, RenderSnapshot, SnapshotEntity } from "../types";
+import type { RenderCatalog, RenderSnapshot, SnapshotEntity, SnapshotBuilding } from "../types";
 import {
   buildingCenter,
   detectDeaths,
@@ -31,6 +32,7 @@ import {
   isConstructing,
   projectileArc,
 } from "./detect";
+import { damagePlume } from "../buildingWear";
 import { isAge1BuildingId } from "../age1/buildings";
 import { Age1Clip } from "../age1/units/clips";
 import { BuildingDebris } from "./debris";
@@ -124,6 +126,8 @@ export class VfxLayer {
   private readonly lowQuality: boolean;
   private slingerIndex = -1;
   private era?: EraEffects;
+  private priorSites=new Map<number,SnapshotBuilding>();
+  private sites=new Map<number,SnapshotBuilding>();
   private prior=new Map<number,SnapshotEntity>();
   private living=new Map<number,SnapshotEntity>();
   private readonly roofs=new Map<string,number>();
@@ -145,7 +149,8 @@ export class VfxLayer {
   }
 
   setProfiles(definitions: ReadonlyMap<string,EraProfile>): void {
-    if(this.catalog)this.era=new EraEffects(this.catalog,definitions,this.particles,this.debris,this.lowQuality);
+    this.era?.flights.dispose();
+    if(this.catalog)this.era=new EraEffects(this.catalog,definitions,this.particles,this.debris,this.lowQuality,this.group);
   }
 
   constructor(qualityLow: boolean) {
@@ -301,6 +306,7 @@ export class VfxLayer {
     this.prev=this.previousTick=this.overlay=null;
     this.overlayDirty=false;
     this.contacts.clear();
+    this.priorSites.clear();this.sites.clear();
     this.era?.reset();this.prior.clear();this.living.clear();
     this.arrivals.clear();
     this.strides.clear();this.healed.clear();this.careSources.clear();this.healBars.clear();
@@ -343,6 +349,12 @@ export class VfxLayer {
       this.living=reuse;
       this.living.clear();
       for(const e of snapshot.entities)this.living.set(e.slot,e);
+      const sites=this.priorSites;
+      this.priorSites=this.sites;
+      this.sites=sites;
+      this.sites.clear();
+      for(const b of snapshot.buildings)this.sites.set(b.slot,b);
+      this.era?.flights.observe(this.living,this.sites);
       for (const shot of this.shotPool) {
         const flight = shot.flight;
         if (!shot.alive || !flight) continue;
@@ -354,7 +366,15 @@ export class VfxLayer {
         }
       }
       const strikes = swings(this.previousTick, snapshot, ranges, this.slingerIndex,this.prior);
-      if (this.previousTick) this.buildingWork(this.previousTick, snapshot, strikes);
+      // Older tapes have no contact sideband. Never use heading guesses
+      // to override a verified empty or observer-filtered contact list.
+      const direct=snapshot.contacts && this.era?.direct;
+      const inferred=direct ? [] : strikes;
+      if (this.previousTick) {
+        if(snapshot.tick===this.previousTick.tick+1)
+          direct?.paint(snapshot,strikes,this.prior,this.living,this.priorSites,this.sites);
+        this.buildingWork(this.previousTick,snapshot,inferred);
+      }
       const slingTargets = new Set<number>();
       const offset = (e: SnapshotEntity) => age1IdleSpread(catalog?.unitIdByTypeIndex[e.typeIndex] ?? "",
         e.slot, e.orderType ?? 0, e.animBits ?? 0);
@@ -366,7 +386,7 @@ export class VfxLayer {
         this.spawnShot(origin.x, origin.z, shot.x + (destination?.dx ?? 0), shot.z + (destination?.dz ?? 0), true, shot.from.slot,shot.flight);
         if (!shot.flight && shot.victim) slingTargets.add(shot.victim.slot);
       }
-      for (const hit of detectHits(this.previousTick,snapshot,ranges,strikes,this.prior,this.era?this.showContact:undefined)) {
+      for (const hit of detectHits(this.previousTick,snapshot,ranges,inferred,this.prior,this.era?this.showContact:undefined,direct?.primal,direct?.handled)) {
         if (slingTargets.has(hit.target.slot)) continue;
         const shift = offset(hit.target);
         const x = hit.x + shift.dx, z = hit.z + shift.dz;
@@ -387,7 +407,7 @@ export class VfxLayer {
           if(!this.era.nearby(death.x,death.z))continue;
           // Do not retain a model on a raw visibility gap or embarkation.
           if(snapshot.confirmedDeaths?.has(death.entity.slot))this.onMarchFall?.(death.entity,snapshot.tick);
-          const source=this.arrivals.has(death.entity.slot)?undefined:swingAt(strikes,death.owner,death.x,death.z);
+          const source=this.arrivals.has(death.entity.slot)?undefined:direct?.primal.get(death.entity.slot)??swingAt(inferred,death.owner,death.x,death.z);
           this.era.impact(death.typeIndex,death.x,death.z,source,snapshot.tick+death.entity.slot*37,true);
           continue;
         }
@@ -401,10 +421,10 @@ export class VfxLayer {
         const cart = id === "spiked_ram_cart";
         const seed = snapshot.tick + death.entity.slot * 37;
         const stone = this.arrivals.get(death.entity.slot);
-        const swing=stone?undefined:swingAt(strikes,death.owner,death.x,death.z);
+        const swing=stone?undefined:direct?.primal.get(death.entity.slot)??swingAt(inferred,death.owner,death.x,death.z);
         const source=stone??swing;
         if(swing)this.era?.impact(death.typeIndex,x,z,swing,seed,true);
-        if (!slingTargets.has(death.entity.slot)) {
+        if (!slingTargets.has(death.entity.slot) && !direct?.handled.has(death.entity.slot)) {
           this.contacts.strike(x, z, death.x - (source?.x ?? death.x), death.z - (source?.z ?? death.z),
             seed, cart, !!stone, true);
         }
@@ -464,6 +484,7 @@ export class VfxLayer {
     }
     this.contacts.step(dt);
     this.stepShots(dt);
+    if(snap)this.era?.flights.step(snap.displayTick??snap.tick);
     this.particles.step(dt);
     this.debris.step(dt);
     this.stepGhosts(dt);
@@ -472,6 +493,7 @@ export class VfxLayer {
   }
 
   dispose(): void {
+    this.era?.flights.dispose();
     this.particles.dispose();
     this.debris.dispose();
     for (const mesh of [this.rings, this.bars, this.barFill, this.heals, this.markers, this.scaffold, this.shots, this.stoneShadows, this.ghosts]) {
@@ -488,7 +510,7 @@ export class VfxLayer {
   private buildingWork(before: RenderSnapshot, now: RenderSnapshot, strikes: readonly Swing[]):void{
     const catalog=this.catalog;
     if(!catalog) return;
-    const buildings=new Map(now.buildings.map(b=>[b.slot,b]));
+    const buildings=this.sites;
     for(const old of before.buildings) {
       const current=buildings.get(old.slot);
       const destroyed=!current && now.destroyedBuildings?.has(old.slot);
@@ -501,11 +523,18 @@ export class VfxLayer {
         const seed=now.tick+old.slot*37;
         const surface=this.era?.material(old)??"wood";
         if(this.era){
-          const source=swingAt(strikes,old.owner,old.tileX,old.tileY,width,depth);
+          const source=this.era.direct.primal.get(~old.slot)??swingAt(strikes,old.owner,old.tileX,old.tileY,width,depth);
           if(source && !this.arrivals.has(-1-old.slot)){
             const wall=wallPoint(source.x,source.z,old,width,depth);
             this.era.wall(surface,wall.x,wall.z,source,seed);
           }
+        }
+        if(buildingSurface(def?.id??"",old.ownerAge)==="energy"){
+          // A confirmed field collapse dissipates. It cannot burn, raise
+          // masonry dust, or leave behind a pile of fictitious bricks.
+          this.particles.scatter("halo",x,.94,z,0,0,2,seed,2.63);
+          this.particles.scatter("ion",x,.9,z,0,0,this.lowQuality?5:10,seed,1.79);
+          continue;
         }
         this.debris.collapse(x,z,r,seed,surface);
         for(let i=0;i<6;i++) {
@@ -519,9 +548,9 @@ export class VfxLayer {
       } else if(current) {
         const a=old.slot*.8+now.tick*1.41;
         const px=x+Math.sin(a)*width*.46,pz=z+Math.cos(a)*depth*.46;
-        if (current.hp < old.hp && current.hpMax === old.hpMax && current.owner === old.owner && current.typeIndex === old.typeIndex) {
+        if (!this.era?.direct.handled.has(~old.slot) && current.hp < old.hp && current.hpMax === old.hpMax && current.owner === old.owner && current.typeIndex === old.typeIndex) {
           const stone = this.arrivals.get(-1 - old.slot);
-          const swing = swingAt(strikes, old.owner, old.tileX, old.tileY, width, depth);
+          const swing = this.era?.direct.primal.get(~old.slot)??swingAt(strikes, old.owner, old.tileX, old.tileY, width, depth);
           const ram = swing && catalog.unitIdByTypeIndex[swing.source.typeIndex] === "spiked_ram_cart";
           const seed = now.tick + old.slot * 37;
           const surface=this.era?.material(old)??"wood";
@@ -607,23 +636,32 @@ export class VfxLayer {
 
   private emitAmbient(snapshot: RenderSnapshot): void {
     const catalog = this.catalog;
-    for (const building of snapshot.buildings) {
-      // The Hearth already has a vent plume and doorway fire. Save the
-      // particle budget for the construction perimeter and actual damage.
-      const ratio = building.hpMax <= 0 ? 1 : building.hp / building.hpMax;
-      if (ratio < .45 && !isConstructing(building)) {
-        const id = catalog?.buildingIdByTypeIndex[building.typeIndex] ?? catalog?.buildings[building.typeIndex]?.id;
-        const def = catalog?.buildings[building.typeIndex];
-        const pose = buildingCenter(building, def?.footprintW ?? 2, def?.footprintH ?? 2);
-        if(this.era && !this.era.nearby(pose.x,pose.z,7))continue;
-        const extent=Math.max(1,def?.footprintW??1);
-        const x=pose.x+extent*.21, z=pose.z-extent*.10;
-        if (!id || !isAge1BuildingId(id)) {
-          this.particles.spawn("fire",x,.56+extent*.29,z,2,.48);
-          this.particles.spawn("smoke",x,.87+extent*.37,z,2,.35);
-        }
-        if(!this.lowQuality)this.particles.spawn("ember",x,.83+extent*.36,z,1,.64);
+    if (!catalog) return;
+    const buildings = snapshot.buildings;
+    // Rotate through crowded districts. Leave the particle pool available
+    // for confirmed contacts, rather than refilling it with ambient smoke.
+    let budget = this.lowQuality ? 5 : 10;
+    for (let i=0; i<buildings.length && budget; i++) {
+      const b = buildings[(i + snapshot.tick) % buildings.length]!;
+      if (b.hp >= .45 * b.hpMax) continue;
+      const def = catalog.buildings[b.typeIndex];
+      const id = catalog.buildingIdByTypeIndex[b.typeIndex] ?? def?.id;
+      if (!id) continue;
+      const kind = damagePlume(b, id);
+      if (!kind) continue;
+      const width = def?.footprintW ?? 2, depth = def?.footprintH ?? 2;
+      const pose = buildingCenter(b, width, depth);
+      if (this.era && !this.era.nearby(pose.x,pose.z,7)) continue;
+      // Original timber buildings already have anchored Hearth fire and
+      // smoke. Later workshop skins need a single, contained vent instead.
+      const legacy = isAge1BuildingId(id) && kind === "fire";
+      const x=pose.x+width*.21, z=pose.z-depth*.10;
+      if (kind === "fire") {
+        if (!legacy) this.particles.spawn("fire",x,.56+width*.29,z,1,.48);
+        if (!this.lowQuality) this.particles.spawn("ember",x,.83+width*.36,z,1,.56);
       }
+      if (!legacy) this.particles.spawn("smoke",x,.87+width*.37,z,1,.35);
+      budget--;
     }
   }
 

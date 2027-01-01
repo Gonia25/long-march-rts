@@ -1,3 +1,5 @@
+import { WALKER_STEP } from "./walkerProfiles";
+
 /** Lift the rendered origin clear of the terrain. Shared with picking. */
 export const MARCH_LIFT=.068;
 
@@ -18,26 +20,39 @@ export const MARCH_VERTEX = /* glsl */ `
 {
   bool falling = instanceMarch.w<0.;
   float state = falling ? -1.-instanceMarch.w : instanceMarch.w;
-  float kind = floor(state*.5);
+  #ifdef MARCH_FOOT
+    // Entire opaque batches share a chassis. Fold out wheel, hull and
+    // flight branches on the most common rig, including its depth pass.
+    float kind = 0.;
+  #else
+    float kind = floor(state*.5);
+  #endif
   float progress = state-2.*kind;
   float hit = falling ? 1.-smoothstep(.0,.32,progress) : progress;
   bool legs = kind<3.;
+  bool walker = kind==2.;
+  float variant = legs ? floor(instanceMarch.x*.25+.5) : floor(instanceMarch.y/2048.);
   float rest = legs ? floor(instanceMarch.y*.25+.5) : 0.;
-  float stride = legs ? instanceMarch.x : 0.;
+  float stride = legs ? instanceMarch.x-4.*variant : 0.;
   float clearance = legs ? instanceMarch.y-4.*rest : 0.;
   float breath = rest>0. ? (rest-513.)/512. : 0.;
   float rise = .32*breath + abs(clearance);
-  float phase = floor(instanceMarch.y*.5);
-  float drive = legs ? 0. : instanceMarch.y-2.*phase;
+  float wheel = legs ? 0. : instanceMarch.y-2048.*variant;
+  float phase = floor(wheel*.5);
+  float drive = wheel-2.*phase;
   float gesture = instanceMarch.z;
   float prep = max(0.,-gesture);
-  // Contact is confirmed at .82, followed by a short extension. Leave
+  // Contact is confirmed at .9, followed by a short extension. Leave
   // room to finish the swing after the instant of impact.
   float action = max(0.,gesture);
   float swing = action*action*action-prep;
   float tag = marchMotion.z;
   vec2 travel = marchMotion.xy * (1.0/64.0);
-  bool arm = (tag>=84. && tag<=90.) || (tag>=96. && tag<=99.);
+  bool arm = (tag>=82. && tag<=90.) || (tag>=96. && tag<=100.);
+  bool hound = tag==81.;
+  bool plated = kind==0. && variant==1.;
+  bool stable = walker && (variant==5. || variant==6.);
+  #ifndef MARCH_FOOT
   if (tag>100.) {
     mat2 spin=marchTurn(uMarchTime*23.+phase);
     vec2 swept=spin*travel-travel;
@@ -49,36 +64,52 @@ export const MARCH_VERTEX = /* glsl */ `
       posedNormal.xz=spin*posedNormal.xz;
     }
     transformed.z-=.06*action;
-  } else if (arm) {
+  } else
+  #endif
+  if (arm) {
     // All points on a held object and its gripping hand share a shoulder
     // transform. A mounted rider keeps a steadier seat than a runner.
-    float pump=(kind==1.?.32:1.)*stride*(1.-abs(gesture));
+    float pump=(kind==1.?.47:plated?.72:1.)*stride*(1.-.77*abs(gesture));
     float angle=0., extension=0.;
-    float joint=min(1.,length(travel)*4.6);
+    float reach=4.6;
+    #ifndef MARCH_FOOT
+    if (tag==82.) {
+      // The assault walker's short arms counter-swing; the siege titan
+      // carries its paired assemblies level and loads up on the approach.
+      angle=(variant==1.?.17:.31)*pump*sign(position.x)-.29*prep-.105*action+.047*breath;
+      extension=-.22*action+.075*prep;
+      if (variant==1.) {
+        angle+=.19*prep*sign(position.x);
+        extension+=.066*prep*sign(position.x);
+      }
+    } else if (tag==83.) {
+      angle=.1*breath+.17*pump*sign(position.x)-.26*prep+.52*action;
+    } else
+    #endif
     if (tag==84.) {
-      angle=1.04*swing-.32*pump+.072*breath;
+      angle=1.16*swing-.45*pump+.088*breath;
       extension=.235*swing;
     } else if (tag==85.) {
-      angle=.82*swing-.18*pump+.042*breath;
+      angle=.95*swing-.286*pump+.058*breath;
       extension=.33*swing;
     } else if (tag==86.) {
-      angle=.28*pump-.31*action+.09*prep;
-      extension=.07*prep;
-    } else if (tag==88. || tag==97.) {
-      angle=.14*action-.2*prep-.115*pump+.045*breath;
-      extension=-.045*action+.07*prep;
-      if (tag==97.) {
+      angle=.32*pump-.29*action-.28*prep;
+      extension=.135*prep;
+    } else if (tag==88. || tag==97. || tag==100.) {
+      angle=.216*action-.275*prep-.135*pump+.068*breath;
+      extension=-.084*action+.083*prep;
+      if (tag==97. || tag==100.) {
         // Only the nock, string centre and drawing arm snap forward.
-        extension+=.20*action-.11*prep;
-        joint=min(1.,length(travel)*8.);
+        extension+=.238*action-.19*prep;
+        reach=8.;
       }
     } else if (tag==89. || tag==99.) {
-      angle=-.21*action-.087*prep-.104*pump+.042*breath;
-      extension=-.234*action+.046*prep;
+      angle=(plated?-.15:-.244)*action-.117*prep-.154*pump+.051*breath;
+      extension=(plated?-.171:-.234)*action+.069*prep;
     } else if (tag==96.) {
       angle=.55*pump+.28*swing-.05*breath;
     } else if (tag==98.) {
-      angle=-.76*action-.18*prep+.18*pump*sign(position.x);
+      angle=-(variant==2.?1.12:.87)*action-.32*prep+.43*pump*sign(position.x)+.05*breath;
     } else {
       angle=-.78*action+.12*prep-.134*pump+.06*breath;
       extension=.14*action;
@@ -87,16 +118,23 @@ export const MARCH_VERTEX = /* glsl */ `
     vec2 rotated=pitch*travel;
     transformed.yz+=rotated-travel;
     posedNormal.yz=pitch*posedNormal.yz;
-    if (tag==84.) {
+    if (tag==84. && swing!=0.) {
       // Cross the shield on the cut, opening out again during recovery.
       mat2 sweep=marchTurn(-.81*swing);
       vec2 lateral=vec2(position.x+.234,rotated.y);
       transformed.xz+=sweep*lateral-lateral;
       posedNormal.xz=sweep*posedNormal.xz;
     }
-    transformed.z+=extension*joint;
+    if (extension!=0.) transformed.z+=extension*min(1.,length(travel)*reach);
+    if (tag==100. && action>.76) {
+      // Hand off the nocked shaft to the event layer. The string and its
+      // centre still follow the drawing arm through the return to guard.
+      vec3 nock=kind==1.?vec3(-.073,1.455,.036):vec3(-.092,1.211,.175);
+      transformed=mix(transformed,nock,smoothstep(.76,.87,action));
+    }
     if (legs) transformed.yz+=vec2(.047*rise,.07*action);
     else if (tag==90. || tag==99.) transformed.z-=.06*action;
+  #ifndef MARCH_FOOT
   } else if (tag==91. || tag==94.) {
     float a=tag==91. ? .49*drive*sin(instanceMarch.x) : .83*action;
     mat2 pivot=marchTurn(a);
@@ -107,32 +145,50 @@ export const MARCH_VERTEX = /* glsl */ `
     mat2 roll=marchTurn(instanceMarch.x);
     transformed.yz+=roll*travel-travel;
     posedNormal.yz=roll*posedNormal.yz;
-  } else if (abs(tag)>80.) {
+  } else if (!hound && abs(tag)>80.) {
     // A counterweight launches its long rear arm upward. The relay dish
     // tips the opposite way and has no mechanical draw before a cast.
     float arc=tag>0. ? .73*swing : tag== -114. ? -.89*action :
-              tag== -112. ? 1.25*action*action*action-.16*prep : .83*swing;
+              tag<= -112. ? 2.45*action-.29*prep : 1.09*action-.38*prep;
     mat2 pivot=marchTurn(arc);
     transformed.yz+=pivot*travel-travel;
-    posedNormal.yz=pivot*posedNormal.yz;
+    if (tag!= -113.) posedNormal.yz=pivot*posedNormal.yz;
     if (tag>0.) transformed.yz+=vec2(.047*rise,.21*action);
+  #endif
   } else {
+    if (hound) {
+      // Two quicker strides per handler stride. Sine double-angle with
+      // a cubic cosine approximation keeps the feet off the ground in swing.
+      float weight=min(1.,abs(clearance)+abs(stride));
+      clearance*=-2.*stride*(1.5-.5*stride*stride);
+      stride=weight-2.*abs(stride);
+      rise=.15*breath+abs(clearance);
+    }
     if (travel.x!=0.) {
-      float stepLength=kind==1. ? 1.77 : kind==2. ? 1.79 : 1.55;
+      float stepLength=kind==1. ? 1.7956 : walker ? ${WALKER_STEP} : 1.55;
       if (kind==3.) {
-        // The draught team advances with the cart's road wheels.
-        stride=drive*sin(instanceMarch.x);
-        clearance=drive*cos(instanceMarch.x);
+        // Two shorter steps of the draught team per wheel revolution.
+        float u=fract(instanceMarch.x*.318309886);
+        stride=drive*(1.-abs(4.*u-2.));
+        clearance=drive*sin(instanceMarch.x*2.);
+        stepLength=1.49;
       }
       transformed.z+=travel.x*stride*stepLength;
       float raised=max(0.,sign(travel.x)*clearance);
-      transformed.y+=travel.y*raised;
-      // Bend the knee as the foot passes the planted leg.
-      transformed.z+=.116*raised*smoothstep(.15,.38,position.y);
+      transformed.y+=travel.y*raised*(hound?1.:walker?1.58:kind==1.?1.38:1.26);
+      // Flex just the returning leg. Do not bend the toe, pull a planted
+      // support forward or rotate a rider's boots independently of the saddle.
+      float knee=smoothstep(.14,.41,position.y)*(1.-smoothstep(.54,.89,position.y));
+      transformed.z+=(walker?.236:plated?.13:.178)*raised*knee;
+      transformed.y-=.028*raised*knee;
     } else if (travel.y>0.) {
       transformed.y+=travel.y*rise;
     }
-    transformed.z+=action*tag*(1.0/256.0);
+    if (!hound) {
+      float throwWeight=stable?.00165:.00390625;
+      float load=kind>=3. && abs(tag)>20. ? .44*prep : 0.;
+      transformed.z+=(action-load)*tag*throwWeight;
+    }
   }
 
   if (legs) {
@@ -140,25 +196,62 @@ export const MARCH_VERTEX = /* glsl */ `
     // action. The feet stay planted. Keep grip, equipment and sleeves
     // weighted together, even where a long shaft reaches the ground.
     float body=arm ? 1. : smoothstep(.14,1.09,position.y);
-    float rock=kind==0. ? .054 : .022;
-    float twist=kind==0. ? .154*stride+.034*breath : 0.;
+    float gait=min(1.,abs(stride)+abs(clearance));
+    float brace=max(prep,.81*action);
+    float rock=walker?(variant==2.?.144:variant>=4.?.066:.118):kind==1.?.038:plated?.062:.081;
+    float twist=(walker?(stable?.044:.154):kind==1.?.056:plated?.122:.22)*stride+.04*breath;
+    float push=(walker?.099:kind==1.?.057:.124)*gait;
+    float dip=(walker?.089:kind==1.?.052:.079)*brace+.042*gait;
+    if (walker) {
+      // Shift a heavy chassis onto planted supports first. Directed-light
+      // emitters carry their action locally with a much quieter chassis.
+      float load=stable?.24:variant==2.?.94:1.;
+      push+=load*(.128*brace-.12*action);
+      dip*=load;
+    }
     transformed.xz+=body*vec2(-rock*clearance+.019*breath+twist*transformed.z,
-       -.036*prep-twist*transformed.x-.172*hit);
-    transformed.y-=body*(.043*abs(gesture)+.075*hit);
+       push-.056*prep-twist*transformed.x-.172*hit);
+    transformed.y+=body*((walker?.109:kind==1.?.094:.059)*abs(clearance)+.02*breath-dip-(arm?.04:.075)*hit);
   } else if (kind==3.) {
     // Axles stay at ground level. Suspension follows road travel.
-    float high=smoothstep(.24,.62,position.y);
-    transformed.y+=high*(drive*.022*sin(instanceMarch.x*2.)-.038*hit);
-    transformed.z-=.063*hit*high;
+    float high=tag==92. ? 0. : smoothstep(.24,.62,position.y);
+    float settle=variant==1.?.16:variant==2.?.85:variant==3.?1.:.44;
+    float road=drive*(variant==2.?.018:.034)*sin(instanceMarch.x*2.);
+    transformed.y+=high*(road-.038*hit+(.033*prep-.061*action)*settle*transformed.z);
+    transformed.z-=high*(.063*hit+.12*action*settle);
   } else {
-    // One coherent hull transform includes rotors, sails and tackle.
-    float swell=sin(uMarchTime*2.1+phase);
     bool sea=kind==4.;
-    float bank=sea ? .025*swell : instanceMarch.x+.022*swell;
-    float pitch=sea ? .028*drive-.075*action : -.091*drive+.082*action;
-    transformed.y+=swell*(sea?.031:.0625) + bank*transformed.x + pitch*transformed.z-.081*hit;
-    transformed.z-=.086*hit;
-    posedNormal.xz-=posedNormal.y*vec2(bank,pitch);
+    float bank,pitch,level;
+    if (sea) {
+      // Follow the waterline. Long decks and submerged hulls respond
+      // less to a swell than light rowing craft and wooden sailing ships.
+      float roll=floor(phase/16.)-16.;
+      float buoyancy=variant==3.?.24:variant==2.?.48:variant==1.?.735:1.;
+      float swell=sin(uMarchTime*1.52+mod(phase,16.)*.66);
+      bank=buoyancy*(.049*swell+.006*roll);
+      pitch=buoyancy*(.041*drive+.043*prep-.068*action+.027*sin(uMarchTime*1.81+mod(phase,16.)));
+      transformed.y+=buoyancy*.05*swell-.081*hit;
+      transformed.z-=.086*hit;
+      level=.20;
+    } else {
+      bool air=kind==5.;
+      float swell=sin(uMarchTime*2.1+phase);
+      float lean=air?(variant<2.?1.14:variant==2.?.54:variant==3.?.7:.09):variant==2.?.20:.38;
+      bank=lean*instanceMarch.x+.016*swell;
+      pitch=(air && (variant==2. || variant==3.)?.132:.056)*drive+.036*prep-.046*action+.02*swell;
+      level=air?(variant==0.?3.23:variant==1.?2.95:variant==2.?2.65:variant==3.?2.5:3.17):
+        (variant==1.?.91:.51);
+      transformed.y+=swell*(air?.075:.058)-.081*hit;
+    }
+    // Bank and pitch about the actual body, keeping rigid wings, blades
+    // and deck fittings together. Apply the same rotations to the normals.
+    mat2 roll=marchTurn(bank), tilt=marchTurn(pitch);
+    transformed.y-=level;
+    transformed.xy=roll*transformed.xy;
+    transformed.yz=tilt*transformed.yz;
+    posedNormal.xy=roll*posedNormal.xy;
+    posedNormal.yz=tilt*posedNormal.yz;
+    transformed.y+=level;
   }
 
   if (falling) {
