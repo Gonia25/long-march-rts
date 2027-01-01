@@ -123,7 +123,7 @@ export class GroundCache {
   }
 
   repaint(stamps: readonly BuildingStamp[], props: Age1PropLayout,
-    sites: readonly PropResource[], depleted: readonly DepletedWoodSite[]): Age1EnvironmentLayout {
+    sites: readonly PropResource[], depleted: readonly DepletedWoodSite[], paved?:ReadonlySet<number>): Age1EnvironmentLayout {
     if (depleted.length > this.cuts) this.cut(depleted);
     this.maps.splat1.set(this.woodland);
     // Foundations and huts retain their immutable stamps. A new visible
@@ -170,6 +170,7 @@ export class GroundCache {
     }
     const awayFromLane = (p: PropInstance): boolean => {
       const k = Math.floor(p.z) * width + Math.floor(p.x);
+      if (paved?.has(k)) return false;
       if (held[k] && this.view.tiles[k] !== TerrainId.Forest) return false;
       if (cover[Math.floor(2*p.z)*2*width+Math.floor(2*p.x)]) return false;
       if (this.light) return sampleSplatChannel(this.maps, p.x, p.z, 1, 1) <= .76;
@@ -177,7 +178,7 @@ export class GroundCache {
     };
     const stumps: ScatterInstance[] = [];
     for (const {tileX, tileY} of depleted.slice(-MAX_STUMPS)) {
-      if (!held[tileY * width + tileX]) stumps.push(stumpAt(tileX, tileY));
+      if (!held[tileY * width + tileX] && !paved?.has(tileY*width+tileX)) stumps.push(stumpAt(tileX, tileY));
     }
     for (const p of stumps) reserve(p.x,p.z,.49*p.scale);
     const rocks = this.scatter.rocks.filter(p => awayFromLane(p) ||

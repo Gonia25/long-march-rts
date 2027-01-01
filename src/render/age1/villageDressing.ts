@@ -9,7 +9,7 @@ import { buildAge1BuildingKit } from "./buildings";
 import { villageHutsForHomes, type VillageHome, type VillageHut } from "./villageLayout";
 import { writeInstanceTeamColors } from "../shaders";
 import { ScatterWindow } from "../terrain/scatterWindow";
-type ObservedHome = VillageHome & { lit: boolean; town: boolean };
+type ObservedHome = VillageHome & { lit: boolean; town: boolean; dawnAge:number };
 type Placed = VillageHut & {x:number;z:number};
 const MAX_HUTS = 64;
 
@@ -25,7 +25,8 @@ export class VillageDressingLayer {
   readonly group = new THREE.Group();
   readonly vents: THREE.Vector3[] = [];
   private readonly window = new ScatterWindow<Placed>();
-  private readonly clusters = new Map<ArchitectureSetId,Cluster>();
+  private readonly clusters = new Map<string,Cluster>();
+  private readonly dawnAges:number[]=[];
   private readonly dummy = new THREE.Object3D();
   private mapView: TerrainMapView | null = null;
   private homes: ObservedHome[] = [];
@@ -36,12 +37,13 @@ export class VillageDressingLayer {
 
   constructor(private readonly material: THREE.Material, private readonly quality: GraphicsQualityPreset) {}
 
-  private cluster(region:ArchitectureSetId):Cluster {
-    const current=this.clusters.get(region);
+  private cluster(region:ArchitectureSetId,dawnAge:number):Cluster {
+    const key=dawnAge===1?region:region+"::dawn"+dawnAge;
+    const current=this.clusters.get(key);
     if(current) return current;
     // A single visible settlement still uses one draw, including all its doors,
     // ropes, local roof shapes, crown ornaments and team-color cloth.
-    const {close,combat,strategic}=buildAge1BuildingKit("dwelling",2,2,"complete",region);
+    const {close,combat,strategic}=buildAge1BuildingKit("dwelling",2,2,"complete",region,true,dawnAge);
     strategic.dispose();
     const colors=new THREE.InstancedBufferAttribute(new Float32Array(MAX_HUTS*3),3);
     close.setAttribute("instanceTeamColor",colors);
@@ -56,7 +58,7 @@ export class VillageDressingLayer {
     mesh.visible=false;
     this.group.add(mesh);
     const cluster={mesh,colors,close,combat,owners:[]};
-    this.clusters.set(region,cluster);
+    this.clusters.set(key,cluster);
     return cluster;
   }
 
@@ -79,17 +81,18 @@ export class VillageDressingLayer {
       if(id===undefined)continue;
       const town=id==="home_base" && (building.ownerAge??1)>=4;
       const lit=id==="home_base" && !town && building.buildProgress>=SCALE;
+      const dawnAge=id==="home_base" && (building.ownerAge===2||building.ownerAge===3)?building.ownerAge:1;
       const prior=this.homes[count++];
-      if(prior && prior.owner===owner && prior.lit===lit && prior.town===town &&
+      if(prior && prior.owner===owner && prior.lit===lit && prior.town===town && prior.dawnAge===dawnAge &&
         prior.id===id && prior.tileX===tileX && prior.tileY===tileY)continue;
       const def=entry?.id===id ? entry : catalog.buildings.find(b=>b.id===id);
-      this.homes[count-1]={id,owner,lit,town,tileX,tileY,footprintW:def?.footprintW??1,footprintH:def?.footprintH??1};
+      this.homes[count-1]={id,owner,lit,town,dawnAge,tileX,tileY,footprintW:def?.footprintW??1,footprintH:def?.footprintH??1};
       changed=true;
     }
     if(!changed && count===this.homes.length)return;
     this.homes.length=count;
-    this.towns.clear();
-    for(const home of this.homes)if(home.town)this.towns.add(home.owner??0);
+    this.towns.clear();this.dawnAges.length=0;
+    for(const home of this.homes)if(home.town)this.towns.add(home.owner??0);else if(home.id==="home_base")this.dawnAges[home.owner??0]=home.dawnAge;
     this.regions=regions.slice();
     this.rebuild();
   }
@@ -164,7 +167,7 @@ export class VillageDressingLayer {
     for(const hut of visible){
       const owner=hut.owner??0;
       if(this.towns.has(owner))continue; // rendered with the owner’s dwellings
-      const {mesh,owners}=this.cluster(this.regions[owner]??"Hearth-Timber");
+      const {mesh,owners}=this.cluster(this.regions[owner]??"Hearth-Timber",this.dawnAges[owner]??1);
       if(mesh.count>=MAX_HUTS)continue;
       owners.push(owner);
       this.placeHut(hut);

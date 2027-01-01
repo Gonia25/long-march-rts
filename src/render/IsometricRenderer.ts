@@ -50,6 +50,7 @@ import { MarchPoses, marchMaterial, marchSheetBytes, writeMarchTransform, type M
 import { SIM_TICK_HZ } from "../sim/world/clock";
 import { teamColorRgb } from "./teamColors";
 import { VfxLayer, type OrderMarker, type VfxSelection } from "./vfx/index";
+import { AgeCelebration } from "./vfx/ageCelebration";
 import {
   age1ConstructionKey,
   isAge1BuildingId,
@@ -148,6 +149,7 @@ export class IsometricRenderer {
   private readonly age1Props: Age1PropsLayer;
   private readonly villageDressing: VillageDressingLayer;
   private readonly hearthFire: HearthFireLayer;
+  private readonly celebrations:AgeCelebration;
   private readonly colorGrade: ColorGrade | null;
   private elapsedSec = 0;
   private showSigns=true;
@@ -295,6 +297,8 @@ export class IsometricRenderer {
     this.hearthFire = new HearthFireLayer(this.quality);
     this.age1Material.uniforms.uPulse=this.hearthFire.radiance.uPulse;
     this.scene.add(this.hearthFire.group);
+    this.celebrations=new AgeCelebration(this.catalog);
+    this.scene.add(this.celebrations.group);
     this.colorGrade = this.quality === "low" || this.renderer === null ? null : new ColorGrade(this.width, this.height,this.quality==="high"||this.quality==="auto_ipad");
     this.colorGrade?.setSize(this.width,this.height,this.dpr);
     this.age1Units = new Age1UnitLayer(this.scene, (clip, x, z) => this.vfx.workImpact(clip, x, z), this.quality, this.hearthFire.radiance);
@@ -311,6 +315,7 @@ export class IsometricRenderer {
   resetPlayback():void {
     this.poses.begin(-1);
     this.vfx.resetPlayback();
+    this.celebrations.reset();
     this.age1Units.resetPlayback();
     this.staticTick=-1;
     this.placements.reset();
@@ -331,13 +336,17 @@ export class IsometricRenderer {
     }
     this.environment.observeTraffic(snapshot);
     this.vfx.ingest(snapshot,false);
+    this.celebrations.observe(snapshot);
   }
 
   applySnapshot(input: ArrayBuffer | RenderSnapshot, deferred = false): void {
     // Keep local visibility metadata on already decoded, interpolated frames.
     this.snapshot = input instanceof ArrayBuffer ? decodeRenderSnapshot(input) : input;
     this.rebuildInstances(deferred);
-    if (this.snapshot !== null) this.vfx.ingest(this.snapshot);
+    if (this.snapshot !== null) {
+      this.vfx.ingest(this.snapshot);
+      this.celebrations.observe(this.snapshot);
+    }
   }
 
   setSelection(selection: VfxSelection): void {
@@ -435,6 +444,7 @@ export class IsometricRenderer {
     this.applyLodGeometry();
     this.orientImpostors();
     this.vfx.update(frameTimeMs, this.cameraController.camera);
+    this.celebrations.update(frameTimeMs);
     if(!this.showSigns)this.vfx.showSigns(false);
     this.age1Units.tick(frameTimeMs / 1000);
     this.age1Units.setView(
@@ -506,6 +516,7 @@ export class IsometricRenderer {
     this.hearthFire.dispose();
     this.colorGrade?.dispose();
     this.vfx.dispose();
+    this.celebrations.dispose();
     this.age1Units.dispose();
   }
 
@@ -944,11 +955,12 @@ export class IsometricRenderer {
           if(native && kit.close.boundingBox)this.vfx.setBuildingBounds(evolutionKey??buildingId,kit.close.boundingBox);
         }
       } else if (age1 && def) {
-        key = `${buildingId}::age1::${state}::${architecture}`;
+        const dawnAge=(buildingId==="home_base"||buildingId==="dwelling")&&(building.ownerAge===2||building.ownerAge===3)?building.ownerAge:1;
+        key = `${buildingId}::age1::${state}::${architecture}`+(dawnAge===1?"":"::dawn"+dawnAge);
         if (wall && !wall.standard) key+="::plain";
         if (!this.buildingBatches.has(key)) {
           this.buildingBatches.set(key, this.createBatch(`bldg:${key}`,
-            buildAge1BuildingKit(buildingId,def.footprintW,def.footprintH,state,architecture,wall?.standard),this.age1Material));
+            buildAge1BuildingKit(buildingId,def.footprintW,def.footprintH,state,architecture,wall?.standard,dawnAge),this.age1Material));
         }
       }
       const batch = this.buildingBatches.get(key);
@@ -1114,7 +1126,7 @@ export class IsometricRenderer {
   }
 
   private estimateDrawCalls(): number {
-    let calls = this.environment.drawCalls() + this.age1Props.drawCalls() + this.villageDressing.drawCalls() + this.hearthFire.drawCalls();
+    let calls = this.environment.drawCalls() + this.age1Props.drawCalls() + this.villageDressing.drawCalls() + this.hearthFire.drawCalls()+this.celebrations.count*3;
     const countBatch = (batch: Batch): void => {
       if (batch.opaque.count > 0) calls += 1;
       if (batch.stealth.count > 0) calls += 1;
@@ -1128,7 +1140,7 @@ export class IsometricRenderer {
   }
 
   private estimateTriangles(): number {
-    let tris = 2 + this.mapWidthTiles * this.mapHeightTiles * 2;
+    let tris = 2 + this.mapWidthTiles * this.mapHeightTiles * 2 + this.environment.civicPaverCount*2 + this.celebrations.count*384;
     const add = (batch: Batch): void => {
       const per = batch.structure ? geometryTriangleCount(batch.opaque.geometry) :
         this.lodTier === "close"
@@ -1151,7 +1163,7 @@ export class IsometricRenderer {
     // Count only resident sheets, including the optional later-age masonry.
     const sheets = Number(this.age1Atlas !== null);
     const atlasBytes = sheets * Math.ceil(1024 * 1024 * 4 * 4 / 3);
-    return (shadowBytes + atlasBytes + this.masonryBytes + marchSheetBytes(this.march) + this.age1Units.textureBytes) / (1024 * 1024);
+    return (shadowBytes + atlasBytes + this.masonryBytes + marchSheetBytes(this.march) + this.age1Units.textureBytes + this.environment.civicTextureBytes) / (1024 * 1024);
   }
 }
 

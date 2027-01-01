@@ -449,6 +449,26 @@ function impostorSize(id: string, footprintW: number, footprintH: number): { w: 
   return { w: Math.max(footprintW, footprintH, 1.2) * 0.9, h: 1.8, tile: T.Thatch };
 }
 
+/** Existing lodge and hearth anchors survive the first two agricultural
+ * and copper advances. Upgrade the actual woven walls/roof finish using the
+ * same indexed geometry and painted materials, never changing fire placement. */
+function dawnCraft(parts:Age1Part[],id:string,period:number):Age1Part[] {
+  if((id!=="home_base"&&id!=="dwelling")||(period!==2&&period!==3))return parts;
+  return parts.map(part=>{
+    if(part.team)return part;
+    if(part.tile===T.Planks||part.tile===T.Wattle||part.tile===T.Hide||part.tile===T.Daub){
+      return {...part,tile:T.Daub,color:period===2?0xf8dfb5:0xd19b79};
+    }
+    if(part.tile===T.Thatch){
+      const color=part.color??0xffffff;
+      const tint=period===2?[1.10,1.08,.88]:[.91,.82,.71];
+      return {...part,color:(Math.min(255,Math.round((color>>16)*tint[0]!))<<16)|
+        (Math.min(255,Math.round(((color>>8)&255)*tint[1]!))<<8)|Math.min(255,Math.round((color&255)*tint[2]!))};
+    }
+    return part;
+  });
+}
+
 export function buildAge1BuildingKit(
   buildingId: string,
   footprintW: number,
@@ -456,6 +476,7 @@ export function buildAge1BuildingKit(
   state: Age1VisualState = "complete",
   region: ArchitectureSetId = "Hearth-Timber",
   wallStandard = true,
+  dawnAge=1,
 ): MeshKit {
   const size = impostorSize(buildingId, footprintW, footprintH);
   if (buildingId==="palisade_wall" && state!=="foundation" && state!=="scaffold") {
@@ -479,10 +500,10 @@ export function buildAge1BuildingKit(
   }
   const kit=isAge1BuildingId(buildingId) ? structureKit : kitFromBuilders;
   if (state === "damaged") {
-    return kit((detail) => buildDamaged(buildingId, footprintW, footprintH, detail, region), size.w, size.h, T.Char);
+    return kit((detail) => dawnCraft(buildDamaged(buildingId, footprintW, footprintH, detail, region),buildingId,dawnAge), size.w, size.h, T.Char);
   }
   return kit(
-    (detail) => buildComplete(buildingId, footprintW, footprintH, detail, region),
+    (detail) => dawnCraft(buildComplete(buildingId, footprintW, footprintH, detail, region),buildingId,dawnAge),
     size.w, size.h, size.tile,
   );
 }

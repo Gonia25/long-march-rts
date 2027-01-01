@@ -300,6 +300,30 @@ export const THEME_CSS = `
 }
 .lm-banner h2 { margin: 0 0 0.25rem; color: var(--lm-trim-bright); }
 .lm-banner p { margin: 0; color: var(--lm-ink); }
+/* Live age advancement is a short, input-transparent heraldic notice, not
+ * the full-page preview banner. Keep the land and command dock visible. */
+.lm-age-advance-notice {
+  pointer-events: none; user-select: none; top: max(11%, calc(var(--lm-safe-t) + 60px));
+  min-width: 0; width: min(29rem, 76vw); padding: .65rem 1rem .75rem;
+  background: linear-gradient(120deg, color-mix(in srgb,var(--lm-trim) 9%,var(--lm-bg-deep)), var(--lm-panel-alt) 52%,var(--lm-bg-deep));
+  box-shadow: 0 0 0 1px var(--lm-panel-edge), 0 14px 40px var(--lm-shadow), 0 0 24px var(--lm-glow);
+  animation: lm-age-notice 4.4s ease both;
+}
+.lm-age-advance-notice > svg { width: 3.25rem; height: 3.25rem; display: block; margin: -.25rem auto .05rem; }
+.lm-age-advance-label { display: block; text-transform: uppercase; letter-spacing: .13em; color: var(--lm-ink-muted); font: 700 .65rem "LM Source Sans",sans-serif; }
+.lm-age-advance-notice h2 { font-size: clamp(1.05rem,3vw,1.58rem); letter-spacing: .105em; line-height: 1.15; margin: .2rem 0; }
+.lm-age-advance-notice p { font-size: .82rem; color: var(--lm-ink-muted); }
+@keyframes lm-age-notice {
+  0% { opacity: 0; transform: translateX(-50%) translateY(-12px) scale(.96); }
+  10%, 83% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-6px); }
+}
+@media (max-height: 500px) {
+  .lm-age-advance-notice { top: max(12%,calc(var(--lm-safe-t) + 42px)); padding: .36rem .7rem .45rem; }
+  .lm-age-advance-notice > svg { width: 2rem; height: 2rem; }
+}
+@media (prefers-reduced-motion: reduce) { .lm-age-advance-notice { animation: none; } }
+
 .lm-era-stage {
   position: absolute;
   inset: 0;

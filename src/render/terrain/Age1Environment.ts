@@ -37,8 +37,10 @@ import { bindSplatTextures, createTerrainMaterial, type TerrainMaterialHandles }
 import { disposeTextureSet, loadTerrainTextures, makeDataTexture, type TerrainTextureSet } from "./textures";
 import { TerrainId, type BuildingStamp, type DepletedWoodSite, type ScatterInstance, type TerrainMapView } from "./types";
 import { createWaterLayer, type WaterLayer } from "./water";
+import {CivicPavingLayer,civicPavers,civicPavingStyle,type CivicStamp} from "./civicPaving";
+import {SCALE} from "../../sim/math/fixed";
 
-type Structure = BuildingStamp & PropBuilding;
+type Structure = CivicStamp & PropBuilding;
 
 interface ScatterBatch {
   window: ScatterWindow<ScatterInstance>;
@@ -58,6 +60,7 @@ function envLod(tier: LodTier, zoomTiles: number, lod: LodConfig): EnvLod {
 
 export class Age1Environment {
   readonly group = new THREE.Group();
+  private readonly paving=new CivicPavingLayer();
   private readonly felling=new FellingLayer(this.group);
   onTimberImpact?: (x:number,z:number)=>void;
 
@@ -112,6 +115,7 @@ export class Age1Environment {
     this.mapWidth = Math.max(1, mapWidth);
     this.mapHeight = Math.max(1, mapHeight);
     this.quality = quality;
+    this.group.add(this.paving.group);
     if (quality !== "low") {
       this.pollinators = new Pollinators();
       this.group.add(this.pollinators.mesh);
@@ -203,12 +207,14 @@ export class Age1Environment {
     for (const building of snapshot.buildings) {
       const id = catalog.buildingIdByTypeIndex[building.typeIndex] ?? catalog.buildings[building.typeIndex]?.id;
       const def=defs?(id===undefined?undefined:defs.get(id)):catalog.buildings.find(entry=>entry.id===id);
-      const name=id??"",centralHearth=id==="home_base",yaw=centralHearth ? .79 : 0;
+      const name=id??"",centralHearth=id==="home_base",civic=(centralHearth||id==="dwelling")&&(building.ownerAge??1)>=4,
+        yaw=centralHearth&&!civic ? .79 : 0;
+      const paving=centralHearth?civicPavingStyle(building.ownerAge??1,building.buildProgress>=SCALE):undefined;
       const footprintW=def?.footprintW??1,footprintH=def?.footprintH??1;
       const prev=this.buildings[n];
       if(!prev||prev.id!==name||prev.owner!==building.owner||prev.tileX!==building.tileX||prev.tileY!==building.tileY||
-          prev.yaw!==yaw||prev.footprintW!==footprintW||prev.footprintH!==footprintH){
-        this.buildings[n]={tileX:building.tileX,id:name,owner:building.owner,centralHearth,yaw,tileY:building.tileY,footprintW,footprintH};
+          prev.yaw!==yaw||prev.footprintW!==footprintW||prev.footprintH!==footprintH||!!prev.civic!==civic||prev.paving!==paving){
+        this.buildings[n]={tileX:building.tileX,id:name,owner:building.owner,centralHearth,yaw,tileY:building.tileY,footprintW,footprintH,...(civic?{civic:true as const}:{}),...(paving===undefined?{}:{paving})};
         buildingsChanged=true;
       }
       n++;
@@ -246,14 +252,19 @@ export class Age1Environment {
     if (nextLod === "strategic") this.orientBillboards(yawDeg);
   }
 
+  get civicTextureBytes():number{return this.paving.textureBytes;}
+  get civicPaverCount():number{return this.paving.instanceCount;}
+
   drawCalls(): number {
     let calls = 0;
-    for (const mesh of this.group.children) if (mesh.visible) calls++;
+    for (const mesh of this.group.children) if (mesh.visible&&mesh!==this.paving.group) calls++;
+    calls+=this.paving.drawCalls();
     return calls;
   }
 
   dispose(): void {
     this.disposed = true;
+    this.paving.dispose();
     this.fallback?.geometry.dispose();
     (this.fallback?.material as THREE.Material | undefined)?.dispose();
     this.releaseSurface();
@@ -476,7 +487,9 @@ export class Age1Environment {
       if (this.terrainMesh) this.terrainMesh.visible = true;
     }
     const props = this.propLayout ?? buildAge1PropLayout(this.mapView, this.buildings);
-    const layout = this.ground.repaint(wearStamps, props, this.sites, this.depleted);
+    const paved=civicPavers(this.mapView,this.buildings,this.dressing,this.sites);
+    const layout = this.ground.repaint(wearStamps, props, this.sites, this.depleted,paved.length?new Set(paved.map(p=>p.key)):undefined);
+    if(this.splat1)this.paving.set(paved,this.mapView,this.splat1);
     this.pollinators?.scatter(layout);
     if (this.splat0 && this.ground.lanesChanged) this.splat0.needsUpdate = true;
     if (this.splat1) this.splat1.needsUpdate = true;

@@ -46,7 +46,7 @@ void main() {
     vec3 N = normalize(vWorldNormal);
     vec3 V = vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z);
     // Extract shallow courses from the sampled surface. Back off at a distance.
-    float height = paint.g * (id==3 || id==4 ? .051 : metallic ? .008 : .018);
+    float height = paint.g * (id==19?0.:id==3 || id==4 ? .051 : metallic ? .008 : .018);
     vec3 dx = dFdx(vWorldPos), dy = dFdy(vWorldPos);
     vec3 tangent = cross(dy,N), bitangent = cross(N,dx);
     float det = dot(dx,tangent);
@@ -99,6 +99,22 @@ void main() {
     float cloud = .5+.5*cos(uv.x+uv.y*2.7-uTime*.46);
     rgb = mix(vec3(.032,.014,.135),vec3(.137,.196,.873),cloud);
     rgb += vec3(.535,.675,1.)*arc + vec3(.621,.66,1.11)*rim;
+  } else if (id==19) {
+    // Civic glazing: tint the same metal atlas cell with a broad cool-sky
+    // reflection and a fine dark mullion. Opaque, no cubemap, texture fetch,
+    // translucent ordering or extra draw; the real sun/contact shadow stays.
+    #ifdef HEARTH_LIGHT
+      float rim = .42+.44*max(0.,up);
+    #else
+      float edge = clamp(1.-abs(dot(N,V)),0.,1.);
+      float rim = .20+.80*edge*edge;
+    #endif
+    float horizon = smoothstep(.10,.92,1.-t.y);
+    float mullion = smoothstep(.010,.037,min(fract(t.x*3.),1.-fract(t.x*3.)));
+    vec3 pane = mix(vec3(.039,.075,.106),vec3(.245,.351,.410),.19+.57*horizon+.21*rim);
+    pane *= mix(.66,1.,mullion)*(1.+.14*(paint.g-.5));
+    rgb = mix(base*light,pane,.79)*ao*vFinish.y;
+    rgb += vec3(.142,.179,.192)*rim*direct*.34;
   } else if (id==18) {
     // Fire through the vaulted door. Only this narrow opening pays for
     // the moving heat, with no translucent smoke plane or particle emitter.

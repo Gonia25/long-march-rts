@@ -6,6 +6,7 @@
 import type { MeshKit } from "../meshes";
 import type { ArchitectureSetId } from "../types";
 import { entry } from "./civicBuilders";
+import {evolvedCivicAge,matureCapital,matureDwelling} from "./civicEvolution";
 import {
   Masonry, S, TAU, brass, blue, ebony, iron, oak, steel, team, violet,
   type Paint, type Point,
@@ -30,10 +31,16 @@ const grain:Paint=[S.Thatch,0xffcb62];
 const leaf:Paint=[S.Thatch,0x88b55a];
 const signs=[-1,1] as const;
 
+// These thirty permanent strings are also queried by each visible building
+// and each health-bar pass. Reuse rather than reconstruct a material key
+// (and an age array) thousands of times in a full city.
+const civicKeys=(id:string)=>Array.from({length:19},(_,age)=>age>=4?id+"::capital::"+Math.ceil(age/3)+(age===5||age===6||evolvedCivicAge(age)?"::age"+age:""):undefined);
+const HOME_KEYS=civicKeys("home_base"),DWELLING_KEYS=civicKeys("dwelling");
 export function capitalVisualKey(id:string,ownerAge?:number):string|undefined {
   if(ownerAge===undefined || !Number.isInteger(ownerAge) || ownerAge<4 || ownerAge>18)return;
   if(id==="farm_plot" && ownerAge>=9 && ownerAge<=12)return "farm_plot::mechanized";
-  if(id==="home_base" || id==="dwelling")return id+"::capital::"+Math.ceil(ownerAge/3);
+  if(id==="home_base")return HOME_KEYS[ownerAge];
+  if(id==="dwelling")return DWELLING_KEYS[ownerAge];
 }
 
 export function buildCapital(id:string,ownerAge:number,architecture:ArchitectureSetId):MeshKit {
@@ -43,7 +50,13 @@ export function buildCapital(id:string,ownerAge:number,architecture:Architecture
   const bake=(fine:boolean)=>{
     const m=new Masonry(fine,architecture);
     if(id==="farm_plot")mechanized(m);
+    else if(id==="dwelling" && ownerAge===5)romanHome(m);
+    else if(id==="dwelling" && ownerAge===6)medievalHome(m);
+    else if(id==="dwelling" && evolvedCivicAge(ownerAge))matureDwelling(m,ownerAge);
     else if(id==="dwelling")townhouse(m,era);
+    else if(ownerAge===5)romanForum(m);
+    else if(ownerAge===6)medievalKeep(m);
+    else if(evolvedCivicAge(ownerAge))matureCapital(m,ownerAge);
     else if(era===2)greatHall(m);
     else if(era===3)exchange(m);
     else if(era===4)assembly(m);
@@ -141,6 +154,122 @@ function greatHall(m:Masonry):void {
   });
   m.block(0,2.925,-.535,1.167,.631,1.154,team(m.tile,.51),.076,.082);
   standard(m,0,3.519,-.535,.641);
+}
+
+/** Roman civic basilica: broad terracotta vault, pale stone portico,
+ * pedimental seal and red regional standards. Its silhouette reads as a
+ * different age even when the shared team and region palette is unchanged. */
+function romanForum(m:Masonry):void {
+  const travertine:Paint=[S.Ashlar,0xffe6c1],terracotta:Paint=[S.Shingles,0xb85a35];
+  m.block(0,.01,-.11,3.98,.16,3.74,basalt,3.91,3.69);
+  m.block(0,.155,-.39,3.48,.26,2.77,travertine,3.41,2.71);
+  m.block(0,.417,-.505,3.08,1.58,2.33,travertine);
+  m.block(0,1.94,-.506,3.21,.17,2.48,lintel);
+  m.roof(0,2.111,-.507,3.45,.65,2.64,terracotta,brass,.05);
+  // Recessed front, not a featureless box: stairs approach a six-column
+  // portico with shaded open bays and the state emblem above the doors.
+  m.panel(0,.43,.668,1.84,1.41,ebony);
+  for(const x of [-1.23,-.74,-.25,.25,.74,1.23]){
+    m.block(x,.392,1.27,.262,.111,.267,lintel);
+    m.drum(x,.503,1.27,.087,1.35,travertine,.069,m.fine?9:5,false);
+    m.block(x,1.852,1.27,.228,.122,.228,lintel);
+  }
+  m.block(0,1.975,1.10,3.23,.206,.85,team(travertine,.53));
+  m.roof(0,2.196,1.103,3.41,.63,1.12,terracotta,lintel,.01);
+  pediment(m,2.205,1.66,3.20,.60*m.pitch,travertine);
+  m.steps(0,.013,1.43,2.21,.353,.557,travertine);
+  for(const s of signs){
+    m.banner(s*1.12,1.908,1.404,.32,.71);
+    m.at(0,0,-.505,s*Math.PI/2,()=>{
+      for(const x of [-.68,0,.68]){
+        m.panel(x,.757,1.553,.254,.82,ebony);
+        if(m.fine){m.panel(x,.79,1.566,.193,.704,warm);m.block(x,.685,1.588,.31,.09,.13,lintel);}
+      }
+    });
+    if(m.fine){
+      m.block(s*1.68,.17,1.24,.44,.47,.44,travertine);
+      m.drum(s*1.68,.638,1.24,.15,.25,brass,.105,7);
+      m.drum(s*1.68,.888,1.24,.17,.13,team(brass),.022,7);
+    }
+  }
+  standard(m,0,2.73,-.51,.49);
+}
+
+/** A stone municipal keep with a square gatehouse, crenellated parapets,
+ * tall slate tower and timber balcony. The silhouette is grounded in the
+ * same canonical civic lot; no visual walls occupy pathable extra tiles. */
+function medievalKeep(m:Masonry):void {
+  const stone:Paint=[S.Fieldstone,0xb6aea1],dark:Paint=[S.Ashlar,0x92867c];
+  m.block(0,.01,-.06,3.98,.18,3.7,basalt,3.91,3.64);
+  m.block(0,.17,-.35,3.23,1.47,2.81,stone,3.09,2.71);
+  m.block(0,1.60,-.34,3.38,.22,2.91,dark);
+  m.block(0,1.81,-.34,3.19,.25,2.74,stone);
+  for(const s of signs){
+    m.block(s*1.418,.18,.99,.74,2.09,.77,stone,.68,.71);
+    m.block(s*1.418,2.25,.99,.82,.16,.85,dark);
+    m.block(s*1.418,2.41,.99,.75,.22,.78,stone);
+    m.panel(s*1.418,.93,1.353,.14,.67,ebony);
+    m.banner(s*1.418,2.26,1.40,.31,.57);
+    for(const z of [-1.54,1.01])m.block(s*1.35,2.01,z,.29,.26,.29,stone);
+    if(m.fine)for(const z of [-.84,-.23,.38])m.block(s*1.58,1.99,z,.26,.23,.25,stone);
+  }
+  // Projecting gate frame and shadowed doorway below a timber gallery.
+  m.block(0,.178,1.08,1.49,1.36,.71,dark);
+  m.panel(0,.181,1.441,.76,1.08,ebony);
+  m.block(0,1.51,1.14,1.69,.2,.9,oak);
+  m.block(0,1.72,1.07,1.46,.63,.74,team([S.Ashlar,0xf6d9af],.35));
+  m.roof(0,2.34,1.07,1.73,.42,.90,slate,oak,.04);
+  for(const x of [-.61,0,.61])m.panel(x,1.74,1.448,.095,.57,oak);
+  m.steps(0,.014,1.49,1.04,.18,.447,stone);
+  // Tall council tower and roof lantern are visible over the parapets.
+  m.block(0,1.74,-.54,1.61,1.36,1.55,stone,1.47,1.41);
+  m.block(0,3.06,-.54,1.72,.17,1.66,dark);
+  m.roof(0,3.25,-.54,1.85,.94,1.8,m.tile,oak,.11);
+  for(let i=0;i<4;i++)m.at(0,0,-.54,i*Math.PI/2,()=>{
+    m.panel(0,2.28,.781,.29,.61,ebony);
+    if(m.fine)m.panel(0,2.33,.795,.195,.51,warm);
+  });
+  m.banner(0,2.99,.251,.51,.88);
+  standard(m,0,3.26+.94*m.pitch,-.54,.56);
+  if(m.fine){
+    for(const x of [-1.02,-.52,.52,1.02])m.panel(x,.73,-1.761,.18,.49,ebony);
+    for(const s of signs){m.bar([s*.64,1.77,1.453],[s*.14,2.27,1.453],.068,oak);m.block(s*.705,.184,1.46,.11,1.26,.105,oak);}
+  }
+}
+
+/** Tiled Roman row house, with a small columned doorway. */
+function romanHome(m:Masonry):void {
+  const tile:Paint=[S.Shingles,0xb45939],wall:Paint=[S.Ashlar,0xf6dfb4];
+  m.block(0,.012,-.071,1.81,.131,1.74,basalt);
+  m.block(0,.132,-.143,1.58,.961,1.4,wall);
+  m.roof(0,1.086,-.145,1.8,.438,1.63,tile,lintel,.05);
+  m.panel(0,.135,.559,.43,.679,ebony);
+  m.panel(.51,.389,.561,.228,.302,warm);
+  m.deck(0,.143,.77,.71,.37,lintel);
+  m.block(0,.857,.715,.76,.11,.44,team(wall,.65));
+  for(const x of [-.285,.285])m.block(x,.142,.842,.091,.717,.091,wall);
+  if(m.fine){
+    for(const s of signs)m.at(0,0,-.143,s*Math.PI/2,()=>m.panel(0,.378,.791,.271,.392,glass));
+    m.banner(-.57,.988,.567,.252,.38);m.panel(0,.826,.947,.727,.08,brass);
+  }
+}
+
+/** Medieval stone-and-timber townhouse with a taller jettied storey. */
+function medievalHome(m:Masonry):void {
+  const plaster:Paint=[S.Ashlar,0xead6b6];
+  m.block(0,.01,-.09,1.71,.12,1.68,basalt);
+  m.block(0,.118,-.09,1.47,.72,1.43,m.stone);
+  m.block(0,.812,-.06,1.75,.65,1.6,plaster);
+  m.roof(0,1.458,-.06,1.88,.75,1.82,m.tile,oak,.06);
+  m.panel(-.12,.122,.629,.386,.68,ebony);
+  m.panel(.42,.36,.63,.22,.299,warm);
+  m.panel(0,.804,.747,1.72,.106,oak);
+  for(const x of [-.78,0,.78])m.panel(x,.914,.751,.092,.524,oak);
+  m.panel(-.39,1.019,.752,.219,.29,glass);m.panel(.39,1.019,.752,.219,.29,glass);
+  if(m.fine){
+    for(const s of signs){m.bar([0,.90,.759],[s*.78,1.436,.759],.052,oak);m.at(0,0,-.06,s*Math.PI/2,()=>m.panel(0,1.02,.879,.245,.31,warm));}
+    m.banner(.68,1.344,.755,.201,.40);m.block(.57,1.37,-.31,.2,.98,.219,brick);
+  }
 }
 
 /** A vaned market hall with long slate wings and an open civic loggia. */
