@@ -18,7 +18,7 @@ export function behindRoof(x:number,z:number,roof:Roof,eyeX:number,eyeZ:number,s
 
 // Draw between opaque architecture and the ordinary animated character
 // pass. Only fragments hidden by existing geometry pass the depth test.
-// The same skeletal animation texture, pose blend and LOD are used twice.
+// Reuse the same skeletal animation and pose blend for the silhouette.
 const fragmentShader = `
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
@@ -108,10 +108,10 @@ export class ShelteredUnits {
     }
   }
 
-  add(source:THREE.InstancedMesh):void {
+  add(source:THREE.InstancedMesh, outline=source.geometry.index):void {
     if(!source.visible || !source.count || !source.parent || !this.roofs.length) return;
     const geo=source.geometry;
-    const triangles=(geo.index?.count??geo.getAttribute("position").count)/3;
+    const triangles=(outline?.count??geo.getAttribute("position").count)/3;
     const animation=geo.getAttribute("instanceAnim");
     let dest=this.copies.get(source);
     const matrices=source.instanceMatrix.array;
@@ -131,7 +131,7 @@ export class ShelteredUnits {
       }
       if(dest.count>=capacity)break;
       if(!dest.count){
-        dest.geometry.setIndex(geo.index);
+        dest.geometry.setIndex(outline);
         dest.visible=true;
         this.calls++;
       }

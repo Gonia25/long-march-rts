@@ -28,7 +28,7 @@ export function dressBearing(clips:readonly THREE.AnimationClip[],role:string):v
         if(club) {
           euler.set(walk?.093*breath:.073*glance,idle?.227*arc:.066*breath,idle?-.112*arc:.033*breath);
         } else if(freeMantle) {
-          euler.set(-.205*arc,.046*glance,-.14*arc);
+          euler.set(-.031*arc,.015*glance,-.02*arc);
         } else if(chest) {
           euler.set(.019*breath,(worker?.061:.027)*arc,(worker?.069:.022)*glance);
         } else if(heal || build) {

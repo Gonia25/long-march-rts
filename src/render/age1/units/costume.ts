@@ -67,7 +67,7 @@ const pins: Readonly<Record<string, [number, number, number, number]>> = {
   rock_slinger: [0.054, 0.064, 0.255, 0.055],
   trail_scout: [0.079, 0.102, 0.251, 0.052],
   hearth_shaman: [0, 0.015, 0.252, 0.065],
-  hero_a1: [0, 0.033, 0.253, 0.068],
+  hero_a1: [0, -.048, .204, .038],
 };
 
 export function fastenPin(root: THREE.Object3D, role: string): void {

@@ -9,6 +9,31 @@ import { hearthSun } from "../../lighting/lightingRig";
 import { sunFilter } from "../../lighting/sunFilter";
 import { clothDyes } from "./costume";
 
+// A separate variant is compiled only for the fitted king. The glTF
+// sculpt packs two one-based joint addresses, a blend and a cloth weight.
+const COURT = /* glsl */ `
+#ifdef SCORPION
+attribute vec4 regalia;
+uniform sampler2D uCourt;
+uniform float uClothTime;
+varying vec3 vBind;
+mat3x4 royalJoint(float jointIndex, float row) {
+  vec2 size=vec2(textureSize(uCourt,0));
+  vec2 uv=vec2((jointIndex-1.)*3.+.5,row+.5)/size;
+  vec2 stepUV=vec2(1./size.x,0.);
+  return mat3x4(texture2D(uCourt,uv),texture2D(uCourt,uv+stepUV),texture2D(uCourt,uv+2.*stepUV));
+}
+mat3x4 royalPose(float row) {
+  mat3x4 a=royalJoint(regalia.x,row);
+  if(regalia.z>0.) {
+    float blend=regalia.z/255.;
+    a=a*(1.-blend)+royalJoint(regalia.y,row)*blend;
+  }
+  return a;
+}
+#endif
+`;
+
 const VERT = /* glsl */ `
 #include <common>
 #include <color_pars_vertex>
@@ -21,6 +46,7 @@ const VERT = /* glsl */ `
   uniform float uPulse;
   varying float vHeat;
 #endif
+${COURT}
 attribute float teamMask;
 #ifdef HEARTH
   attribute vec2 vertexIndex;
@@ -69,7 +95,12 @@ void main() {
   #ifdef HEARTH
     vHearthUv = uv;
     vSurface = surface;
-    float seed = instancePoseMix.z;
+    #ifdef SCORPION
+      float seed=.5;
+      vBind=position;
+    #else
+      float seed = instancePoseMix.z;
+    #endif
     // Select a persistent cut before sampling, also in the shadow pass.
     float columnId = fract(seed*2.7) < .46 ? vertexIndex.y : vertexIndex.x;
     // Subtle ochre, russet, sage and woad washes on natural fibers.
@@ -132,14 +163,27 @@ void main() {
     vTeamColor = instanceTeamColor * instanceTeamColor * vec3(1.,1.34,.82);
     vSurface.a = smoothstep(.15,.83,teamMask);
   #endif
+  vec3 transformed,n;
+  #ifdef SCORPION
+  if (regalia.x>.5) {
+    mat3x4 pose=royalPose(instanceAnim.x+min(instanceAnim.y,instanceAnim.w));
+    if (abs(instancePoseMix.y)>.001) {
+      float weight=instancePoseMix.y;
+      if(weight<0.)weight=-weight*smoothstep(.30,.68,(vec4(position,1.)*pose).y);
+      pose=pose*(1.-weight)+royalPose(instancePoseMix.x)*weight;
+    }
+    transformed=vec4(position,1.)*pose;
+    n=normalize(vec4(normal,0.)*pose)*.5+.5;
+  } else {
+  #endif
   #ifdef FILTER_POSE
   // In a one-row clip, neighbouring texels down the page are the
   // same joint sample on consecutive frames. Address the column centre
   // exactly and let the half-float and UNORM samplers do the interpolation.
   vec2 texel = vec2(columnId, instanceAnim.x + min(instanceAnim.y,instanceAnim.w)) + .5;
   vec2 now = texel / uVatSize;
-  vec3 transformed = texture2D(uVat, now).xyz;
-  vec3 n = texture2D(uVatNrm, now).xyz;
+  transformed = texture2D(uVat, now).xyz;
+  n = texture2D(uVatNrm, now).xyz;
   #else
   // Very large fallback meshes span multiple rows per frame. Their
   // adjacent lines belong to other vertices so keep explicit interpolation.
@@ -156,8 +200,8 @@ void main() {
   vec3 p1 = texture2D(uVat, uv1).xyz;
   vec3 n0 = texture2D(uVatNrm, uv0).xyz;
   vec3 n1 = texture2D(uVatNrm, uv1).xyz;
-  vec3 transformed = mix(p0, p1, blend);
-  vec3 n = mix(n0, n1, blend);
+  transformed = mix(p0, p1, blend);
+  n = mix(n0, n1, blend);
   #endif
   #if defined(HEARTH) || defined(FAUNA)
     if (abs(instancePoseMix.y) > .001) {
@@ -187,6 +231,22 @@ void main() {
       transformed = mix(transformed, oldPos, w);
       n = mix(n, oldN, w);
     }
+  #endif
+  #ifdef SCORPION
+  }
+  // Only the loose hem and the pendant receive lag. All poses retain
+  // their exact original time, motion and confirmed contact.
+  float flex=(regalia.w-128.)/127.;
+  if(abs(flex)>.001) {
+    float turn=floor(instancePoseMix.z)/64.;
+    float hem=(fract(instancePoseMix.z)-.5)*2.5;
+    float lift=max(0.,hem);
+    float wave=(sin(uClothTime*3.9+position.x*5.)-sin(position.x*5.))*min(1.,1.+hem);
+    float loose=max(flex,0.);
+    transformed.x+=flex*(turn*.23+wave*(.019+.03*lift));
+    transformed.y+=loose*(.106*lift+abs(turn)*.064+.014*wave);
+    transformed.z-=loose*(.167*lift+.053*abs(turn)+.019*wave);
+  }
   #endif
   #ifdef WORK_CREW
     // Roll the edge out along the moving cap, keeping the crown fitted
@@ -256,6 +316,9 @@ uniform vec3 uAmbient;
 #endif
 uniform float uOpacity;
 uniform float uShadowLift;
+#ifdef SCORPION
+  varying vec3 vBind;
+#endif
 uniform float uRimPower;
 uniform float uOutlineWidth;
 #ifdef FAUNA
@@ -284,6 +347,13 @@ void main() {
   #endif
   #ifdef HEARTH
     vec3 dyed = texture2D(uHearthAtlas, vHearthUv, -.22).rgb * albedo;
+    #ifdef SCORPION
+      // The untextured skin, hands and gilt ornaments share the white
+      // 8px swatch. Its UV derivatives are both zero. Some WebKit drivers
+      // return black there with anisotropic filtering on. Keep filtering
+      // the fabric, but use the baked colour directly for the swatch.
+      if (distance(vHearthUv, vec2(1017.,929.)/1024.) < .003) dyed=albedo;
+    #endif
     float strap = vSurface.a;
     float skin = vSurface.g, hair = min(1., vSurface.b*2.);
     vec3 base = dyed;
@@ -308,6 +378,51 @@ void main() {
     edge = edge*edge*edge;
     vec3 sky = mix(vec3(.17,.124,.115), vec3(.71,.786,.919), up);
     vec3 lit = max(base, vec3(0.)) * (sky + vec3(2.04,1.643,1.35) * sun);
+    #ifdef SCORPION
+    // Broad reflected sky above a thin warm horizon. The turned
+    // copperwork reflects that horizon even in indirect light.
+    float copper=smoothstep(1.43,1.97,-vTeamMask);
+    float glint=max(.0,dot(N,normalize(V+uSunDir)));
+    float soft=pow(glint,12.);
+    float polish=soft*soft*soft*soft;
+    float key=visibility*max(.0,(incidence+.11)/1.11);
+    float fresnel=1.-facing;
+    float height=reflect(-V,N).y;
+    float rim=smoothstep(.02,.07,height)*(1.-smoothstep(.07,.19,height));
+    vec3 air=mix(vec3(.119,.091,.084),vec3(.56,.617,.712),up);
+    vec3 alloy=mix(vec3(.17,.106,.096),vec3(.75,.684,.57),smoothstep(.13,.8,height));
+    alloy+=vec3(.90,.606,.326)*rim;
+    // Narrow creases are baked separately from the changeable key.
+    // Keep the warm bounce in skin and the matte relief in woven flax.
+    base=mix(base,vec3(dot(base,vec3(.30,.58,.12))),.072+.038*skin);
+    lit=base*(air+vec3(1.63,1.336,1.092)*key);
+    lit*=mix(vec3(1.),vec3(.782,.692,.584),skin);
+    lit=mix(lit,base*(alloy+vec3(.62,.44,.32)*key),copper);
+    lit+=vec3(1.,.85,.74)*(.014+.08*skin)*soft*visibility;
+    lit+=vec3(1.,.704,.426)*(.97*polish+.115*soft+.10*rim)*copper*visibility;
+    lit+=base*vec3(1.,.46,.22)*.147*skin*fresnel;
+    lit+=mix(vec3(.046,.064,.103),vec3(.48,.31,.16),key)*edge*(.16+up*.46+.44*copper);
+    // A weak, broad sky reflection helps read the face from any angle.
+    vec3 right=vec3(viewMatrix[0].x,viewMatrix[1].x,viewMatrix[2].x);
+    vec3 bounce=normalize(V+.47*right+vec3(0.,.24,0.));
+    float plane=max(0.,dot(bounce,N));
+    float face=plane*plane;
+    float reflected=pow(plane,19.);
+    lit+=base*(.064+.236*face+skin*(.084+.313*face))*vec3(1.,.99,.95);
+    lit+=vec3(.81,.87,1.)*(.011+.04*skin)*reflected;
+    lit+=vec3(.86,.71,.54)*(.164*reflected+.27*reflected*reflected*reflected)*copper;
+    float high=max(0.,dot(N,normalize(V+vec3(.0,.74,.0)-.25*right)));
+    lit+=vec3(.98,.80,.57)*pow(high,44.)*(.38*copper+.049*skin)*(.4+.6*visibility);
+    // Small locked-in fibres disappear naturally under minification.
+    vec3 grain=vBind*vec3(203.,225.,219.);
+    float sampled=1.-smoothstep(.85,3.4,length(fwidth(grain)));
+    vec3 cell=fract(floor(grain)*vec3(.1031,.11369,.13787));
+    cell+=dot(cell,cell.yzx+19.19);
+    float fleck=fract((cell.x+cell.y)*cell.z)-.5;
+    lit*=1.+fleck*sampled*(.206+.15*hair+.132*copper);
+    lit*=mix(.267,1.,vSurface.r)*mix(.61,1.,smoothstep(.03,.52,vWorldPos.y));
+    lit*=mix(vec3(.87,.93,.99),vec3(1.),visibility);
+    #else
     // Grazing light describes the shoulder and weapon on the sunward
     // side. Keep a weaker blue reflection on the silhouette in shade.
     float edgeSun = visibility * smoothstep(-.19,.54,incidence);
@@ -330,12 +445,17 @@ void main() {
     lit += bandDye*strap*(.19+.48*(1.-sun))*up;
     lit *= mix(vec3(.842,.897,.995),vec3(1.),visibility);
     lit *= mix(.48,1.,vSurface.r) * mix(.54,1.,smoothstep(.06,.68,vWorldPos.y));
+    #endif
     #ifdef HEARTH_LIGHTS
       lit+=vHeat*vec3(1.,.316,.042)*(.156+base*2.74);
     #endif
     lit /= 1. + .57 * max(lit.r - .59, 0.);
     float alpha = uOpacity * vOpacity;
-    gl_FragColor = vec4(lit + uShadowLift * .704, alpha);
+    #ifdef SCORPION
+      gl_FragColor = vec4(lit + uShadowLift * .235, alpha);
+    #else
+      gl_FragColor = vec4(lit + uShadowLift * .704, alpha);
+    #endif
     #include <colorspace_fragment>
   #elif defined(FAUNA)
     // Keep fine coat markings attached to the skin during animation.
@@ -503,10 +623,11 @@ export function posedShadow(source: THREE.ShaderMaterial): THREE.ShaderMaterial 
   const shadow = new THREE.ShaderMaterial({
     defines: {
       CAST_SHADOW: 1,
+      ...(source.defines.SCORPION ? { SCORPION: 1 } : {}),
       ...(source.defines.HEARTH ? { HEARTH: 1 } : { FAUNA: 1 }),
       ...(source.defines.FILTER_POSE ? { FILTER_POSE: 1 } : {}),
     },
-    uniforms: { uVat: uVat!, uVatSize: uVatSize!, uRowsPerFrame: uRowsPerFrame! },
+    uniforms: { ...(source.defines.SCORPION ? {uCourt: source.uniforms.uCourt!,uClothTime:source.uniforms.uClothTime!} : {}), uVat: uVat!, uVatSize: uVatSize!, uRowsPerFrame: uRowsPerFrame! },
     vertexShader: VERT,
     fragmentShader: `
       void main(){
