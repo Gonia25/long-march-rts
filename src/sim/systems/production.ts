@@ -41,12 +41,12 @@ import {
 } from "../world/session";
 import { tryGetCombatPathing } from "../pathing/session";
 import { QUEUE_SLOT_CAP } from "../world/matchState";
-import { getLobbyMatch } from "../serialization/matchRules";
+import { getLobbyMatch,usesCorrectedGameplayRules } from "../serialization/matchRules";
 import { buildingBox, nearestWall, perimeterPoint, type Footprint } from "../pathing/perimeter";
 import { workPoint } from "./workPositions";
-import { assignGather, releaseSite } from "./gather";
+import { assignRallyGather, releaseSite } from "./gather";
 import { isHerdSite } from "../world/siteDisplay";
-import type { CancelLastCommand } from "../types";
+import type { CancelLastCommand, PlayerCommand } from "../types";
 import { attachAntiquity } from "./morale";
 
 function ticksPerSecondFx(): Fixed {
@@ -190,7 +190,10 @@ function cancelLast(session: EconomySession, command: CancelLastCommand): void {
   const item = queue[expectedLength - 1];
   if (!item || item.kind === "age") return;
   const def = item.kind === "unit" ? registry.unitsById.get(item.id)??registry.mercenariesById.get(item.id) : registry.technologiesById.get(item.id);
-  if (!def || !("age" in def) || def.age!==1) return;
+  if (!def) return;
+  // Later research/recruit cancellation is an explicitly marked rule.
+  // Historical save/replay sessions keep Hearth-only refunds exactly.
+  if (!usesCorrectedGameplayRules(world) && (!("age" in def) || def.age!==1)) return;
   queue.pop();
   b.queueCount[buildingSlot] = queue.length;
   // Reverse the exact faction price. A refund is not gathered income.
@@ -203,9 +206,9 @@ function cancelLast(session: EconomySession, command: CancelLastCommand): void {
   }
 }
 
-function processBuildCommands(session: EconomySession): void {
-  const kept = [];
-  for (const command of session.world.commandQueue.commands) {
+export function applyProductionOrders(session: EconomySession, commands: readonly PlayerCommand[]): PlayerCommand[] {
+  const kept: PlayerCommand[] = [];
+  for (const command of commands) {
     if (command.tick > session.world.tick) {
       kept.push(command);
       continue;
@@ -259,8 +262,7 @@ function processBuildCommands(session: EconomySession): void {
     }
     kept.push(command);
   }
-  session.world.commandQueue.commands = kept;
-  session.world.commandQueue.count = kept.length;
+  return kept;
 }
 
 export function enqueueTrain(
@@ -333,7 +335,7 @@ function applyRally(session: EconomySession, buildingSlot: number, slot: number)
       if (!sites.alive[i] || sites.tileX[i] !== tx || sites.tileY[i] !== ty ||
           session.siteKind[i] === SiteKind.Aquifer || isHerdSite(session.siteKind[i])) continue;
       // assignGather checks site capacity, ownership, depletion and reachability.
-      if (assignGather(session, slot, i).ok) return;
+      if (assignRallyGather(session, slot, i)) return;
     }
   }
   e.orderType[slot] = OrderKind.Move;
@@ -510,7 +512,9 @@ function stepQueues(session: EconomySession): void {
 }
 
 export function stepProduction(session: EconomySession, persist = true): void {
-  processBuildCommands(session);
+  const kept = applyProductionOrders(session, session.world.commandQueue.commands);
+  session.world.commandQueue.commands = kept;
+  session.world.commandQueue.count = kept.length;
   stepConstruction(session);
   stepQueues(session);
   if (persist) syncSessionQueuesToMatch(session);

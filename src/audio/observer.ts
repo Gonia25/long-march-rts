@@ -4,7 +4,7 @@ import { buildingProfile, buildingSurface, confirmedProfile, unitArt, type Conta
 import type { EraProfile } from "../sim/data/presentation";
 import type { ImpactEvent } from "../sim/world/fieldEvents";
 import { SCALE } from "../sim/math/fixed";
-import { ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_HOLD } from "../sim/pathing/session";
+import { ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_HOLD, ORDER_PATROL } from "../sim/pathing/session";
 import { OrderKind, SiteKind } from "../sim/world/session";
 import { NavalOrder } from "../sim/world/navalOrders";
 import { ANIM_BIT_ATTACKING, ANIM_BIT_CAST, ANIM_BIT_DELAY, ANIM_BIT_HUNT, ANIM_BIT_MOVING, isHerdSite } from "../sim/world/siteDisplay";
@@ -386,7 +386,7 @@ export function cuesFromSnapshots(
     const flight = type === "rock_slinger" ? releases?.get(unit.slot) : undefined;
     const cooldown = unit.cooldownTicks ?? 0;
     const prior = old.cooldownTicks ?? 0;
-    const ordered = unit.orderType === ORDER_ATTACK || unit.orderType === ORDER_ATTACK_MOVE;
+    const ordered = unit.orderType === ORDER_ATTACK || unit.orderType === ORDER_ATTACK_MOVE || unit.orderType === ORDER_PATROL;
     const stride = stepped(old, unit, type, strides, gait, curr.tick - prev.tick);
     if (gait && era) {
       const bits = unit.animBits ?? 0;

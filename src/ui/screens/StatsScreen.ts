@@ -115,7 +115,7 @@ export class StatsScreen implements ScreenMount {
 
   private mountDuel(screen: HTMLElement, title: HTMLElement, actions: HTMLElement) {
     screen.classList.add("lm-hearth-report");
-    screen.style.setProperty("--lm-valley", 'url("' + import.meta.env.BASE_URL + 'assets/age1/valley.webp?v=5")');
+    screen.style.setProperty("--lm-valley", 'url("' + import.meta.env.BASE_URL + 'assets/age1/valley.webp?v=6")');
     const page = this.element("article", "hr-sheet");
     const scroll = this.element("div", "hr-scroll");
     const banner = this.element("header", "hr-banner");

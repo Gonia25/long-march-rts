@@ -58,6 +58,8 @@ export class FieldCues {
     }else if(c.type==="embark"){
       const ship=world.entities.find(u=>u.slot===c.transport);
       if(ship)this.pulses.push({x:ship.x,y:ship.y,age:0,color:"#aee4ee",text:"Board"});
+    }else if(c.type==="patrol"){
+      this.pulses.push({x:c.x/SCALE,y:c.y/SCALE,age:0,color:"#a9dce6",text:"Patrol"});
     }else if(c.type==="land"){
       this.pulses.push({x:c.x/SCALE,y:c.y/SCALE,age:0,color:"#aee4ee",text:"Land"});
     }else if(c.type==="gather"){

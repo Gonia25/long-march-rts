@@ -8,7 +8,7 @@
 
 import { formatSimStateHash64, type SimStateHash64 } from "../math/hash";
 import type { PlayerCommand } from "../types";
-import { decodePacket, encodePacket, type NetPacket, type TurnPacket } from "./codec";
+import { decodePacket, encodePacket, requireProtocol1Command, type NetPacket, type TurnPacket } from "./codec";
 import {
   LOCKSTEP_COMMAND_DELAY_TICKS,
   LOCKSTEP_HASH_INTERVAL_TICKS,
@@ -87,7 +87,9 @@ export class LockstepSession {
   private readonly remoteHashes = new Map<string, SimStateHash64>();
   private hashChecks = 0;
   private desyncCount = 0;
-  private sentTurns = new Set<number>();
+  // Local batches always seal in contiguous tick order. A cursor prevents
+  // a growing linear scan of every historical tick on each simulation pump.
+  private sentThrough = -1;
 
   constructor(options: LockstepSessionOptions) {
     if (options.playerCount < 2) {
@@ -108,9 +110,7 @@ export class LockstepSession {
 
   /** Ensure every local turn through `nextSimTick + delayTicks` has been sent. */
   private emitLocalTurnsThrough(maxTick: number): void {
-    for (let tick = 0; tick <= maxTick; tick++) {
-      if (!this.sentTurns.has(tick)) this.sendLocalTurn(tick);
-    }
+    while (this.sentThrough < maxTick) this.sendLocalTurn(this.sentThrough + 1);
   }
 
   getPhase(): LockstepPhase {
@@ -150,6 +150,7 @@ export class LockstepSession {
   }
 
   start(): void {
+    if(this.desync!==undefined)return;
     this.phase = "handshaking";
     this.sendHello();
     this.emitLocalTurnsThrough(this.delayTicks - 1);
@@ -161,9 +162,13 @@ export class LockstepSession {
    * `nextSimTick + delayTicks` so every peer executes it on the same frame.
    */
   submitLocalCommand(command: PlayerCommand): PlayerCommand {
+    requireProtocol1Command(command);
+    const tick = Math.max(this.nextSimTick + this.delayTicks, this.sentThrough + 1);
+    // Once a batch has been sent it is immutable on both peers. A command
+    // submitted while waiting for the remote turn belongs to the next open batch.
     const scheduled = {
       ...command,
-      tick: this.nextSimTick + this.delayTicks,
+      tick,
       playerId: this.localPlayerId,
     } as PlayerCommand;
     this.pendingLocal.push(scheduled);
@@ -176,14 +181,14 @@ export class LockstepSession {
    * leave the session in `waiting`.
    */
   takeReadyCommands(): ReadyTurn | undefined {
-    this.flushDueTurns();
-    if (this.paused || this.phase === "desync" || this.phase === "disconnected") {
+    if (this.desync!==undefined || this.paused || this.phase === "desync" || this.phase === "disconnected") {
       return undefined;
     }
     if (!this.helloSent || !this.remoteHello) {
       this.phase = "handshaking";
       return undefined;
     }
+    this.flushDueTurns();
     const tick = this.nextSimTick;
     if (!this.hasAllTurns(tick)) {
       this.phase = "waiting";
@@ -217,10 +222,10 @@ export class LockstepSession {
         this.compareHashes(this.nextSimTick);
       }
     }
-    this.flushDueTurns();
   }
 
   pause(reason: PauseReason = "user"): void {
+    if(this.desync!==undefined)return;
     this.paused = true;
     this.pauseReason = reason;
     this.phase = reason === "desync" ? "desync" : "paused";
@@ -232,7 +237,7 @@ export class LockstepSession {
   }
 
   resume(): void {
-    if (this.phase === "desync") return;
+    if (this.desync!==undefined || this.phase === "desync" || this.phase === "reconnecting" || this.phase === "disconnected") return;
     this.paused = false;
     this.pauseReason = undefined;
     this.phase = this.remoteHello ? "running" : "handshaking";
@@ -240,6 +245,9 @@ export class LockstepSession {
   }
 
   notifyDisconnected(): void {
+    // A confirmed simulation divergence is not a transport outage. Closing
+    // that channel must not relabel or make it resumable without repair.
+    if(this.desync!==undefined)return;
     this.paused = true;
     this.pauseReason = "disconnect";
     this.phase = "disconnected";
@@ -250,12 +258,17 @@ export class LockstepSession {
    * peer can catch up without restarting the match.
    */
   reconnect(channel: PacketChannel): void {
+    if (this.desync!==undefined) return;
     this.channel = channel;
+    this.remoteHello = false;
+    this.helloSent = false;
     this.phase = "reconnecting";
     this.paused = true;
     this.pauseReason = "reconnect";
     this.bindChannel(channel);
-    this.sendHello();
+  }
+
+  private requestReconnectState(): void {
     this.send({
       kind: PacketKind.ReconnectRequest,
       playerId: this.localPlayerId,
@@ -280,11 +293,13 @@ export class LockstepSession {
   }
 
   private bindChannel(channel: PacketChannel): void {
-    channel.onMessage((bytes) => this.onBytes(bytes));
-    channel.onClose(() => this.notifyDisconnected());
+    channel.onMessage((bytes) => { if (this.channel === channel) this.onBytes(bytes); });
+    channel.onClose(() => { if (this.channel === channel) this.notifyDisconnected(); });
     channel.onOpen(() => {
+      if (this.channel !== channel) return;
       if (this.phase === "idle" || this.phase === "disconnected" || this.phase === "reconnecting") {
         this.sendHello();
+        if (this.phase === "reconnecting") this.requestReconnectState();
       }
     });
   }
@@ -312,7 +327,7 @@ export class LockstepSession {
   }
 
   private sendLocalTurn(executeTick: number): void {
-    if (this.sentTurns.has(executeTick)) return;
+    if (executeTick <= this.sentThrough) return;
     const commands = this.pendingLocal.filter((command) => command.tick === executeTick);
     this.pendingLocal.splice(
       0,
@@ -326,7 +341,7 @@ export class LockstepSession {
       commands,
     };
     this.storeTurn(turn);
-    this.sentTurns.add(executeTick);
+    this.sentThrough = executeTick;
     this.send(turn);
   }
 
@@ -386,12 +401,13 @@ export class LockstepSession {
         this.compareHashes(packet.tick);
         break;
       case PacketKind.Pause:
+        if(this.desync!==undefined)break;
         this.paused = true;
         this.pauseReason = "user";
         this.phase = "paused";
         break;
       case PacketKind.Resume:
-        if (this.phase !== "desync") {
+        if (this.desync===undefined && this.phase !== "desync" && this.phase !== "reconnecting" && this.phase !== "disconnected") {
           this.paused = false;
           this.pauseReason = undefined;
           this.phase = "running";
@@ -401,6 +417,7 @@ export class LockstepSession {
         this.sendReconnectState();
         break;
       case PacketKind.ReconnectState:
+        if (this.phase !== "reconnecting") break;
         for (const turn of packet.turns) this.storeTurn(turn);
         this.paused = false;
         this.pauseReason = undefined;
@@ -428,7 +445,11 @@ export class LockstepSession {
       this.recordDesync(0, this.localPlayerId, 0n, 2n);
       return;
     }
+    const firstHello = !this.remoteHello;
     this.remoteHello = true;
+    // A replacement may open before the remote callback is installed. Retry
+    // the initial request once the first compatible remote hello arrives.
+    if (firstHello && this.phase === "reconnecting") this.requestReconnectState();
     this.tryEnterRunning();
   }
 

@@ -39,7 +39,7 @@ import { applyPowerGridDetection, bindModernSim, stepPowerGrid } from "./systems
 import { stepFerries, finishFerries } from "./systems/ferries";
 import { stepAirUnits, stepNavalUnits } from "./systems/airNaval";
 import { stepWonders } from "./systems/wonders";
-import { getLobbyMatch, processTributeCommands, stepLobbyMatchRules } from "./serialization/matchRules";
+import { getLobbyMatch, processTributeCommands, stepLobbyMatchRules, usesCorrectedGameplayRules } from "./serialization/matchRules";
 import { stepFutureEra } from "./systems/futureTech";
 import { syncSessionQueuesToMatch, type EconomySession } from "./world/session";
 import { attachAntiquity, markEconomyAttached, stepMorale } from "./systems/morale";
@@ -47,6 +47,7 @@ import { stepEraActions } from "./systems/eraActions";
 import { stepHeroes } from "./systems/heroes";
 import { stepMercenaries } from "./systems/mercenaries";
 import { tryGetCombatPathing } from "./pathing/session";
+import { sequenceMixedUnitOrders, finishMixedUnitOrders } from "./systems/unitOrderSequence";
 
 export const SIM_STEP_ORDER = [
   "ai",
@@ -105,8 +106,10 @@ export function stepMatch(session: EconomySession, options: StepMatchOptions): v
   options.beforeOrders?.(session.world);
   freezeEliminatedOrders(session);
   processTributeCommands(session);
-  stepFerries(session);
-  stepGather(session);
+  const deferred=usesCorrectedGameplayRules(session.world)?sequenceMixedUnitOrders(session):undefined;
+  stepFerries(session,deferred?.commands);
+  stepGather(session,deferred?.commands,deferred?.actors);
+  if(deferred)finishMixedUnitOrders(session,deferred);
   // Standalone systems persist their own queues. In a combined step we
   // serialize once after all production, research and casualty updates.
   stepProduction(session, false);

@@ -53,6 +53,7 @@ export function interpolateSnapshots(prev: RenderSnapshot | undefined, curr: Ren
     for (const entity of prev.entities) prevBySlot.set(entity.slot, entity);
   }
   let cursor = 0;
+  const continuitySq=(1.5*SCALE*Math.max(1,curr.tick-prev.tick))**2;
   const entities = curr.entities.map((entity) => {
     let before: SnapshotEntity | undefined;
     if (prevBySlot) before = prevBySlot.get(entity.slot);
@@ -62,6 +63,11 @@ export function interpolateSnapshots(prev: RenderSnapshot | undefined, curr: Ren
       if (candidate?.slot === entity.slot) before = candidate;
     }
     if (before === undefined || before.typeIndex !== entity.typeIndex || before.owner !== entity.owner) return entity;
+    // A native slot can be reused by an identical actor between packets.
+    // Large discontinuities are not travel poses. Match the conservative
+    // visual stride discontinuity scale, allowing for coalesced packets,
+    // instead of animating a ghost through intervening map space.
+    if((entity.posX-before.posX)**2+(entity.posY-before.posY)**2>continuitySq)return entity;
     // The impact pose is shown on the cooldown reset. Turn with it, even
     // when the next target was behind the attacker on the previous tick.
     const impact = (entity.cooldownTicks ?? 0) > (before.cooldownTicks ?? 0) && !((entity.animBits ?? 0) & ANIM_BIT_DELAY);

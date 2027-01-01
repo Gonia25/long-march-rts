@@ -158,6 +158,10 @@ const COMMAND_DRAW: Record<string, DrawFn> = {
     svgEl(doc, "path", { d: "M32 14 L40 36 H24 Z", fill: "#e07840" }),
     svgEl(doc, "rect", { x: "29", y: "36", width: "6", height: "12", fill: "#e07840" }),
   ],
+  patrol: (doc) => [
+    svgEl(doc, "path", { d: "M13 24 H45 V17 L56 28 L45 39 V32 H13 Z", fill: "#d8c4a0" }),
+    svgEl(doc, "path", { d: "M51 40 H19 V33 L8 44 L19 55 V48 H51 Z", fill: "#a9dce6" }),
+  ],
   multi: (doc) => [
     svgEl(doc, "rect", { x: "12", y: "28", width: "18", height: "18", rx: "2", fill: "#8a5a32" }),
     svgEl(doc, "rect", { x: "24", y: "18", width: "18", height: "18", rx: "2", fill: "#c4a46a" }),

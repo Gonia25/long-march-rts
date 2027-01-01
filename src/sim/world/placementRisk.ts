@@ -1,16 +1,19 @@
 /** Local human-only advisory. No world write, new game rule, or replay data. */
+import {trainsHere} from "../data/forts";
+import {availableMercenaries} from "../data/mercenaryRoster";
 import {fxFloorToInt} from "../math/fixed";
 import {tryGetCombatPathing} from "../pathing/session";
 import type {Footprint} from "../pathing/perimeter";
 import {availableSite,dropoffAccepts} from "../systems/gather";
 import type {PlayerCommand,BuildCommand} from "../types";
-import {parseFootprint} from "./dataAccess";
+import {costAmount,parseFootprint} from "./dataAccess";
 import {OrderKind} from "./economyOrders";
 import {validateBuildingPlacement} from "./placement";
-import type {EconomySession} from "./session";
+import {isCivilian,type EconomySession} from "./session";
+import {getPlayerStock} from "../worldState";
 import {Terrain} from "./tileMap";
 
-export interface PlacementRisk {workers:number; resources:string[]}
+export interface PlacementRisk {workers:number; resources:string[]; producers?:number; unreachableFoundations?:number}
 
 /** Label the same four-connected tile graph used by worker workPoint.
  * Gate transit remains possible, but work positions themselves must be open.
@@ -65,8 +68,81 @@ export function placementRisk(session:EconomySession,commands:readonly PlayerCom
  const workers:number[]=[];
  for(let i=0;i<e.count;i++)if(e.alive[i]&&e.owner[i]===owner&&
    (e.orderType[i]===OrderKind.Gather||e.orderType[i]===OrderKind.Dropoff||e.orderType[i]===OrderKind.SeekLast))workers.push(i);
- if(!workers.length)return;
- const before=graph(session,owner,earlier),after=graph(session,owner,added);
+ // Match native spawning: ground units require an open land tile or
+ // accessible friendly gate, hulls require an open Water/Ford tile, and
+ // aircraft can always take off over their building. A new foundation can
+ // remove a producer's last physical exit even if no civilians are working.
+ const grid=tryGetCombatPathing(world)?.grid;
+ const canExit=(box:Footprint,mask:Uint8Array,ship:boolean)=>{
+  for(let y=box.y-1;y<=box.y+box.h;y++)for(let x=box.x-1;x<=box.x+box.w;x++){
+   if(x<0||y<0||x>=m.mapWidth||y>=m.mapHeight||(x>=box.x&&x<box.x+box.w&&y>=box.y&&y<box.y+box.h))continue;
+   const cell=y*m.mapWidth+x;
+   if(mask[cell])continue;
+   if(ship){if(!m.occupied[cell]&&(m.tiles[cell]===Terrain.Water||m.tiles[cell]===Terrain.Ford))return true;}
+   else if((!m.occupied[cell]&&m.tiles[cell]!==Terrain.Water)||
+     (grid&&grid.gateOwner[cell]!>=0&&grid.isWalkable(x,y,owner)))return true;
+  }
+  return false;
+ };
+ let producers=0;
+ const age=world.players.age[owner]??1;
+ for(let i=0;i<b.count;i++){
+  if(!b.alive[i]||b.owner[i]!==owner||!session.buildingComplete[i])continue;
+  const def=registry.buildings[b.typeIndex[i]!]!;
+  const queued=(session.queues[i]??[]).filter(q=>q.kind==="unit").map(q=>registry.unitsById.get(q.id)??registry.mercenariesById.get(q.id));
+  const eligible=[...registry.units.filter(u=>trainsHere(registry,def.id,u,age)),...availableMercenaries(registry,def.id,age),...queued];
+  const ground=eligible.some(u=>u&&u.armor_class!=="naval_hull"&&u.armor_class!=="air_unit");
+  const hull=eligible.some(u=>u?.armor_class==="naval_hull");
+  if(!ground&&!hull)continue;
+  const box={x:b.tileX[i]!,y:b.tileY[i]!,...parseFootprint(def.footprint)};
+  if((ground&&canExit(box,earlier,false)&&!canExit(box,added,false))||
+   (hull&&canExit(box,earlier,true)&&!canExit(box,added,true)))producers++;
+ }
+ // The selected-builder warning is intentionally conservative about
+ // batch admission. A rejected/duplicate/over-budget construction would
+ // not charge the player, so do not imply that it creates a stranded job.
+ const planMask=new Uint8Array(m.tiles.length);
+ const budget=registry.resources.types.map((_,r)=>getPlayerStock(world,owner,r));
+ const plans:{box:Footprint;builders:number[]}[]=[];
+ let planned=0,special=0;
+ const plan=(c:BuildCommand,current:boolean)=>{
+  const builders=[...new Set(c.entityIds)].filter(id=>e.alive[id]&&e.owner[id]===owner&&isCivilian(session,id));
+  if(!builders.length)return;
+  const x=fxFloorToInt(c.x),y=fxFloorToInt(c.y),def=registry.buildingsById.get(c.buildingId);
+  if(!def||!validateBuildingPlacement(session,owner,c.buildingId,x,y).ok)return;
+  // A near-full allocator or a series of farm/well placements may depend
+  // on slot and granary reassignment not represented by this detached map.
+  // Omit those uncertain later predictions instead of a false warning.
+  if(b.count+planned>=b.capacity)return;
+  const site=c.buildingId==="farm_plot"||c.buildingId==="water_well";
+  if(site&&(special||s.count+special>=s.capacity))return;
+  const box={x,y,...parseFootprint(def.footprint)};
+  for(let dy=0;dy<box.h;dy++)for(let dx=0;dx<box.w;dx++)
+   if(planMask[(y+dy)*m.mapWidth+x+dx])return;
+  const costs=registry.resources.types.map(r=>costAmount(def.cost,r.id));
+  if(costs.some((amount,r)=>amount>budget[r]!))return;
+  for(let r=0;r<budget.length;r++)budget[r]=budget[r]!-costs[r]!;
+  for(let dy=0;dy<box.h;dy++)for(let dx=0;dx<box.w;dx++)
+   planMask[(y+dy)*m.mapWidth+x+dx]=1;
+  planned++;if(site)special++;
+  if(current)plans.push({box,builders});
+ };
+ for(const c of world.commandQueue.commands)if(c.type==="build"&&c.playerId===owner)plan(c,false);
+ for(const c of builds)plan(c,true);
+ let unreachableFoundations=0,after:ReturnType<typeof graph>|undefined;
+ if(plans.length){
+  const same=planMask.every((v,i)=>v===added[i]);
+  const plannedGraph=same?(after=graph(session,owner,added)):graph(session,owner,planMask);
+  for(const {box,builders} of plans){
+   if(!builders.some(id=>plannedGraph.rim(box,plannedGraph.source(fxFloorToInt(e.posX[id]!),fxFloorToInt(e.posY[id]!)))))unreachableFoundations++;
+  }
+ }
+ const result=(workers:number,resources:string[]):PlacementRisk|undefined=>
+  workers||producers||unreachableFoundations?{workers,resources,...(producers?{producers}:{}),
+   ...(unreachableFoundations?{unreachableFoundations}:{})}:undefined;
+ if(!workers.length)return result(0,[]);
+ const before=graph(session,owner,earlier);
+ after??=graph(session,owner,added);
  const risks=new Set<number>(),resources=new Set<string>();
  const banks=new Map<number,Footprint[]>();
  const bankBoxes=(r:number)=>{
@@ -86,5 +162,5 @@ export function placementRisk(session:EconomySession,commands:readonly PlayerCom
   const blockedBank=destinations.some(box=>before.rim(box,old))&&!destinations.some(box=>after.rim(box,next));
   if(blockedSite||blockedBank){risks.add(i);const id=registry.resources.types[r]?.id;if(id)resources.add(id);}
  }
- if(risks.size)return {workers:risks.size,resources:[...resources]};
+ return result(risks.size,[...resources]);
 }

@@ -102,6 +102,7 @@ export class VfxLayer {
   private readonly barOrientation=new THREE.Matrix4();
   private readonly heals: THREE.InstancedMesh;
   private readonly healed = new Map<number,number>();
+  private readonly recoveryCue = new Map<number,number>();
   private readonly careSources=new Map<number,number>();
   private readonly healBars = new Map<number,number>();
   private readonly markers: THREE.InstancedMesh;
@@ -308,7 +309,7 @@ export class VfxLayer {
     this.priorSites.clear();this.sites.clear();
     this.era?.reset();this.prior.clear();this.living.clear();
     this.arrivals.clear();
-    this.strides.clear();this.healed.clear();this.careSources.clear();this.healBars.clear();
+    this.strides.clear();this.healed.clear();this.recoveryCue.clear();this.careSources.clear();this.healBars.clear();
     this.pendingMarkers.length=this.liveMarkers.length=0;
     for(const shot of this.shotPool)shot.alive=false;
     for(const ghost of this.ghostPool)ghost.alive=false;
@@ -337,6 +338,10 @@ export class VfxLayer {
         let budget=3;
         for(const hit of snapshot.impacts){
           if(hit.tick<=this.previousTick.tick || hit.tick>snapshot.tick)continue;
+          // The fixed packet budget belongs to visible effects. A distant
+          // earlier event must not hide a later event in the actual view.
+          // Include the full authored field radius and a cosmetic margin.
+          if(!this.era.nearby(hit.x,hit.y,Math.max(3,hit.radius+2)))continue;
           fieldImpact(this.particles,hit);
           if(--budget===0)break;
         }
@@ -525,7 +530,7 @@ export class VfxLayer {
           const source=this.era.direct.primal.get(~old.slot)??swingAt(strikes,old.owner,old.tileX,old.tileY,width,depth);
           if(source && !this.arrivals.has(-1-old.slot)){
             const wall=wallPoint(source.x,source.z,old,width,depth);
-            this.era.wall(surface,wall.x,wall.z,source,seed);
+            this.era.wall(surface,wall.x,wall.z,source,seed,buildingSurface(def?.id??"",old.ownerAge),true);
           }
         }
         if(buildingSurface(def?.id??"",old.ownerAge)==="energy"){
@@ -556,7 +561,7 @@ export class VfxLayer {
           if(this.era){
             const aim=stone??swing;
             const wall=aim?wallPoint(aim.x,aim.z,old,width,depth):{x:px,z:pz};
-            this.era.wall(surface,wall.x,wall.z,stone?undefined:swing,seed);
+            this.era.wall(surface,wall.x,wall.z,stone?undefined:swing,seed,buildingSurface(def?.id??"",old.ownerAge));
           }
           if (surface==="wood" && ram && swing) {
             // The collision box starts under the cart's hood. The authored
@@ -586,6 +591,7 @@ export class VfxLayer {
     // HP gain remains authoritative. Evaluate healer proximity only on a
     // recovery, never by inspecting hidden orders, active abilities or AI.
     for(const [slot,tick] of this.healed)if(now.tick-tick>14 || !this.living.has(slot))this.healed.delete(slot);
+    for(const [slot,tick] of this.recoveryCue)if(now.tick-tick>14 || !this.living.has(slot))this.recoveryCue.delete(slot);
     for(const [slot,tick] of this.careSources)if(now.tick-tick>14 || !this.living.has(slot))this.careSources.delete(slot);
     let healers:SnapshotEntity[]|undefined,converters:SnapshotEntity[]|undefined;
     for(const e of now.entities) {
@@ -606,6 +612,7 @@ export class VfxLayer {
       }
       if(!old || old.owner!==e.owner || old.typeIndex!==e.typeIndex || old.hpMax!==e.hpMax){
         this.healed.delete(e.slot);
+        this.recoveryCue.delete(e.slot);
         continue;
       }
       if(e.hp<=old.hp)continue;
@@ -624,9 +631,23 @@ export class VfxLayer {
         const pt=buildingCenter(b,def.footprintW,def.footprintH);
         return (pt.x-p.x)**2+(pt.z-p.z)**2<=era.clinicRadius**2;
       });
-      if(!healer && !clinic)continue;
+      const priorCue=this.recoveryCue.get(e.slot);
+      const cue=priorCue===undefined||now.tick-priorCue>=8;
+      if(!healer && !clinic){
+        // A visible, continuous receiver can gain health while its source
+        // is missing from this observer packet. A neutral body-local cue
+        // acknowledges only that gain, never identifies or animates a caster.
+        // Leave the existing attributed care indicator untouched.
+        if(era&&cue&&(old.posX-e.posX)**2+(old.posY-e.posY)**2<=(1.5*SCALE)**2){
+          this.recoveryCue.set(e.slot,now.tick);
+          era.recovery(e.typeIndex,p.x,p.z,now.tick+e.slot*37);
+        }
+        continue;
+      }
       this.healed.set(e.slot,now.tick);
       if(healer&&era?.units[healer.typeIndex]?.strike==="heal")this.careSources.set(healer.slot,now.tick);
+      if(!cue)continue;
+      this.recoveryCue.set(e.slot,now.tick);
       if(era && (clinic || healer && era.units[healer.typeIndex])){
         era.recovery(e.typeIndex,p.x,p.z,now.tick+e.slot*37);
       }else this.particles.spawn("heal",p.x,1.1,p.z,this.lowQuality?1:3,.52);

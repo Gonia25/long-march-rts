@@ -24,11 +24,14 @@ import { clearRoute, routeStep } from "./route";
 import { buildingBox, nearestWall, perimeterPoint } from "./perimeter";
 import { EntityFlag, worldTileMap } from "../worldState";
 import { clampWorld, fxLen, speedPerTick } from "./fxUtil";
-import { flankGoal, marchGoal } from "./formation";
+import { clearOccupiedSoloLanding, flankGoal, marchGoal } from "./formation";
 import { stepGates } from "./gates";
 import {
   ORDER_ATTACK,
   ORDER_ATTACK_MOVE,
+  ORDER_PATROL,
+  isAttackMarch,
+  reversePatrol,
   ORDER_HOLD,
   ORDER_MOVE,
   ORDER_NONE,
@@ -41,6 +44,7 @@ import {
   isStealthed,
   type CombatPathingSession,
 } from "./session";
+import {usesCorrectedGameplayRules} from "../serialization/matchRules";
 import { friendlySupportMask } from "../world/friendlySupport";
 import { heroSpeedFactorFx } from "../systems/heroes";
 import { mercenarySpeedFactorFx } from "../systems/mercenaries";
@@ -153,7 +157,7 @@ function desiredGoal(session: CombatPathingSession, slot: number, contacts: Cont
   if (order === ORDER_HOLD || (e.stance[slot] ?? 0) === STANCE_HOLD) return undefined;
   if ((session.stunTicks[slot] ?? 0) > 0) return undefined;
 
-  if (order === ORDER_ATTACK || order === ORDER_ATTACK_MOVE) {
+  if (order === ORDER_ATTACK || isAttackMarch(order)) {
     const target = e.orderTarget[slot] ?? -1;
     const kind = session.targetKind[slot] ?? 0;
     const x = e.posX[slot] ?? 0, y = e.posY[slot] ?? 0;
@@ -166,11 +170,11 @@ function desiredGoal(session: CombatPathingSession, slot: number, contacts: Cont
         session.grid.elevationAt(tileOf(x), tileOf(y)) > session.grid.elevationAt(tileOf(tx), tileOf(ty))
         ? session.rules.highGround.downhillRangeBonusFx : 0;
       const d = (tx - x) ** 2 + (ty - y) ** 2;
-      if (order === ORDER_ATTACK_MOVE && stats?.id === "rock_slinger" && d < fxFromInt(3) ** 2) {
+      if (isAttackMarch(order) && stats?.id === "rock_slinger" && d < fxFromInt(3) ** 2) {
         const retreat = screenStep(session, slot, target, x, y, tx, ty, stats.cooldownFx);
         if (retreat) return retreat;
       }
-      if (order === ORDER_ATTACK_MOVE && range < fxFromInt(2) && d > fxFromInt(3) ** 2) {
+      if (isAttackMarch(order) && range < fxFromInt(2) && d > fxFromInt(3) ** 2) {
         const flank = flankGoal(session, slot, x, y, tx, ty);
         if (flank) return flank;
       }
@@ -191,7 +195,7 @@ function desiredGoal(session: CombatPathingSession, slot: number, contacts: Cont
       }
       return perimeterPoint(session.world, box, x, y);
     }
-    if (order === ORDER_ATTACK_MOVE) return marchGoal(session, slot);
+    if (isAttackMarch(order)) return marchGoal(session, slot);
     return { x: session.lastTargetX[slot] ?? 0, y: session.lastTargetY[slot] ?? 0 };
   }
 
@@ -274,6 +278,7 @@ export function stepPathing(world: SimWorld, terrainReady = false): void {
   }
   const nearby = indexUnits(world,collisionBody);
   const contacts = ContactPoints.begin(session);
+  const corrected=usesCorrectedGameplayRules(world);
 
   for (let slot = 0; slot < e.count; slot++) {
     const moved = session.movedThisTick[slot];
@@ -303,6 +308,7 @@ export function stepPathing(world: SimWorld, terrainReady = false): void {
     const stance = e.stance[slot] ?? 0;
     if (stance === STANCE_HOLD || stance === STANCE_STAND_GROUND) continue;
 
+    if(corrected)clearOccupiedSoloLanding(session,slot,nearby);
     const goal = desiredGoal(session, slot, contacts);
     if (goal === undefined) continue;
 
@@ -373,10 +379,13 @@ export function stepPathing(world: SimWorld, terrainReady = false): void {
 
     const order = e.orderType[slot] ?? 0;
     if (order === ORDER_MOVE || order === ORDER_PERSIST_MOVE ||
-        (order === ORDER_ATTACK_MOVE && (e.orderTarget[slot] ?? -1) < 0)) {
+        (isAttackMarch(order) && (e.orderTarget[slot] ?? -1) < 0)) {
       const distSq = fxDistSq(e.posX[slot] ?? 0, e.posY[slot] ?? 0, goal.x, goal.y);
       if (distSq <= BigInt(step) * BigInt(step) || len === 0) {
-        if (order === ORDER_PERSIST_MOVE) {
+        if(order===ORDER_PATROL){
+          const noProgress=len===0 && (px-session.corridorX[slot]!)**2+(py-session.corridorY[slot]!)**2<(fxFromInt(1)/2)**2;
+          reversePatrol(world,slot,goal.x,goal.y,noProgress);
+        } else if (order === ORDER_PERSIST_MOVE) {
           e.orderType[slot] = ORDER_HOLD;
           e.stance[slot] = 0;
           session.persistHold[slot] = 1;

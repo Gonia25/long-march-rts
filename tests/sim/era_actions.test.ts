@@ -31,9 +31,10 @@ const registry = DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(
   name.slice(0, -5), JSON.parse(readFileSync("data/" + name, "utf8")),
 ])) as unknown as DataBundleInput);
 
-function game(calamities=true) {
+function game(calamities=true,corrected=false,age=18) {
   return createDawnRuntime(registry, 194, 2, { lobby: {
-    startAge: 18, endAge: 18, mapSizeId: "tiny", wonders: true, calamities,
+    startAge: age, endAge: age, mapSizeId: "tiny", wonders: true, calamities,
+    ...(corrected?{gameplayRulesVersion:2 as const}:{}),
   } });
 }
 type Game = ReturnType<typeof game>;
@@ -214,6 +215,40 @@ describe("research at the point of use",()=>{
     stepDawnRuntime(next,"none");
     expect(next.economy.queues[pit]).toHaveLength(1);
     expect(getPlayerStock(next.world,0,0)).toBe(before-Math.round(unit.cost.food*.9));
+  });
+
+
+  it("refunds marked later-age artillery, research and discounted mercenary queues exactly once after restore",()=>{
+    const check=(rt:Game,slot:number,train:()=>void,restore:()=>Game)=>{
+      const w=rt.world;
+      for(let r=0;r<6;r++)setPlayerStock(w,0,r,50000);
+      const stock=(g:Game)=>Array.from({length:6},(_,r)=>getPlayerStock(g.world,0,r));
+      const initial=stock(rt);
+      train();stepDawnRuntime(rt,"none");
+      const paid=stock(rt);
+      expect(paid).not.toEqual(initial);
+      expect(rt.economy.queues[slot]).toHaveLength(1);
+      const next=restore();
+      restoreDawnGame(next,serializeSimWorld(w),structuredClone(saveHistory(rt)));
+      expect(next.economy.queues[slot]).toEqual(rt.economy.queues[slot]);
+      expect(stock(next)).toEqual(paid);
+      const cancel={type:"cancelLast" as const,buildingSlot:slot,expectedLength:1,tick:next.world.tick,playerId:0};
+      enqueueCommand(next.world,cancel);enqueueCommand(next.world,cancel);
+      stepDawnRuntime(next,"none");
+      expect(next.economy.queues[slot]).toHaveLength(0);
+      expect(stock(next)).toEqual(initial);
+    };
+    const rt=game(true,true);
+    learn(rt,"tech_a7_eco");
+    learn(rt,"tech_a17_util");
+    const pit=build(rt,"cartwright_pit",21,31);
+    check(rt,pit,()=>{enqueueCommand(rt.world,{type:"train",unitId:"field_cannon",playerId:0,buildingSlot:pit,tick:rt.world.tick});},()=>game(true,true));
+    const techHome=build(rt,"home_base",16,27);
+    check(rt,techHome,()=>{enqueueCommand(rt.world,{type:"research",techId:"tech_a2_eco",playerId:0,buildingSlot:techHome,tick:rt.world.tick});},()=>game(true,true));
+    const mercGame=game(true,true,4);
+    learn(mercGame,"tech_a4_util");
+    const guild=build(mercGame,"mercenary_guild",21,31);
+    check(mercGame,guild,()=>{enqueueCommand(mercGame.world,{type:"train",unitId:"merc_veiled_blade",playerId:0,buildingSlot:guild,tick:mercGame.world.tick});},()=>game(true,true,4));
   });
 
   it("changes real harvesting and clinic recovery and produces timber only after forest exhaustion",()=>{

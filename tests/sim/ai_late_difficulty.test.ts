@@ -15,20 +15,20 @@ const registry = DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(
   name.slice(0, -5), JSON.parse(readFileSync("data/" + name, "utf8")),
 ])) as unknown as DataBundleInput);
 
-function town(age=7, unitId="matchlock_gunner") {
+function town(age=7, unitId="matchlock_gunner",guards=4,version?:1|2) {
   const match=createHeadlessMatch(registry,15);
   const {world,runtime}=match;
   const lobby=defaultSkirmishLobbyConfig(registry,15);
-  lobby.startAge=age; lobby.endAge=18;
+  lobby.startAge=age; lobby.endAge=18;if(version!==undefined)lobby.gameplayRulesVersion=version;
   bindLobbyMatch(world,lobby);
   world.players.age[0]=age;
   const home=perceiveWorld(world,0).ownBuildings.find(i=>registry.buildings[world.buildings.typeIndex[i]!]!.id==="home_base")!;
   const hx=world.buildings.tileX[home]!, hy=world.buildings.tileY[home]!;
   const camp=completeBuildingNearHome(match,"war_camp",hx+5,hy);
-  for(let i=0;i<4;i++)spawnFriendlyUnit(match,"clubman",hx+5+i,hy+5);
+  for(let i=0;i<guards;i++)spawnFriendlyUnit(match,"clubman",hx+5+i,hy+5);
   const perception=perceiveWorld(world,0);
   perception.scoutedEnemies=[];perception.visibleEnemyBuildings=[];
-  perception.military=perception.military.slice(0,4);
+  perception.military=perception.military.slice(0,guards);
   const cost=registry.unitsById.get(unitId)!.cost;
   const amounts=[cost.food,cost.water,cost.wood,cost.stone,cost.gold,cost.copper];
   for(let i=0;i<6;i++)setPlayerStock(world,0,i,amounts[i]!);
@@ -82,4 +82,19 @@ describe("Antiquity Brutal opponents use scoped fair-resource planning",()=>{
    expect(Array.from({length:6},(_,i)=>getPlayerStock(match.world,0,i))).toEqual(amounts.map(()=>0));
   });
  }
+});
+
+it("new-rules Hard keeps a modest worker reserve only with a real garrison, then releases it under raid",()=>{
+ const {command,amounts,match,camp}=town(7,"bastion_swordsman",5,2);
+ expect(command("normal")).toMatchObject({type:"train",unitId:"bastion_swordsman"});
+ expect(command("hard")).toBeUndefined();
+ expect(Array.from({length:6},(_,i)=>getPlayerStock(match.world,0,i))).toEqual(amounts);
+ const cmd=command("hard",true);if(cmd?.type!=="train")throw Error("missing Hard paid local defence");
+ expect(enqueueTrain(match.dawn.economy,0,camp,cmd.unitId).ok).toBe(true);
+ const cost=registry.unitsById.get(cmd.unitId)!.cost;const paid=[cost.food,cost.water,cost.wood,cost.stone,cost.gold,cost.copper];
+ expect(Array.from({length:6},(_,i)=>getPlayerStock(match.world,0,i))).toEqual(amounts.map((v,i)=>v-paid[i]!));
+ expect(town(7,"bastion_swordsman",5,1).command("hard")).toMatchObject({type:"train",unitId:"bastion_swordsman"});
+});
+it("leaves new-rules Hard Age 6 and old-rules Hard unchanged where planner was not validated",()=>{
+ const {command}=town(6,"bastion_swordsman",5,2);expect(command("hard")).toEqual(command("normal"));
 });

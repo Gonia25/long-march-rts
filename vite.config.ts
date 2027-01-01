@@ -72,7 +72,7 @@ function serveDataFiles(): Plugin {
         if(!/^(assets\/|data\/|fonts\/|index\.html$|sw\.js$)/.test(key))continue;
         hash.update(key).update(readFileSync(path.join(out,file)));
         if(key==="assets/eras/masonry.webp" || key==="assets/eras/portraits.webp" || /^(fonts\/.*\.woff2|assets\/age1\/(regions\/.*\.webp|portraits\/.*\.webp|rail\.webp|valley\.webp|buildings\/(craft|timberwork)\.webp|env\/.*\.(jpg|webp)|audio\/hearth\/.*\.mp3|units\/(hearth_.*|deer|boar|wolf)\.glb))$/.test(key)){
-          precache.push(audioCachePath(key)+(/\/units\/hearth_scorpion(_court)?\.glb$/.test(key)?"?v=9":/\/units\/hearth_/.test(key)?"?v=8":/\/env\/hearth_/.test(key) || key.endsWith("/valley.webp")?"?v=5":""));
+          precache.push(audioCachePath(key)+(/\/units\/hearth_scorpion(_court)?\.glb$/.test(key)?"?v=9":/\/units\/hearth_/.test(key)?"?v=8":key.endsWith("/valley.webp")?"?v=6":/\/env\/hearth_/.test(key)?"?v=5":""));
         }
       }
       const sw=path.join(out,"sw.js");

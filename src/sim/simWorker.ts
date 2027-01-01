@@ -1,3 +1,4 @@
+import { PausedTickClock } from "./pausedTickClock";
 import {placementRisk} from "./world/placementRisk";
 import { DEFAULT_MAP_LAYOUT_VERSION } from "./world/maps/types";
 import { visibleContacts,clearContacts } from "./world/visibleContacts";
@@ -828,9 +829,12 @@ function runningAsSimWorker(): boolean {
   return typeof window === "undefined" && nodeVersion === undefined;
 }
 
-function startWorkerLoop(): void {
+/** Local solo worker protocol; inject a message port for deterministic lifecycle tests. */
+export function startWorkerLoop(scope = globalThis as unknown as {
+  onmessage: ((event: MessageEvent<WorkerInbound>) => void) | null;
+  postMessage: (message: unknown, transfer?: Transferable[]) => void;
+}): void {
   let runtime: DawnRuntime | undefined;
-  let timer: ReturnType<typeof setInterval> | undefined;
   let observed: ObservedTiles | undefined;
   let paused = false;
   let finished = false;
@@ -840,10 +844,6 @@ function startWorkerLoop(): void {
   let tape:DuelCapture | undefined;
   const finishDuel=(game:DawnRuntime,surrender=false)=>tape?.serialize(game.world.tick,duelFingerprint(game.world),surrender);
   let tickInterval: number = SIM_TICK_MS;
-  const scope = globalThis as unknown as {
-    onmessage: ((event: MessageEvent<WorkerInbound>) => void) | null;
-    postMessage: (message: unknown, transfer?: Transferable[]) => void;
-  };
 
   const postSnapshot = (): void => {
     if (runtime === undefined || paused || finished) return;
@@ -852,6 +852,7 @@ function startWorkerLoop(): void {
       if(tape && !tape.firstClash && runtime.pendingEvents.includes(AudioEventCode.AlertPing))tape.firstClash=runtime.world.tick;
       const packet = serializeSnapshot(runtime);
       finished = localMatchEnded(runtime.world);
+      if(finished)clock.setActive(false);
       const events = packet.events.buffer.slice(
         packet.events.byteOffset,
         packet.events.byteOffset + packet.events.byteLength,
@@ -885,6 +886,7 @@ function startWorkerLoop(): void {
     }
   };
 
+  const clock=new PausedTickClock(postSnapshot);
   const deliverLocal=(commands:PlayerCommand[]):boolean=>{
     if(!runtime||finished)return false;
     if(pendingPlacement){delayedOrders.push(commands);return false;}
@@ -892,6 +894,7 @@ function startWorkerLoop(): void {
     if(risk){
       pendingPlacement=commands;
       paused=true;
+      clock.setActive(false);
       scope.postMessage({type:"placementRisk",...risk});
       return false;
     }
@@ -912,6 +915,7 @@ function startWorkerLoop(): void {
         if(!deliverLocal(message.commands))return;
       }
       paused = message.type === "pause" || !!pendingPlacement;
+      clock.setActive(!paused&&!finished);
       scope.postMessage({type: "clock", paused, tick: runtime?.world.tick});
       return;
     }
@@ -961,7 +965,7 @@ function startWorkerLoop(): void {
             elevation: elevation.buffer.slice(elevation.byteOffset, elevation.byteOffset + elevation.byteLength),
             aquiferNodes: runtime.economy.generated?.aquiferNodes ?? [],
           });
-          if (timer !== undefined) clearInterval(timer);
+          clock.setActive(false);
           const tickMs =
             runtime !== undefined && message.lobby !== undefined
               ? lobbyTickIntervalMs(lobbyConfigFromSetup(registry, message.lobby), SIM_TICK_MS)
@@ -972,7 +976,7 @@ function startWorkerLoop(): void {
             postSnapshot();
             paused=true;
           }
-          timer = setInterval(postSnapshot, tickMs);
+          clock.configure(tickMs,!paused&&!finished);
         })
         .catch((error: unknown) => {
           scope.postMessage({
@@ -984,6 +988,7 @@ function startWorkerLoop(): void {
     }
     if (message.type==="surrender" && runtime && !finished) {
       finished=true;
+      clock.setActive(false);
       scope.postMessage({type:"resigned",stats:finalReport(runtime,true),duel:finishDuel(runtime,true)});
       return;
     }
@@ -1022,6 +1027,7 @@ function startWorkerLoop(): void {
       tape=undefined;
       restoreDawnGame(runtime, message.save, message.history);
       finished = false;
+      clock.setActive(!paused);
     }
   };
 }

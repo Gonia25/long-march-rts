@@ -15,7 +15,8 @@ import { occupiedPlayerCount, type SkirmishLobbyConfig } from "./lobbySettings";
 import { getLobbyMatch } from "./matchRules";
 
 export const REPLAY_MAGIC = 0x4c4d5250; // 'LMRP'
-export const REPLAY_VERSION = 4;
+export const REPLAY_VERSION = 5;
+const NAVAL_BERTH_REPLAY_VERSION=4;
 const MAP_LAYOUT_REPLAY_VERSION=3;
 export const REPLAY_BUDGET_BYTES_PER_HOUR = 200 * 1024;
 
@@ -61,6 +62,7 @@ const COMMAND_TYPES = [
   "ability",
   "embark",
   "land",
+  "patrol", // rules2 / replay v5 only; never move earlier codes.
 ] as const;
 
 const STANCES: UnitStance[] = ["aggressive", "defensive", "standGround", "hold"];
@@ -104,7 +106,10 @@ export function encodeReplay(replay: RecordedReplay): ArrayBuffer {
   // For a new naval recording, an unaware v1–3 reader must reject it
   // instead of silently reconstructing a ship on the wrong side of land.
   const usesNewBerth=berth===2 && (replay.header.lobby?.endAge??1)>=2;
-  const version = usesNewBerth ? REPLAY_VERSION : layout === 2 ? MAP_LAYOUT_REPLAY_VERSION
+  const rules=replay.header.lobby?.gameplayRulesVersion;
+  if(rules!==undefined&&rules!==1&&rules!==2)throw new Error("Invalid gameplay rules version");
+  if(rules!==2&&replay.commands.some(c=>c.type==="patrol"))throw new Error("Patrol requires corrected gameplay rules");
+  const version = rules===2 ? REPLAY_VERSION : usesNewBerth ? NAVAL_BERTH_REPLAY_VERSION : layout === 2 ? MAP_LAYOUT_REPLAY_VERSION
     : replay.header.lobby || replay.commands.some(c => "entityIds" in c && c.entityIds.length > 255) ? 2 : 1;
   writer.u32(REPLAY_MAGIC);
   writer.u16(version);
@@ -124,6 +129,7 @@ export function encodeReplay(replay: RecordedReplay): ArrayBuffer {
     switch (command.type) {
       case "move":
       case "attackMove":
+      case "patrol":
         writeIds(writer, command.entityIds, version);
         writer.i32(command.x);
         writer.i32(command.y);
@@ -206,7 +212,7 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
   const magic = reader.u32();
   if (magic !== REPLAY_MAGIC) throw new Error("Invalid replay magic");
   const version = reader.u16();
-  if (version !== 1 && version !== 2 && version !== MAP_LAYOUT_REPLAY_VERSION && version !== REPLAY_VERSION) throw new Error(`Unsupported replay version ${version}`);
+  if (version !== 1 && version !== 2 && version !== MAP_LAYOUT_REPLAY_VERSION && version !== NAVAL_BERTH_REPLAY_VERSION && version !== REPLAY_VERSION) throw new Error(`Unsupported replay version ${version}`);
   const header: ReplayHeader = {
     seed: reader.u32(),
     playerCount: reader.u8(),
@@ -236,11 +242,15 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
         throw new Error("Invalid naval berth version");
       if(lobby.navalBerthVersion===2&&lobby.endAge>=2&&version<4)
         throw new Error("Conflicting naval berth replay version");
+      if(lobby.gameplayRulesVersion!==undefined&&lobby.gameplayRulesVersion!==1&&lobby.gameplayRulesVersion!==2)
+        throw new Error("Invalid gameplay rules version");
+      if(lobby.gameplayRulesVersion===2&&version<5)throw new Error("Conflicting gameplay rules replay version");
       header.lobby = lobby;
     }
   }
   if(version===4&&(header.lobby?.navalBerthVersion!==2||header.lobby.endAge<2))
     throw new Error("Missing versioned naval berth rules");
+  if(version===5&&header.lobby?.gameplayRulesVersion!==2)throw new Error("Missing versioned gameplay rules");
   const count = reader.u32();
   const commands: PlayerCommand[] = [];
   for (let i = 0; i < count; i++) {
@@ -248,9 +258,11 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
     const tick = reader.u32();
     const playerId = reader.u8();
     if (type === undefined) throw new Error("Unknown replay command type");
+    if(type==="patrol" && version!==5)throw new Error("Patrol requires replay v5");
     switch (type) {
       case "move":
       case "attackMove":
+      case "patrol":
         commands.push({ type, tick, playerId, entityIds: readIds(reader, version), x: reader.i32(), y: reader.i32() });
         break;
       case "attack": {

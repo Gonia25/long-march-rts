@@ -12,6 +12,7 @@ export const ORDER_MOVE = 1;
 export const ORDER_ATTACK = 2;
 export const ORDER_ATTACK_MOVE = 3;
 export const ORDER_HOLD = 4;
+export const ORDER_PATROL = 6;
 export const ORDER_GATHER = 10;
 export const ORDER_BUILD = 11;
 export const ORDER_DROPOFF = 12;

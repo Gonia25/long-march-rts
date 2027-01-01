@@ -1,13 +1,17 @@
 import { readFileSync } from "node:fs";
 import { Box3, OrthographicCamera, PerspectiveCamera, Vector3, type InstancedMesh } from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { presentation } from "../../sim/data/presentation";
 import { DATA_FILE_NAMES, DataRegistry, type DataBundleInput } from "../../sim/data/registry";
 import { SCALE } from "../../sim/math/fixed";
+import { createDawnRuntime,serializeSnapshot,stepDawnRuntime } from "../../sim/simWorker";
+import { spawnCatalogUnit } from "../../sim/pathing/session";
+import { decodeRenderSnapshot } from "../snapshot";
 import { EntityFlag } from "../../sim/worldState";
 import { catalogFromRegistry } from "../renderConfig";
 import type { RenderSnapshot, SnapshotBuilding, SnapshotEntity } from "../types";
 import { detectHits, swingAt, swings } from "./detect";
+import { ParticlePool } from "./particles";
 import { VfxLayer } from "./vfxLayer";
 
 const bundle=Object.fromEntries(DATA_FILE_NAMES.map(name=>[name.slice(0,-5),JSON.parse(readFileSync("data/"+name,"utf8"))]));
@@ -85,6 +89,72 @@ describe("Later-age contact feedback",()=>{
     layer.dispose();
   });
 
+
+  it.each([["frigate","wood","alloy"],["ironclad","alloy","wood"]] as const)(
+    "uses authored receiving material for %s on an observed damage-only packet gap",(id,material,wrong)=>{
+      const {layer,render,ribbons}=setup();
+      const receiver=unit(id,7,5,1);
+      const scatter=vi.spyOn(ParticlePool.prototype,"scatter");
+      try{
+        render({...frame(1,[receiver]),contacts:new Int32Array()});
+        scatter.mockClear();
+        const observed={...frame(4,[{...receiver,hp:79}]),contacts:new Int32Array()};
+        render(observed);
+        const kinds=scatter.mock.calls.map(c=>c[0]);
+        expect(kinds).toContain(material);
+        expect(kinds).not.toContain(wrong);
+        expect(kinds).toContain("spray");
+        expect(ribbons()).toHaveLength(0);
+        const count=scatter.mock.calls.length;
+        render(observed);
+        expect(scatter.mock.calls).toHaveLength(count);
+      }finally{scatter.mockRestore();layer.dispose();}
+    });
+
+  it.each([["energy_wall","halo","alloy"],["stone_wall","mortar","halo"]] as const)(
+    "uses authored undirected receiver response for observed %s damage",(id,material,wrong)=>{
+      const {layer,render,ribbons}=setup();
+      const receiver={...building(id),ownerAge:18};
+      const scatter=vi.spyOn(ParticlePool.prototype,"scatter");
+      try{
+        render({...frame(1,[],[receiver]),contacts:new Int32Array()});
+        scatter.mockClear();
+        const observed={...frame(4,[],[{...receiver,hp:79}]),contacts:new Int32Array()};
+        render(observed);
+        const kinds=scatter.mock.calls.map(c=>c[0]);
+        expect(kinds).toContain(material);
+        expect(kinds).not.toContain(wrong);
+        if(id==="energy_wall")expect(kinds).toContain("ion");
+        expect(ribbons()).toHaveLength(0);
+        const count=scatter.mock.calls.length;
+        render(observed);
+        expect(scatter.mock.calls).toHaveLength(count);
+      }finally{scatter.mockRestore();layer.dispose();}
+    });
+
+  it("preserves the visible fantasy field cue when earlier packet events are off camera",()=>{
+    const {layer}=setup();
+    const lens=new OrthographicCamera(-7,7,7,-7,.1,80);
+    lens.position.set(6,12,10);lens.lookAt(6,0,6);lens.updateMatrixWorld();
+    const scatter=vi.spyOn(ParticlePool.prototype,"scatter");
+    try{
+      layer.ingest(frame(1,[]),false);layer.update(16,lens);
+      scatter.mockClear();
+      const events=[{tick:2,x:100,y:100,radius:2,kind:"gale" as const},
+        {tick:2,x:110,y:100,radius:2,kind:"gale" as const},
+        {tick:2,x:120,y:100,radius:2,kind:"gale" as const},
+        {tick:2,x:6,y:6,radius:2,kind:"gale" as const}];
+      const observed={...frame(2,[]),impacts:events};
+      layer.ingest(observed,false);layer.update(16,lens);
+      const positions=scatter.mock.calls.map(c=>[c[1],c[3]]);
+      expect(positions.some(([x,z])=>Math.hypot(x!-6,z!-6)<3)).toBe(true);
+      expect(positions.every(([x,z])=>Math.hypot(x!-6,z!-6)<3)).toBe(true);
+      const count=scatter.mock.calls.length;
+      layer.ingest(observed);layer.update(16,lens);
+      layer.ingest({...frame(3,[]),impacts:events},false);layer.update(16,lens);
+      expect(scatter.mock.calls).toHaveLength(count);
+    }finally{scatter.mockRestore();layer.dispose();}
+  });
   it("matches exhaustive assignment across sector edges in a synchronized volley",()=>{
     const before:SnapshotEntity[]=[],after:SnapshotEntity[]=[];
     for(let i=0;i<480;i++){
@@ -235,6 +305,47 @@ describe("Later-age contact feedback",()=>{
       }
       layer.dispose();
     });
+
+
+  it("shows a real receiver-only HP recovery without crediting its omitted support source",()=>{
+    const rt=createDawnRuntime(registry,17,2,{lobby:{mapTypeId:"great_plains",mapSizeId:"tiny",startAge:9,endAge:9}});
+    const e=rt.world.entities;
+    const patient=Array.from({length:e.count},(_,i)=>i).find(i=>e.alive[i]&&e.owner[i]===0&&registry.units[e.typeIndex[i]!]!.id==="civilian")!;
+    const medic=spawnCatalogUnit(rt.session,{contentId:"field_medic",owner:0,x:e.posX[patient]!+SCALE,y:e.posY[patient]!});
+    expect(medic).toBeGreaterThanOrEqual(0);
+    stepDawnRuntime(rt,"none");
+    e.hp[patient]=e.hpMax[patient]!-10;
+    const observed=()=>decodeRenderSnapshot(serializeSnapshot(rt).snapshot).entities.find(x=>x.slot===patient)!;
+    const before=observed(),firstTick=rt.world.tick;
+    for(let i=0;i<60&&e.hp[patient]===before.hp;i++)stepDawnRuntime(rt,"none");
+    const after=observed(),nextTick=rt.world.tick;
+    expect(after.hp).toBeGreaterThan(before.hp);
+    expect(after.hpMax).toBe(before.hpMax);
+    const {layer,render,care}=setup();
+    const scatter=vi.spyOn(ParticlePool.prototype,"scatter");
+    try{
+      // The observer receives the actual patient rows but not the source.
+      render(frame(firstTick,[before]));
+      scatter.mockClear();
+      const packet=frame(nextTick,[after]);
+      render(packet);
+      expect(scatter.mock.calls.map(c=>c[0])).toContain("recovery");
+      expect(care.count).toBe(0);
+      expect(layer.supportGesture(medic,nextTick+2)).toBe(0);
+      const count=scatter.mock.calls.length;
+      render(packet);
+      expect(scatter.mock.calls).toHaveLength(count);
+      render(frame(nextTick+1,[{...after,hp:after.hp+1}]));
+      expect(scatter.mock.calls).toHaveLength(count);
+      render(frame(nextTick+2,[{...after,hp:after.hp+2,hpMax:after.hpMax+1}]));
+      expect(scatter.mock.calls).toHaveLength(count);
+      layer.resetPlayback();
+      render(frame(firstTick,[before]));
+      scatter.mockClear();
+      render(packet);
+      expect(scatter.mock.calls.map(c=>c[0])).toContain("recovery");
+    }finally{scatter.mockRestore();layer.dispose();}
+  });
 
   it("uses the current support mask for visible allied medics and clinics",()=>{
     const {layer,render,care}=setup();

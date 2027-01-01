@@ -48,7 +48,7 @@ export function missionCard(doc:Document,play:()=>void) {
   const card=node(doc,"button");
   card.className="lm-first-watch";
   card.type="button";card.dataset.testid="campaign-first-watch";
-  card.style.setProperty("--valley",'url("'+assets+'valley.webp?v=5")');
+  card.style.setProperty("--valley",'url("'+assets+'valley.webp?v=6")');
   const best=bestWatch();
   const copy=node(doc,"span");
   copy.append(node(doc,"small","Primal Age   ·   Prologue   ·   "+at(PROLOGUE_DEADLINE)),

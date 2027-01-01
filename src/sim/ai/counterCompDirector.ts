@@ -7,7 +7,7 @@ import { recruitFerry } from "./amphibious";
 import { fxFromInt, fxMul, fxToInt, type Fixed } from "../math/fixed";
 import { preferAccessibleArmy, reserveForAge, reserveForConstruction, navalOrAir, needsAccessibleAirGroup, localDanger } from "./lateStrategy";
 import { waterFocusedMap } from "./strategicMap";
-import { getLobbyMatch } from "../serialization/matchRules";
+import { getLobbyMatch, usesCorrectedGameplayRules } from "../serialization/matchRules";
 import type { UnitDef } from "../data/schema";
 import { canAfford, latestLineUnit, trainingCostResolver } from "./content";
 import { cmdTick, pushCommand } from "./commands";
@@ -156,10 +156,14 @@ export function runCounterCompDirector(ctx: DirectorContext): void {
   // now a stronger fair-resource planner once its economy can support it.
   // Native mirrored tests support Ages 4–5 and 7+, not Age 6.
   const advancedBrutal = ctx.difficulty === "brutal" && !!getLobbyMatch(ctx.world) && (ctx.perception.age >= 7 || (ctx.perception.age >= 4 && ctx.perception.age <= 5));
+  // Hard uses proven available paid composition and a smaller worker
+  // reserve than Brutal; only the validated Standard land ages.
+  const advancedHard=ctx.difficulty==="hard"&&usesCorrectedGameplayRules(ctx.world)&&getLobbyMatch(ctx.world)?.config.gameModeId==="standard"&&!waterFocusedMap(ctx)&&(ctx.perception.age>=7||(ctx.perception.age>=4&&ctx.perception.age<=5));
+  const availablePlanner=advancedBrutal||advancedHard;
   const remainingPop = (ctx.world.players.popCap[ctx.playerId] ?? 0) - (ctx.world.players.pop[ctx.playerId] ?? 0);
   // Four defenders are enough to bank the next civilian when the town
   // is safe, but a visible local threat takes priority over that reserve.
-  const workerReserve = advancedBrutal && ctx.perception.civilians.length < 20 && ctx.perception.military.length >= 4 && !localDanger(ctx);
+  const workerReserve = availablePlanner && ctx.perception.civilians.length < (advancedHard?16:20) && ctx.perception.military.length >= (advancedHard?5:4) && !localDanger(ctx);
   const worker = ctx.runtime.registry.unitsById.get("civilian")!;
   const canKeepWorkerBudget = (candidate: UnitDef):boolean => {
     if(!workerReserve)return true;
@@ -174,18 +178,18 @@ export function runCounterCompDirector(ctx: DirectorContext): void {
   const availableCounter = (unit: UnitDef) => unit.attack > 0 && unit.pop <= remainingPop &&
     productionSlot(ctx, unit.building_id) !== undefined && reserveForAge(ctx, costOf(unit)) &&
     canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, costOf(unit)) && canKeepWorkerBudget(unit);
-  let unit = advancedBrutal ? chooseCounterUnit(ctx, availableCounter) : chooseCounterUnit(ctx);
+  let unit = availablePlanner ? chooseCounterUnit(ctx, availableCounter) : chooseCounterUnit(ctx);
   // At a late start the top counter can cost more copper than the
   // starting reserve. Do not deadlock the opening on that single pick.
   if (ctx.perception.age >= 4 && ctx.perception.military.length < 5 &&
-      ((!unit && advancedBrutal) || (unit && !canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, costOf(unit))))) {
+      ((!unit && availablePlanner) || (unit && !canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, costOf(unit))))) {
     let affordable: UnitDef | undefined;
     for (const candidate of ctx.runtime.registry.units) {
       if (candidate.age > ctx.perception.age || !candidate.attack || candidate.building_id === "home_base" ||
           candidate.upgrade_line === "hero_warrior" || candidate.armor_class === "air_unit" ||
           candidate.armor_class === "naval_hull" ||
           !canAfford(ctx.world, ctx.runtime.registry, ctx.playerId, costOf(candidate)) ||
-          (advancedBrutal && (!canKeepWorkerBudget(candidate) || !reserveForAge(ctx, costOf(candidate)))) ||
+          (availablePlanner && (!canKeepWorkerBudget(candidate) || !reserveForAge(ctx, costOf(candidate)))) ||
           productionSlot(ctx, candidate.building_id) === undefined) continue;
       if (!affordable || candidate.age > affordable.age ||
           (candidate.age === affordable.age && candidate.attack > affordable.attack)) affordable = candidate;

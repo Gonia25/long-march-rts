@@ -1,3 +1,4 @@
+import { SAVE_MAGIC, LARGE_SAVE_MAGIC, SAVE_HEADER_BYTES } from "./serialization/saveHeader";
 import { fortCapacity, footSoldier } from "./data/forts";
 import { ACTIONS } from "./data/actions";
 /**
@@ -477,6 +478,7 @@ function hashCommand(hasher: ReturnType<typeof createFnv1a64>, command: PlayerCo
   switch (command.type) {
     case "move":
     case "attackMove":
+    case "patrol":
       hasher.hashI32(command.x);
       hasher.hashI32(command.y);
       hasher.hashI32(command.entityIds.length);
@@ -730,8 +732,6 @@ function supportTables(m: MatchTables): Array<Uint8Array | Int32Array> {
   return [m.healFracFx, m.heroHitCount, m.heroFirstStrike, m.heroShieldHp, m.armorCrackTicks, m.hpBonusApplied];
 }
 
-const SAVE_MAGIC = 0x4c4d5331; // 'LMS1'
-const LARGE_SAVE_MAGIC = 0x4c4d5332; // 'LMS2', unit columns >4096 only
 
 function writeTyped(view: DataView, offset: number, bytes: ArrayBufferView): number {
   const src = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -745,7 +745,6 @@ function readTyped(view: DataView, offset: number, dest: ArrayBufferView): numbe
   return offset + out.length;
 }
 
-const SAVE_HEADER_BYTES = 13 * 4; // Through the map type string length.
 
 function typedBytes(arrays: ArrayBufferView[]): number {
   return arrays.reduce((sum, arr) => sum + arr.byteLength, 0);
@@ -919,6 +918,7 @@ function validSavedCommand(value: unknown, players: number, unitSlots: number): 
   const building = () => slot(c.buildingSlot, SIM_WORLD_CAPACITY);
   switch (c.type) {
     case "attackMove":
+    case "patrol":
     case "move": return ids() && point();
     case "attack": return ids() && slot(c.targetId, c.targetKind === "resourceSite" ? RESOURCE_SITE_CAPACITY :
       c.targetKind === "unit" ? unitSlots : SIM_WORLD_CAPACITY) &&

@@ -31,6 +31,7 @@ export type PlayerCommand =
   | MoveCommand
   | AttackCommand
   | AttackMoveCommand
+  | PatrolCommand
   | GatherCommand
   | BuildCommand
   | RepairCommand
@@ -71,6 +72,15 @@ export interface AttackCommand extends CommandBase {
 
 export interface AttackMoveCommand extends CommandBase {
   type: "attackMove";
+  entityIds: readonly number[];
+  x: Fixed;
+  y: Fixed;
+}
+
+/** Patrol each selected unit between its issue position and the tapped
+ * waypoint, using native attack-move awareness on both legs. */
+export interface PatrolCommand extends CommandBase {
+  type: "patrol";
   entityIds: readonly number[];
   x: Fixed;
   y: Fixed;

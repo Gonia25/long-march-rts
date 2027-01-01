@@ -1,4 +1,4 @@
-/** The legacy order byte reserves 0–5 for combat and 10–14 for the
+/** The legacy order byte reserves 0–6 for combat and 10–14 for the
  * economy. A passenger retains its original slot, stats and owner in
  * the save but is absent from ground targeting, fog and snapshots. */
 import type { UnitDef, MercenaryDef } from "../data/schema";

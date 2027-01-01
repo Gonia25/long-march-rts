@@ -60,6 +60,8 @@ export interface SkirmishLobbyConfig {
    * and recordings. Stage A supports the new rule before any fresh game
    * opts into it; Stage B can activate 2. */
   navalBerthVersion?: 1 | 2;
+  /** Absent/1 preserves historical command/economy rules; 2 opts in. */
+  gameplayRulesVersion?: 1 | 2;
   populationCap: number;
   startAge: number;
   endAge: number;

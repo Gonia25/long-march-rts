@@ -3,6 +3,7 @@ import {describe,expect,it} from "vitest";
 import {DataRegistry,DATA_FILE_NAMES,type DataBundleInput} from "../../src/sim/data/registry";
 import {createScenarioFromMap,exportScenarioJson,importScenarioJson} from "../../src/sim/serialization/scenario";
 import {prepareScenarioLaunch,readEditorScenario} from "../../src/ui/scenarioLaunch";
+import {getLobbyMatch,usesCorrectedGameplayRules} from "../../src/sim/serialization/matchRules";
 import {createDawnRuntime} from "../../src/sim/simWorker";
 import {Terrain} from "../../src/sim/world/tileMap";
 
@@ -22,6 +23,31 @@ describe("Scenario launch metadata and authored starting locations",()=>{
   expect([rt.homeTileX,rt.homeTileY]).toEqual([expected[0]!.tileX,expected[0]!.tileY]);
   for(let i=0;i<3;i++)expect([rt.world.buildings.tileX[i],rt.world.buildings.tileY[i],rt.world.buildings.owner[i]])
     .toEqual([expected[i]!.tileX,expected[i]!.tileY,i]);
+ });
+ it("preserves all explicit or absent compatibility markers across an authored restart without changing scenario identity",()=>{
+  const text=exportScenarioJson(fresh()),original=prepareScenarioLaunch(registry,text);
+  for(const marker of [undefined,1,2] as const){
+   const prior={...original.lobby};
+   for(const key of ["mapLayoutVersion","navalBerthVersion","startingArmyRosterVersion","gameplayRulesVersion"] as const){
+    if(marker===undefined)delete prior[key];else prior[key]=marker;
+   }
+   const restart=prepareScenarioLaunch(registry,text,prior);
+   expect(restart.scenarioJson).toBe(original.scenarioJson);
+   expect(restart.lobby).toEqual(prior);
+   // The existing UI resume contract uses explicit legacy layout1 for an
+   // absent historic layout marker; the authored geometry is unchanged.
+   const rt=createDawnRuntime(registry,restart.lobby.seed,3,{lobby:{...restart.lobby,mapLayoutVersion:restart.lobby.mapLayoutVersion??1},scenarioJson:restart.scenarioJson});
+   const config=getLobbyMatch(rt.world)!.config;
+   expect(config.mapLayoutVersion).toBe(marker??1);
+   expect(config.navalBerthVersion).toBe(marker);
+   expect(config.startingArmyRosterVersion).toBe(marker);
+   expect(config.gameplayRulesVersion).toBe(marker);
+   expect(usesCorrectedGameplayRules(rt.world)).toBe(marker===2);
+   expect(rt.world.players.count).toBe(3);
+   const scenario=importScenarioJson(original.scenarioJson);
+   expect([rt.mapWidth,rt.mapHeight]).toEqual([scenario.width,scenario.height]);
+   for(let p=0;p<3;p++)expect([rt.world.buildings.tileX[p],rt.world.buildings.tileY[p]]).toEqual([scenario.starts[p]!.tileX,scenario.starts[p]!.tileY]);
+  }
  });
  it("rejects malformed, oversized or nonconsecutive scenarios before allocating/launching",()=>{
   const scenario=fresh();

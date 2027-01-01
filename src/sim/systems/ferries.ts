@@ -7,17 +7,18 @@ import type { UnitDef } from "../data/schema";
 import { fxDiv, fxFromInt, fxFromJsonNumber, fxMul, type Fixed } from "../math/fixed";
 import { tileCenter, tileOf } from "../pathing/avoidance";
 import { waterRoutes } from "../pathing/domainRoutes";
-import type { NavGrid } from "../pathing/navgrid";
+import { TILE_OPEN, type NavGrid } from "../pathing/navgrid";
 import { openTile } from "../pathing/perimeter";
 import { regionAt } from "../pathing/regions";
 import { getCombatPathing, ORDER_MOVE, ORDER_NONE, TARGET_NONE } from "../pathing/session";
-import type { EmbarkCommand, LandCommand } from "../types";
+import type { EmbarkCommand, LandCommand, PlayerCommand } from "../types";
 import { SIM_TICK_HZ } from "../world/clock";
 import { parseFootprint, resourceIndexOf } from "../world/dataAccess";
 import { embarked, loadingPlan, NavalOrder, seatCost, type LoadingPlan } from "../world/navalOrders";
 import { addStock, SiteKind, type EconomySession } from "../world/session";
 import { Terrain } from "../world/tileMap";
 import { EntityFlag, type SimWorld } from "../worldState";
+import {usesCorrectedGameplayRules} from "../serialization/matchRules";
 import { forgetTarget } from "./casualties";
 import { reportOrderResult } from "./eraActions";
 import { computeDeliveredLoad, gatherRateFx, releaseSite } from "./gather";
@@ -60,13 +61,13 @@ function stop(world: SimWorld, id: number): void {
 
 /** Search pairs of edge-adjacent ground and water tiles. Prioritize the
  * hull for boarding, the player's requested shore for disembarkation. */
-function crossing(session: EconomySession, ship: number, x: number, y: number, land: boolean) {
+function crossing(session: EconomySession, ship: number, x: number, y: number, land: boolean, existingWater?:NavGrid) {
   const { world } = session;
   const e = world.entities, owner = e.owner[ship]!;
   const sx = tileOf(e.posX[ship]!), sy = tileOf(e.posY[ship]!);
   const grid = getCombatPathing(world).grid;
   grid.syncFromTileMap(session.map);
-  const wet = regionAt(waterRoutes(world), owner, sx, sy);
+  const wet = regionAt(existingWater??waterRoutes(world), owner, sx, sy);
   const dry = regionAt(grid, owner, x, y);
   if (!wet || !dry) return;
   const { width, height } = grid;
@@ -184,23 +185,162 @@ function land(session: EconomySession, cmd: LandCommand): void {
   world.match.lastTargetY[transport] = tileCenter(spot.shoreY);
 }
 
-/** Issue logistics orders before gather and build reservations are processed. */
-export function stepFerries(session: EconomySession): void {
+/**
+ * A committed landing has an exact beach and adjacent water slip. New
+ * docks can close that slip or separate the ship from it while sailing.
+ * Keep the intended bank: reselect from the beach's currently reachable
+ * land component only, or explicitly leave the passengers aboard when
+ * the beach itself is no longer a valid anchor.
+ */
+export function refreshFerryLanding(session:EconomySession, ship:number, water:NavGrid):void{
+  const {world}=session,{entities:e,match:m}=world;
+  if(e.orderType[ship]!==NavalOrder.Land)return;
+  const owner=e.owner[ship]!, region=regionAt(water,owner,tileOf(e.posX[ship]!),tileOf(e.posY[ship]!));
+  // Existing domain recovery handles a vessel whose current position was
+  // covered by a foundation. Re-evaluate the exact crossing next tick.
+  if(!region)return;
+  const sx=tileOf(m.lastTargetX[ship]!),sy=tileOf(m.lastTargetY[ship]!);
+  const wx=tileOf(e.orderX[ship]!),wy=tileOf(e.orderY[ship]!);
+  const beach=openTile(world,sx,sy);
+  if(beach && water.inBounds(wx,wy) && region.labels[water.index(wx,wy)]===region.tag &&
+      Math.abs(sx-wx)+Math.abs(sy-wy)===1)return;
+  const spot=beach?crossing(session,ship,sx,sy,true,water):undefined;
+  if(!spot){
+    stop(world,ship);
+    notice(world,owner,"Landing blocked · passengers still aboard");
+    return;
+  }
+  order(world,ship,NavalOrder.Land,tileCenter(spot.waterX),tileCenter(spot.waterY));
+  m.lastTargetX[ship]=tileCenter(spot.shoreX);m.lastTargetY[ship]=tileCenter(spot.shoreY);
+  notice(world,owner,"Landing rerouted to reachable shore");
+}
+
+/** Stop cancels walking reservations even when the ferry has already
+ * reached its rendezvous (its normal arrived state is also ORDER_NONE).
+ * Passengers already embarked and their original loads remain untouched. */
+export function cancelPendingBoarding(world:SimWorld,ship:number):void{
+  const e=world.entities;let count=0;
+  if(e.orderType.indexOf(NavalOrder.Embark)<0)return;
+  for(let id=0;id<e.count;id++){
+    if(e.alive[id] && e.owner[id]===e.owner[ship] && e.orderType[id]===NavalOrder.Embark && e.orderTarget[id]===ship){
+      stop(world,id);count++;
+    }
+  }
+  if(count)notice(world,e.owner[ship]!,"Boarding cancelled · "+count+" on shore");
+}
+
+/** Derive parties once for the naval movement pass; no extra per-ship
+ * scans in ordinary fights or maps with no pending boarding. */
+export function pendingBoardingParties(world:SimWorld):Map<number,number[]>|undefined{
+  const e=world.entities, first=e.orderType.indexOf(NavalOrder.Embark);
+  if(first<0||first>=e.count)return;
+  const parties=new Map<number,number[]>();
+  for(let id=first;id<e.count;id++){
+    if(!e.alive[id]||e.orderType[id]!==NavalOrder.Embark)continue;
+    const ship=e.orderTarget[id]!;
+    if(!e.alive[ship]||e.owner[ship]!==e.owner[id])continue;
+    const party=parties.get(ship);if(party)party.push(id);else parties.set(ship,[id]);
+  }
+  return parties;
+}
+
+/**
+ * Revalidate a live boarding rendezvous after terrain edits. A new
+ * obstacle must not cancel an otherwise reachable party, and an isolated
+ * passenger must not wait forever at the projection of an inaccessible
+ * beach. Keep a valid existing rendezvous when some can still reach it;
+ * otherwise find a real new crossing from a passenger's connected bank.
+ * A ship explicitly moved/held elsewhere is never commandeered again.
+ * Return true only if ordinary domain recovery must first move a vessel
+ * covered by construction to its nearest legal water tile.
+ */
+export function refreshBoardingRendezvous(session:EconomySession,ship:number,party:number[],water:NavGrid):boolean{
+  const {world}=session,{entities:e}=world,owner=e.owner[ship]!;
+  const first=party[0];if(first===undefined)return false;
+  const sx=tileOf(e.orderX[first]!),sy=tileOf(e.orderY[first]!);
+  const wx=tileOf(e.orderX[ship]!),wy=tileOf(e.orderY[ship]!);
+  if((e.orderType[ship]!==ORDER_MOVE && (e.orderType[ship]!==ORDER_NONE ||
+      e.posX[ship]!==e.orderX[ship] || e.posY[ship]!==e.orderY[ship])) ||
+      Math.abs(sx-wx)+Math.abs(sy-wy)!==1)return false;
+  const matching=party.filter(id=>e.alive[id]&&e.orderType[id]===NavalOrder.Embark&&e.orderTarget[id]===ship&&
+    tileOf(e.orderX[id]!)===sx&&tileOf(e.orderY[id]!)===sy);
+  if(!matching.length)return false;
+  const wet=regionAt(water,owner,tileOf(e.posX[ship]!),tileOf(e.posY[ship]!));
+  if(!wet){
+    if(water.walk.indexOf(TILE_OPEN)<0){
+      stop(world,ship);for(const id of matching)stop(world,id);
+      notice(world,owner,"Boarding blocked · no reachable water");
+      return false;
+    }
+    // A waiting ferry is normally idle. Restore only its still-pending
+    // movement intent, then allow followOrder's existing single recovery.
+    if(e.orderType[ship]===ORDER_NONE)order(world,ship,ORDER_MOVE,e.orderX[ship]!,e.orderY[ship]!);
+    return true;
+  }
+  const grid=getCombatPathing(world).grid;
+  const dry=openTile(world,sx,sy)?regionAt(grid,owner,sx,sy):undefined;
+  const reachable=(id:number,area:NonNullable<ReturnType<typeof regionAt>>)=> {
+    const x=tileOf(e.posX[id]!),y=tileOf(e.posY[id]!);
+    return grid.inBounds(x,y)&&area.labels[grid.index(x,y)]===area.tag;
+  };
+  const stillReachable=dry?matching.filter(id=>reachable(id,dry)):[];
+  if(dry && stillReachable.length && water.inBounds(wx,wy) && wet.labels[water.index(wx,wy)]===wet.tag){
+    let stranded=0;
+    for(const id of matching)if(!reachable(id,dry)){stop(world,id);stranded++;}
+    if(stranded)notice(world,owner,"Boarding continues · "+stranded+" cut off on shore");
+    return false;
+  }
+  let spot=stillReachable.length?crossing(session,ship,sx,sy,true,water):undefined;
+  if(!spot){
+    const checked=new Set<number>();
+    for(const id of matching){
+      const x=tileOf(e.posX[id]!),y=tileOf(e.posY[id]!),area=regionAt(grid,owner,x,y);
+      if(!area||checked.has(area.tag))continue;
+      checked.add(area.tag);
+      spot=crossing(session,ship,x,y,false,water);
+      if(spot)break;
+    }
+  }
+  if(!spot){
+    stop(world,ship);for(const id of matching)stop(world,id);
+    notice(world,owner,"Boarding blocked · no reachable shore");
+    return false;
+  }
+  order(world,ship,ORDER_MOVE,tileCenter(spot.waterX),tileCenter(spot.waterY));
+  let count=0;
+  for(const id of matching){
+    if(!reachable(id,spot.dry)){stop(world,id);continue;}
+    order(world,id,NavalOrder.Embark,tileCenter(spot.shoreX),tileCenter(spot.shoreY),ship);
+    count++;
+  }
+  notice(world,owner,"Boarding rerouted · "+count+" inbound"+(count<matching.length?" · "+(matching.length-count)+" cut off":""));
+  return false;
+}
+
+/** Apply one due logistics order using the ordinary native validation. */
+export function applyFerryOrder(session: EconomySession, cmd: EmbarkCommand | LandCommand): void {
   const { world } = session;
-  const { commandQueue: q, entities: e } = world;
+  const e = world.entities;
+  const { transport, playerId } = cmd;
+  if (!e.alive[transport] || e.owner[transport] !== playerId || world.players.defeated[playerId]) return;
+  const plan = loadingPlan(unitDefAtSlot(session, transport));
+  if (!plan) return;
+  if (cmd.type === "embark") embark(session, cmd, plan);
+  else land(session, cmd);
+}
+
+/** Issue logistics orders before gather and build reservations are processed. */
+export function stepFerries(session: EconomySession, deferred?:ReadonlySet<PlayerCommand>): void {
+  const { world } = session;
+  const { commandQueue: q } = world;
   if (!q.count) return;
   let keep = 0;
   for (const cmd of q.commands) {
-    if ((cmd.type !== "embark" && cmd.type !== "land") || cmd.tick > world.tick) {
+    if (deferred?.has(cmd) || (cmd.type !== "embark" && cmd.type !== "land") || cmd.tick > world.tick) {
       q.commands[keep++] = cmd;
       continue;
     }
-    const { transport, playerId } = cmd;
-    if (!e.alive[transport] || e.owner[transport] !== playerId || world.players.defeated[playerId]) continue;
-    const plan = loadingPlan(unitDefAtSlot(session, transport));
-    if (!plan) continue;
-    if (cmd.type === "embark") embark(session, cmd, plan);
-    else land(session, cmd);
+    applyFerryOrder(session, cmd);
   }
   q.count = q.commands.length = keep;
 }
@@ -213,9 +353,15 @@ function tryBoard(session: EconomySession, id: number): void {
   if (!e.alive[ship] || e.owner[ship] !== e.owner[id] ||
       (e.orderType[ship] !== ORDER_MOVE && (e.orderType[ship] !== ORDER_NONE ||
         e.posX[ship] !== e.orderX[ship] || e.posY[ship] !== e.orderY[ship])) ||
-      Math.abs(tileOf(e.orderX[ship]!) - shoreX) + Math.abs(tileOf(e.orderY[ship]!) - shoreY) !== 1 ||
-      !openTile(world, shoreX, shoreY)) {
+      Math.abs(tileOf(e.orderX[ship]!) - shoreX) + Math.abs(tileOf(e.orderY[ship]!) - shoreY) !== 1) {
     stop(world, id);
+    return;
+  }
+  if(!openTile(world,shoreX,shoreY)){
+    // A rules2 transport awaiting domain recovery can still have its old
+    // blocked shore for a tick (e.g. while stunned). Its actual party
+    // validator will replan or cancel explicitly, not lose the order here.
+    if(!usesCorrectedGameplayRules(world))stop(world,id);
     return;
   }
   if (tileOf(e.posX[id]!) !== shoreX || tileOf(e.posY[id]!) !== shoreY ||

@@ -1,0 +1,38 @@
+import {afterEach,describe,expect,it,vi} from "vitest";
+import {consumeLaunch,reloadGame} from "../../src/ui/singlePlayer";
+import type {SkirmishLobbyConfig} from "../../src/sim/serialization/lobbySettings";
+const legacy="long-march-next-game",marked="long-march-next-game-rules-v2";
+const lobby=(marker?:1|2)=>(marker===undefined?{seed:1}:{seed:1,gameplayRulesVersion:marker}) as SkirmishLobbyConfig;
+function globals(blocked=false){
+ const values=new Map<string,string>(),reload=vi.fn();
+ const navigation={state:{unrelated:"keep"} as Record<string,unknown>,replaceState(state:Record<string,unknown>){this.state=state;}};
+ vi.stubGlobal("location",{reload});vi.stubGlobal("history",navigation);
+ vi.stubGlobal("sessionStorage",{
+  setItem(k:string,v:string){if(blocked)throw Error("Unavailable");values.set(k,v);},
+  getItem(k:string){if(blocked)throw Error("Unavailable");return values.get(k)??null;},
+  removeItem(k:string){if(blocked)throw Error("Unavailable");values.delete(k);}
+ });
+ return {values,navigation,reload};
+}
+afterEach(()=>vi.unstubAllGlobals());
+describe("versioned browser one-shot launch",()=>{
+ it("writes marked restart/load only to the marker-aware key, consumes it once, preserves older launch shape",()=>{
+  const {values,reload}=globals();
+  reloadGame(lobby(),"legacy scenario",false);
+  expect(values.has(legacy)).toBe(true);
+  reloadGame(lobby(2),"marked scenario",false);
+  expect(values.has(legacy)).toBe(false);expect(values.has(marked)).toBe(true);expect(reload).toHaveBeenCalledTimes(2);
+  expect(consumeLaunch()).toMatchObject({lobby:{gameplayRulesVersion:2},scenarioJson:"marked scenario",resume:false});
+  expect(consumeLaunch()).toBeNull();
+  reloadGame(lobby(1),undefined,true);
+  expect(values.has(legacy)).toBe(true);expect(values.has(marked)).toBe(false);
+  expect(consumeLaunch()).toMatchObject({lobby:{gameplayRulesVersion:1},resume:true});
+ });
+ it("keeps the marked key isolated in history fallback and leaves unrelated navigation state intact",()=>{
+  const {navigation}=globals(true);
+  reloadGame(lobby(2),undefined,true);
+  expect(navigation.state[legacy]).toBeUndefined();expect(navigation.state[marked]).toBeDefined();
+  expect(consumeLaunch()).toMatchObject({lobby:{gameplayRulesVersion:2},resume:true});
+  expect(consumeLaunch()).toBeNull();expect(navigation.state).toEqual({unrelated:"keep"});
+ });
+});

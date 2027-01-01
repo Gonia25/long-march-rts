@@ -17,6 +17,7 @@ import { identity } from "./audio/catalog";
 import { AudioEngine } from "./audio/index";
 import { Exploration } from "./input/exploration";
 import { InputController } from "./input/InputController";
+import {StaticWorldRows} from "./input/worldRows";
 import { MapPlacementValidator, type MapPlacementView } from "./input/placement";
 import { groundProjection, unitPickScore } from "./input/targeting";
 import type { CameraAdapter, InputWorldView, PickAdapter, PickHit, PointerKind, SelectionFrame, InputEntityView } from "./input/types";
@@ -43,6 +44,7 @@ import { HearthGuide, newTraining, type Lesson, type TrainingState } from "./ui/
 import { playerSettings, storePlayerSettings } from "./ui/playerSettings";
 import { PerformanceMeter, performanceLabel } from "./ui/performanceMeter";
 import { battlePlan } from "./ui/battlePlan";
+import { placementRiskCopy } from "./ui/placementRiskCopy";
 import { FieldCues } from "./ui/fieldCues";
 import { GameHUD } from "./ui/GameHUD";
 import {
@@ -344,6 +346,7 @@ function buildWorldView(
   hud: HudPayload | undefined,
   mapWidth: number,
   mapHeight: number,
+  rows:StaticWorldRows,
 ): InputWorldView {
   const entities =
     snapshot?.entities.map((entity) => {
@@ -368,29 +371,8 @@ function buildWorldView(
         alive: true,
       };
     }) ?? [];
-  const buildings =
-    snapshot?.buildings.map((building) => ({
-      slot: building.slot,
-      owner: building.owner,
-      typeId: registry.buildings[building.typeIndex]?.id ?? "home_base",
-      tileX: building.tileX,
-      tileY: building.tileY,
-      hp: building.hp,
-      hpMax: building.hpMax,
-      progress: building.buildProgress / SCALE,
-      alive: true,
-    })) ?? [];
-  const resources =
-    snapshot?.resources.map((site) => ({
-      slot: site.slot,
-      resourceId: registry.resources.types[site.resourceIndex]?.id ?? "food",
-      siteKind: site.siteKind ?? 0,
-      workers: site.workers ?? 0,
-      tileX: site.tileX,
-      tileY: site.tileY,
-      remaining: site.remaining,
-      alive: true,
-    })) ?? [];
+  const buildings=rows.buildings(snapshot?.buildings);
+  const resources=rows.resources(snapshot?.resources);
   return {
     tick: hud?.tick ?? snapshot?.tick ?? 0,
     playerId: 0,
@@ -504,8 +486,8 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: Dat
     // Restart preserves the authored map even if a legacy editor launch saved
     // default skirmish metadata. Existing saves preserve their binary lobby.
     if(queued.scenarioJson){
-      const launch=prepareScenarioLaunch(registry,queued.scenarioJson);
-      return {...optionsFromLobby(launch.lobby),scenarioJson:launch.scenarioJson};
+      const launch=prepareScenarioLaunch(registry,queued.scenarioJson,queued.lobby);
+      return {...optionsFromLobby({...launch.lobby,mapLayoutVersion:launch.lobby.mapLayoutVersion??1}),scenarioJson:launch.scenarioJson};
     }
     return { ...optionsFromLobby(queued.lobby), ...(queued.lesson ? {training:newTraining(queued.lesson)}:{}) };
   }
@@ -837,15 +819,19 @@ async function boot(): Promise<void> {
   let exploration: Exploration | undefined;
   let worldSource: RenderSnapshot | undefined;
   let cachedWorld: InputWorldView | undefined;
+  const staticWorldRows=new StaticWorldRows(registry);
   const worldView = (): InputWorldView => {
     if (!cachedWorld || snapshot !== worldSource) {
-      cachedWorld = buildWorldView(registry, snapshot, hud, mapWidth, mapHeight);
+      cachedWorld = buildWorldView(registry, snapshot, hud, mapWidth, mapHeight,staticWorldRows);
       worldSource = snapshot;
       if (hud?.report) cachedWorld.report = hud.report;
       cachedWorld.endAge = options.lobby.endAge;
       cachedWorld.wonders=options.lobby.wonders;
       cachedWorld.sovereign=options.lobby.gameModeId==="sovereign_hero";
       cachedWorld.gameModeId=options.lobby.gameModeId;
+      const rulesVersion=(options.lobby as typeof options.lobby & {gameplayRulesVersion?:number}).gameplayRulesVersion;
+      if(rulesVersion!==undefined)cachedWorld.gameplayRulesVersion=rulesVersion;
+      cachedWorld.patrolAvailable=rulesVersion===2;
       if (exploration) {
         cachedWorld.exploration = exploration;
         cachedWorld.lastAlert = exploration.alert;
@@ -912,6 +898,9 @@ async function boot(): Promise<void> {
   let exitSave = false;
   let failedExitTick = -1;
   let checkpointPending = false;
+  let checkpointRetryAt = 0;
+  let checkpointWasBackground = false;
+  let backgroundRetryUsed = false;
   let checkpointTick = options.restore?.tick??0;
   let savingCheckpoint:Promise<void>|undefined;
   // Checkpoints include a copy of unexecuted orders. Reloading executes
@@ -919,11 +908,13 @@ async function boot(): Promise<void> {
   const requestSave=(recovery=false)=>{
     worker.postMessage({type:"save",recovery,...(planning?.queue.length?{commands:planning.queue}:{})});
   };
-  const checkpointMatch=(background=false):void=>{
+  const checkpointMatch=(background=false,retrying=false):void=>{
     const tick=hud?.tick??0;
     if(ended || writing || checkpointPending || tick-checkpointTick<(background?100:1800)) return;
+    if(!background && performance.now()<checkpointRetryAt) return;
+    if(!retrying)backgroundRetryUsed=false;
     checkpointPending=true;
-    checkpointTick=tick;
+    checkpointWasBackground=background;
     requestSave(true);
   };
   let clockPaused = false;
@@ -1045,11 +1036,10 @@ async function boot(): Promise<void> {
       dialog.dataset.testid="placement-risk";
       dialog.className="lm-placement-risk";
       Object.assign(dialog.style,{maxWidth:"min(90vw,420px)",padding:"24px",color:"#f5e8ca",background:"#302317",border:"1px solid #c5a56c",borderRadius:"10px"});
-      const title=document.createElement("h2");title.textContent="Keep the supply route open?";
+      const title=document.createElement("h2");
       const text=document.createElement("p");
-      const workers=Number(message["workers"]);
-      text.textContent="This placement may cut off "+workers+" working civilian"+(workers===1?"":"s")+
-        " from their resources or drop-off. Choose a different site, or build anyway.";
+      const copy=placementRiskCopy(Number(message["workers"]??0),Number(message["producers"]??0),Number(message["unreachableFoundations"]??0));
+      title.textContent=copy.title;text.textContent=copy.text;
       const cancel=document.createElement("button"),accept=document.createElement("button");
       cancel.textContent="Choose another site";accept.textContent="Build anyway";
       cancel.dataset.testid="placement-risk-cancel";accept.dataset.testid="placement-risk-accept";
@@ -1250,7 +1240,20 @@ async function boot(): Promise<void> {
       deposits:[...exploration?.deposits.values()??[]],
     };
     if(recovery) {
-      savingCheckpoint=saveMatch(save,"recovery").catch(()=>{}).finally(()=>{checkpointPending=false;});
+      savingCheckpoint=saveMatch(save,"recovery").then(()=>{
+        // A requested checkpoint is not durable until the transaction commits.
+        checkpointTick=Math.max(checkpointTick,tick);
+        checkpointRetryAt=0;
+      },()=>{
+        // Do not hammer failing storage on every simulation snapshot.
+        checkpointRetryAt=performance.now()+5000;
+        // A backgrounded match may be paused and emit no more snapshots.
+        // Retry one transaction while the page is still alive.
+        if(checkpointWasBackground&&!backgroundRetryUsed){
+          backgroundRetryUsed=true;
+          window.setTimeout(()=>checkpointMatch(true,true),1000);
+        }
+      }).finally(()=>{checkpointPending=false;});
       return;
     }
     if(exitSave){
@@ -1365,7 +1368,7 @@ async function boot(): Promise<void> {
       const last = commands[commands.length - 1];
       api.lastCommandType = last?.type ?? api.lastCommandType;
       for (const command of commands) {
-        if (command.type === "move") {
+        if (command.type === "move" || command.type === "patrol") {
           renderer.pushOrderMarker({ x: command.x / SCALE, z: command.y / SCALE, kind: "move" });
         } else if (command.type === "attackMove" || command.type === "ability") {
           renderer.pushOrderMarker({ x: command.x / SCALE, z: command.y / SCALE, kind: "attack" });
@@ -1466,12 +1469,13 @@ async function boot(): Promise<void> {
     }
     api.selectedIds = [...state.selectedUnits];
     const selection = state.selectedUnits;
-    const many=selection.length>6 ? new Map(snapshot?.entities.map(u=>[u.slot,u.typeIndex])) : undefined;
-    const selectedTypes = selection.map(slot=>{
-      const index=many?many.get(slot):snapshot?.entities.find(u=>u.slot===slot)?.typeIndex;
-      return catalog.unitIdByTypeIndex[index??-1]??"civilian";
+    audio.observeSlotSelection(selection,()=>{
+      const many=selection.length>6 ? new Map(snapshot?.entities.map(u=>[u.slot,u.typeIndex])) : undefined;
+      return selection.map(slot=>{
+        const index=many?many.get(slot):snapshot?.entities.find(u=>u.slot===slot)?.typeIndex;
+        return catalog.unitIdByTypeIndex[index??-1]??"civilian";
+      });
     });
-    audio.observeSelection(selectedTypes,state.selectedUnits);
     const selectedHome=state.selectedBuildings[0];
     audio.observeHearth(selectedHome!==undefined && !!snapshot?.buildings.some(b=>b.slot===selectedHome &&
       b.owner===0 && catalog.buildingIdByTypeIndex[b.typeIndex]==="home_base"));

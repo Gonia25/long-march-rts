@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { BufferAttribute, type InstancedMesh } from "three";
 import { DATA_FILE_NAMES, DataRegistry, type DataBundleInput } from "../sim/data/registry";
 import { SCALE } from "../sim/math/fixed";
-import { ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_HOLD, ORDER_MOVE } from "../sim/pathing/session";
+import { ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_PATROL, ORDER_HOLD, ORDER_MOVE } from "../sim/pathing/session";
 import { NavalOrder } from "../sim/world/navalOrders";
 import { ANIM_BIT_ATTACKING, ANIM_BIT_CAST, ANIM_BIT_DELAY, ANIM_BIT_MOVING } from "../sim/world/siteDisplay";
 import { IsometricRenderer } from "./IsometricRenderer";
@@ -78,7 +78,7 @@ describe("visible March playback",()=>{
     expect(Math.abs(last)).toBeGreaterThan(.1);
   });
 
-  it.each([ORDER_ATTACK,ORDER_ATTACK_MOVE,ORDER_HOLD])("winds up while engaged on order %i, then follows a confirmed contact",orderType=>{
+  it.each([ORDER_ATTACK,ORDER_ATTACK_MOVE,ORDER_PATROL,ORDER_HOLD])("winds up while engaged on order %i, then follows a confirmed contact",orderType=>{
     const {observe,paint}=play();
     const shot=(cooldownTicks:number)=>({cooldownTicks,animBits:ANIM_BIT_ATTACKING,orderType});
     observe(0,{});
