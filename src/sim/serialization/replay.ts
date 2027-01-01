@@ -15,7 +15,8 @@ import { occupiedPlayerCount, type SkirmishLobbyConfig } from "./lobbySettings";
 import { getLobbyMatch } from "./matchRules";
 
 export const REPLAY_MAGIC = 0x4c4d5250; // 'LMRP'
-export const REPLAY_VERSION = 3;
+export const REPLAY_VERSION = 4;
+const MAP_LAYOUT_REPLAY_VERSION=3;
 export const REPLAY_BUDGET_BYTES_PER_HOUR = 200 * 1024;
 
 export const REPLAY_SPEEDS = [1, 2, 4, 8] as const;
@@ -96,7 +97,14 @@ export function encodeReplay(replay: RecordedReplay): ArrayBuffer {
   // Old clients must reject changed geography rather than silently play
   // the command log against the wrong starting map. Legacy layouts keep
   // their original reader-compatible wire encoding.
-  const version = layout === 2 ? REPLAY_VERSION
+  const berth=replay.header.lobby?.navalBerthVersion;
+  if(berth!==undefined&&berth!==1&&berth!==2)throw new Error("Invalid naval berth version");
+  // A version-2 berth can affect a constructed dock only in Age 2+.
+  // Age 1-only archived duels keep v2/v3 bytes and old readers.
+  // For a new naval recording, an unaware v1–3 reader must reject it
+  // instead of silently reconstructing a ship on the wrong side of land.
+  const usesNewBerth=berth===2 && (replay.header.lobby?.endAge??1)>=2;
+  const version = usesNewBerth ? REPLAY_VERSION : layout === 2 ? MAP_LAYOUT_REPLAY_VERSION
     : replay.header.lobby || replay.commands.some(c => "entityIds" in c && c.entityIds.length > 255) ? 2 : 1;
   writer.u32(REPLAY_MAGIC);
   writer.u16(version);
@@ -198,7 +206,7 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
   const magic = reader.u32();
   if (magic !== REPLAY_MAGIC) throw new Error("Invalid replay magic");
   const version = reader.u16();
-  if (version !== 1 && version !== 2 && version !== REPLAY_VERSION) throw new Error(`Unsupported replay version ${version}`);
+  if (version !== 1 && version !== 2 && version !== MAP_LAYOUT_REPLAY_VERSION && version !== REPLAY_VERSION) throw new Error(`Unsupported replay version ${version}`);
   const header: ReplayHeader = {
     seed: reader.u32(),
     playerCount: reader.u8(),
@@ -224,9 +232,15 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
       if ((version===2&&lobby.mapLayoutVersion===2) ||
           (version>=3&&lobby.mapLayoutVersion!==undefined&&lobby.mapLayoutVersion!==header.mapLayoutVersion))
         throw new Error("Conflicting replay layout versions");
+      if(lobby.navalBerthVersion!==undefined&&lobby.navalBerthVersion!==1&&lobby.navalBerthVersion!==2)
+        throw new Error("Invalid naval berth version");
+      if(lobby.navalBerthVersion===2&&lobby.endAge>=2&&version<4)
+        throw new Error("Conflicting naval berth replay version");
       header.lobby = lobby;
     }
   }
+  if(version===4&&(header.lobby?.navalBerthVersion!==2||header.lobby.endAge<2))
+    throw new Error("Missing versioned naval berth rules");
   const count = reader.u32();
   const commands: PlayerCommand[] = [];
   for (let i = 0; i < count; i++) {

@@ -1,3 +1,4 @@
+import {preferNavigableBerth} from "../pathing/navalBerths";
 /**
  * Construction, Multi-build / wall foundations, Auto-Continue Building, and unit queues.
  */
@@ -348,7 +349,9 @@ function spawnTrainedUnit(session: EconomySession, buildingSlot: number, unitId:
   const box = footprint(session, buildingSlot);
   const spawn = def.armor_class === "naval_hull" ? "ship" : true;
   const sx=fxFromInt(box.x),sy=fxFromInt(box.y+box.h);
-  const perimeter = perimeterPoint(session.world,box,sx,sy,spawn);
+  const near = perimeterPoint(session.world,box,sx,sy,spawn);
+  const perimeter=near&&spawn==="ship"&&getLobbyMatch(session.world)?.config.navalBerthVersion===2
+    ?preferNavigableBerth(session.world,box,sx,sy,near):near;
   // Prefer normal unoccupied exits. A friendly auto-opening gate on the
   // exact rim is also a physical ground exit, unlike a hostile gate or
   // solid wall. Aircraft do not require a land exit at all.
