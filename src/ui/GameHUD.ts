@@ -13,7 +13,7 @@ import { SIM_TICK_HZ } from "../sim/world/clock";
 import { availableMercenaries } from "../sim/data/mercenaryRoster";
 import type { DataRegistry } from "../sim/data/registry";
 import type { InputController } from "../input/InputController";
-import { idleCivilians, powerUnlockAge, selectedCivilians } from "../input/classify";
+import { idleCivilians, isCivilianType, isMilitaryType, powerUnlockAge, selectedCivilians } from "../input/classify";
 import { ageRequirement, blocked, clockText, costLine, hearthOwner, shownStat, orderName, shortName, siteName, siteStock } from "./hearth";
 import type { InputHudState, InputWorldView, SelectionFilter } from "../input/types";
 import { manualEntries,paintEntry,type ManualSection } from "./hearthManual";
@@ -22,6 +22,7 @@ import { drawMinimap, minimapNormFromEvent } from "./minimap";
 import { openFieldMap, type FieldMap } from "./fieldMap";
 import { ObjectiveRibbon } from "./objectiveRibbon";
 import { fieldIcon } from "./hud/fieldIcons";
+import { groupHealth, healthDetails, healthPct, type UnitHealth } from "./hud/selectionReadout";
 import { openVillage } from "./village";
 import { applyTheme, setThemeEra, themeEraFromAge } from "./theme";
 const resourceCard=(id:string)=>import.meta.env.BASE_URL+"assets/age1/portraits/"+id+".webp";
@@ -75,6 +76,10 @@ export class GameHUD {
   private queueSignature = "";
   private topSignature = "";
   private portraitSignature = "";
+  private groupHealthSource:InputWorldView["entities"]|undefined;
+  private groupHealthSignature="";
+  private groupReadout:UnitHealth|undefined;
+  private groupHealthRows:ReadonlyMap<string,UnitHealth>=new Map();
   private lastAttack = -1;
   private toastUntil = 0;
   private help="";
@@ -87,6 +92,7 @@ export class GameHUD {
   private previousOrders = new Map<number,string>();
   private previousUnits = new Map<number,string>();
   private previousResearch = new Set<string>();
+  private hasLiveReport=false;
   private lastTick=-1;
   private selectedInfo="";
   private statusSignature="";
@@ -281,6 +287,7 @@ export class GameHUD {
       btn.dataset.filter = filter;
       btn.dataset.testid = `filter-${filter.toLowerCase()}`;
       btn.textContent = phone ? filter.slice(0, 3) : filter;
+      btn.title=filter==="Military"?"Military · double-tap a soldier to select the visible army":filter==="Civilians"?"Civilians · selection filter":"All units · selection filter";
       btn.addEventListener("click", () => this.controller.hudAction({ type: "filter", filter }));
       pill.append(btn);
     }
@@ -288,12 +295,15 @@ export class GameHUD {
     lasso.type = "button";
     lasso.dataset.testid = "lasso-toggle";
     lasso.textContent = "Lasso";
+    lasso.setAttribute("aria-label","Lasso selection");
     lasso.addEventListener("click", () => this.controller.hudAction({ type: "toggleLasso" }));
     pill.append(lasso);
     const multiIdle = this.doc.createElement("button");
     multiIdle.type = "button";
     multiIdle.dataset.testid = "multi-select-idle";
     multiIdle.textContent = "Multi";
+    multiIdle.title="Multi idle selection · Workers or Army selects all idle units when on";
+    multiIdle.setAttribute("aria-label","Select all idle workers or troops when Multi is on");
     multiIdle.addEventListener("click", () => this.controller.hudAction({ type: "toggleMultiSelectIdle" }));
     pill.append(multiIdle);
     center.append(pill);
@@ -477,10 +487,31 @@ export class GameHUD {
   }
 
   private onBorder(id: string): void {
-    if (id === "btn_attack_move") this.controller.hudAction({ type: "attackMove" });
-    if (id === "btn_idle_civ") this.controller.hudAction({ type: "idleCiv" });
-    if (id === "btn_idle_mil") this.controller.hudAction({ type: "idleMil" });
-    if (id === "btn_alert_jump") this.controller.hudAction({ type: "alert" });
+    const state=this.controller.getState();
+    if (id === "btn_attack_move") {
+      this.controller.hudAction({ type: "attackMove" });
+      if(!state.selectedUnits.length)this.notice("Select units first, then tap Advance");
+    }
+    if (id === "btn_idle_civ") {
+      this.controller.hudAction({ type: "idleCiv" });
+      if(!state.idleCivilianCount){
+        const world=this.getWorld();
+        const exists=world.entities.some(u=>u.owner===world.playerId && u.alive && isCivilianType(this.registry,u.typeId));
+        this.notice(exists?"No idle workers · tap population to find working civilians":"No civilians available");
+      }
+    }
+    if (id === "btn_idle_mil") {
+      this.controller.hudAction({ type: "idleMil" });
+      if(!state.idleMilitaryCount){
+        const world=this.getWorld();
+        const exists=world.entities.some(u=>u.owner===world.playerId && u.alive && isMilitaryType(this.registry,u.typeId));
+        this.notice(exists?"No idle troops · use Military, then double-tap a visible soldier":"No idle troops · train military units first");
+      }
+    }
+    if (id === "btn_alert_jump") {
+      this.controller.hudAction({ type: "alert" });
+      if(!this.getWorld().lastAlert)this.notice("No combat alert yet");
+    }
   }
 
   private bindMinimap(canvas: HTMLCanvasElement): void {
@@ -534,8 +565,8 @@ export class GameHUD {
     this.syncTop(root, world);
     if(world.report?.prologue)(this.watch??=watchBanner(root))(world.report.prologue,world.tick);
     else if(this.objective)this.objective.update(world);
-    else if(world.endAge===1 && (world.report?.objective || world.gameModeId==="sovereign_hero" ||
-        world.gameModeId==="deathmatch")) this.objective=new ObjectiveRibbon(root,this.controller,this.getWorld);
+    else if(world.report?.objective || world.report?.laterObjective || world.gameModeId==="sovereign_hero" ||
+        (world.endAge===1&&world.gameModeId==="deathmatch")) this.objective=new ObjectiveRibbon(root,this.controller,this.getWorld);
     if(this.fieldMap){
       if(root.querySelector(".lm-survey"))this.fieldMap.update(world,state);
       else this.fieldMap=undefined;
@@ -620,9 +651,9 @@ export class GameHUD {
       }
     }
     const multi = root.querySelector<HTMLElement>("[data-testid='multi-select-idle']");
-    if (multi !== null) multi.dataset.active = state.multiSelectIdle ? "true" : "false";
+    if (multi !== null) this.syncToggle(multi,state.multiSelectIdle);
     const lasso = root.querySelector<HTMLElement>("[data-testid='lasso-toggle']");
-    if (lasso !== null) lasso.dataset.active = state.lassoMode ? "true" : "false";
+    if (lasso !== null) this.syncToggle(lasso,state.lassoMode);
   }
 
   private syncTop(root: HTMLElement, world: InputWorldView): void {
@@ -763,10 +794,15 @@ export class GameHUD {
     top.append(menu);
   }
 
+  private syncToggle(el:HTMLElement,value:boolean):void {
+    const next=String(value);
+    if(el.dataset.active!==next)el.dataset.active=next;
+    if(el.getAttribute("aria-pressed")!==next)el.setAttribute("aria-pressed",next);
+  }
   private syncFilter(root: HTMLElement, filter: SelectionFilter): void {
     for (const toggle of this.controller.config.filterToggles) {
       const btn = root.querySelector<HTMLElement>(`[data-testid='filter-${toggle.toLowerCase()}']`);
-      if (btn !== null) btn.dataset.active = toggle === filter ? "true" : "false";
+      if (btn !== null) this.syncToggle(btn,toggle===filter);
     }
   }
 
@@ -1272,8 +1308,12 @@ export class GameHUD {
         }
       }
       if(world.report){
+        // The HUD mounts before the first live snapshot (also on restore).
+        // Establish the roster baseline before claiming anything was trained.
+        const hadLiveReport=this.hasLiveReport;
+        if(world.entities.some(u=>u.owner===world.playerId && u.alive)||world.buildings.some(b=>b.owner===world.playerId && b.alive))this.hasLiveReport=true;
         for(const id of world.report.learned){
-          if(this.lastTick>=0 && !this.previousResearch.has(id)) this.notice("Researched · "+(this.registry.technologiesById.get(id)?.name??id));
+          if(hadLiveReport && !this.previousResearch.has(id)) this.notice("Researched · "+(this.registry.technologiesById.get(id)?.name??id));
         }
         this.previousResearch=new Set(world.report.learned);
         for(const [key,w] of Object.entries(world.report.workshops)){
@@ -1289,7 +1329,7 @@ export class GameHUD {
         const current=new Map<number,string>();
         for(const u of world.entities) {
           if(!u.alive || u.owner!==world.playerId) continue;
-          if(this.lastTick>=0 && this.previousUnits.get(u.slot)!==u.typeId){
+          if(hadLiveReport && this.previousUnits.get(u.slot)!==u.typeId){
             const name=this.registry.unitsById.get(u.typeId)?.name??this.registry.mercenariesById.get(u.typeId)?.name;
             if(name) this.notice(name+" ready");
           }
@@ -1355,7 +1395,7 @@ export class GameHUD {
       if(unit)status=unit.hp+" / "+unit.hpMax+" HP · "+(verb??(unit.idle?"Idle":"Active"))+
         (passengers?" · "+passengers+" aboard":fishing && unit?.idle?" · Move to open water to fish":"")+
         (cargo?" · "+cargo+" "+(this.registry.resources.types[unit.carryResource??-1]?.name??""):"");
-    }else status=state.selectedUnits.length+" selected";
+    }else status=state.selectedUnits.length+" selected"+(this.groupReadout?" · "+healthDetails(this.groupReadout):"");
     const signature=status+"|"+Math.floor(progress*100);
     if(signature!==this.statusSignature){
       this.statusSignature=signature;
@@ -1380,6 +1420,22 @@ export class GameHUD {
     }
   }
 
+  private syncRosterHealth(portrait:HTMLElement):void {
+    for(const button of portrait.querySelectorAll<HTMLButtonElement>('.lm-multi-portraits button')){
+      const id=button.dataset.testid?.slice(5);
+      const row=id?this.groupHealthRows.get(id):undefined;
+      if(!row)continue;
+      const name=this.registry.unitsById.get(id!)?.name??this.registry.mercenariesById.get(id!)?.name??id;
+      const action=this.groupHealthRows.size===1?"Center":"Select";
+      const title=action+" · "+row.count+" × "+name+" · "+healthDetails(row);
+      if(button.title!==title){button.title=title;button.setAttribute("aria-label",title);}
+      const percent=healthPct(row)+"%";
+      if(button.style.getPropertyValue("--roster-health")!==percent)button.style.setProperty("--roster-health",percent);
+      const condition=row.critical?"critical":row.wounded?"wounded":"healthy";
+      if(button.dataset.health!==condition)button.dataset.health=condition;
+    }
+  }
+
   private syncPortrait(root: HTMLElement, world: InputWorldView,state:InputHudState): void {
     const portrait = root.querySelector<HTMLElement>("[data-testid='hud-portrait']");
     if (portrait === null) return;
@@ -1390,7 +1446,18 @@ export class GameHUD {
       (units[0]?.carryAmount??0)>0 && units[0]?.orderType!==12;
     const signature=units.length>1 ? units.map(u=>u.slot+":"+u.typeId).join(",")
       : [canDeliver,units[0]?.slot,units[0]?.typeId,building?.slot,building?.typeId,state.selectedBuildings.join(",")].join("|");
+    const changedGroup=units.length>1 && (world.entities!==this.groupHealthSource || signature!==this.groupHealthSignature);
+    if(changedGroup){
+      const health=groupHealth(units,world.playerId);
+      this.groupHealthSource=world.entities;
+      this.groupHealthSignature=signature;
+      this.groupReadout=health.all;
+      this.groupHealthRows=health.byType;
+    }else if(units.length<=1){
+      this.groupReadout=undefined;this.groupHealthSignature="";this.groupHealthSource=undefined;
+    }
     if (signature === this.portraitSignature && portrait.childElementCount > 0) {
+      if(changedGroup)this.syncRosterHealth(portrait);
       const health=portrait.querySelector<HTMLElement>(".lm-hp");
       const unit=units.length===1?units[0]:undefined;
       if(health && unit){
@@ -1433,6 +1500,7 @@ export class GameHUD {
         grid.append(btn);
       }
       portrait.append(grid);
+      this.syncRosterHealth(portrait);
       return;
     }
     if (units.length === 1) {

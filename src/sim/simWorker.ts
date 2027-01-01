@@ -42,7 +42,7 @@ import {
 import { bindAIRuntime, createEmptyRuntime } from "./ai/runtime";
 import type { AIDifficulty, AIRuntime } from "./ai/types";
 import { addHearthFords, openHillApproaches } from "./world/maps/hearthFords";
-import { prepareHearthObjective, refreshFriendlyGates } from "./serialization/matchRules";
+import { prepareHearthObjective, refreshFriendlyGates, clearLaterObjectiveReport } from "./serialization/matchRules";
 import { updateHearthObjective } from "./world/hearthObjectives";
 import { prologueStatus } from "./world/hearthPrologue";
 import { copyPrologue, validPrologue } from "./systems/firstWatch";
@@ -717,6 +717,7 @@ export function restoreDawnGame(runtime: DawnRuntime, save: ArrayBuffer, history
     throw new Error("Invalid First Watch history");
   }
   loadWorldBinary(save, world, runtime.registry);
+  clearLaterObjectiveReport(world);
   resetFieldEvents(world); // Only discard active presentation effects after a valid load.
   if (watch) runtime.economy.prologue = copyPrologue(watch);
   restoreProduction(runtime.economy);

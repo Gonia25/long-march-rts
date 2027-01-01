@@ -34,7 +34,9 @@ export function victoryDescription(mode: string, endAge: number, fallback: strin
 }
 
 export function controlObjective(world: InputWorldView): HearthObjective | undefined {
-  return world.endAge === 1 ? world.report?.objective : undefined;
+  if(world.endAge===1)return world.report?.objective;
+  const later=world.report?.laterObjective;
+  return later?.mode==="king_of_the_hill"?later.control:undefined;
 }
 
 export interface ObjectiveReadout {
@@ -46,12 +48,11 @@ export interface ObjectiveReadout {
 }
 
 const ownSovereign = (world: InputWorldView) =>
-  world.entities.find(e=>e.owner===world.playerId && e.alive && e.typeId==="hero_a1");
+  world.entities.find(e=>e.owner===world.playerId && e.alive && /^hero_a\d+$/.test(e.typeId));
 
 /** Navigation uses only public markers or your own hero. It never issues
  * orders, changes selection or locates a rival under fog. */
 export function objectivePoint(world: InputWorldView, index: number): WorldPoint | undefined {
-  if (world.endAge !== 1) return;
   if (world.gameModeId === "sovereign_hero") return ownSovereign(world);
   const targets = controlObjective(world)?.targets;
   if (!targets?.length) return;
@@ -65,7 +66,6 @@ function remaining(ticks:number):string {
 }
 
 export function objectiveReadout(world: InputWorldView): ObjectiveReadout | undefined {
-  if (world.endAge !== 1) return;
   const mode=world.gameModeId;
   if (mode==="sovereign_hero") {
     const hero=ownSovereign(world);
@@ -78,10 +78,22 @@ export function objectiveReadout(world: InputWorldView): ObjectiveReadout | unde
       progress:health,side:health<=.35?"other":"own",
     };
   }
-  if (mode==="deathmatch") {
+  if (mode==="deathmatch"&&world.endAge===1) {
     return {
       heading:"Deathmatch",line:"Destroy all rival units and buildings.",
       hint:"",progress:0,side:"neutral",
+    };
+  }
+  const later=world.report?.laterObjective;
+  if(world.endAge!==1&&later?.mode==="territory_river"){
+    const {held,total,required,leader,progressTicks,neededTicks}=later;
+    const time=remaining(neededTicks-progressTicks);
+    const side=leader===undefined?"neutral":leader===world.playerId?"own":"other";
+    return {
+      heading:"River  ·  "+held+" held  ·  need "+required+" of "+total,
+      line:leader===undefined?"Hold "+time:leader===world.playerId?"You win in "+time:"Player "+(leader+1)+" wins in "+time,
+      hint:"Completed structures claim nearby Water and Gold hubs. The closest structure wins; tied rivals are neutral. Hold over 60% for 8 uninterrupted minutes.",
+      side,progress:progressTicks/Math.max(1,neededTicks),
     };
   }
   const objective=controlObjective(world);
