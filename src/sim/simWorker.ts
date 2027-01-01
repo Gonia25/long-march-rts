@@ -20,6 +20,7 @@ import type { SlingRelease } from "../render/types";
 import { ledgerFor, playerReport, restoreProduction, startLedger, type MatchHistory, type PlayerReport } from "./world/playerLedger";
 import { ObservedTiles } from "./world/siteDisplay";
 import { encodeLmr1Snapshot } from "./serialization/renderSnapshot";
+import { friendlySupportMasks } from "./world/friendlySupport";
 import { readableEraHistory, restoreEraHistory, saveEraHistory } from "./serialization/eraHistory";
 import { unitCapacity } from "./world/capacity";
 import { DataRegistry, DATA_FILE_NAMES, type DataFileName } from "./data/index";
@@ -137,6 +138,7 @@ export interface SnapshotPacket {
   hashLo: number;
   hashHi: number;
   snapshot: ArrayBuffer;
+  friendlySupportMasks: number[];
   events: Uint8Array;
   hud: HudPayload;
 }
@@ -616,6 +618,7 @@ export function serializeSnapshot(runtime: DawnRuntime): SnapshotPacket {
     hashLo,
     hashHi,
     snapshot: encodeLmr1Snapshot(runtime.world, 0),
+    friendlySupportMasks: friendlySupportMasks(runtime.world),
     events: Uint8Array.from(runtime.pendingEvents),
     hud: hudPayload(runtime),
   };
@@ -849,6 +852,7 @@ function startWorkerLoop(): void {
           hashLo: packet.hashLo,
           hashHi: packet.hashHi,
           snapshot: packet.snapshot,
+          friendlySupportMasks: packet.friendlySupportMasks,
           events,
           fog,
           hud: packet.hud,

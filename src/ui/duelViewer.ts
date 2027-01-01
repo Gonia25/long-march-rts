@@ -5,6 +5,7 @@ import { IsometricRenderer, catalogFromRegistry } from "../render/index";
 import { resetAge1Spread, tickAge1Spread } from "../render/age1/units/spread";
 import { emblemIcon } from "../render/age1/emblems";
 import { decodeRenderSnapshot } from "../render/snapshot";
+import { friendlySupportMasks } from "../sim/world/friendlySupport";
 import { interpolateSnapshots, applyFogToSnapshot } from "../render/visibleSnapshot";
 import type { GraphicsQualityPreset, RenderSnapshot } from "../render/types";
 import { createDawnRuntime, encodeLmr1Snapshot, stepDawnRuntime, restoreDawnGame } from "../sim/simWorker";
@@ -96,6 +97,7 @@ export async function watchDuel(root:HTMLElement,registry:DataRegistry,tape:Duel
     if(checkpoint)reader.resumeAt(checkpoint.tick);
     const decode=(old?:RenderSnapshot)=>{
       const frame=decodeRenderSnapshot(encodeLmr1Snapshot(game.world));
+      frame.friendlySupportMasks=friendlySupportMasks(game.world);
       frame.slingReleases=game.slingReleases;
       return applyFogToSnapshot(frame,revealed,game.mapWidth,0,old);
     };

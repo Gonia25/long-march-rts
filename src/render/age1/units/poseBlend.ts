@@ -167,6 +167,10 @@ export function shamanRange(civId: string | undefined): number {
   return civId === "civ_solari" || civId === "civ_kemet" ? 7.5 : 6;
 }
 
+function supportMaskFor(snapshot:RenderSnapshot,owner:number):number {
+  return snapshot.friendlySupportMasks?.[owner] ?? (1<<owner);
+}
+
 /** Mirror the simulation's nearest-patient rule on the visible snapshot.
  * Use fixed-point positions so that a patient at the range limit is included.
  * Resolve ties by slot even if an interpolated snapshot was reordered. */
@@ -174,8 +178,9 @@ export function healingDirection(snapshot: RenderSnapshot, catalog: RenderCatalo
   reach = 6, claimed?: Set<number>, candidates = snapshot.entities): number | undefined {
   let best = (reach * SCALE) ** 2;
   let patient: SnapshotEntity | undefined;
+  const friendly=supportMaskFor(snapshot,e.owner);
   for (const ally of candidates) {
-    if (ally.slot === e.slot || ally.owner !== e.owner || ally.hp >= ally.hpMax || ally.hp <= 0) continue;
+    if (ally.slot === e.slot || !(friendly&(1<<ally.owner)) || ally.hp >= ally.hpMax || ally.hp <= 0) continue;
     if (claimed?.has(ally.slot)) continue;
     const dx = ally.posX - e.posX, dz = ally.posY - e.posY;
     const sq = dx * dx + dz * dz;
@@ -249,9 +254,14 @@ export class HearthTriage {
         candidates.length=0;
         const x0=Math.floor((e.posX-reach*SCALE)/cell), x1=Math.floor((e.posX+reach*SCALE)/cell);
         const y0=Math.floor((e.posY-reach*SCALE)/cell), y1=Math.floor((e.posY+reach*SCALE)/cell);
-        for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++) {
-          const bucket=this.patientCells.get(key(e.owner,x,y));
-          if(bucket)for(const patient of bucket)candidates.push(patient);
+        // Preserve the exact owner-indexed spatial pruning, but look in
+        // every owner bucket actually allowed by this tick's native mask.
+        for(let owner=0,mask=supportMaskFor(snapshot,e.owner)>>>0;mask;owner++,mask>>>=1){
+          if(!(mask&1))continue;
+          for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++) {
+            const bucket=this.patientCells.get(key(owner,x,y));
+            if(bucket)for(const patient of bucket)candidates.push(patient);
+          }
         }
         // Real snapshots have unique slots. Stable source row order also
         // preserves legacy semantics for hand-built frames with repeated IDs.
