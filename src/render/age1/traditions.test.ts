@@ -80,6 +80,17 @@ describe("Hearth traditions, repair and fires",()=>{
     layer.dispose();
   });
 
+  it("anchors industrial civic steam to the two actual age-nine chimneys, not a primitive pit",()=>{
+    const layer=new HearthFireLayer("high"),counts=()=>layer.group.children.map(o=>(o as THREE.InstancedMesh).count);
+    const industrial={...home,ownerAge:9};
+    layer.applySnapshot(frame(industrial),catalog);expect(counts()).toEqual([0,0,2]);
+    const transform=new THREE.Matrix4(),steam=layer.group.children[2] as THREE.InstancedMesh;
+    steam.getMatrixAt(0,transform);expect(transform.elements[12]).toBeCloseTo(home.tileX+2-1.30);expect(transform.elements[13]).toBeCloseTo(3.257);expect(transform.elements[14]).toBeCloseTo(home.tileY+2-1.01);
+    steam.getMatrixAt(1,transform);expect(transform.elements[12]).toBeCloseTo(home.tileX+2+1.30);
+    layer.applySnapshot(frame({...industrial,ownerAge:10}),catalog);expect(counts()).toEqual([0,0,0]);
+    layer.applySnapshot(applyFogToSnapshot(frame({...industrial,owner:1}),new Uint8Array(64*64),64,0),catalog);expect(counts()).toEqual([0,0,0]);
+    layer.dispose();
+  });
   it("smoulders before ignition, stops after repair and conceals enemy fires in fog",()=>{
     const layer=new HearthFireLayer("high");
     const rival={...home,owner:1,slot:2,hp:19,typeIndex:catalog.buildingIdByTypeIndex.indexOf("dwelling")};

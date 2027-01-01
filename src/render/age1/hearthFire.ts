@@ -56,6 +56,7 @@ export class HearthFireLayer {
   applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog, regions:readonly ArchitectureSetId[]=[],
                 vents:readonly THREE.Vector3[]=[]): void {
     let pits=0,flames=0,smoke=0;
+    let factoryVents:Array<{x:number;z:number}>|undefined;
     for(const building of snapshot.buildings) {
       if(building.buildProgress<SCALE)continue;
       const id=catalog.buildingIdByTypeIndex[building.typeIndex]??catalog.buildings[building.typeIndex]?.id;
@@ -74,6 +75,12 @@ export class HearthFireLayer {
         continue;
       }
       const hall=id==="home_base";
+      // Industrial civic works have two actual chimneys, unlike the
+      // earlier smoke collar. Reserve modest ambient steam only after all
+      // damage and cooking effects; no new material or emitter batch.
+      if(hall && building.ownerAge===9 && hp>.64 && (factoryVents?.length??0)<MAX_HEARTHS*2){
+        (factoryVents??=[]).push({x:x-1.30,z:z-1.01},{x:x+1.30,z:z-1.01});
+      }
       const ancient=(building.ownerAge??1)<4;
       const region=HOMELAND[regions[building.owner]??"Hearth-Timber"];
       if(hall && ancient && pits<MAX_HEARTHS) {
@@ -114,6 +121,10 @@ export class HearthFireLayer {
       if (smoke>=MAX_FLAMES) break;
       const size=.57+.092*Math.sin(vent.x*7.16+vent.z*5.38);
       this.smoke.setMatrixAt(smoke++,this.matrix.makeScale(size,.5,1).setPosition(vent));
+    }
+    if(factoryVents)for(const vent of factoryVents){
+      if(smoke>=MAX_FLAMES)break;
+      this.smoke.setMatrixAt(smoke++,this.matrix.makeScale(.47,.80,.47).setPosition(vent.x,3.257,vent.z));
     }
     // Clear prior locations immediately on a fog or ownership change.
     for(let i=pits;i<this.radiance.uLitPits.value;i++) this.radiance.uPits.value[i]!.set(0,0,0);

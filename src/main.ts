@@ -61,6 +61,7 @@ import { importScenarioJson } from "./sim/serialization/scenario";
 import { mountMatchDiplomacy } from "./ui/matchDiplomacy";
 import { applyTheme, createEndScreen, setThemeEra, themeEraFromAge } from "./ui/theme/index";
 import type { ThemeEraId } from "./ui/theme/types";
+import {AgeAdvanceNotice} from "./ui/ageAdvanceNotice";
 import * as THREE from "three";
 
 const TITLE = "18,000";
@@ -823,6 +824,7 @@ async function boot(): Promise<void> {
   // under the finger, then let InputController validate against live sight.
   let presented: RenderSnapshot | undefined;
   let hud: HudPayload | undefined;
+  const ageNotice=new AgeAdvanceNotice(root,registry);
   let mapWidth = initialMapWidth;
   let mapHeight = initialMapHeight;
   let placeTileX = 12;
@@ -999,6 +1001,7 @@ async function boot(): Promise<void> {
     input.cancelGesture();
     input.unbindDom();
     gameHud.unmount();
+    ageNotice.clear();
     planning?.remove();
     guide?.unmount();
     pauseScreen?.unmount();
@@ -1167,6 +1170,7 @@ async function boot(): Promise<void> {
     api.trainedCount = curr.entities.reduce((n,e)=>n+(e.owner===0?1:0),0);
     api.winner = hud.winner;
     setThemeEra(document.documentElement, themeEraFromAge(hud.age, registry.ages));
+    if(hud.winner<0 && !results)ageNotice.observe(hud.age);
     if (hud.winner >= 0 || results) {
       endMatch(hud.winner,results,message["duel"] as DuelTape|undefined);
     }

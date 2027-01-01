@@ -11,7 +11,7 @@ import type { ArchitectureSetId } from "../types";
 // need no shadow pass, and 14 for swaying standards with civilization seals.
 export const enum S {
   Shingles, Canvas, Wood, Ashlar, Fieldstone, Metal, Shield, Light,
-  Plate, Concrete, Dome, Greenhouse, Furnace, Tin, Banner, Vent, Orb, Thatch, Forge,
+  Plate, Concrete, Dome, Greenhouse, Furnace, Tin, Banner, Vent, Orb, Thatch, Forge, Glass,
 }
 
 export type Point = readonly [number, number, number];
@@ -95,7 +95,7 @@ export class Masonry {
     this.masks.push(typeof team==='number'?round(255*team):team ? 255 : 0);
     this.finish.push(surface,255);
     // Seal cloth reuses canvas. Reserve its old atlas square for cut reed.
-    const tile=surface===S.Orb || surface===S.Forge?S.Light:surface===S.Banner?S.Canvas:surface===S.Thatch?14:surface;
+    const tile=surface===S.Orb || surface===S.Forge?S.Light:surface===S.Banner?S.Canvas:surface===S.Thatch?14:surface===S.Glass?S.Metal:surface;
     this.uv.push(round(((tile%4)+.048+u*.904)*16383.75),
                  round((4-(tile>>2)-.048-v*.904)*16383.75));
     return id;

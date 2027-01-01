@@ -20,6 +20,8 @@ export interface PropBuilding {
   readonly footprintW: number;
   readonly footprintH: number;
   readonly owner: number;
+  /** Civic models replace primitive settlement props from Age 4. */
+  readonly civic?: true;
 }
 
 export interface PropResource {
@@ -112,43 +114,45 @@ export function buildAge1PropLayout(
     const c = centerOf(building);
     const seed = building.tileX * 17 + building.tileY * 31 + building.owner * 13;
     if (building.id === "home_base") {
-      const huts = villageHutsForHomes([building], map, buildings);
-      const start = logPiles.length;
-      for (const [index, hut] of huts.entries()) {
-        if (index===0 || index===2) push(logPiles, MAX_LOGS, { x: hut.tileX - 0.4, z: hut.tileY + 2.2, yaw: hut.yaw + 0.6, scale: .98 });
-      }
-
-      // Step the fence around deposits and tree stands. If the ends are
-      // blocked, turn the flank by one panel while keeping the lanes open.
-      const panel = (i: number): boolean => {
-        const a = i * Math.PI / 8 + .18;
-        const dx = Math.cos(a), dz = Math.sin(a);
-        const scale = 1.04 + hash2(i, seed, 3) * .15;
-        for (const r of [8.4, 9.02, 9.59, 7.85, 10.13, 7.56]) {
-          const item = { x: c.x + dx*r, z: c.z + dz*r, yaw: Math.PI/2-a, scale };
-          if (!clear(item,1.17,true)) continue;
-          // Project each nearby pile onto the beam. A dry piece of
-          // bank may already be supporting a stack of timber.
-          const overlaps = (x: number, z: number, radius: number) => {
-            const half = scale*1.17;
-            const t = Math.max(-half,Math.min(half,(x-item.x)*dz-(z-item.z)*dx));
-            return (x-item.x-t*dz)**2 + (z-item.z+t*dx)**2 < radius*radius;
-          };
-          if (huts.some(h=>overlaps(h.tileX+1,h.tileY+1,1.48)) ||
-              logPiles.some((p,j)=>j>=start && overlaps(p.x,p.z,.97))) continue;
-          push(palisades, MAX_PALISADE, item);
-          return true;
+      if(!building.civic){
+        const huts = villageHutsForHomes([building], map, buildings);
+        const start = logPiles.length;
+        for (const [index, hut] of huts.entries()) {
+          if (index===0 || index===2) push(logPiles, MAX_LOGS, { x: hut.tileX - 0.4, z: hut.tileY + 2.2, yaw: hut.yaw + 0.6, scale: .98 });
         }
-        return false;
-      };
-      if (!panel(7)) panel(6);
-      for (const i of [9,10,11,12,14]) panel(i);
-      if (!panel(15)) panel(0);
-      push(logPiles, MAX_LOGS, { x: c.x - 1.23, z: c.z + 3.02, yaw: 1.1, scale: 0.88 });
-      push(stonePiles, MAX_STONES, { x: c.x + 4.84, z: c.z + 1.10, yaw: 0.2, scale: .88 });
-      push(hideRacks, MAX_RACKS, { x: c.x - 3.92, z: c.z - 2.65, yaw: 0.16, scale: 1 });
-      push(logPiles, MAX_LOGS, { x: c.x + .64, z: c.z - 3.43, yaw: 1.19, scale: .98 });
-      push(stonePiles, MAX_STONES, { x: c.x + 1.16, z: c.z + 4.48, yaw: 0.94, scale: 1.04 });
+
+        // Step the fence around deposits and tree stands. If the ends are
+        // blocked, turn the flank by one panel while keeping the lanes open.
+        const panel = (i: number): boolean => {
+          const a = i * Math.PI / 8 + .18;
+          const dx = Math.cos(a), dz = Math.sin(a);
+          const scale = 1.04 + hash2(i, seed, 3) * .15;
+          for (const r of [8.4, 9.02, 9.59, 7.85, 10.13, 7.56]) {
+            const item = { x: c.x + dx*r, z: c.z + dz*r, yaw: Math.PI/2-a, scale };
+            if (!clear(item,1.17,true)) continue;
+            // Project each nearby pile onto the beam. A dry piece of
+            // bank may already be supporting a stack of timber.
+            const overlaps = (x: number, z: number, radius: number) => {
+              const half = scale*1.17;
+              const t = Math.max(-half,Math.min(half,(x-item.x)*dz-(z-item.z)*dx));
+              return (x-item.x-t*dz)**2 + (z-item.z+t*dx)**2 < radius*radius;
+            };
+            if (huts.some(h=>overlaps(h.tileX+1,h.tileY+1,1.48)) ||
+                logPiles.some((p,j)=>j>=start && overlaps(p.x,p.z,.97))) continue;
+            push(palisades, MAX_PALISADE, item);
+            return true;
+          }
+          return false;
+        };
+        if (!panel(7)) panel(6);
+        for (const i of [9,10,11,12,14]) panel(i);
+        if (!panel(15)) panel(0);
+        push(logPiles, MAX_LOGS, { x: c.x - 1.23, z: c.z + 3.02, yaw: 1.1, scale: 0.88 });
+        push(stonePiles, MAX_STONES, { x: c.x + 4.84, z: c.z + 1.10, yaw: 0.2, scale: .88 });
+        push(hideRacks, MAX_RACKS, { x: c.x - 3.92, z: c.z - 2.65, yaw: 0.16, scale: 1 });
+        push(logPiles, MAX_LOGS, { x: c.x + .64, z: c.z - 3.43, yaw: 1.19, scale: .98 });
+        push(stonePiles, MAX_STONES, { x: c.x + 1.16, z: c.z + 4.48, yaw: 0.94, scale: 1.04 });
+      }
       // Terrain already scatters the entire map. Only accent the village
       // margins here so a new house doesn't revisit every tile on the map.
       // Give each home the same budget, including the southernmost start.
@@ -168,7 +172,7 @@ export function buildAge1PropLayout(
           push(grassTufts, MAX_GRASS, { x, z, yaw: a, scale: .42 + scale * .66 });
         }
       }
-    } else if (building.id === "dwelling" || building.id === "timber_yard" || building.id === "granary_silo") {
+    } else if ((building.id === "dwelling" && !building.civic) || building.id === "timber_yard" || building.id === "granary_silo") {
       push(logPiles, MAX_LOGS, {
         x: c.x + 1.5,
         z: c.z + 1.2,
