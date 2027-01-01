@@ -100,6 +100,8 @@ export interface InputResourceView {
 
 export interface InputWorldView {
   playerCivs?: readonly number[];
+  /** Effective public relations of this player, provided by the worker. */
+  playerRelations?:readonly ("Ally"|"Neutral"|"Enemy")[];
   gameModeId?: string;
   sovereign?:boolean;
   report?: import("../sim/world/playerLedger").PlayerReport;
@@ -227,7 +229,7 @@ export interface QueuedFoundation {
 export interface InputHudState {
   pressedUnit?:number|null;
   selectedSite?: number | null;
-  observed?: {kind:"unit"|"building";slot:number;owner:number;typeId:string} | null;
+  observed?: {kind:"unit"|"building";slot:number;owner:number;typeId:string;nonHostileTap?:boolean} | null;
   dragPath?: readonly ScreenPoint[];
   placementError?: string;
   filter: SelectionFilter;

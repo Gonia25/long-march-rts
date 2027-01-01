@@ -425,6 +425,27 @@ describe("context tap commands", () => {
     h.tap(31.3,18.3,1250);
     expect(h.controller.drainCommands()[0]).toMatchObject({type:"attack",targetKind:"building",targetId:3});
   });
+  it("inspects nonhostile targets while retaining the selected force and produces only hostile attack orders",()=>{
+    const ally=unit(4,"rock_slinger",29,18,1);
+    const neutral=building(3,"dwelling",31,18,2);
+    const world=baseWorld([unit(0,"clubman",18,18),ally],[neutral]);
+    world.playerRelations=["Ally","Ally","Neutral"];
+    const h=makeHarness(world);
+    h.tap(18,18,10);h.tap(29,18,100);
+    expect(h.controller.getState().observed).toMatchObject({kind:"unit",slot:4,owner:1});
+    expect(h.controller.getState().selectedUnits).toEqual([0]);
+    expect(h.controller.drainCommands()).toEqual([]);
+    const click=pointer({...h.pick.project(31.3,18.3),pointerType:"mouse",timeMs:200,button:2});
+    h.controller.pointerDown(click);h.controller.pointerUp({...click,buttons:0,timeMs:210});
+    expect(h.controller.getState().observed).toMatchObject({kind:"building",slot:3,owner:2});
+    expect(h.controller.getState().selectedUnits).toEqual([0]);
+    expect(h.controller.drainCommands()).toEqual([]);
+    // A real worker update, not lobby colour/team, changes eligibility.
+    world.playerRelations=["Ally","Ally","Enemy"];world.tick++;
+    h.tap(31.3,18.3,500);
+    expect(h.controller.getState().observed).toBeNull();
+    expect(h.controller.drainCommands()).toMatchObject([{type:"attack",targetKind:"building",targetId:3,entityIds:[0]}]);
+  });
   it("accepts right-click delivery at a supply outpost",()=>{
     const worker={...unit(0,"civilian",18,18),carryAmount:4,carryResource:0};
     const world=baseWorld([worker],[building(1,"supply_outpost",12,12)]);

@@ -5,6 +5,7 @@ import type { Exploration, MapPoint } from "../input/exploration";
 import { isHerdSite } from "../sim/world/siteDisplay";
 import { controlObjective } from "./objective";
 import { drawMapObjectives } from "./objectiveMarkers";
+import { mapMarkerColors } from "./hud/mapRelationColors";
 
 export function minimapNormFromEvent(canvas: HTMLCanvasElement, ev: PointerEvent): MapPoint {
   const rect = canvas.getBoundingClientRect();
@@ -129,8 +130,9 @@ export function drawMinimap(
     if (!b.alive) continue;
     const n = (b.typeId==="home_base" ? 7 : 3.5)*(chart?1.9:1);
     const x=(b.tileX + (b.typeId==="home_base"?2:1))*sx, y=(b.tileY+(b.typeId==="home_base"?2:1))*sy;
-    ctx.fillStyle = b.owner===world.playerId ? "#498fff" : "#fc5244";
-    ctx.strokeStyle = b.owner===world.playerId ? "#f5e2a8" : "#522117";
+    const ink=mapMarkerColors(world,b.owner);
+    ctx.fillStyle = ink.building;
+    ctx.strokeStyle = ink.buildingEdge;
     ctx.lineWidth=1.2;
     ctx.fillRect(x-n/2,y-n/2,n,n); ctx.strokeRect(x-n/2,y-n/2,n,n);
     if(chart && b.typeId==="home_base"){
@@ -140,11 +142,11 @@ export function drawMinimap(
   }
   for(const u of world.entities) {
     if (!u.alive) continue;
-    const us=u.owner===world.playerId;
-    ctx.fillStyle=us?"#92ddff":"#ff5036";
+    const ink=mapMarkerColors(world,u.owner);
+    ctx.fillStyle=ink.unit;
     if(chart){
       ctx.beginPath();ctx.arc(u.x*sx,u.y*sy,3,0,2*Math.PI);
-      ctx.strokeStyle=us?"#13285a":"#491205";ctx.lineWidth=1.3;ctx.fill();ctx.stroke();
+      ctx.strokeStyle=ink.unitEdge;ctx.lineWidth=1.3;ctx.fill();ctx.stroke();
     }else ctx.fillRect(u.x*sx-1.25,u.y*sy-1.25,2.5,2.5);
   }
   const objective=controlObjective(world);

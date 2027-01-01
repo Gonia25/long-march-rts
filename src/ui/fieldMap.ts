@@ -4,6 +4,7 @@ import type { DataRegistry } from "../sim/data/registry";
 import type { InputController } from "../input/InputController";
 import type { InputHudState, InputWorldView } from "../input/types";
 import { drawMinimap, minimapNormFromEvent } from "./minimap";
+import { mapRelationDescription, mapRelationLegend } from "./hud/mapRelationColors";
 import { emblemIcon } from "../render/age1/emblems";
 import { hearthOwner } from "./hearth";
 import { objectivePoint } from "./objective";
@@ -56,12 +57,23 @@ export function openFieldMap(root:HTMLElement,registry:DataRegistry,controller:I
   const actions=doc.createElement("nav");
   const note=doc.createElement("p");
   const key=doc.createElement("footer");
-  for(const [text,ink] of [["Yours","#76c3ff"],["Rival","#ff5740"],["Food","#ff6751"],["Water","#75dfff"],["Wood","#73934b"],["Stone","#eeeae0"],["Gold","#ffda46"],["Copper","#ff9355"]] as const){
-    const tag=doc.createElement("span");tag.textContent=text;tag.style.setProperty("--pin",ink);key.append(tag);
-  }
+  key.dataset.testid="map-legend";
+  key.setAttribute("aria-label","Map legend");
   const sheet=doc.createElement("canvas");
   sheet.dataset.testid="map-sheet";
-  sheet.setAttribute("aria-label","Live terrain and visible forces");
+  let legendSignature="";
+  const updateLegend=(world:InputWorldView)=>{
+    const description=mapRelationDescription(world);
+    if(description===legendSignature)return;
+    legendSignature=description;
+    sheet.setAttribute("aria-label","Live terrain and visible forces · "+description);
+    const markers=mapRelationLegend(world).map(mark=>[mark.label,mark.legend] as const);
+    key.replaceChildren();
+    for(const [text,ink] of [...markers,...[["Food","#ff6751"],["Water","#75dfff"],["Wood","#73934b"],["Stone","#eeeae0"],["Gold","#ffda46"],["Copper","#ff9355"]] as const]){
+      const tag=doc.createElement("span");tag.textContent=text;tag.style.setProperty("--pin",ink);key.append(tag);
+    }
+  };
+  updateLegend(getWorld());
   let intent:Intent="look";
   const buttons=new Map<Intent,HTMLButtonElement>();
   const choose=(action:Intent)=>{
@@ -140,12 +152,13 @@ export function openFieldMap(root:HTMLElement,registry:DataRegistry,controller:I
   sheet.onlostpointercapture=sheet.onpointercancel=e=>{if(e.pointerId===id)id=undefined;};
   let lastTick=-1,lastSize=0,lastText="";
   let lastCamera:InputWorldView["viewport"];
+  let lastRelations:InputWorldView["playerRelations"];
   return {
     close,
     update(world,state) {
       if(!shade.isConnected||state.pausedMenu)return close();
       const size=sheet.clientWidth;
-      if(!size || (lastTick===world.tick && lastCamera===world.viewport && size===lastSize))return;
+      if(!size || (lastTick===world.tick && lastCamera===world.viewport && lastRelations===world.playerRelations && size===lastSize))return;
       if(size!==lastSize){
         const dpr=Math.min(2,doc.defaultView?.devicePixelRatio??1);
         sheet.width=sheet.height=Math.round(size*dpr);
@@ -153,6 +166,8 @@ export function openFieldMap(root:HTMLElement,registry:DataRegistry,controller:I
       }
       lastCamera=world.viewport;
       lastTick=world.tick;
+      lastRelations=world.playerRelations;
+      updateLegend(world);
       hubs?.update(world);
       const selected=new Set(state.selectedBuildings);
       const buildings=world.buildings.filter(b=>selected.has(b.slot)&&b.alive&&b.owner===world.playerId);
