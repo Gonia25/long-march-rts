@@ -102,7 +102,7 @@ export function courtPalette(body:THREE.SkinnedMesh, head:THREE.Object3D, hand:T
   };
 }
 
-const url=import.meta.env.BASE_URL+"assets/age1/units/hearth_scorpion_court.glb?v=8";
+const url=import.meta.env.BASE_URL+"assets/age1/units/hearth_scorpion_court.glb?v=9";
 
 /**
  * Retain the old vertex prefix. The projected shadow can still borrow the

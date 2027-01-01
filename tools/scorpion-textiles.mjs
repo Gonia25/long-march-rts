@@ -48,8 +48,10 @@ function edge(x0,y0,x1,y1,n) {
     oval(x0*(1-t)+x1*t,y0*(1-t)+y1*t,2.6,2.6,"url(#bronze)",dark,.7);
   }
 }
-function scorpion(x,y,s,tilt) {
-  ink(`<g transform="translate(${x} ${y}) scale(${s}) rotate(${tilt})">`);
+// One transform for the woven scorpion and its raised shell stitches.
+export const shoulderSeal={u:.55,v:.568,sx:.549,sy:.806,tilt:-200};
+function scorpion(x,y,s,tilt,sy=s) {
+  ink(`<g transform="translate(${x} ${y}) scale(${s} ${sy}) rotate(${tilt})">`);
   // Paired claws and jointed legs straddle two rows of raised chitin plates.
   for(const side of [-1,1]) {
     ink(`<g transform="scale(${side} 1)">`);
@@ -79,13 +81,14 @@ function scorpion(x,y,s,tilt) {
   ink('</g>');
 }
 function river(w,y,h) {
-  rect(0,y,w,h,"#1e2339");
+  rect(0,y,w,h,"#374262");
   for (const l of [0,h]) thread(`M0 ${y+l}H${w}`,5);
   for(let i=0;i<2;i++) {
-    const pitch=w/4;
+    const count=w<200?3:9;
+    const pitch=w/count;
     let d=`M0 ${y+h*(.52+i*.27)}`;
-    for(let k=0;k<4;k++)d+=`l${pitch*.5} ${-.26*h} l${pitch*.5} ${.26*h}`;
-    thread(d,3.5);
+    for(let k=0;k<count;k++)d+=`q${pitch*.25} ${-.235*h} ${pitch*.5} 0t${pitch*.5} 0`;
+    line(d,"#dcb583",5.5);
   }
 }
 function fringe(w,y,h) {
@@ -102,8 +105,8 @@ function panel(name,base,painter) {
 }
 function embroider(w,h){
   for(let x=-60;x<w+50;x+=44)for(let y=0;y<h;y+=53){
-    line(`M${x} ${y}l22 26.5 -22 26.5 -22 -26.5Z`,"#853633",2);
-    shape(`M${x} ${y+18}l5 9 -5 9 -5 -9Z`,"#8e4333","#612222",1);
+    line(`M${x} ${y}l22 26.5 -22 26.5 -22 -26.5Z`,"#77312b",1.1);
+    shape(`M${x} ${y+18}l5 9 -5 9 -5 -9Z`,"#7f3527","#6f2920",.8);
   }
   edge(9,0,9,h,35);edge(w-9,0,w-9,h,35);
   line(`M20 0V${h}M${w-20} 0V${h}`,"#f6b965",2);
@@ -111,12 +114,12 @@ function embroider(w,h){
 function sheet() {
   weave.length=0;
   ink('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs>');
-  grad("gold",["#834221","#ffc872","#bb6a30","#ffdc8a","#ae5521"]);
+  grad("gold",["#794320","#d18946","#c67638","#e49951","#945322"]);
   grad("bronze",["#fff2c0","#fbc179","#b55f24","#6c351f"],true);
   grad("stone",["#d3e4d4","#639994","#255558","#101c31"],true);
   grad("shell",["#fff0c4","#ecd7a9","#b28b65","#583822"],true);
   grad("lapis",["#92a6be","#415481","#1c2943","#090f1d"],true);
-  grad("madder",["#391619","#84342b","#581e1d","#652425","#361115"]);
+  grad("madder",["#512422","#90332c","#662422","#702626","#431b1a"]);
   ink("</defs>");rect(0,0,1024,1024,"#fff");
   panel("train","url(#madder)",(w,h)=>{
     embroider(w,h);
@@ -131,20 +134,31 @@ function sheet() {
     river(w,h-112,57);fringe(w,h-48,48);
   });
   panel("shoulder","url(#madder)",(w,h)=>{
-    embroider(w,h);scorpion(w*.581,h*.574,.834,22);
-    edge(0,h-15,w,h-15,23);
+    const {u,v,sx,sy,tilt}=shoulderSeal;
+    embroider(w,h);scorpion(w*u,h*v,sx,tilt,sy);
+    ink('<svg width="121" height="350" overflow="hidden">');
+    river(w*.39,h-83,49);fringe(w*.39,h-33,33);
+    ink('</svg>');
+    edge(0,h-9,w,h-9,23);
   });
-  panel("fall","#1a2339",(w,h)=>{
-    for(let j=0;j<12;j++)rect(40+j*13,0,4,328,"#303752");
-    for(let j=0;j<5;j++) {
-      const y=73+j*43;
-      const d=`M32 ${y}l41 -22 42 22 42 -22 41 22`;
-      thread(d,10);
-      line(`M32 ${y+10}l41 -22 42 22 42 -22 41 22`,"#b5763c",2);
+  panel("fall","#324368",(w,h)=>{
+    // Straight selvedges, four shallow woven Nile waves and a split tassel.
+    for(let j=0;j<13;j++)rect(31+j*14,0,4,328,"#303e60");
+    for(let j=0;j<4;j++) {
+      const y=94+j*39;
+      const d=`M35 ${y}q19 13 40 0t40 0t40 0t40 0`;
+      line(d,"#583825",13);
+      line(d,"#d59e5d",12);
+      line(d,"#f0cc91",5);
     }
-    for(const x of [11,w-11])edge(x,0,x,330,36);
-    for(const x of [25,36,w-25,w-36])line(`M${x} 0V330`,"#efb961",2.5);
-    river(w,303,35);fringe(w,h-42,42);
+    for(const x of [12,w-12])edge(x,0,x,335,44);
+    for(const x of [4,26,w-4,w-26])line(`M${x} 0V334`,"#efbf83",4);
+    for(const x of [69,115,161]){
+      line(`M${x} 0V80M${x} 250V303`,"#c59b66",6);
+      oval(x,250,3,5,"#f8dba4");
+    }
+    for(const y of [311,317,334,357])line(`M0 ${y}H${w}`,"#edb76e",3);
+    fringe(w,318,15);fringe(w,361,23);
   });
   panel("gorget","#3d2926",(w,h)=>{
     for(let i=0;i<9;i++){
@@ -155,34 +169,35 @@ function sheet() {
       }
     }
   });
-  panel("linen","#e8d2a9",(w,h)=>{
+  panel("linen","#f3ddbb",(w,h)=>{
     for(let j=0;j<=w;j+=18){
-      rect(j,0,2,h,"#ba9d76");rect(j+2,0,3,h,"#efdbb4");
+      rect(j,0,2,h,"#d0b590");rect(j+2,0,3,h,"#efdbb4");
     }
     rect(0,h-36,w,32,"#252c47");
     for(const y of [h-38,h-30,h-13,h-5])thread(`M0 ${y}H${w}`,3);
-    for(let i=0;i<w;i+=12)shape(`M${i} ${h-27}l5 6 -5 6 -5 -6Z`,"#eab775",dark,1);
+    for(let i=0;i<w;i+=16)shape(`M${i} ${h-27}l5 6 -5 6 -5 -6Z`,"#eab775",dark,1);
   });
-  panel("belt","#322022",(w,h)=>{
-    for(let i=0;i<w;i+=13) {
-      rect(i,14,12,86,"#20304b");
-      line(`M${i} 10V103`,"#bf7735",2);
-      oval(i+6.5,56,4.1,10,"url(#bronze)");
-      for (const y of [29,80])oval(i+6.5,y,2.7,4,"url(#stone)");
+  panel("belt","#48261a",(w,h)=>{
+    for(let i=0;i<w;i+=12) {
+      rect(i,15,10,82,"#253254");
+      rect(i+1,18,3,76,"#40537c");
+      for(const y of [26,56,86])oval(i+5.5,y,2,3,"#a38961");
+      line(`M${i+10} 16V94`,"#db9345",2);
+      line(`M${i+9} 17V92`,"#fbd081",1);
     }
-    edge(0,9,w,9,30);edge(0,103,w,103,30);
+    for(const y of [9,103])thread(`M0 ${y}H${w}`,8);
   });
   panel("metal","url(#gold)",(w,h)=>{
-    for(let x=0;x<=w;x+=24) {
-      line(`M${x} 19l12 32 -12 32 -12 -32Z`,"#8c411d",4);
-      oval(x,h/2,6,7,"url(#bronze)");
+    for(let x=0;x<=w;x+=16) {
+      line(`M${x} 25v56`,"#ac612d",1);
+      oval(x+8,h/2,2,4,"url(#bronze)");
     }
-    for(const y of [8,96])edge(0,y,w,y,32);
+    for(const y of [9,22,88,99])line(`M0 ${y}H${w}`,"#ffd186",3);
   });
-  panel("crown","#efdebc",(w,h)=>{
+  panel("crown","#ead5ae",(w,h)=>{
     for(let y=2;y<h;y+=8) {
-      rect(0,y,w,1.7,"#a27c53");rect(0,y+2,w,1.6,"#fff0d3");
-      for(let i=0;i<w;i+=6)line(`M${i} ${y+2}l1 4`,"#b49572",.95);
+      rect(0,y,w,1.7,"#c4ab8c");rect(0,y+2,w,1.6,"#fff0d3");
+      for(let i=0;i<w;i+=6)line(`M${i} ${y+2}l1 4`,"#c7aa81",.95);
     }
     for(const x of [4,16,w-16,w-4])line(`M${x} 0V${h}`,"#a77443",1.5);
   });
@@ -201,7 +216,7 @@ export async function weaveSheet() {
   const pixels=await sharp(sheet()).removeAlpha().raw().toBuffer();
   for(const [tile,[x,y,w,h]] of Object.entries(panels)){
     if(tile==="plain")continue;
-    const amplitude=tile==="metal"?.5:1;
+    const amplitude=tile==="metal"?.34:tile==="crown"?.67:.91;
     for(let j=y;j<y+h;j++){
       const yarn=(random()-.5)*.089;
       for(let i=x;i<x+w;i++) {

@@ -389,18 +389,18 @@ void main() {
     float fresnel=1.-facing;
     float height=reflect(-V,N).y;
     float rim=smoothstep(.02,.07,height)*(1.-smoothstep(.07,.19,height));
-    vec3 air=mix(vec3(.119,.091,.084),vec3(.56,.617,.712),up);
-    vec3 alloy=mix(vec3(.17,.106,.096),vec3(.75,.684,.57),smoothstep(.13,.8,height));
+    vec3 air=mix(vec3(.125,.087,.074),vec3(.54,.583,.66),up);
+    vec3 alloy=mix(vec3(.139,.094,.078),vec3(.84,.737,.576),smoothstep(.13,.8,height));
     alloy+=vec3(.90,.606,.326)*rim;
     // Narrow creases are baked separately from the changeable key.
     // Keep the warm bounce in skin and the matte relief in woven flax.
-    base=mix(base,vec3(dot(base,vec3(.30,.58,.12))),.072+.038*skin);
+    base=mix(base,vec3(dot(base,vec3(.30,.58,.12))),.094+.022*skin);
     lit=base*(air+vec3(1.63,1.336,1.092)*key);
-    lit*=mix(vec3(1.),vec3(.782,.692,.584),skin);
+    lit*=mix(vec3(1.),vec3(.738,.628,.53),skin);
     lit=mix(lit,base*(alloy+vec3(.62,.44,.32)*key),copper);
-    lit+=vec3(1.,.85,.74)*(.014+.08*skin)*soft*visibility;
-    lit+=vec3(1.,.704,.426)*(.97*polish+.115*soft+.10*rim)*copper*visibility;
-    lit+=base*vec3(1.,.46,.22)*.147*skin*fresnel;
+    lit+=vec3(1.,.85,.74)*(.014+.108*skin)*soft*visibility;
+    lit+=vec3(1.,.704,.426)*(1.14*polish+.198*soft+.121*rim)*copper*visibility;
+    lit+=base*vec3(1.,.46,.22)*.093*skin*fresnel;
     lit+=mix(vec3(.046,.064,.103),vec3(.48,.31,.16),key)*edge*(.16+up*.46+.44*copper);
     // A weak, broad sky reflection helps read the face from any angle.
     vec3 right=vec3(viewMatrix[0].x,viewMatrix[1].x,viewMatrix[2].x);
@@ -408,20 +408,20 @@ void main() {
     float plane=max(0.,dot(bounce,N));
     float face=plane*plane;
     float reflected=pow(plane,19.);
-    lit+=base*(.064+.236*face+skin*(.084+.313*face))*vec3(1.,.99,.95);
+    lit+=base*(.066+.294*face+skin*(.022+.401*face))*vec3(1.,.99,.95);
     lit+=vec3(.81,.87,1.)*(.011+.04*skin)*reflected;
-    lit+=vec3(.86,.71,.54)*(.164*reflected+.27*reflected*reflected*reflected)*copper;
+    lit+=vec3(.86,.71,.54)*(.209*reflected+.33*reflected*reflected*reflected)*copper;
     float high=max(0.,dot(N,normalize(V+vec3(.0,.74,.0)-.25*right)));
-    lit+=vec3(.98,.80,.57)*pow(high,44.)*(.38*copper+.049*skin)*(.4+.6*visibility);
+    lit+=vec3(.98,.80,.57)*pow(high,34.)*(.523*copper+.096*skin)*(.4+.6*visibility);
     // Small locked-in fibres disappear naturally under minification.
     vec3 grain=vBind*vec3(203.,225.,219.);
     float sampled=1.-smoothstep(.85,3.4,length(fwidth(grain)));
     vec3 cell=fract(floor(grain)*vec3(.1031,.11369,.13787));
     cell+=dot(cell,cell.yzx+19.19);
     float fleck=fract((cell.x+cell.y)*cell.z)-.5;
-    lit*=1.+fleck*sampled*(.206+.15*hair+.132*copper);
-    lit*=mix(.267,1.,vSurface.r)*mix(.61,1.,smoothstep(.03,.52,vWorldPos.y));
-    lit*=mix(vec3(.87,.93,.99),vec3(1.),visibility);
+    lit*=1.+fleck*sampled*(.157+.056*hair-.077*copper-.081*skin);
+    lit*=mix(.267,1.,vSurface.r)*mix(.84,1.,smoothstep(.03,.52,vWorldPos.y));
+    lit*=mix(vec3(.922,.937,.99),vec3(1.),visibility);
     #else
     // Grazing light describes the shoulder and weapon on the sunward
     // side. Keep a weaker blue reflection on the silhouette in shade.
@@ -452,7 +452,7 @@ void main() {
     lit /= 1. + .57 * max(lit.r - .59, 0.);
     float alpha = uOpacity * vOpacity;
     #ifdef SCORPION
-      gl_FragColor = vec4(lit + uShadowLift * .235, alpha);
+      gl_FragColor = vec4(lit + uShadowLift * (.437+.195*hair), alpha);
     #else
       gl_FragColor = vec4(lit + uShadowLift * .704, alpha);
     #endif
