@@ -21,6 +21,14 @@ export interface HearthObjective {
   leader?: number;
 }
 
+/** Presentation of the established multi-age control rules, not a second
+ * objective or a new victory condition. River reports only aggregate counts;
+ * it never exposes undiscovered deposit coordinates. */
+export type LaterObjectiveStatus =
+  | {mode:"king_of_the_hill";control:HearthObjective}
+  | {mode:"territory_river";held:number;total:number;required:number;
+      progressTicks:number;neededTicks:number;leader?:number};
+
 export function inControlZone(target: HearthTarget, x: number, y: number, radius: number): boolean {
   return (x - target.x) ** 2 + (y - target.y) ** 2 <= radius * radius;
 }

@@ -3,8 +3,8 @@ import { tetherTime } from "../data/advances";
 import { dropoffBonusPct,populateCap } from "../systems/gather";
 import { SCALE } from "../math/fixed";
 import { SIM_TICK_HZ } from "./clock";
-import { getLobbyMatch } from "../serialization/matchRules";
-import type { HearthObjective } from "./hearthObjectives";
+import { getLobbyMatch, laterObjectiveReport } from "../serialization/matchRules";
+import type { HearthObjective, LaterObjectiveStatus } from "./hearthObjectives";
 import { prologueStatus, type PrologueState, type PrologueStatus } from "./hearthPrologue";
 import { trainingQuote } from "../data/advances";
 import { hearthCiv } from "../data/hearthBonuses";
@@ -58,6 +58,7 @@ export interface MatchHistory {
 export interface PlayerReport {
   prologue?: PrologueStatus;
   objective?: HearthObjective;
+  laterObjective?: LaterObjectiveStatus;
   /** Local assignments only, including workers returning with full loads. */
   jobs?: Record<number,number>;
   workshops: Record<number, BuildingReport>;
@@ -174,11 +175,13 @@ export function playerReport(session: EconomySession, player = 0): PlayerReport 
     if(site>=0 && site<resourceSites.count) jobs[i]=resourceSites.resourceIndex[site]!;
   }
   const objective = getLobbyMatch(session.world)?.objective;
+  const laterObjective=laterObjectiveReport(session,player);
   const prologue = session.prologue && prologueStatus(session, ledgerFor(session).players[0]?.delivered[1] ?? 0);
   return {
     workshops, jobs, learned: [...session.researched[player] ?? []],
     ...(prologue ? { prologue } : {}),
     ...(last ? { lastDelivery: last } : {}),
+    ...(laterObjective?{laterObjective}:{}),
     ...(objective ? { objective: { ...objective, targets: objective.targets.map(t => ({ ...t })) } } : {}),
   };
 }

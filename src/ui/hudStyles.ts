@@ -362,6 +362,12 @@ export const HUD_CSS = `
 .lm-hud .lm-multi-portraits[data-single="false"] .lm-roster-count { left:0;right:auto; bottom:0; font-size:10px; padding:1px 3px; }
 .lm-hud .lm-multi-portraits .lm-roster-name { font:600 10px/1.12 system-ui; overflow-wrap:anywhere; color:#ffeac3; }
 .lm-hud .lm-multi-portraits[data-single="true"] .lm-roster-name { display:block;padding:2px; }
+/* Health is a compact indicator inside the existing hit target; it never
+   changes roster height, position, or scroll range while combat resolves. */
+.lm-hud .lm-multi-portraits button[data-health]::after { content:"";position:absolute;pointer-events:none;left:34px;right:3px;bottom:2px;height:3px;border-radius:2px;background:linear-gradient(90deg,var(--roster-color,#9ac66c) var(--roster-health),#3b1b16 var(--roster-health)); }
+.lm-hud .lm-multi-portraits button[data-health="wounded"] { --roster-color:#f6cb72; }
+.lm-hud .lm-multi-portraits button[data-health="critical"] { --roster-color:#fb8266; }
+.lm-hud .lm-multi-portraits[data-single="true"] button[data-health]::after { left:3px;right:28px; }
 .lm-hud .lm-command-footer { display:flex;gap:4px;align-items:stretch; }
 .lm-hud .lm-command-footer .lm-activity { flex:1; min-width:0; }
 .lm-hud .lm-command-footer button { flex:none; color:inherit; background:#34250f; border:1px solid #a68b60; border-radius:3px; padding:2px 6px; min-width:44px; font:600 12px system-ui; }

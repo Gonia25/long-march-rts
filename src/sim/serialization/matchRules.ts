@@ -19,7 +19,7 @@ import { openingArmy } from "../world/maps/approaches";
 import { markOccupiedRect } from "../world/tileMap";
 import { embarked } from "../world/navalOrders";
 import { SIM_TICK_HZ } from "../world/clock";
-import { riverTargets, updateHearthObjective, type HearthObjective, type HearthTarget } from "../world/hearthObjectives";
+import { riverTargets, updateHearthObjective, type HearthObjective, type LaterObjectiveStatus, type HearthTarget } from "../world/hearthObjectives";
 import { HEARTH_PROLOGUE } from "../world/hearthPrologue";
 import { FX_HALF, fxFloorToInt, fxFromInt } from "../math/fixed";
 import {
@@ -44,6 +44,8 @@ export interface LobbyMatchState {
   config: SkirmishLobbyConfig;
   holdTicks: Int32Array;
   objective?: HearthObjective;
+  /** Derived presentation only; never saved or read by a victory rule. */
+  laterHubCounts?: {tick:number;total:number;owned:Int32Array};
   tributeTaxPct: number;
   triggers: ScenarioTrigger[];
   firedTriggers: Set<string>;
@@ -410,6 +412,41 @@ function hillController(session: EconomySession): number {
   return contested ? -1 : best;
 }
 
+/** The exact native later-age timer already lives in holdTicks. Reuse it for
+ * the public clock. No hypothetical timer or hidden enemy/resource positions. */
+export function clearLaterObjectiveReport(world:SimWorld):void {
+  const state=getLobbyMatch(world);
+  if(state)delete state.laterHubCounts;
+}
+
+export function laterObjectiveReport(session:EconomySession,player:number):LaterObjectiveStatus|undefined {
+  const state=getLobbyMatch(session.world);
+  if(!state || state.config.endAge===1 || state.objective)return;
+  const mode=state.config.gameModeId;
+  if(mode!=="king_of_the_hill"&&mode!=="territory_river")return;
+  const neededTicks=minutesToTicks(modeMinutes(session.registry,mode));
+  let leader:number|undefined,progressTicks=0;
+  for(let p=0;p<state.holdTicks.length;p++){
+    if(state.holdTicks[p]!>progressTicks){leader=p;progressTicks=state.holdTicks[p]!;}
+  }
+  if(mode==="king_of_the_hill"){
+    const target:HearthTarget={kind:"hill",x:session.map.width>>1,y:session.map.height>>1,
+      ...(leader===undefined?{}:{owner:leader})};
+    return {mode,control:{mode,targets:[target],radius:session.registry.resources.dropoff_bonus_radius_tiles,
+      required:1,neededTicks,progressTicks,...(leader===undefined?{}:{leader})}};
+  }
+  let summary=state.laterHubCounts;
+  if(!summary||summary.tick!==session.world.tick){
+    const water=countHubs(session,"water"),gold=countHubs(session,"gold");
+    const owned=Int32Array.from(water.owned,(count,p)=>count+(gold.owned[p]??0));
+    summary={tick:session.world.tick,total:water.total+gold.total,owned};
+    state.laterHubCounts=summary;
+  }
+  return {mode,held:summary.owned[player]??0,total:summary.total,
+    required:Math.floor(summary.total*modePercent(session.registry,mode)/100)+1,
+    progressTicks,neededTicks,...(leader===undefined?{}:{leader})};
+}
+
 function livingTeams(session: EconomySession): number[] {
   const teams: number[] = [];
   for (let p = 0; p < session.world.players.count; p++) {
@@ -552,6 +589,10 @@ export function stepLobbyMatchRules(session: EconomySession): void {
     const water = countHubs(session, "water");
     const gold = countHubs(session, "gold");
     const total = water.total + gold.total;
+    // Keep the already-calculated totals for the next snapshot. This cache
+    // does not participate in the timer, victory, serialization or AI.
+    state.laterHubCounts={tick:session.world.tick+1,total,
+      owned:Int32Array.from(water.owned,(count,p)=>count+(gold.owned[p]??0))};
     for (let p = 0; p < session.world.players.count; p++) {
       const owned = (water.owned[p] ?? 0) + (gold.owned[p] ?? 0);
       const controlling = !session.world.players.defeated[p] && total > 0 && owned * 100 > pct * total;

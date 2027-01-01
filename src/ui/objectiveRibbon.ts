@@ -19,7 +19,7 @@ export class ObjectiveRibbon {
   ) {
     const doc=host.ownerDocument;
     const world=getWorld();
-    const interactive=world.gameModeId!=="deathmatch";
+    const interactive=world.gameModeId!=="deathmatch" && !(world.endAge!==1&&world.gameModeId==="territory_river");
     this.badge=doc.createElement(interactive?"button":"aside");
     this.badge.className="lm-objective";
     this.badge.dataset.testid="match-objective";
