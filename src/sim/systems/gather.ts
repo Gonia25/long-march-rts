@@ -135,7 +135,7 @@ export function releaseSite(session: EconomySession, entitySlot: number): void {
   session.assignedSite[entitySlot] = -1;
 }
 
-function availableSite(session: EconomySession, site: number, owner: number): Footprint | undefined {
+export function availableSite(session: EconomySession, site: number, owner: number): Footprint | undefined {
   const { buildings: b, resourceSites: sites } = session.world;
   if (!sites.alive[site] || sites.remaining[site]! <= 0) return undefined;
   const kind = session.siteKind[site];
@@ -242,7 +242,7 @@ export function assignGather(session: EconomySession, entitySlot: number, siteSl
   return { ok: true };
 }
 
-function dropoffAccepts(session: EconomySession, buildingSlot: number, resourceIndex: number): boolean {
+export function dropoffAccepts(session: EconomySession, buildingSlot: number, resourceIndex: number): boolean {
   if (session.buildingComplete[buildingSlot] !== 1) return false;
   const def = session.registry.buildings[session.world.buildings.typeIndex[buildingSlot] ?? 0];
   if (def === undefined) return false;

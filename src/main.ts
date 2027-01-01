@@ -924,6 +924,7 @@ async function boot(): Promise<void> {
     requestSave(true);
   };
   let clockPaused = false;
+  let placementWarningOpen=false;
   const syncClock = (paused:boolean,orders?:PlayerCommand[]):void => {
     if (paused===clockPaused) return;
     clockPaused=paused;
@@ -960,7 +961,7 @@ async function boot(): Promise<void> {
   // for the next paint. Planned commands ride the resume packet exactly once.
   let feedback:PlayerCommand[]=[];
   function submitOrders(orders:PlayerCommand[]):void {
-    if(ended || !api.bootReady || briefing || input.menuOpen)return;
+    if(ended || !api.bootReady || briefing || input.menuOpen || placementWarningOpen)return;
     if(planning?.active) {
       planning.add(orders);
       return;
@@ -1031,6 +1032,31 @@ async function boot(): Promise<void> {
 
   worker.onmessage = (event: MessageEvent<Record<string, unknown>>) => {
     const message = event.data;
+    if(message["type"]==="placementRisk"){
+      placementWarningOpen=true;
+      feedback=[];
+      syncClock(true);
+      input.cancelGesture();
+      const dialog=document.createElement("dialog");
+      dialog.dataset.testid="placement-risk";
+      dialog.className="lm-placement-risk";
+      Object.assign(dialog.style,{maxWidth:"min(90vw,420px)",padding:"24px",color:"#f5e8ca",background:"#302317",border:"1px solid #c5a56c",borderRadius:"10px"});
+      const title=document.createElement("h2");title.textContent="Keep the supply route open?";
+      const text=document.createElement("p");
+      const workers=Number(message["workers"]);
+      text.textContent="This placement may cut off "+workers+" working civilian"+(workers===1?"":"s")+
+        " from their resources or drop-off. Choose a different site, or build anyway.";
+      const cancel=document.createElement("button"),accept=document.createElement("button");
+      cancel.textContent="Choose another site";accept.textContent="Build anyway";
+      cancel.dataset.testid="placement-risk-cancel";accept.dataset.testid="placement-risk-accept";
+      let decided=false;
+      const decide=(yes:boolean)=>{if(decided)return;decided=true;dialog.remove();
+        placementWarningOpen=false;worker.postMessage({type:"placementDecision",accept:yes});};
+      cancel.onclick=()=>decide(false);accept.onclick=()=>decide(true);
+      dialog.addEventListener("cancel",event=>{event.preventDefault();decide(false);});
+      dialog.append(title,text,cancel,accept);root.append(dialog);dialog.showModal();cancel.focus();
+      return;
+    }
     if (message["type"] === "ready") {
       mapWidth = typeof message["mapWidth"] === "number" ? message["mapWidth"] : mapWidth;
       mapHeight = typeof message["mapHeight"] === "number" ? message["mapHeight"] : mapHeight;
@@ -1290,7 +1316,7 @@ async function boot(): Promise<void> {
     const liveState = input.getState();
     const planningNow=!!planning?.active;
     planning?.hide(liveState.pausedMenu);
-    const stopClock=briefing||liveState.pausedMenu||planningNow;
+    const stopClock=briefing||liveState.pausedMenu||planningNow||placementWarningOpen;
     if(stopClock)syncClock(true);
     else if(clockPaused)resumeOrders();
     const frameMs = clockPaused ? 0 : Math.min(125,now-lastFrame);
