@@ -25,7 +25,7 @@ function play(id="legionary",style:MarchActionStyle="melee") {
   const observe=(tick:number,fields:Partial<SnapshotEntity>)=>{
     unit={...actor,typeIndex,...fields};
     poses.begin(tick);
-    poses.observe(unit);
+    poses.observe(unit,rig);
   };
   const paint=(time:number)=>{
     poses.write(unit,time,data,0,style,true,0,rig);

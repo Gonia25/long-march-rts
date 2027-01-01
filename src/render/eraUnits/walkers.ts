@@ -2,6 +2,7 @@ import { Surface } from "./surfaces";
 import { barrel, pod } from "./chassis";
 import { BOTH, BREATHE, Form, OPEN, RECOIL, REST, SIDES, TOP, dye, tint, type Motion, type Section } from "./form";
 import type { Look } from "./wardrobe";
+import { walkerProfile } from "./walkerProfiles";
 
 const JOINT=0x282731;
 
@@ -101,7 +102,10 @@ function gauntlet(f:Form,l:Look,s:number):void {
       [s*.513,1.702,-.022,.161,.164,colossus?l.trim:l.metal],
     ],3);
     if(fist) f.articulate(arm,"gauntlet",1.52,0);
-    else barrel(f,l,s*.706,1.007,.234,.106,.847,-.096);
+    else {
+      barrel(f,l,s*.706,1.007,.234,.106,.847,-.096);
+      f.articulate(arm,"bracer",1.52,0);
+    }
     return;
   }
   f.shaft([s*.549,1.52,0],[s*.678,1.029,.094],.167,l.lining,.124,JOINT,4,TOP);
@@ -129,6 +133,7 @@ function gauntlet(f:Form,l:Look,s:number):void {
     if(twin) {
       for(const i of SIDES) barrel(f,l,s*.707+i*.081,1.001,.236,.069,.883,-.126);
     } else barrel(f,l,s*.707,1.001,.236,.103,.843,-.094);
+    f.articulate(arm,"bracer",1.52,0);
   }
 }
 
@@ -164,7 +169,11 @@ function biped(f:Form,l:Look):void {
     f.pose=BREATHE;
     if(aa) pod(f,l,s*.565,1.618,-.085,.437,.494,.578);
     else {
-      if(swarm) wing(f,l,s);
+      if(swarm) {
+        const fin=f.mark;
+        wing(f,l,s);
+        f.articulate(fin,"wing",1.816,-.062);
+      }
       gauntlet(f,l,s);
       if(l.id==="combat_walker" && f.close) pod(f,l,s*.548,1.815,-.094,.381,.278,.427);
     }
@@ -178,8 +187,7 @@ export function walker(f:Form,l:Look):void {
   else {
     const start=f.mark;
     biped(f,l);
-    const scale=l.id==="singularity_colossus" ? 1.329 : l.id==="stellar_siege_titan" ? 1.236 :
-      l.id==="swarm_titan" ? 1.113 : l.id==="aa_mech" ? .793 : 1;
+    const {scale}=walkerProfile(l.id);
     // Keep large neighbours legible in a one-tile formation. Apex
     // machines gain stature rather than giant overlapping shoulder spans.
     f.fit(start,scale,0,0,0,scale*.824,scale*.883);

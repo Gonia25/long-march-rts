@@ -123,7 +123,7 @@ export class CombatFoley {
       const key = cue.slot === undefined ? undefined : keyOf(cue.slot, cue.structure);
       const stone = key !== undefined && [tick, tick - 1, tick - 2].some(t => this.incoming.get(t)?.has(key));
       if (sfx && lane !== "charge" && lane !== "effort") {
-        const id = this.strike(mix, src, camera, stone);
+        const id = this.strike(mix, src, camera, stone || cue.contact === "stone");
         if (id) heard = id;
       }
       if (!voice || gain < .13) continue;
@@ -189,6 +189,17 @@ export class CombatFoley {
       return;
     }
     if (!cue.sfx) return;
+    // Fields and fabric have no beams to splinter. These keep the same
+    // wall/collapse clocks, including in an opening-age-only game.
+    if ((lane === "wall" || lane === "collapse") && (cue.surface === "earth" || cue.surface === "air")) {
+      const collapse = lane === "collapse";
+      const field = cue.surface === "earth";
+      const id = this.take(lane, collapse ? "berry_rustle_3" : "berry_rustle_1");
+      effect(id, collapse ? .65 : .41, rate * (collapse ? .82 : 1.45));
+      if (field) effect("step_3", collapse ? .5 : .31, rate * .76, .019);
+      else if (collapse) effect("berry_rustle_2", .46, rate * .67, .17);
+      return id;
+    }
     const sample = this.take(lane, cue.sfx);
     switch (lane) {
       case "cart":
@@ -227,22 +238,27 @@ export class CombatFoley {
         }
         if (gain > .23) body(cue.voiceClass === "hero" ? .37 : .22, 1.68);
         break;
-      case "wall":
-        effect(pick(["hammer_2", "hammer_3", "hammer_4"]), .43, .73 * rate);
+      case "wall": {
+        const light = cue.contact === "arrow" || cue.contact === "rifle" || cue.contact === "powder";
+        effect(pick(["hammer_2", "hammer_3", "hammer_4"]), light ? .36 : .43, (light ? 1.18 : .73) * rate);
         if (stone) effect("stone_pick_2", .41, 1.05 * rate, .017);
-        else if (gain > .26) effect("axe_chop_2", .30, rate * .78, .09);
+        else if (gain > .26 && cue.surface === "woodHull") effect("water_scoop", .33, rate * 1.35, .065);
+        else if (gain > .26 && !light) effect("axe_chop_2", .30, rate * .78, .09);
         break;
+      }
       case "wound": {
-        const shield = cue.material === "hide";
+        const shield = cue.material === "hide" || cue.surface === "guard";
         if (!close(this.variant("hide"), shield ? .40 : .30, rate * (shield ? 1 : .79))) effect(sample, .34);
         if (stone) effect(pick(["stone_pick_2", "stone_pick_4"]), .31, rate * 1.18, .018);
+        else if (cue.surface === "guard" && cue.contact && gain > .25) effect("hammer_4", .24, rate * 1.21, .018);
         else if (shield && gain > .25 && Math.random() < .63) effect(pick(["hammer_3", "hammer_4"]), .23, rate * .86, .025);
         break;
       }
       case "collapse":
         effect("timber_break", .72, rate * .85);
         body(.38, .77);
-        effect("falling_tree", .53, rate * .87, .27);
+        if (cue.surface === "woodHull") effect("water_scoop_2", .58, rate * .74, .204);
+        else effect("falling_tree", .53, rate * .87, .27);
         break;
       case "fall":
         effect(sample, .56, .87 * rate, .12);

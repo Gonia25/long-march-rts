@@ -1,0 +1,208 @@
+import { SCALE } from "../../sim/math/fixed";
+import { buildingProfile, buildingSurface, confirmedProfile, unitArt, type ContactProfile, type Surface } from "../combatArt";
+import type { RenderCatalog, RenderSnapshot, SnapshotBuilding, SnapshotEntity } from "../types";
+import { exposureFor, surfaceContact } from "./contactArt";
+import type { BuildingDebris } from "./debris";
+import type { Swing } from "./detect";
+import type { EraEffects } from "./eraEffects";
+import { Flight } from "./flightBatch";
+import type { ParticlePool } from "./particles";
+
+type Actor=SnapshotEntity | SnapshotBuilding;
+
+/** Convert the worker's sparse paired handles into one visible exposure
+ * per actual release. A second soldier hitting the same wall gets a second
+ * path. The wall itself has just one aggregate HP change to illustrate. */
+export class DirectContacts {
+  readonly handled = new Set<number>();
+  readonly fired = new Set<number>();
+  readonly primal = new Map<number,Swing>();
+  private readonly bySource = new Map<number,Swing>();
+
+  constructor(private readonly catalog:RenderCatalog, private readonly era:EraEffects,
+    private readonly pool:ParticlePool, private readonly rubble:BuildingDebris, private readonly low:boolean){}
+
+  clear():void {
+    this.handled.clear();
+    this.fired.clear();
+    this.primal.clear();
+    this.bySource.clear();
+  }
+
+  paint(now:RenderSnapshot, strikes:readonly Swing[],
+    previous:ReadonlyMap<number,SnapshotEntity>, current:ReadonlyMap<number,SnapshotEntity>,
+    previousSites:ReadonlyMap<number,SnapshotBuilding>, sites:ReadonlyMap<number,SnapshotBuilding>):void {
+    const pairs=now.contacts;
+    if(!pairs?.length)return;
+    for(const s of strikes)if(!this.era.units[s.source.typeIndex])this.bySource.set(s.source.slot,s);
+    for(let i=0;i+1<pairs.length;i+=2){
+      const from=pairs[i]!, to=pairs[i+1]!;
+      if(this.fired.has(from))continue;
+      const source=from<0?sites.get(~from):current.get(from);
+      const oldSource=from<0?previousSites.get(~from):previous.get(from);
+      const victim=to<0?sites.get(~to):current.get(to);
+      const old=to<0?previousSites.get(~to):previous.get(to);
+      if(!source || !oldSource || !old || source.owner!==oldSource.owner ||
+        source.typeIndex!==oldSource.typeIndex || source.owner===old.owner)continue;
+      if(victim){
+        if(victim.typeIndex!==old.typeIndex || victim.owner!==old.owner ||
+           victim.hpMax!==old.hpMax || victim.hp>=old.hp)continue;
+      }else if(!(to<0?now.destroyedBuildings?.has(~to):now.confirmedDeaths?.has(to)))continue;
+      // Retain the established Hearth choreography, with the actual source.
+      if(from>=0 && !this.era.units[source.typeIndex]){
+        const swing=this.bySource.get(from);
+        if(swing)this.primal.set(to,swing);
+        continue;
+      }
+      this.paintPair(now.tick,from,source,to,old,victim);
+    }
+  }
+
+  private paintPair(tick:number,from:number,source:Actor,to:number,old:Actor,victim:Actor|undefined):void {
+    let id:string,profile:ContactProfile,x:number,z:number,y:number,nose:number,side=0;
+    const era=this.era, catalog=this.catalog;
+    if("tileX" in source){
+      const def=catalog.buildings[source.typeIndex];
+      if(!def)return;
+      id=def.id;
+      profile=buildingProfile(id);
+      x=source.tileX+def.footprintW*.5;
+      z=source.tileY+def.footprintH*.5;
+      y=def.footprintW>2?2.36:1.78;
+      nose=def.footprintW*.4;
+    }else{
+      const body=era.units[source.typeIndex];
+      if(!body)return;
+      id=catalog.unitIdByTypeIndex[source.typeIndex]!;
+      profile=confirmedProfile(id);
+      x=source.posX/SCALE;
+      z=source.posY/SCALE;
+      y=body.body;
+      nose=body.nose;
+      // Attachment points are local to the gameplay-scale artwork.
+      switch(id){
+        case "trebuchet": nose=.25; y=3.10; break;
+        case "torsion_catapult": nose=.85; y=1.13; break;
+        case "shortbowman": case "composite_bow": nose=1.09; y=1.02; side=.16; break;
+        case "heavy_crossbow": nose=.83; y=.95; side=.06; break;
+        case "horse_archer": nose=.81; y=1.32; side=.13; break;
+        case "fleet_carrier": case "supercarrier": case "drone_carrier":
+          nose=1.03; y=id==="supercarrier"?.72:.68; side=.15; break;
+        case "rocket_artillery": nose=.12; y=1.27; break;
+        case "field_cannon": nose=.69; y=.94; break;
+        case "heavy_howitzer": nose=1.14; y=1.25; break;
+        case "assault_marine": nose=.72; y=1.33; side=-.11; break;
+        case "plasma_artillery": nose=1.76; y=2.02; break;
+        case "combat_walker": nose=.87; y=1.02; side=(tick+from)&1?.58:-.58; break;
+        case "stellar_siege_titan": nose=1.15; y=1.20; side=(tick+from)&1?.72:-.72; break;
+        case "singularity_colossus": nose=1.34; y=2.03; break;
+      }
+    }
+    let X:number,Y:number,Z:number,surface:Surface;
+    const target=victim??old;
+    if("tileX" in target){
+      const def=catalog.buildings[target.typeIndex];
+      if(!def)return;
+      X=Math.max(target.tileX,Math.min(x,target.tileX+def.footprintW));
+      Z=Math.max(target.tileY,Math.min(z,target.tileY+def.footprintH));
+      surface=buildingSurface(def.id,target.ownerAge);
+      Y=surface==="earth"?.12:surface==="energy"?1.08:def.footprintW>2?1.23:.82;
+    }else{
+      const body=era.units[target.typeIndex];
+      const targetId=catalog.unitIdByTypeIndex[target.typeIndex]!;
+      surface=unitArt(targetId).surface;
+      if(targetId==="battering_ram" || targetId==="torsion_catapult" ||
+        targetId==="trebuchet" || targetId==="spiked_ram_cart" || targetId==="copper_war_cart")surface="wood";
+      const shifted="posX" in old && ((target.posX-old.posX)**2+(target.posY-old.posY)**2)>(SCALE*.5)**2;
+      X=(shifted?old.posX:target.posX)/SCALE;
+      Z=(shifted?old.posY:target.posY)/SCALE;
+      Y=body?.body??.89;
+      const fraction=Math.min(.45,(body?.girth??.22)/(Math.hypot(x-X,z-Z)||1));
+      X+=(x-X)*fraction;
+      Z+=(z-Z)*fraction;
+    }
+    if(!era.nearby(X,Z))return;
+    if(profile==="utility" || profile==="support")return;
+    const distance=Math.hypot(X-x,Z-z)||1;
+    const nx=(x-X)/distance,nz=(z-Z)/distance;
+    const length=Math.min(nose,distance*.44);
+    x-=nx*length+nz*side;
+    z-=nz*length-nx*side;
+    const seed=(Math.imul(tick,137)+Math.imul(from,23)+Math.imul(to,61))>>>0;
+    const kind=exposureFor(id,profile);
+    const violet=kind===Flight.Plasma || kind==="rim";
+    const severity=victim ? Math.min(1,(old.hp-victim.hp)/Math.max(1,old.hpMax)) : 1;
+    // Keep a local release if the destination has left the current lens.
+    // When the view saturates, never displace a confirmed fall or UI sign.
+    const first=!this.handled.has(to);
+    this.handled.add(to);
+    this.fired.add(from);
+    if(!era.reserve(first?(this.low?7:13):3))return;
+    if(first) surfaceContact(this.pool,this.rubble,this.low,profile,surface,X,Y,Z,nx,nz,severity,seed,violet);
+    if(kind==="local") {
+      if(id==="singularity_vanguard"){
+        this.pool.scatter("ion",X,Y,Z,nx,nz,2,seed,.76);
+        this.pool.ribbon("pulse",x-.32*nz,y-.25,z+.32*nx,x+.32*nz,y+.32,z-.32*nx,.81);
+      }
+      return;
+    }
+    const p=this.pool, dx=X-x,dy=Y-y,dz=Z-z;
+    if(typeof kind==="number"){
+      const count=id==="rocket_artillery"||kind===Flight.Swarm?3:1;
+      const size=id==="stellar_siege_titan"?1.22:id==="combat_walker"?1.29:1;
+      if(kind===Flight.Rocket){
+        p.scatter("flash",x,y,z,-nx,-nz,1,seed,1.16);
+        p.scatter("soot",x,y,z,nx,nz,1,seed,.87);
+      }else if(kind===Flight.Ember){
+        p.scatter("flash",x,y,z,-nx,-nz,1,seed,1.32);
+        if(!this.low)p.scatter("soot",x,y,z,-nx,-nz,1,seed,.94);
+      }else if(kind>=Flight.Pulse)p.scatter(violet?"violetGlow":"plasma",x,y,z,-nx,-nz,1,seed,.85*size);
+
+      // Never send an object to an actor or structure that has already
+      // fallen. Use a short, resolved end-of-arc impression on that tick.
+      if(victim && era.flights.launch(kind,tick,from,to,victim,x,y,z,X,Y,Z,seed,count,size))return;
+      const tail=Math.min(.34,1.14/distance);
+      if(kind===Flight.Stone){
+        p.ribbon("scree",X-dx*tail,Y+.69,Z-dz*tail,X,Y,Z,1.14);
+        this.rubble.chips(X,Y,Z,nx,nz,this.low?3:6,seed,"stone");
+      }else{
+        p.ribbon(kind===Flight.Rocket?"exhaust":kind===Flight.Plasma?"violet":kind>=Flight.Pulse?"pulse":
+          kind===Flight.Ember?"streak":"bolt",X-dx*tail,Y-dy*tail+.09,Z-dz*tail,X,Y,Z);
+      }
+      return;
+    }
+    switch(kind){
+      case "flash": case "burst": {
+        const powder=profile==="powder", large=kind==="burst";
+        p.scatter("flash",x,y,z,-nx,-nz,1,seed,large?.93:powder?.74:.53);
+        if(powder || large)p.scatter("soot",x,y,z,-nx,-nz,1,seed,powder?1.09:.72);
+        // Sparse, short streaks only. Never a chain of dots across the map.
+        if(distance>1.35 && (large || powder || (seed&3)!==0)){
+          const a=.15+.34*((seed&63)/63), b=a+Math.min(.33,1.26/distance);
+          p.ribbon("streak",x+dx*a,y+dy*a,z+dz*a,x+dx*b,y+dy*b,z+dz*b,large?1.19:.82);
+        }
+        if(large)p.scatter("flash",X,Y,Z,nx,nz,1,seed,1.01);
+        break;
+      }
+      case "wake":
+        p.ribbon("wake",x,.092,z,X,.092,Z,.78);
+        p.scatter("spray",X,.14,Z,nx,nz,this.low?1:3,seed,.84);
+        break;
+      case "beam":
+        p.ribbon("beam",x,y,z,X,Y,Z,.59);
+        p.ribbon("filament",x,y,z,X,Y,Z,.89);
+        break;
+      case "fork":
+        // Two brief lateral emitter glints flowing into one contact.
+        p.ribbon("pulse",x+.92*nz,y,z-.92*nx,X,Y,Z,.78);
+        p.ribbon("pulse",x-.92*nz,y,z+.92*nx,X,Y,Z,.78);
+        p.scatter("halo",x+nx*.68,1.88,z+nz*.68,-nx,-nz,1,seed,.73);
+        break;
+      case "rim":
+        p.scatter("halo",x,y,z,-nx,-nz,1,seed,.94);
+        p.ribbon("violet",x,y,z,X,Y,Z,.78);
+        p.ribbon("filament",x,y,z,X,Y,Z,.82);
+        break;
+    }
+  }
+}

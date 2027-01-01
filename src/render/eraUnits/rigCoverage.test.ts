@@ -6,6 +6,7 @@ import { MARCH_KIND, marchRig } from "../marchRig";
 import { buildEraUnitKit } from ".";
 import { ARM_MOTION } from "./form";
 import { MARCH_LIFT } from "./motion";
+import { WALKER_STEP, walkerProfile } from "./walkerProfiles";
 import { lookFor } from "./wardrobe";
 
 const roster=[...units.filter(u=>u.age>1),...mercenaries];
@@ -29,7 +30,7 @@ function tagged(g:BufferGeometry):Set<number> {
 // Exclude ambient breathing, gait, turning wheels, propellers and rowing.
 // An idle sway or a spinning rotor by itself cannot deliver an attack.
 function releaseChannel(z:number):boolean {
-  return z<0 || (z>40 && z<=80) || (z>=84 && z<=90) ||
+  return z<0 || (z>40 && z<=80) || z===ARM_MOTION.bracer || (z>=84 && z<=90) ||
     z===ARM_MOTION.gauntlet || z===ARM_MOTION.floatRecoil;
 }
 
@@ -37,6 +38,10 @@ describe("later-unit motion bindings at every level of detail",()=>{
   it("retains the active role of each catalogue and Guild kit",()=>{
     for(const {id,attack,upgrade_line:line} of roster) inspect(id,(g,tier)=>{
       const label=id+" "+tier, tags=tagged(g), {model}=lookFor(id);
+      if(marchRig(id).kind===MARCH_KIND.foot){
+        // The common infantry shader excludes all mechanism-only joints.
+        for(const tag of tags)if(Math.abs(tag)>80)expect([81,84,85,86,87,88,89,96,97,100],label).toContain(tag);
+      }
       if(attack) expect([...tags].some(releaseChannel),label).toBe(true);
       if(line==="field_medic" || line==="mystic_priest") {
         expect(tags.has(ARM_MOTION.cast)||tags.has(ARM_MOTION.floatCast),label).toBe(true);
@@ -64,6 +69,32 @@ describe("later-unit motion bindings at every level of detail",()=>{
       }
       expect(phases,id+" "+tier).toBe(walks?3:0);
     });
+  });
+
+  it("uses each fitted walker's foot travel for its stride clock, even at strategic zoom",()=>{
+    for (const {id} of roster) {
+      if (lookFor(id).model!=="walker") continue;
+      const {step}=walkerProfile(id);
+      expect(marchRig(id).cycle,id).toBeCloseTo(step*WALKER_STEP/16);
+      inspect(id,(g,tier)=>{
+        const p=g.getAttribute("position"),a=g.getAttribute("marchMotion"),feet=new Set<number>();
+        for(let i=0;i<a.count;i++) {
+          if (p.getY(i)<.1 && a.getX(i)!==0) feet.add(a.getX(i));
+        }
+        expect(feet,id+" "+tier).toEqual(new Set([-step,step]));
+      });
+    }
+  });
+
+  it("retains independent companion, joint and suspended-weight bindings",()=>{
+    for(const [id,tag] of [["scout_hound",81],["trebuchet",-113],["swarm_titan",ARM_MOTION.wing],
+      ["stellar_siege_titan",ARM_MOTION.bracer],["combat_walker",ARM_MOTION.bracer],
+      ["merc_void_saboteur",ARM_MOTION.recoil]] as const) {
+      inspect(id,(g,tier)=>{
+        const visible=tier!=="strategic" || tag===ARM_MOTION.bracer || tag===ARM_MOTION.recoil;
+        if(visible)expect(tagged(g).has(tag),id+" "+tier).toBe(true);
+      });
+    }
   });
 
   it("keeps the rolling tyre within the ground clearance over a full revolution",()=>{
@@ -111,7 +142,7 @@ describe("later-unit motion bindings at every level of detail",()=>{
         }
         return found;
       };
-      expect(near(-.092,1.211,.175)).toEqual(Array(9).fill(ARM_MOTION.draw));
+      expect(near(-.092,1.211,.175)).toEqual([...Array(6).fill(ARM_MOTION.draw),...Array(3).fill(ARM_MOTION.arrow)]);
       for(const s of [-1,1]){
         expect(near(.116+s*.087,1.179+.537*s,.434)).toEqual(Array(6).fill(ARM_MOTION.bow));
       }

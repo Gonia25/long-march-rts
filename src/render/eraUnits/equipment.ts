@@ -1,4 +1,5 @@
 import { Surface } from "./surfaces";
+import { unitArt } from "../combatArt";
 import { BREATHE, BOTH, DRAW, Form, KICK, OPEN, REST, SIDES, TOP, dye,
   type Motion, type Point, type ArmMotion } from "./form";
 import type { Costume, Look } from "./wardrobe";
@@ -53,7 +54,7 @@ function bow(f:Form,l:Look,hand:Point,string:Point,mounted:boolean):void {
   if(f.close) {
     const arrow=f.mark;
     f.shaft(string,[x+.015,y,z+.29],.014,0xaa7846,.009,EDGE,3,OPEN);
-    rig(arrow,"draw");
+    rig(arrow,"arrow");
     // Fletchings remain visible over the opposite shoulder.
     f.pose=BREATHE;
     f.shaft([.15,.763,-.147],[-.252,1.323,-.146],.083,WOOD,.101,0xb17438,5,TOP);
@@ -176,6 +177,12 @@ export function leaderGesture(period:number):ArmMotion {
   return period<=6?"slash":period<=12?"recoil":"cast";
 }
 
+// Most of these costumes carry short blades. The ranged specialist keeps
+// the same silhouette but directs the hand outward on a verified release.
+export function assassinGesture(id:string):ArmMotion {
+  return unitArt(id).family==="stealth_ranged" ? "recoil" : "slash";
+}
+
 /** Grips are shared by the arms and the attached equipment. */
 export function equipment(f:Form,l:Look,role:Costume,mounted:boolean):Grip {
   f.surface=l.period<7 ? Surface.Timber : l.period>=13 ? Surface.Ceramic : Surface.Rib;
@@ -245,8 +252,8 @@ export function equipment(f:Form,l:Look,role:Costume,mounted:boolean):Grip {
       rig(start,rightMode);break;
     }
     case "assassin": {
-      const start=f.mark;rightMode="slash";leftMode="guard";
-      sidearm(f,l,right,false); left=[.321,1.058,.357];rig(start,"slash");
+      const start=f.mark;rightMode=assassinGesture(l.id);leftMode="guard";
+      sidearm(f,l,right,false); left=[.321,1.058,.357];rig(start,rightMode);
       break;
     }
     case "axe": case "blade": {

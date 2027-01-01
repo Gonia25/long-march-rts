@@ -4,6 +4,7 @@
  */
 
 import * as THREE from "three";
+import { BUILDING_WEAR } from "../buildingWear";
 import { hearthSun } from "../lighting/lightingRig";
 import { sunFilter } from "../lighting/sunFilter";
 import { stitchedStandards } from "./emblems";
@@ -116,6 +117,7 @@ varying vec4 vLocal;
   varying vec3 vWorldNormal;
   varying vec3 vWorldPos;
 #endif
+${BUILDING_WEAR}
 void main() {
   float vTeamMask = vInk.w;
   vec3 vDye = vInk.rgb;
@@ -257,8 +259,9 @@ void main() {
   #endif
   // Reuse the hearth pulse on the two entrances with an actual fire.
   // Other timber, including unfinished scaffolds, stays in natural light.
-  if (vFinish.w>=16. && vLocal.z>.58 && vLocal.y<1.97 && abs(vLocal.x)<1.52) {
-    vec3 rel = vFinish.w<32. ? vLocal.xyz-vec3(0.,.49,2.14) :
+  float lights = mod(vFinish.w,64.);
+  if (lights>=16. && vLocal.z>.58 && vLocal.y<1.97 && abs(vLocal.x)<1.52) {
+    vec3 rel = lights<32. ? vLocal.xyz-vec3(0.,.49,2.14) :
                               (vLocal.xyz-vec3(0.,.255,1.20))*1.76;
     float heat = max(0.,1.-length(rel*vec3(.83,.89,1.30)));
     float spill = max(0.,1.-length(rel*vec3(.66,.68,1.06)));
@@ -268,7 +271,10 @@ void main() {
   if(id==6)rgb=vec3(1.,.20,.005)*uPulse;
   // A spreading char line and the glowing ridges underneath it. Lock the
   // pattern to the mesh so a zoom, pan or repair never swims across the roof.
-  if(vDamage>.12 && vLocal.y>.08 && id!=6 && id!=14) {
+  if(vDamage>.04 && vLocal.y>.046 && id!=6 && id!=14) {
+    rgb = weatherShell(rgb,vLocal.xyz,vFinish,albedo.g,false,vInk.w>.5);
+  }
+  if(vDamage>.12 && vLocal.y>.08 && id!=6 && id!=14 && mod(floor(vFinish.w/64.),8.)<=1.) {
     vec3 lp=vLocal.xyz;
     float grain=sin(9.7*lp.x-6.3*lp.z+lp.y*3.1)*sin(7.6*lp.y+2.7*lp.x+11.5*lp.z);
     float warp=sin(2.4*lp.z+2.15*lp.x+.41*lp.y)+.4*sin(lp.z*5.-3.*lp.y);

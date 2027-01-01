@@ -133,29 +133,38 @@ function engine(f:Form,l:Look):void {
   const arm:Point=[0,height-(high?.821:.371),high?-1.196:-.844];
   const tip:Point=[0,height+(high?.289:.477),high?.679:.461];
   f.shaft(arm,tip,.057,OAK,.086,BEAM,4,BOTH);
-  if(!f.close) {
-    if(high) {
-      f.shaft(tip,[0,height-.158,.679],.026,BEAM,.022,OAK,3,OPEN);
-      f.block(0,height-.253,.679,.432,.277,.319,STONE);
-    } else f.loft("y",[
-      [0,tip[1]-.138,tip[2],.199,.191,BEAM],
-      [0,tip[1]+.047,tip[2],.221,.213,OAK],
-      [0,tip[1]+.175,tip[2],0,0,STONE],
-    ],4);
-  } else if(high) {
-    f.shaft(tip,[0,height-.177,.679],.024,BEAM);
-    f.block(0,height-.252,.679,.426,.291,.312,STONE,.906,BOTH);
+  if(high && f.close) {
     f.shaft(arm,[0,.306,-.484],.017,BEAM);
     f.block(0,.274,-.419,.335,.154,.391,dye(l.lining));
-  } else {
+  } else if(!high && !f.close) {
+    // A recessed cup stays on the arm. The stone belongs to the one
+    // confirmed release and cannot remain baked onto the empty carriage.
+    f.loft("y",[
+      [0,tip[1]-.138,tip[2],.199,.191,BEAM],
+      [0,tip[1]+.047,tip[2],.221,.213,OAK],
+      [0,tip[1]-.015,tip[2],0,0,tint(BEAM,.54)],
+    ],4);
+  } else if(!high) {
     f.loft("y",[
       [0,tip[1]-.156,tip[2],.156,.168,BEAM],
       [0,tip[1]-.057,tip[2],.221,.203,OAK],
-      [0,tip[1]+.09,tip[2],.149,.138,STONE],
-      [0,tip[1]+.176,tip[2],0,0,tint(STONE,1.22)],
+      [0,tip[1]+.081,tip[2],.163,.147,IRON],
+      [0,tip[1]-.029,tip[2],0,0,tint(BEAM,.51)],
     ],6,BOTH);
   }
   f.swing(start,[0,height,.144],high ? "counterweight" : "torsion");
+  if(high) {
+    // The hanging block follows the arm tip, but stays upright throughout
+    // its sweep. All its vertices carry the same anchor-relative offset.
+    f.pose=[tip[1]-height,tip[2]-.144,-113/256];
+    if(f.close) {
+      f.shaft(tip,[0,height-.177,.679],.024,BEAM);
+      f.block(0,height-.252,.679,.426,.291,.312,STONE,.906,BOTH);
+    } else {
+      f.shaft(tip,[0,height-.158,.679],.026,BEAM,.022,OAK,3,OPEN);
+      f.block(0,height-.253,.679,.432,.277,.319,STONE);
+    }
+  }
   f.pose=REST;
   if(!high && f.close) f.shaft([-.556,.386,-.46],[.556,.386,-.46],.128,dye(OAK,3),.128,OAK,5);
 }

@@ -31,16 +31,25 @@ void main(){
   vec3 posedNormal = normal;
   ${MARCH_VERTEX}
   #ifdef MARCH_PLANAR
+    // A yaw and two translations suffice on the shadow-free path. Apply
+    // them to the vertex directly instead of building another mat4.
     vec4 t = instancePlanar;
-    mat4 placement = mat4(vec4(t.x,0.,-t.y,0.),vec4(0.,1.,0.,0.),
-                          vec4(t.y,0.,t.x,0.),vec4(t.z,${MARCH_LIFT},t.w,1.));
+    mat2 yaw = mat2(t.x,-t.y,t.y,t.x);
+    vec3 placed = transformed;
+    placed.xz = yaw*transformed.xz+t.zw;
+    placed.y += ${MARCH_LIFT};
+    vec4 localPosition = vec4(placed,1.);
+    vec3 n = posedNormal;
+    n.xz = yaw*posedNormal.xz;
+    n = normalize(n);
   #else
-    mat4 placement = instanceMatrix;
+    vec4 localPosition = instanceMatrix * vec4(transformed,1.);
+    vec3 n = normalize(mat3(instanceMatrix)*posedNormal);
   #endif
-  vec4 worldPosition = modelMatrix * placement * vec4(transformed,1.);
-  vec3 n = normalize(mat3(placement)*posedNormal);
+  vec4 worldPosition = modelMatrix * localPosition;
   vec3 transformedNormal = mat3(viewMatrix)*n;
-  gl_Position = projectionMatrix * viewMatrix * worldPosition;
+  vec4 mvPosition = modelViewMatrix * localPosition;
+  gl_Position = projectionMatrix * mvPosition;
   #include <shadowmap_vertex>
   vec3 viewDir = vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z);
   vec3 dye = instanceTeamColor * instanceTeamColor;
@@ -95,12 +104,12 @@ export function marchSheetBytes(material:THREE.ShaderMaterial):number {
   return material.uniforms.uSurface?.value ? SWATCH_BYTES : 0;
 }
 
-export function marchMaterial(hearth: THREE.ShaderMaterial, stealth: boolean, planar = false): THREE.ShaderMaterial {
+export function marchMaterial(hearth: THREE.ShaderMaterial, stealth: boolean, planar = false, foot = false): THREE.ShaderMaterial {
   const sheet = sheets.get(hearth) ?? {value:null, users:0};
   sheet.users++;
   sheets.set(hearth,sheet);
   const material = new THREE.ShaderMaterial({
-    defines: planar ? { MARCH_PLANAR: 1 } : {},
+    defines: { ...(planar ? { MARCH_PLANAR: 1 } : {}), ...(foot ? { MARCH_FOOT: 1 } : {}) },
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
       uMarchTime: {value: 0},
@@ -126,7 +135,7 @@ export function marchMaterial(hearth: THREE.ShaderMaterial, stealth: boolean, pl
     }
   };
   material.addEventListener("dispose",release);
-  material.name = stealth ? "March · concealed" : "March · daylight";
+  material.name = stealth ? "March · concealed" : foot ? "March · infantry" : "March · daylight";
   return material;
 }
 
@@ -135,9 +144,12 @@ export function marchMaterial(hearth: THREE.ShaderMaterial, stealth: boolean, pl
  * fall, with the same per-frame uniform and no additional shadow pass. */
 export function marchDepthMaterial(daylight:THREE.ShaderMaterial):THREE.MeshDepthMaterial {
   const depth=new THREE.MeshDepthMaterial();
-  depth.name="March · depth";
+  const foot=!!daylight.defines.MARCH_FOOT;
+  depth.name=foot?"March · infantry depth":"March · depth";
+  depth.customProgramCacheKey=()=>depth.name;
   depth.onBeforeCompile=shader=>{
     shader.uniforms.uMarchTime=daylight.uniforms.uMarchTime!;
+    if(foot)shader.vertexShader="#define MARCH_FOOT 1\n"+shader.vertexShader;
     shader.vertexShader=shader.vertexShader.replace("#include <common>",`
       #include <common>
       attribute vec3 marchMotion;
@@ -153,17 +165,38 @@ export function marchDepthMaterial(daylight:THREE.ShaderMaterial):THREE.MeshDept
   return depth;
 }
 
+// Formations frequently reuse headings. Cache the exact quaternion result,
+// never a rounded display direction. Two nearby headings in the same bin just
+// replace one another. Only 1.5 KiB, independent of army size or match length.
+const orientations=new Float64Array(64*3).fill(NaN);
+
 /** Yaw-only specialization of Three's Euler → quaternion → Matrix4.compose.
  * Keep the CPU matrix (bounds, picking, shadow pass). In the absence of a
  * depth pass, the colour shader needs just four of its original floats. */
-export function writeMarchTransform(mesh: THREE.InstancedMesh, i:number, x:number, z:number, facing:number): void {
-  const half = (Math.PI/2-facing)*.5;
-  const s = Math.sin(half), c = Math.cos(half);
-  const xx = 1 - s*(s+s), xz = c*(s+s);
+export function writeMarchTransform(mesh: THREE.InstancedMesh, i:number, x:number, z:number, facing:number): boolean {
+  const entry=3*(Math.floor(facing*(32/Math.PI))&63);
+  let xx:number,xz:number;
+  if(orientations[entry]===facing) {
+    xx=orientations[entry+1]!;
+    xz=orientations[entry+2]!;
+  } else {
+    const half = (Math.PI/2-facing)*.5;
+    const s = Math.sin(half), c = Math.cos(half);
+    orientations[entry]=facing;
+    orientations[entry+1]=xx=1-s*(s+s);
+    orientations[entry+2]=xz=c*(s+s);
+  }
   const a = mesh.instanceMatrix.array, k = 16*i;
+  // Vary the joint stream on every paint, including while a unit is
+  // planted. The corresponding root often remains bit-for-bit stationary.
+  // Compare the actual float32 placement, not the identity of the occupant.
+  if (a[k+12]===Math.fround(x) && a[k+14]===Math.fround(z) &&
+      a[k]===Math.fround(xx) && a[k+8]===Math.fround(xz) &&
+      a[k+13]===Math.fround(MARCH_LIFT)) return false;
   a[k] = xx;    a[k+1] = 0; a[k+2] = -xz; a[k+3] = 0;
   a[k+4] = 0;   a[k+5] = 1; a[k+6] = 0;   a[k+7] = 0;
   a[k+8] = xz;  a[k+9] = 0; a[k+10] = xx; a[k+11] = 0;
   a[k+12] = x;  a[k+13] = MARCH_LIFT; a[k+14] = z; a[k+15] = 1;
   mesh.geometry.getAttribute("instancePlanar")?.setXYZW(i,xx,xz,x,z);
+  return true;
 }

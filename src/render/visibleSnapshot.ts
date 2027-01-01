@@ -93,6 +93,47 @@ function fogAt(fog: Uint8Array | undefined, width: number, tileX: number, tileY:
   return fog[tileY * width + tileX] ?? 0;
 }
 
+function visibleSlot(rows:readonly {slot:number}[],slot:number):boolean {
+  // Native packets and their filtered subset are sorted. An unsorted or
+  // malformed input can only lose an effect, never create a false match.
+  let lo=0,hi=rows.length-1;
+  while (lo<=hi) {
+    const mid=(lo+hi)>>>1, id=rows[mid]!.slot;
+    if(id===slot)return true;
+    if(id<slot)lo=mid+1;
+    else hi=mid-1;
+  }
+  return false;
+}
+
+function participant(view:RenderSnapshot,slot:number):boolean {
+  return slot<0 ? visibleSlot(view.buildings,~slot) : visibleSlot(view.entities,slot);
+}
+
+/** Verify sideband membership at the same boundary as sling releases. Only
+ * a previously visible, confirmed loss may stand for a missing target.
+ * A new source never draws a trace back into the fog it emerged from. */
+function filterContacts(contacts:Int32Array, view:RenderSnapshot, old?:RenderSnapshot):Int32Array {
+  if(!old || view.tick!==old.tick+1)return new Int32Array(0);
+  let result:Int32Array|undefined;
+  let used=0;
+  for(let i=0;i+1<contacts.length;i+=2){
+    const source=contacts[i]!,target=contacts[i+1]!;
+    const loss=target<0 ? view.destroyedBuildings?.has(~target) : view.confirmedDeaths?.has(target);
+    if(source===target || !participant(old,source) || !participant(view,source) ||
+        !participant(old,target) || (!loss && !participant(view,target))) {
+      if(!result){
+        result=new Int32Array(contacts.length);
+        result.set(contacts.subarray(0,i));
+      }
+      continue;
+    }
+    if(result){result[used]=source;result[used+1]=target;}
+    used+=2;
+  }
+  return used===contacts.length ? contacts : (result??contacts).slice(0,used);
+}
+
 export function applyFogToSnapshot(
   snapshot: DecodedSnapshot,
   fog: Uint8Array | undefined,
@@ -105,6 +146,13 @@ export function applyFogToSnapshot(
   // living slot before filtering. Only deaths of previously visible units
   // cross this boundary, never hidden positions or a list of hidden units.
   const confirmedDeaths = missingSlots(previousVisible?.entities,snapshot.entities,snapshot.concealedSlots);
+  // Our last sight provider can vanish on this very tick. A missing
+  // enemy on a now-dark tile must not leave a fall, sound or terminal arc.
+  if (confirmedDeaths.size) for (const e of previousVisible?.entities??[]) {
+    if (e.owner!==localPlayer && confirmedDeaths.has(e.slot) &&
+        fogAt(fog,mapWidth,Math.floor(e.posX/SCALE),Math.floor(e.posY/SCALE))!==FOG_VISIBLE)
+      confirmedDeaths.delete(e.slot);
+  }
   const destroyedBuildings=missingSlots(previousVisible?.buildings,snapshot.buildings);
   if(destroyedBuildings.size)for (const b of previousVisible?.buildings??[]) {
     if (b.owner!==localPlayer && fogAt(fog,mapWidth,b.tileX,b.tileY)!==FOG_VISIBLE) destroyedBuildings.delete(b.slot);
@@ -125,16 +173,13 @@ export function applyFogToSnapshot(
     resources: snapshot.resources.filter((site) => fogAt(fog, mapWidth, site.tileX, site.tileY) === FOG_VISIBLE),
   };
   if (visible.concealedSlots) delete visible.concealedSlots;
+  if(snapshot.contacts?.length)visible.contacts=filterContacts(snapshot.contacts,visible,previousVisible);
   if(snapshot.slingReleases?.length){
     // A few projectiles in a full lobby should not need two complete
     // participant Sets. For sorted visible rows use binary membership;
     // large volleys and arbitrary replay order retain the original Set path.
     if(snapshot.slingReleases.length<=64&&ascending(visible.entities)&&ascending(visible.buildings)){
-      const has=(rows:readonly {slot:number}[],slot:number):boolean=>{
-        let lo=0,hi=rows.length-1;
-        while(lo<=hi){const mid=(lo+hi)>>>1,v=rows[mid]!.slot;if(v===slot)return true;if(v<slot)lo=mid+1;else hi=mid-1;}
-        return false;
-      };
+      const has=visibleSlot;
       visible.slingReleases=snapshot.slingReleases.filter(r=>has(visible.entities,r.from)&&
         has(r.building?visible.buildings:visible.entities,r.target));
     }else{

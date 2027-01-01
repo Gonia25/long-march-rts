@@ -9,6 +9,7 @@
  * after fog. Radar fog reads `radarDetectRadiusFx`.
  */
 
+import { recordContact } from "../world/visibleContacts";
 import { recordImpact } from "../world/fieldEvents";
 import { SCALE } from "../math/fixed";
 import { resolveLoss } from "./casualties";
@@ -476,7 +477,9 @@ function firePoweredTurrets(session: EconomySession, state: ModernSimState): voi
       const reduced = optionalMatch(def.function, /(\d+)% air damage/i);
       if (reduced !== undefined) dmg = fxMul(dmg, fxFromJsonNumber(reduced / 100));
     }
-    e.hp[best] = (e.hp[best] ?? 0) - damageAfterDome(session.world,-1,best,false,fxRoundToInt(dmg));
+    const applied=damageAfterDome(session.world,-1,best,false,fxRoundToInt(dmg));
+    e.hp[best] = (e.hp[best] ?? 0) - applied;
+    if (applied>0) recordContact(session.world,~slot,best);
     if ((e.hp[best] ?? 0) <= 0) resolveLoss(session.world, best, false);
     const baseCd = secondsFxToTicks(fxFromInt(1), SIM_TICK_HZ);
     const rate = state.turretFireRateFx[owner] ?? fxFromInt(1);

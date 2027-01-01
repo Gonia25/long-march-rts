@@ -5,6 +5,7 @@
  * naval hulls travel on water/ford tiles.
  */
 
+import { recordContact } from "../world/visibleContacts";
 import { recordFieldAction } from "../world/fieldEvents";
 import {
   fxAtan2,
@@ -237,7 +238,9 @@ function applyAirDamage(session: EconomySession, attacker: number, unit: Troop, 
     damage = commanderContact(combat, attacker, id, damage);
   }
   const table = building ? world.buildings : e;
-  table.hp[id] = table.hp[id]! - damageAfterDome(world, attacker, id, building, damage);
+  const applied=damageAfterDome(world, attacker, id, building, damage);
+  table.hp[id] = table.hp[id]! - applied;
+  if (applied>0) recordContact(world,attacker,building ? ~id : id);
   if (unit.id === "stealth_bomber") {
     e.stateFlags[attacker] = e.stateFlags[attacker]! & ~EntityFlag.Stealthed;
     world.match.revealed[attacker] = 1;

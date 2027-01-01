@@ -138,6 +138,8 @@ export function detectHits(
   strikes = swings(prev, curr, rangeByTypeIndex),
   prior?:ReadonlyMap<number,SnapshotEntity>,
   visible?:(type:number,x:number,z:number)=>boolean,
+  confirmed?:ReadonlyMap<number,Swing>,
+  handled?:ReadonlySet<number>,
 ): HitEvent[] {
   if (prev === null) return [];
   const before = prior ?? new Map(prev.entities.map(e => [e.slot, e]));
@@ -146,7 +148,7 @@ export function detectHits(
   for (const entity of curr.entities) {
     const old = before.get(entity.slot);
     if (!old || old.owner !== entity.owner || old.typeIndex !== entity.typeIndex ||
-        entity.hpMax !== old.hpMax || entity.hp >= old.hp) continue;
+        entity.hpMax !== old.hpMax || entity.hp >= old.hp || handled?.has(entity.slot)) continue;
     // Strike before knockback, at the position the rendered body recoils from.
     const pushed = (old.posX - entity.posX) ** 2 + (old.posY - entity.posY) ** 2 > (.5 * SCALE) ** 2;
     const victim = entityTile(pushed ? old : entity);
@@ -154,7 +156,7 @@ export function detectHits(
     // Skip indexing entirely for small fights and mostly offscreen salvos.
     if(strikes.length>128 && hits.length===24)index=shotIndex(strikes);
     const local=index ? index.get(bucket(sector(victim.x),sector(victim.z))) : strikes;
-    const best=local && swingAt(local,entity.owner,victim.x,victim.z);
+    const best=confirmed?.get(entity.slot) ?? (local && swingAt(local,entity.owner,victim.x,victim.z));
     hits.push({
       target: entity, sourceType: best?.source.typeIndex ?? -1, swing:best,
       ...victim, ranged: (best?.reach ?? 1) > 1.4,

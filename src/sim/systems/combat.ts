@@ -1,3 +1,4 @@
+import { recordContact } from "../world/visibleContacts";
 import { recordFieldAction } from "../world/fieldEvents";
 import { commanderContact, commanderVolley, commandMultiplier, heroCooldown } from "./commanders";
 import { damageAfterDome } from "./shieldAnchor";
@@ -287,7 +288,9 @@ function fireAtUnit(session: CombatPathingSession, attacker: number, target: num
     e.cooldown[attacker] = cooldownTicks(session, stats, attacker);
     return;
   }
-  e.hp[target] = (e.hp[target] ?? 0) - damageAfterDome(session.world,attacker,target,false,dmg);
+  const applied=damageAfterDome(session.world,attacker,target,false,dmg);
+  e.hp[target] = (e.hp[target] ?? 0) - applied;
+  if (applied>0) recordContact(session.world,attacker,target);
   markCombat(session, target);
   if (stats.stealthCapable) breakStealth(session, attacker);
   if (stats.ramCharge && (session.firstHitReady[attacker] ?? 0) === 1) {
@@ -319,7 +322,9 @@ function fireAtBuilding(session: CombatPathingSession, attacker: number, target:
     session.world.entities.cooldown[attacker] = cooldownTicks(session, stats, attacker);
     return;
   }
-  b.hp[target] = (b.hp[target] ?? 0) - damageAfterDome(session.world,attacker,target,true,dmg);
+  const applied=damageAfterDome(session.world,attacker,target,true,dmg);
+  b.hp[target] = (b.hp[target] ?? 0) - applied;
+  if (applied>0) recordContact(session.world,attacker,~target);
   if (stats.stealthCapable) breakStealth(session, attacker);
   if (stats.ramCharge) session.firstHitReady[attacker] = 0;
   session.world.entities.cooldown[attacker] = cooldownTicks(session, stats, attacker);
@@ -416,7 +421,9 @@ export function stepCombat(world: SimWorld): void {
       if (def !== undefined) {
         dmg = fxMul(dmg, session.registry.damageMultiplierFx(stats.damageClass, def.armorClass));
       }
-      e.hp[best] = (e.hp[best] ?? 0) - damageAfterDome(world,-1,best,false,fxRoundToInt(dmg));
+      const applied=damageAfterDome(world,-1,best,false,fxRoundToInt(dmg));
+      e.hp[best] = (e.hp[best] ?? 0) - applied;
+      if (applied>0) recordContact(world,~slot,best);
       markCombat(session, best);
       if ((e.hp[best] ?? 0) <= 0) killUnit(session, best);
     }

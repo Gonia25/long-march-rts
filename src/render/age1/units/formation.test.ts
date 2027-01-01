@@ -42,6 +42,31 @@ describe("Large Hearth armies", () => {
     }
   });
 
+  it("shares the body direction and keeps team tint until a ground slot changes",()=>{
+    const g=new GroundContacts(256);
+    try {
+      const {mesh}=g;
+      const draw=(flip:boolean)=>{
+        mesh.count=0;
+        for(let i=0;i<144;i++)g.addAligned(i,4,flip?1:0,.8,.6,i*.001,false,false,false);
+        g.flush();
+      };
+      draw(false);
+      const tint=mesh.geometry.getAttribute("instanceTeamColor") as THREE.InstancedBufferAttribute;
+      const initial=tint.version;
+      draw(false);
+      expect(tint.version).toBe(initial);
+      draw(true);
+      expect(tint.version).toBeGreaterThan(initial);
+      const pose=mesh.geometry.getAttribute("instanceShadowPose");
+      expect(pose.getX(100)).toBeCloseTo(.8);
+      expect(pose.getY(100)).toBeCloseTo(.6);
+      // Matrix rows allocated after growth are valid for bounds/sorting too.
+      const m=mesh.instanceMatrix.array;
+      for(let i=0;i<144;i++)for(const d of [0,5,10,15])expect(m[16*i+d]).toBe(1);
+    }finally{g.dispose();}
+  });
+
   it("keeps live feet, falling silhouettes and outcrops in one growing ground pass", () => {
     const ground = new GroundContacts(85);
     try {

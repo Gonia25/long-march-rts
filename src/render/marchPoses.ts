@@ -17,7 +17,9 @@ interface Pose {
   span:number;
   x:number;
   z:number;
-  facing:number;
+  heading:number;
+  turn:number;
+  entry:number;
   distance:number;
   step:number;
   weight:number;
@@ -30,6 +32,7 @@ interface Pose {
   period:number;
   prep:number;
   priorPrep:number;
+  engage:number;
   hp:number;
   hpMax:number;
   hit:number;
@@ -59,17 +62,25 @@ interface Fall {
 
 function ease(t:number):number { return t*t*(3-2*t); }
 
-// Raise into guard only in a proven, stationary exchange. Approach the
-// strike from the top of the arc, but never cross zero on a prediction.
-function prepare(order:number|undefined, remaining:number, period:number):number {
-  if (order !== ORDER_ATTACK && order !== ORDER_ATTACK_MOVE && order !== ORDER_HOLD) return 0;
-  const window = Math.min(12, period*.46);
-  if (!remaining || remaining >= window) return 0;
+// Keep a live guard between releases. Anticipation approaches zero from
+// below; it cannot play the strike, even if a target is lost at the last tick.
+function prepare(p:Pose, order:number|undefined, moving:boolean, remaining:number, tick:number):number {
+  if (!p.engage && !p.period && order!==ORDER_ATTACK) return 0;
+  const approach = order===ORDER_ATTACK && p.step>0;
+  const exchanging = !moving && tick-p.contact<=p.period &&
+    (order===ORDER_ATTACK || order===ORDER_ATTACK_MOVE || order===ORDER_HOLD);
+  const target = exchanging ? 1 : approach ? .46 : 0;
+  p.engage+=Math.max(-.37*p.span,Math.min(.24*p.span,target-p.engage));
+  if (!p.engage || (moving && !p.step)) return 0;
+  const guard = p.engage*(.57+.112*Math.sin(tick*.211+p.phase*TAU));
+  const window = Math.min(14,p.period*.46);
+  if (!exchanging || !remaining || remaining>=window) return -guard;
   const top = window*.34;
-  return remaining >= top ? -ease((window-remaining)/(window-top)) : -ease(remaining/top);
+  if (remaining<top) return -ease(remaining/top);
+  return -guard-(1-guard)*ease((window-remaining)/(window-top));
 }
 
-function actionAt(p:Pose, frame:number, fraction:number, style:MarchActionStyle):number {
+function actionAt(p:Pose, frame:number, fraction:number, style:MarchActionStyle, rig:MarchRig):number {
   const age = frame - p.contact;
   if (style === "legacy") {
     const recovery = Math.max(0,1-Math.max(0,age)/6);
@@ -79,18 +90,42 @@ function actionAt(p:Pose, frame:number, fraction:number, style:MarchActionStyle)
     const t = Math.max(0,(frame-p.cast+1)/17);
     return t < .26 ? ease(t/.26) : ease((1-t)/.74);
   }
-  if (!p.period) return 0;
+  if (style==="work" || style==="support") return 0;
   const melee = style === "melee";
-  const guard = melee ? .76 : .58;
+  const guard = melee ? .86 : .74;
+  const ready = (p.priorPrep+(p.prep-p.priorPrep)*fraction)*guard;
+  if (!p.period) return ready;
   // Playback is one worker packet behind. Spend that interpolation interval
   // driving through contact *only* after the native release has arrived.
-  if (age < 0) return p.priorPrep*guard*(1-fraction)+.82*fraction;
-  const duration = Math.min(melee ? 12 : 8, p.period*.58);
+  if (age < 0) return p.priorPrep*guard*(1-fraction)+.9*fraction;
+  const recovery = rig.recovery ?? (melee ? 14 : 9);
+  const duration = Math.min(recovery, p.period*.68);
   if (age < duration) {
-    const follow = Math.min(duration*.35,melee ? 2 : 1.35);
-    return age < follow ? .82+.18*ease(age/follow) : ease((duration-age)/(duration-follow));
+    const follow = Math.min(duration*.35,recovery>=16 ? 3 : melee ? 2 : 1.35);
+    if (age < follow) return .9+.1*ease(age/follow);
+    return ready+(1-ready)*ease((duration-age)/(duration-follow));
   }
-  return (p.priorPrep+(p.prep-p.priorPrep)*fraction)*guard;
+  return ready;
+}
+
+/** Unwrap close to the current course. Limit turn rate, never displacement:
+ * the centre, ring and selection all interpolate the same two native points.
+ * The incoming tangent preserves speed through successive waypoints. Remove
+ * it on reversal so the model never starts a new order by turning away. */
+function steer(p:Pose, target:number, rig:MarchRig, immediate:boolean):void {
+  let delta = target-p.heading;
+  if (delta>Math.PI || delta< -Math.PI) delta-=Math.round(delta/TAU)*TAU;
+  const limit=rig.turn*p.span;
+  const amount=Math.abs(delta);
+  const response=amount<.04 || p.span>1 ? 1 : rig.kind>=MARCH_KIND.vessel ? .58 : .78;
+  const step = immediate ? delta : Math.max(-limit,Math.min(limit,delta*response));
+  p.entry = immediate || step*p.turn<=0 ? 0 : Math.abs(p.turn)<2*Math.abs(step) ? p.turn : 2*step;
+  p.turn = immediate ? 0 : step;
+  p.heading = step===delta ? target : target+(step-delta);
+  if (rig.kind<MARCH_KIND.vessel) return;
+  p.priorBank=p.bank;
+  const bank = p.step>0 && !immediate ? Math.min(.151,Math.max(-.151,step*.94)) : 0;
+  p.bank=Math.abs(p.bank)<.00025 && !bank ? 0 : p.bank*.63+bank;
 }
 
 /** One compact state per visible slot. No per-draw allocation and no writes
@@ -98,6 +133,8 @@ function actionAt(p:Pose, frame:number, fraction:number, style:MarchActionStyle)
 export class MarchPoses {
   private readonly live:(Pose|undefined)[]=[];
   readonly fallen:Fall[]=[];
+  /** Visual heading of the most recent write, shared by model and contact. */
+  facingRad=0;
 
   /** Called only by the existing confirmed-death detector. Keep the final
    * painted pose independently of the slot, which may be reused next tick.
@@ -108,7 +145,7 @@ export class MarchPoses {
     this.live[input.slot]=undefined;
     if (tick-p.drawn>4 || this.fallen.length>=limit) return;
     this.fallen.push({
-      type:p.type,owner:p.owner,x:p.x/SCALE,z:p.z/SCALE,facing:p.facing/SCALE,tick,
+      type:p.type,owner:p.owner,x:p.x/SCALE,z:p.z/SCALE,facing:p.heading,tick,
       duration:22+Math.floor(p.phase*6),driveX:p.driveX,driveY:p.driveY,gesture:p.gesture,
     });
   }
@@ -141,17 +178,17 @@ export class MarchPoses {
   }
 
   /** Observe every filtered packet, even when several precede a paint. */
-  observe(input:SnapshotEntity):Pose {
+  observe(input:SnapshotEntity,rig:MarchRig=FOOT_RIG):Pose {
     const {slot,typeIndex,owner,posX,posY,facing,hp,hpMax,cooldownTicks=0,animBits=0,carryAmount=0}=input;
     const tick=this.tick;
     let p=this.live[slot];
     if (!p || p.type!==typeIndex || p.owner!==owner || tick-p.tick>4 || p.tick<this.priorTick) {
       // Never reconstruct a contact, walk or death from the far side of fog.
       this.live[slot]=p={
-        type:typeIndex,owner,tick,span:1,x:posX,z:posY,facing,distance:0,step:0,
+        type:typeIndex,owner,tick,span:1,x:posX,z:posY,heading:facing/SCALE,turn:0,entry:0,distance:0,step:0,
         weight:0,priorWeight:0,bank:0,priorBank:0,
         phase:marchPhase(slot),
-        cooldown:cooldownTicks,contact:-100,period:0,prep:0,priorPrep:0,
+        cooldown:cooldownTicks,contact:-100,period:0,prep:0,priorPrep:0,engage:0,
         hp,hpMax,hit:-100,severity:0,carry:carryAmount,work:-100,haul:-100,cast:-100,
         drawn:-100,driveX:0,driveY:0,gesture:0,
       };
@@ -168,12 +205,7 @@ export class MarchPoses {
     p.distance+=p.step;
     p.priorWeight=p.weight;
     p.weight=p.step>0 ? Math.min(1,p.weight+.62*p.span) : Math.max(0,p.weight-.4*p.span);
-    p.priorBank=p.bank;
-    let turn=p.step>0 ? (facing-p.facing)/SCALE : 0;
-    if (turn>Math.PI) turn-=TAU;
-    else if (turn< -Math.PI) turn+=TAU;
-    p.bank=p.bank*.63+Math.min(.13,Math.max(-.13,turn*.52));
-    p.x=posX; p.z=posY; p.facing=facing;
+    p.x=posX; p.z=posY;
 
     p.priorPrep=p.prep;
     const delay=animBits & ANIM_BIT_DELAY;
@@ -181,9 +213,13 @@ export class MarchPoses {
       p.contact=tick;
       p.period=cooldownTicks;
     }
-    p.prep=!delay && !moving && tick-p.contact<=p.period ?
-      prepare(input.orderType,cooldownTicks,p.period) : 0;
     if (animBits & ANIM_BIT_CAST) p.cast=tick;
+    const heading=facing/SCALE;
+    if (heading!==p.heading || p.turn || p.bank || p.priorBank) {
+      steer(p,heading,rig,p.contact===tick || p.cast===tick || delta>1.5*p.span);
+    }
+    if (delay) p.engage=0;
+    p.prep=delay ? 0 : prepare(p,input.orderType,moving,cooldownTicks,tick);
     if (hpMax===p.hpMax && hp<p.hp && hp>0) {
       p.hit=tick;
       p.severity=Math.min(1,.54+3*(p.hp-hp)/Math.max(1,hpMax));
@@ -204,10 +240,11 @@ export class MarchPoses {
     flinch=false, supportPulse=0, rig:MarchRig=FOOT_RIG):number {
     const known=this.live[input.slot];
     const p=known && known.tick===this.tick && known.type===input.typeIndex && known.owner===input.owner ?
-      known : this.observe(input);
+      known : this.observe(input,rig);
     const behind=Math.max(0,Math.min(1,(p.tick-frame)/p.span));
+    this.facingRad=p.turn ? p.heading-p.turn*behind+(p.entry-p.turn)*(1-behind)*behind*behind : p.heading;
     const weight=p.weight+(p.priorWeight-p.weight)*behind;
-    let action=actionAt(p,frame,1-behind,style);
+    let action=actionAt(p,frame,1-behind,style,rig);
     if (style==="work" && frame-p.work<14) {
       // Several consecutive gains belong to the same haul, not 20 restarts/s.
       const wave=Math.sin(Math.max(0,frame-p.haul)*Math.PI/14);
@@ -218,6 +255,7 @@ export class MarchPoses {
     const t=frame-p.hit;
     const hit=flinch && t<5 ? p.severity*(t<.65 ? ease(Math.max(0,(t+1)/1.65)) : ease((5-t)/4.35)) : 0;
     const kind=rig.kind;
+    const variant=rig.variant ?? 0;
     let x:number, y:number, stride=0;
     const tiles=p.distance-p.step*behind;
     if (kind<=MARCH_KIND.walker) {
@@ -226,7 +264,11 @@ export class MarchPoses {
       if (weight>0) {
         const cycles=tiles/rig.cycle+p.phase;
         const u=cycles-Math.floor(cycles);
-        x=(1-Math.abs(4*u-2))*weight;
+        const swing=1-Math.abs(4*u-2);
+        // Ease the last four percent of either end of the step to a stop.
+        // Leave the load-bearing middle of each foot plant linear.
+        const end=Math.max(0,Math.abs(swing)-.92);
+        x=(swing-Math.sign(swing)*6.25*end*end)*weight;
         y=Math.sin(TAU*u)*weight;
         stride=.18*x;
       } else {
@@ -239,10 +281,19 @@ export class MarchPoses {
         const breath=Math.sin(frame*.13+p.phase*TAU)*(1-weight);
         y+=4*(513+Math.round(512*breath));
       }
+      // Separate ranges for the different chassis. The shader removes this
+      // integer before applying any stride. Keep the four-float attribute.
+      x+=4*variant;
     } else {
-      x=kind>=MARCH_KIND.air ? p.bank+(p.priorBank-p.bank)*behind : (tiles/rig.cycle%1)*TAU;
+      const bank=p.bank+(p.priorBank-p.bank)*behind;
+      x=kind>=MARCH_KIND.air ? bank : (tiles/rig.cycle%1)*TAU;
       // Preserve a stable bob/rotor offset independently of drive speed.
-      y=2*Math.floor(p.phase*64)+weight;
+      // Oars need the drive angle as well as roll: use a 4-bit independent
+      // swell phase and signed turn, with the low bit left for speed.
+      y=kind===MARCH_KIND.vessel
+        ? 2*(Math.floor(p.phase*16)+16*(16+Math.round(bank*36)))+weight
+        : 2*Math.floor(p.phase*64)+weight;
+      y+=2048*variant;
     }
     p.drawn=p.tick;
     p.driveX=x;

@@ -35,7 +35,7 @@ import { buildCapital, capitalVisualKey } from "./era2/capitals";
 import { evolutionVisualKey } from "./era5_6/evolutionVisual";
 import { BuildingInstances } from "./age1/buildingInstances";
 import { PalisadeLayout } from "./age1/palisade";
-import { buildingFinish, buildingLight } from "./age1/structuralDamage";
+import { buildingWear } from "./buildingWear";
 import { HearthFireLayer } from "./age1/hearthFire";
 import { EMBLEM_IDS } from "./age1/emblems";
 import { supplyKit } from "./age1/supplies";
@@ -88,8 +88,13 @@ interface Batch {
   opaqueTeam: THREE.InstancedBufferAttribute;
   stealthTeam: THREE.InstancedBufferAttribute;
   material: THREE.Material;
+  animated:boolean;
   lastUsed: number;
   wideContact: boolean;
+  opaqueRootEnd:number;
+  stealthRootEnd:number;
+  opaqueTintChanged?: boolean;
+  stealthTintChanged?: boolean;
   trianglesClose: number;
   trianglesCombat: number;
   trianglesStrategic: number;
@@ -125,15 +130,35 @@ function makeInstanced(
   return mesh;
 }
 
-function uploadActors(mesh:THREE.InstancedMesh,tint:THREE.InstancedBufferAttribute):void {
+// Render slots follow culling, concealment, transfers and falls. Compare the
+// actual three floats at the destination instead of assuming stable indices.
+function setActorInk(batch:Batch,hidden:boolean,index:number,rgb:ReturnType<typeof teamColorRgb>):void {
+  const tint=hidden?batch.stealthTeam:batch.opaqueTeam;
+  const k=index*3, a=tint.array;
+  if(a[k]===Math.fround(rgb.r) && a[k+1]===Math.fround(rgb.g) && a[k+2]===Math.fround(rgb.b))return;
+  tint.setXYZ(index,rgb.r,rgb.g,rgb.b);
+  if(hidden)batch.stealthTintChanged=true;
+  else batch.opaqueTintChanged=true;
+}
+
+function upload(attr:THREE.BufferAttribute,count:number):void {
+  attr.clearUpdateRanges();
+  attr.addUpdateRange(0,count*attr.itemSize);
+  attr.needsUpdate=true;
+}
+
+function uploadActors(mesh:THREE.InstancedMesh,tint:THREE.InstancedBufferAttribute,rootEnd:number,changed?:boolean):void {
   mesh.visible=true;
   const pose=mesh.geometry.getAttribute("instanceMarch") as THREE.InstancedBufferAttribute|undefined;
   const planar=mesh.geometry.getAttribute("instancePlanar") as THREE.InstancedBufferAttribute|undefined;
-  for (const attr of [planar ?? mesh.instanceMatrix,tint,pose]) {
-    if (!attr) continue;
-    attr.clearUpdateRanges();
-    attr.addUpdateRange(0,mesh.count*attr.itemSize);
-    attr.needsUpdate=true;
+  const root=planar ?? mesh.instanceMatrix;
+  if(!pose) upload(root,mesh.count);
+  else if(rootEnd) upload(root,Math.max(rootEnd,(root.updateRanges[0]?.count??0)/root.itemSize));
+  if (pose) upload(pose,mesh.count);
+  if (changed) {
+    // A camera update may reduce count before WebGL consumes this range.
+    // Preserve any wider pending write so a later reveal gets the right dye.
+    upload(tint,Math.max(mesh.count,(tint.updateRanges[0]?.count??0)/3));
   }
 }
 
@@ -174,6 +199,7 @@ export class IsometricRenderer {
     },"image/png"));
   }
   private readonly unitBatches = new Map<string, Batch>();
+  private readonly byUnitType: (Batch|undefined)[]=[];
   private readonly buildingBatches = new Map<string, Batch>();
   private readonly placements = new BuildingInstances();
   private readonly palisades = new PalisadeLayout();
@@ -181,6 +207,8 @@ export class IsometricRenderer {
   private masonry?: THREE.ShaderMaterial;
   private masonryBytes = 0;
   private readonly march: THREE.ShaderMaterial;
+  private readonly infantry:THREE.ShaderMaterial;
+  private readonly infantryDepth:THREE.MeshDepthMaterial;
   private readonly marchDepth: THREE.MeshDepthMaterial;
   private readonly concealed: THREE.ShaderMaterial;
   private readonly poses = new MarchPoses();
@@ -281,6 +309,9 @@ export class IsometricRenderer {
     const planar = this.budget.shadowMapSize === 0;
     this.march = marchMaterial(this.age1Material, false, planar);
     this.marchDepth = marchDepthMaterial(this.march);
+    this.infantry = marchMaterial(this.age1Material,false,planar,true);
+    this.infantry.uniforms.uMarchTime=this.march.uniforms.uMarchTime!;
+    this.infantryDepth = marchDepthMaterial(this.infantry);
     this.concealed = marchMaterial(this.age1Material, true, planar);
     const baseUrl = typeof import.meta !== "undefined" && import.meta.env?.BASE_URL ? import.meta.env.BASE_URL : "/";
     loadAge1BuildingAtlas(this.age1Material, baseUrl, (texture) => {
@@ -338,7 +369,7 @@ export class IsometricRenderer {
     // a worker packet arrived between displayed frames.
     if(this.marchTracking){
       this.poses.begin(snapshot.tick);
-      for(const entity of snapshot.entities)if(this.marchEligible[entity.typeIndex])this.poses.observe(entity);
+      for(const entity of snapshot.entities)if(this.marchEligible[entity.typeIndex])this.poses.observe(entity,this.marchRigs[entity.typeIndex]);
     }
     this.environment.observeTraffic(snapshot);
     this.vfx.ingest(snapshot,false);
@@ -511,6 +542,8 @@ export class IsometricRenderer {
     this.poses.begin(-1);
     this.contacts?.dispose();
     this.masonry?.dispose();
+    this.infantryDepth.dispose();
+    this.infantry.dispose();
     this.marchDepth.dispose();
     this.march.dispose();
     this.concealed.dispose();
@@ -582,8 +615,9 @@ export class IsometricRenderer {
     if (existing) return existing;
     const kit = hasEraUnit(id) ? buildEraUnitKit(id) : buildUnitMesh(id);
     const active = kit.close.hasAttribute("marchMotion");
-    const batch = this.createBatch("unit:"+id,kit,active?this.march:this.opaqueMaterial);
-    if(active)batch.opaque.customDepthMaterial=this.marchDepth;
+    const foot=active && marchRig(id).kind===0;
+    const batch = this.createBatch("unit:"+id,kit,active?(foot?this.infantry:this.march):this.opaqueMaterial);
+    if(active)batch.opaque.customDepthMaterial=foot?this.infantryDepth:this.marchDepth;
     if(active && kit.close.boundingBox)this.vfx.setUnitBounds(id,kit.close.boundingBox);
     const def = this.registry?.unitsById.get(id) ?? this.registry?.mercenariesById.get(id);
     batch.wideContact = !!def && !["light_bio","heavy_bio","stealth_bio"].includes(def.armor_class);
@@ -610,10 +644,12 @@ export class IsometricRenderer {
       if (batch.opaque.count || batch.stealth.count || batch.lastUsed+300 >= this.serial) continue;
       this.releaseBatch(batch);
       batches.delete(key);
+      if (batches===this.unitBatches) this.byUnitType.length=0;
     }
   }
 
   private createBatch(key: string, kit: MeshKit, material: THREE.Material = this.opaqueMaterial): Batch {
+    const animated=material===this.march || material===this.infantry;
     const surface=material===this.age1Material || material===this.masonry;
     const size=surface ? 4 : 3;
     const opaqueTeam = new THREE.InstancedBufferAttribute(new Float32Array(INITIAL_INSTANCES * size), size);
@@ -639,17 +675,19 @@ export class IsometricRenderer {
         bound.max.x=bound.max.z=radius;
         // Airframes and their ground rings can cross opposite screen edges
         // independently. Keep either end visible even with shadows off.
-        if(material===this.march) bound.min.y=Math.min(0,bound.min.y);
+        if(animated) bound.min.y=Math.min(0,bound.min.y);
         // Account for the reach of a thrust, overhead cuts and aircraft bank.
-        if (material===this.march) {
+        if (animated) {
           const reach=bound.max.y>1.82 && bound.max.z<1.6 ? 1.16 : .8;
           bound.expandByVector(this.dummy.position.set(reach,.51,reach));
+          // The lifted counterweight arm clears the stowed bounding box.
+          if(key==="unit:trebuchet")bound.max.y+=.97;
         }
         unitBounds=bound;
       }
     }
     const opaque = makeInstanced(geometry, material, opaqueTeam, structure);
-    const stealth = makeInstanced(structure ? new THREE.BufferGeometry() : geometry, material===this.march ? this.concealed : this.stealthMaterial, stealthTeam);
+    const stealth = makeInstanced(structure ? new THREE.BufferGeometry() : geometry, animated ? this.concealed : this.stealthMaterial, stealthTeam);
     opaque.castShadow = this.lodTier !== "strategic";
     stealth.castShadow = false;
     opaque.visible = false;
@@ -657,7 +695,7 @@ export class IsometricRenderer {
     this.scene.add(opaque);
     if (!structure) this.scene.add(stealth);
     return {
-      key, lastUsed:this.serial, wideContact:false,
+      key, lastUsed:this.serial, wideContact:false, animated, opaqueRootEnd:0, stealthRootEnd:0,
       kit,
       lodSource: geometry,
       unitBounds,
@@ -687,7 +725,7 @@ export class IsometricRenderer {
       batch.kit.combat.dispose();
     }
     const next=makeInstanced(batch.lodSource,mesh.material as THREE.Material,colors,batch.structure!==null);
-    if (batch.material === this.march) {
+    if (batch.animated) {
       next.geometry.getAttribute("instanceMarch").array.set(mesh.geometry.getAttribute("instanceMarch").array);
       const planar=mesh.geometry.getAttribute("instancePlanar");
       if (planar) next.geometry.getAttribute("instancePlanar").array.set(planar.array);
@@ -731,7 +769,7 @@ export class IsometricRenderer {
         batch.stealth.geometry.dispose();
         const opaqueGeo = instanceGeometry(source);
         const stealthGeo = instanceGeometry(source);
-        if (batch.material===this.march) {
+        if (batch.animated) {
           for (const name of ["instanceMarch","instancePlanar"]) {
             if (!batch.opaque.geometry.hasAttribute(name)) continue;
             opaqueGeo.setAttribute(name, batch.opaque.geometry.getAttribute(name));
@@ -770,7 +808,7 @@ export class IsometricRenderer {
       mesh.instanceMatrix.needsUpdate = true;
     };
     for (const batch of this.unitBatches.values()) {
-      if (batch.material===this.march) continue;
+      if (batch.animated) continue;
       face(batch.opaque);
       face(batch.stealth);
     }
@@ -838,42 +876,42 @@ export class IsometricRenderer {
     this.poses.begin(snap.tick);
     if (this.contacts) this.contacts.mesh.count=0;
     for (const entity of snap.entities) {
-      const unitId = this.catalog.unitIdByTypeIndex[entity.typeIndex] ?? this.catalog.units[entity.typeIndex]?.id;
-      if (unitId === undefined || isAge1RenderedUnit(unitId)) continue;
-      const pose = entityWorldPosition(entity);
-      // Avoid constructing kits on first contact with a distant scout.
-      // Allow room for the largest ship and its projected shadow.
-      let batch:Batch;
-      if(shadow){
-        if (!this.unitBatches.has(unitId) && !this.unitFrustum.intersectsSphere(
-          this.sceneryBounds.set(this.dummy.position.set(pose.x,1,pose.z), 10))) continue;
-        batch=this.unitBatch(unitId);
-      }else{
-        const existing=this.unitBatches.get(unitId);
-        if(existing)batch=existing;
-        else{
-          if(!this.unitFrustum.intersectsSphere(this.sceneryBounds.set(this.dummy.position.set(pose.x,1,pose.z),10)))continue;
-          batch=this.unitBatch(unitId);
+      const type=entity.typeIndex;
+      if(this.marchEligible[type]===0)continue;
+      const x=entity.posX/SCALE, z=entity.posY/SCALE;
+      let batch=this.byUnitType[type];
+      if(!batch){
+        const id=this.catalog.unitIdByTypeIndex[type] ?? this.catalog.units[type]?.id;
+        if(id===undefined || isAge1RenderedUnit(id))continue;
+        batch=this.unitBatches.get(id);
+        // Keep distant, never-drawn archetypes lazy. Allow space for a
+        // large ship and its projected shadow on first contact.
+        if(!batch){
+          if(!this.unitFrustum.intersectsSphere(this.sceneryBounds.set(this.dummy.position.set(x,1,z),10)))continue;
+          batch=this.unitBatch(id);
         }
+        this.byUnitType[type]=batch;
       }
       const stealthed = (entity.flags & EntityFlag.Stealthed) !== 0;
       // Preserve the established shadow-casting path. Only the no-shadow
       // branch has demonstrated a repeatable whole-renderer CPU benefit.
       if(batch.unitBounds && !(shadow?structureInView(this.unitFrustum,
-        this.unitWorldBox.copy(batch.unitBounds).translate(this.dummy.position.set(pose.x,0,pose.z)),stealthed?null:shadow):
-        translatedStructureInView(this.unitFrustum,batch.unitBounds,pose.x,pose.z)))continue;
+        this.unitWorldBox.copy(batch.unitBounds).translate(this.dummy.position.set(x,0,z)),stealthed?null:shadow):
+        translatedStructureInView(this.unitFrustum,batch.unitBounds,x,z)))continue;
       batch.lastUsed=this.serial;
-      const animated=batch.material===this.march;
+      const animated=batch.animated;
       const mesh=this.instanceSlot(batch,stealthed);
-      const tint=stealthed?batch.stealthTeam:batch.opaqueTeam;
       const rgb=this.inks[entity.owner] ?? teamColorRgb(entity.owner);
-      tint.setXYZ(mesh.count,rgb.r,rgb.g,rgb.b);
+      setActorInk(batch,stealthed,mesh.count,rgb);
       if (animated) {
-        writeMarchTransform(mesh,mesh.count,pose.x,pose.z,pose.facingRad);
         const attr=mesh.geometry.getAttribute("instanceMarch") as THREE.InstancedBufferAttribute;
         const style=this.marchStyles[entity.typeIndex]??"ranged";
         const support=style==="support" ? this.vfx.supportGesture(entity.slot,frame) : 0;
         const stride=this.poses.write(entity,frame,attr,mesh.count,style,true,support,this.marchRigs[entity.typeIndex]);
+        if(writeMarchTransform(mesh,mesh.count,x,z,this.poses.facingRad)){
+          if(stealthed)batch.stealthRootEnd=mesh.count+1;
+          else batch.opaqueRootEnd=mesh.count+1;
+        }
         if (!stealthed) {
           if (!this.contacts) {
             this.contacts=new GroundContacts(MAX_INSTANCES);
@@ -881,11 +919,12 @@ export class IsometricRenderer {
             this.contacts.mesh.material.uniforms.uFoot!.value=this.quality==="low"?0:.036;
             this.scene.add(this.contacts.mesh);
           }
-          this.contacts.add(pose.x,pose.z,entity.owner,pose.facingRad,stride,batch.wideContact,false,!!shadow);
+          const bases=mesh.instanceMatrix.array, offset=16*mesh.count;
+          this.contacts.addAligned(x,z,entity.owner,bases[offset+8]!,bases[offset]!,stride,batch.wideContact,false,!!shadow);
         }
       } else {
-        this.dummy.position.set(pose.x,0,pose.z);
-        this.dummy.rotation.set(0,pose.facingRad,0);
+        this.dummy.position.set(x,0,z);
+        this.dummy.rotation.set(0,entity.facing/SCALE,0);
         this.dummy.scale.set(1,1,1);
         this.dummy.updateMatrix();
         mesh.setMatrixAt(mesh.count,this.dummy.matrix);
@@ -904,16 +943,18 @@ export class IsometricRenderer {
       const i=mesh.count++;
       batch.lastUsed=this.serial;
       const rgb=this.inks[f.owner] ?? teamColorRgb(f.owner);
-      batch.opaqueTeam.setXYZ(i,rgb.r,rgb.g,rgb.b);
-      writeMarchTransform(mesh,i,f.x,f.z,f.facing);
+      setActorInk(batch,false,i,rgb);
+      if(writeMarchTransform(mesh,i,f.x,f.z,f.facing))batch.opaqueRootEnd=i+1;
       mesh.geometry.getAttribute("instanceMarch").setXYZW(i,f.driveX,f.driveY,
         f.gesture*Math.max(0,1-t*3),-1-2*rig.kind-t);
       if (rig.kind<4) this.contacts?.addFallen(f.x,f.z,f.facing,t,1-t,rig.kind!==0);
     }
     this.contacts?.flush();
     for (const batch of this.unitBatches.values()) {
-      if (batch.opaque.count) uploadActors(batch.opaque,batch.opaqueTeam);
-      if (batch.stealth.count) uploadActors(batch.stealth,batch.stealthTeam);
+      if (batch.opaque.count) uploadActors(batch.opaque,batch.opaqueTeam,batch.opaqueRootEnd,batch.opaqueTintChanged);
+      if (batch.stealth.count) uploadActors(batch.stealth,batch.stealthTeam,batch.stealthRootEnd,batch.stealthTintChanged);
+      batch.opaqueRootEnd=batch.stealthRootEnd=0;
+      batch.opaqueTintChanged=batch.stealthTintChanged=false;
     }
   }
 
@@ -1048,7 +1089,7 @@ export class IsometricRenderer {
           const id=this.catalog.buildingIdByTypeIndex[b.typeIndex] ?? this.catalog.buildings[b.typeIndex]?.id;
           const emblem=this.emblems[b.owner]??1;
           const dressing=id==="home_base" && key.startsWith("dwelling::");
-          batch.opaqueTeam.setW(i,dressing ? emblem : buildingFinish(b,emblem)+buildingLight(b,id));
+          batch.opaqueTeam.setW(i,dressing ? emblem : buildingWear(b,id,emblem,this.catalog.buildings[b.typeIndex]));
         });
       }
       writeInstanceTeamColors(batch.opaqueTeam, owners.map(b=>b.owner));
