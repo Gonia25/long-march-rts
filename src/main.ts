@@ -408,6 +408,7 @@ function buildWorldView(
     buildings,
     resources,
     playerCivs:snapshot?.playerCivIndex??[],
+    ...(hud?.playerRelations?{playerRelations:hud.playerRelations}:{}),
     lastAlert: null,
   };
 }

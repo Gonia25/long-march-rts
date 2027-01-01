@@ -16,7 +16,7 @@ import { refreshResearch } from "./systems/advancement";
 import { localAbilityResult } from "./systems/eraActions";
 import { tryGetAntiquity } from "./systems/morale";
 import { getModernSim } from "./systems/powerGrid";
-import { calamitiesEnabled } from "./serialization/matchRules";
+import { arePlayersAllied, arePlayersHostile, calamitiesEnabled } from "./serialization/matchRules";
 import type { SlingRelease } from "../render/types";
 import { ledgerFor, playerReport, restoreProduction, startLedger, type MatchHistory, type PlayerReport } from "./world/playerLedger";
 import { ObservedTiles } from "./world/siteDisplay";
@@ -131,6 +131,9 @@ export interface HudPayload {
   playerCount: number;
   winner: number;
   idleCivilians: number;
+  /** Public relations of this local seat, from the same authoritative
+   * rules that accept/reject native attack orders. Not part of LMR1. */
+  playerRelations?:readonly ("Ally"|"Neutral"|"Enemy")[];
   report?: PlayerReport;
 }
 
@@ -586,6 +589,7 @@ function hudPayload(runtime: DawnRuntime): HudPayload {
     playerCount: world.players.count,
     winner: world.match.winner,
     idleCivilians: countIdleCivilians(runtime),
+    playerRelations:Array.from({length:world.players.count},(_,p)=>arePlayersHostile(world,0,p)?"Enemy":arePlayersAllied(world,0,p)?"Ally":"Neutral"),
     report: playerReport(runtime.economy),
     ...(world.players.age.some(age=>age>1) ? {era:eraReadout(runtime)} : {}),
   };

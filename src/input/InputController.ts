@@ -329,7 +329,9 @@ export class InputController {
       // Inspect a visible rival without making it part of the command selection.
       // Closing sight or reusing its slot invalidates the card immediately.
       const list=target.kind==="unit"?world.entities:world.buildings;
-      if(this.selectedUnits.length || this.selectedBuildings.length || this.selectedSite!==null ||
+      const relation=world.playerRelations?.[target.owner];
+      const concurrentInspection=target.nonHostileTap && (relation==="Ally" || relation==="Neutral");
+      if((this.selectedUnits.length && !concurrentInspection) || this.selectedBuildings.length || this.selectedSite!==null ||
         !list.some(it=>it.alive && it.slot===target.slot && it.owner===target.owner && it.typeId===target.typeId))
         this.observed=null;
     }
@@ -740,6 +742,7 @@ export class InputController {
         const matches=this.getWorld().entities.filter(u=>ids.has(u.slot) && u.alive &&
           u.owner===this.playerId && u.typeId===action.typeId);
         if(matches.length){
+          this.observed=null;
           this.selectedUnits=matches.map(u=>u.slot);
           this.selectedBuildings=[];
           this.selectedSite=null;
@@ -754,6 +757,7 @@ export class InputController {
         break;
       }
       case "keepSelection": {
+        this.observed=null;
         const world=this.getWorld();
         const slots=new Set(this.selectedUnits);
         this.selectedSite=null;
@@ -1392,6 +1396,7 @@ export class InputController {
     const group = this.groups[index];
     if (!group?.length) return;
     this.cancelPlacement();
+    this.observed=null;
     this.selectedSite=null;
     this.aiming=null;
     this.attackMoveArmed=false;
@@ -1688,6 +1693,15 @@ export class InputController {
 
   private emitAttack(targetId: number, targetKind: "unit" | "building"): void {
     const world = this.getWorld();
+    const target=(targetKind==="unit"?world.entities:world.buildings).find(t=>t.slot===targetId && t.alive);
+    const relation=target && world.playerRelations?.[target.owner];
+    // The native simulation rejects attacks on neutral and allied actors.
+    // Retain the selected force/current order and inspect the actor instead
+    // of inventing a red attack marker for a rejected command.
+    if(target && (relation==="Ally" || relation==="Neutral")){
+      this.observed={kind:targetKind,slot:target.slot,owner:target.owner,typeId:target.typeId,nonHostileTap:true};
+      return;
+    }
     this.emit({
       type: "attack",
       tick: world.tick,

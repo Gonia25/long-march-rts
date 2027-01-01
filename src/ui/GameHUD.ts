@@ -19,6 +19,7 @@ import type { InputHudState, InputWorldView, SelectionFilter } from "../input/ty
 import { manualEntries,paintEntry,type ManualSection } from "./hearthManual";
 import { HUD_CSS, HUD_STYLE_ID } from "./hudStyles";
 import { drawMinimap, minimapNormFromEvent } from "./minimap";
+import { mapRelationDescription } from "./hud/mapRelationColors";
 import { openFieldMap, type FieldMap } from "./fieldMap";
 import { ObjectiveRibbon } from "./objectiveRibbon";
 import { fieldIcon } from "./hud/fieldIcons";
@@ -64,6 +65,7 @@ export class GameHUD {
   private raf = 0;
   private mapSurface?:HTMLCanvasElement;
   private mapRect:InputWorldView["viewport"];
+  private mapRelations:InputWorldView["playerRelations"];
   private mapTick=-1;
   private fieldMap:FieldMap|undefined;
   private watch:ReturnType<typeof watchBanner>|undefined;
@@ -627,12 +629,18 @@ export class GameHUD {
     const canvas = root.querySelector<HTMLCanvasElement>("[data-testid='minimap']");
     // Keep camera gestures at display rate. Stationary cameras need new
     // terrain and blips only when the simulation advances.
-    if (canvas && (this.mapSurface!==canvas || this.mapTick!==world.tick || this.mapRect!==world.viewport)) {
+    if (canvas && (this.mapSurface!==canvas || this.mapTick!==world.tick || this.mapRect!==world.viewport || this.mapRelations!==world.playerRelations)) {
       const ctx = canvas.getContext("2d");
       if (ctx !== null) {
         this.mapSurface=canvas;
         this.mapTick=world.tick;
         this.mapRect=world.viewport;
+        this.mapRelations=world.playerRelations;
+        const legend=mapRelationDescription(world);
+        const aria="Map · tap or drag to move the camera · "+legend;
+        if(canvas.getAttribute("aria-label")!==aria)canvas.setAttribute("aria-label",aria);
+        const title="Tap or drag to move the camera · right click to order · M for field map · "+legend;
+        if(canvas.title!==title)canvas.title=title;
         drawMinimap(ctx, canvas.width, canvas.height, world, this.registry);
       }
     }
@@ -1275,7 +1283,9 @@ export class GameHUD {
         }
         const status=card.querySelector<HTMLElement>("[data-testid='observed-details']")!;
         const reach=unit?hearthUnitStats(this.registry,hearthOwner(world,marker.owner),unit).range:0;
-        const text=civ+" · "+label+" · "+target.hp+" / "+target.hpMax+" HP"+
+        const relation=world.playerRelations?.[marker.owner];
+        const prefix=relation?relation+(relation==="Enemy"?" · ":" (not hostile) · "):"";
+        const text=prefix+civ+" · "+label+" · "+target.hp+" / "+target.hpMax+" HP"+
           (reach>1?" · Range "+shownStat(reach):"");
         if(status.textContent!==text)status.textContent=text;
       }
