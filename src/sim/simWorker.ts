@@ -1,3 +1,4 @@
+import {placementRisk} from "./world/placementRisk";
 import { DEFAULT_MAP_LAYOUT_VERSION } from "./world/maps/types";
 import { fieldEvents,resetFieldEvents,type ImpactEvent } from "./world/fieldEvents";
 import { enjoysWonder } from "./world/wonderBenefits";
@@ -188,6 +189,7 @@ interface WorkerInbound {
   playerCount?: number;
   baseUrl?: string;
   commands?: PlayerCommand[];
+  accept?: boolean;
   mapType?: string;
   mapSize?: string;
   popCap?: number;
@@ -824,6 +826,8 @@ function startWorkerLoop(): void {
   let paused = false;
   let finished = false;
   let practice = false;
+  let pendingPlacement: PlayerCommand[]|undefined;
+  const delayedOrders:PlayerCommand[][]=[];
   let tape:DuelCapture | undefined;
   const finishDuel=(game:DawnRuntime,surrender=false)=>tape?.serialize(game.world.tick,duelFingerprint(game.world),surrender);
   let tickInterval: number = SIM_TICK_MS;
@@ -871,13 +875,33 @@ function startWorkerLoop(): void {
     }
   };
 
+  const deliverLocal=(commands:PlayerCommand[]):boolean=>{
+    if(!runtime||finished)return false;
+    if(pendingPlacement){delayedOrders.push(commands);return false;}
+    const risk=placementRisk(runtime.economy,commands);
+    if(risk){
+      pendingPlacement=commands;
+      paused=true;
+      scope.postMessage({type:"placementRisk",...risk});
+      return false;
+    }
+    for(const command of commands)enqueueCommand(runtime.world,command);
+    return true;
+  };
+
   scope.onmessage = (event: MessageEvent<WorkerInbound>) => {
     const message = event.data;
+    if(message.type==="placementDecision"&&runtime&&pendingPlacement){
+      const orders=pendingPlacement;pendingPlacement=undefined;
+      if(message.accept===true&&!finished)for(const command of orders)enqueueCommand(runtime.world,command);
+      while(!pendingPlacement&&delayedOrders.length)deliverLocal(delayedOrders.shift()!);
+      return;
+    }
     if (message.type === "pause" || message.type === "resume") {
       if(paused&&!finished&&runtime&&message.type==="resume"&&message.commands){
-        for(const command of message.commands)enqueueCommand(runtime.world,command);
+        if(!deliverLocal(message.commands))return;
       }
-      paused = message.type === "pause";
+      paused = message.type === "pause" || !!pendingPlacement;
       scope.postMessage({type: "clock", paused, tick: runtime?.world.tick});
       return;
     }
@@ -953,9 +977,10 @@ function startWorkerLoop(): void {
       scope.postMessage({type:"resigned",stats:finalReport(runtime,true),duel:finishDuel(runtime,true)});
       return;
     }
+    if(pendingPlacement&&message.type==="commands"&&message.commands){delayedOrders.push(message.commands);return;}
     if ((paused || finished) && message.type !== "save" && message.type !== "load") return;
     if (message.type === "commands" && runtime !== undefined && message.commands !== undefined) {
-      for (const command of message.commands) enqueueCommand(runtime.world, command);
+      deliverLocal(message.commands);
     }
     if (message.type === "debugSpawn" && runtime !== undefined) {
       tape=undefined;
