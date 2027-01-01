@@ -797,7 +797,9 @@ export class Age1UnitLayer {
       const trim=pose.trailing??={time:this.elapsed,direction:facing,turn:0,lift:0};
       variationKey=drapeKey(trim,this.elapsed,facing,clip===Age1Clip.Walk || clip===Age1Clip.Run);
     }
-    this.dummy.position.set(pose.x, batch.vat.hearth?.court ? .005 : batch.vat.hearth ? .065 : 0, pose.z);
+    // The fitted shoes use the same grounded pose sampler as the court
+    // model. The chassis alone needs clearance for its moving suspension.
+    this.dummy.position.set(pose.x, batch.vat.hearth ? (unitId === "spiked_ram_cart" ? .065 : .005) : 0, pose.z);
     const impostor = this.impostors(batch);
     this.dummy.rotation.set(0, batch.vat.hearth ? Math.PI / 2 - facing + twist : impostor ? THREE.MathUtils.degToRad(this.yawDeg) : pose.facing, 0);
     if (recoil) this.dummy.rotateX(-recoil);
@@ -810,7 +812,8 @@ export class Age1UnitLayer {
       const stride = clip === Age1Clip.Walk || clip === Age1Clip.Run || clip === Age1Clip.Carry
         ? .22 * Math.cos((normalized ?? 0) * 2 * Math.PI) : 0;
       this.contacts.add(pose.x, pose.z, entity.owner,
-        facing, stride, unitId === "spiked_ram_cart", false, !impostor && !!mesh.customDepthMaterial);
+        facing, stride, unitId === "spiked_ram_cart", false, !impostor && !!mesh.customDepthMaterial,
+        !!batch.vat.hearth && !batch.vat.hearth.court);
     }
     mesh.setMatrixAt(mesh.count, this.dummy.matrix);
     if (batch.vat.hearth) mesh.geometry.getAttribute("instancePoseMix").setXYZW(mesh.count, from, weight, variationKey,
@@ -851,7 +854,7 @@ export class Age1UnitLayer {
     const facing = corpse.facing + corpse.turn * THREE.MathUtils.smoothstep(deathT,.08,.61);
     const fade = Math.max(0, 1 - Math.max(0, corpse.age - 1.55) / (CORPSE_FADE_SEC - 1.55));
     const impostor = this.impostors(batch);
-    this.dummy.position.set(corpse.x, batch.vat.hearth?.court ? .005 : batch.vat.hearth ? .065 : 0, corpse.z);
+    this.dummy.position.set(corpse.x, batch.vat.hearth ? (corpse.visualId === "spiked_ram_cart" ? .065 : .005) : 0, corpse.z);
     this.dummy.rotation.set(0, batch.vat.hearth ? Math.PI / 2 - facing : impostor ? THREE.MathUtils.degToRad(this.yawDeg) : corpse.facing, 0);
     const seed = batch.vat.hearth ? variation(corpse.visualId, corpse.slot) : .5;
     applyBuild(this.dummy.scale, corpse.visualId === "spiked_ram_cart" ? 1.05 : 1.22, seed);

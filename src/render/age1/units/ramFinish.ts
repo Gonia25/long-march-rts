@@ -1,3 +1,4 @@
+import { faceRelief } from "../../characterRelief";
 /**
  * Finish the cart's cut of the existing craft sheet while the atlas is
  * still on the CPU. The hood has its own patch. The painted hoops align
@@ -54,6 +55,17 @@ export function drawCartHide(ctx: CanvasRenderingContext2D, x: number, y: number
     ctx.fillStyle = "#ebce8e";
     for (let i=5; i<256; i+=12) ctx.fillRect(i,v-5,6,2);
   }
+  // A second, visibly different saddle of ochre hide, with paired
+  // horizontal whip stitches caught in the turned-in edge.
+  ctx.fillStyle="rgba(132,58,23,.57)";
+  ctx.fillRect(14,171,221,74);
+  for(let n=0;n<2;n++){
+    const top=174+64*n;
+    ctx.fillStyle="#3f2415";
+    ctx.fillRect(17,top-4,210,8);
+    ctx.fillStyle="#efc489";
+    for(let i=0;i<19;i++)ctx.fillRect(17+11*i,top-1,7,3);
+  }
   ctx.restore();
 }
 
@@ -103,4 +115,68 @@ export function drawRamBrow(ctx:CanvasRenderingContext2D,x:number,y:number,span:
     ctx.fillRect(i*64,0,5,256);
   }
   ctx.restore();
+}
+
+
+/** A pegged wood disk with inlaid cord and a charred tyre. This strip
+ * lives on the cart's private copy of the craft sheet only. */
+export function drawAxle(ctx:CanvasRenderingContext2D,x:number,y:number,span:number):void {
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.scale(span/1024,span/1024);
+  // Geometric bindings hammered into the dyed strip between the axles.
+  ctx.fillStyle="#8f7b6a";
+  ctx.fillRect(352,334,612,82);
+  ctx.fillStyle="#f3e4c9";
+  ctx.fillRect(352,346,612,58);
+  ctx.fillStyle="#9c7548";
+  for(let j=0;j<11;j++){
+    const px=356+55*j;
+    ctx.beginPath();
+    ctx.moveTo(px,354);ctx.lineTo(px+25,379);ctx.lineTo(px+50,354);
+    ctx.lineTo(px+50,369);ctx.lineTo(px+25,394);ctx.lineTo(px,369);
+    ctx.fill();
+  }
+  ctx.translate(504,156);
+  ctx.fillStyle="rgba(105,53,25,.5)";
+  ctx.fillRect(-156,-156,312,312);
+  const disc=(r:number,stroke:string,width:number)=>{
+    ctx.beginPath();
+    ctx.arc(0,0,r,0,Math.PI*2);
+    ctx.strokeStyle=stroke;
+    ctx.lineWidth=width;
+    ctx.stroke();
+  };
+  disc(140,"#482416",46);
+  disc(136,"#ad7946",26);
+  disc(131,"#f6c57a",6);
+  disc(126,"#291d16",5);
+  disc(117,"#f5cb76",3);
+  disc(62,"#542b1d",16);
+  disc(65,"#d69254",6);
+  disc(42,"#291c15",17);
+  for(let i=0;i<12;i++){
+    ctx.rotate(Math.PI/6);
+    ctx.fillStyle="#382216";
+    ctx.fillRect(-3,68,6,48);
+    ctx.fillStyle="#f0b668";
+    ctx.fillRect(2,70,3,42);
+    ctx.fillStyle="#321811";
+    ctx.beginPath();ctx.arc(0,135,9,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle="#e6ac65";
+    ctx.beginPath();ctx.arc(-1,133,5,0,Math.PI*2);ctx.fill();
+  }
+  ctx.restore();
+  // Free corner of this one cart atlas. One portrait is reused by both
+  // operators, with different skin pigments, beards and brow profiles.
+  const patch=ctx.createImageData(56,56);
+  for(let j=0;j<56;j++)for(let i=0;i<56;i++){
+    const k=4*(j*56+i);
+    const value=1.32*faceRelief(i,55-j);
+    patch.data[k]=value;
+    patch.data[k+1]=value;
+    patch.data[k+2]=value;
+    patch.data[k+3]=255;
+  }
+  ctx.putImageData(patch,714,157);
 }

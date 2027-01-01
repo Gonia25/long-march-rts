@@ -41,12 +41,12 @@ import { EMBLEM_IDS } from "./age1/emblems";
 import { supplyKit } from "./age1/supplies";
 import { VillageDressingLayer } from "./age1/villageDressing";
 import { villageHutStamps } from "./age1/villageLayout";
-import { buildEraUnitKit, hasEraUnit } from "./eraUnits";
+import { buildEraUnitKit, buildHeroPortrait, hasEraUnit } from "./eraUnits";
 import { airAnchor } from "./eraUnits/air";
 import { eraDepth } from "./era2/masonryMaterial";
 import { buildEraBuilding, createEraBuildingMaterial, EraWallLayout, hasEraBuilding } from "./era2/architecture";
 import { instanceData, instanceGeometry, MAX_INSTANCES } from "./age1/units/instanceBuffers";
-import { GroundContacts } from "./age1/units/contact";
+import { GroundContacts, walkerStance } from "./age1/units/contact";
 import { MarchPoses, marchRig, type MarchRig, marchDepthMaterial, marchMaterial, marchSheetBytes, writeMarchTransform, type MarchActionStyle } from "./march";
 import { SIM_TICK_HZ } from "../sim/world/clock";
 import { teamColorRgb } from "./teamColors";
@@ -82,6 +82,8 @@ interface Batch {
   key: string;
   kit: MeshKit;
   lodSource: THREE.BufferGeometry;
+  commander?: string;
+  portrait?: THREE.BufferGeometry;
   unitBounds: THREE.Box3|null;
   structure: THREE.Box3|null;
   opaque: THREE.InstancedMesh;
@@ -92,6 +94,7 @@ interface Batch {
   animated:boolean;
   lastUsed: number;
   wideContact: boolean;
+  soleOffset: number;
   opaqueRootEnd:number;
   stealthRootEnd:number;
   opaqueTintChanged?: boolean;
@@ -625,10 +628,14 @@ export class IsometricRenderer {
     const active = kit.close.hasAttribute("marchMotion");
     const foot=active && marchRig(id).kind===0;
     const batch = this.createBatch("unit:"+id,kit,active?(foot?this.infantry:this.march):this.opaqueMaterial);
+    if(active && id.startsWith("hero_a"))batch.commander=id;
     if(active)batch.opaque.customDepthMaterial=foot?this.infantryDepth:this.marchDepth;
     if(active && kit.close.boundingBox)this.vfx.setUnitBounds(id,kit.close.boundingBox);
     const def = this.registry?.unitsById.get(id) ?? this.registry?.mercenariesById.get(id);
     batch.wideContact = !!def && !["light_bio","heavy_bio","stealth_bio"].includes(def.armor_class);
+    // Keep ring size coupled to the catalogue. Only the soft ground
+    // contact follows the actual chassis instead of the armour class.
+    batch.soleOffset=foot && batch.wideContact ? -.2 : walkerStance[id] ?? 0;
     this.unitBatches.set(id,batch);
     return batch;
   }
@@ -640,6 +647,7 @@ export class IsometricRenderer {
     batch.stealth.geometry.dispose();
     batch.opaque.dispose();
     batch.stealth.dispose();
+    batch.portrait?.dispose();
     for (const g of new Set([batch.kit.close,batch.kit.combat,batch.kit.strategic])) g.dispose();
   }
 
@@ -705,7 +713,7 @@ export class IsometricRenderer {
     this.scene.add(opaque);
     if (!structure) this.scene.add(stealth);
     return {
-      key, lastUsed:this.serial, wideContact:false, animated, opaqueRootEnd:0, stealthRootEnd:0,
+      key, lastUsed:this.serial, wideContact:false, soleOffset:0, animated, opaqueRootEnd:0, stealthRootEnd:0,
       kit,
       lodSource: geometry,
       unitBounds,
@@ -758,6 +766,21 @@ export class IsometricRenderer {
   }
 
   private applyLodGeometry(): void {
+    // The regular camera stops at 18 tiles. Let a few commanders show
+    // their full cut there, even without a paused inspection camera.
+    // Keep formations on the regular kit. Both passes share the streams
+    // and release this geometry with its owning archetype.
+    const zoom=this.cameraController.getZoomTiles();
+    let inspect=this.lodTier==="close" && this.quality!=="low" &&
+      zoom<=19 && this.width*this.dpr>=34*zoom;
+    if(inspect){
+      let leaders=0;
+      for(const batch of this.unitBatches.values()) {
+        if(batch.commander)leaders+=batch.opaque.count+batch.stealth.count;
+      }
+      inspect=leaders<=(zoom<=12 ? 12 : 3);
+    }
+    const impostor=usesBillboardImpostors(zoom,this.catalog.lod);
     const apply = (batch: Batch): void => {
       // A later age or camera pan can reveal a previously dormant batch.
       // Refresh newly visible batches even if the zoom tier is unchanged.
@@ -773,7 +796,9 @@ export class IsometricRenderer {
         return;
       }
       const tier = batch.material === this.age1Material && this.lodTier === "strategic" ? "combat" : this.lodTier;
-      const source = geometryForTier(batch.kit, tier);
+      const source = inspect && batch.commander
+        ? (batch.portrait??=buildHeroPortrait(batch.commander))
+        : geometryForTier(batch.kit,tier);
       if (batch.lodSource !== source) {
         batch.opaque.geometry.dispose();
         batch.stealth.geometry.dispose();
@@ -792,7 +817,6 @@ export class IsometricRenderer {
         batch.stealth.geometry = stealthGeo;
         batch.lodSource=source;
       }
-      const impostor = usesBillboardImpostors(this.cameraController.getZoomTiles(), this.catalog.lod);
       batch.opaque.castShadow = !impostor;
       batch.stealth.castShadow = false;
     };
@@ -936,7 +960,7 @@ export class IsometricRenderer {
             this.scene.add(this.contacts.mesh);
           }
           const bases=mesh.instanceMatrix.array, offset=16*mesh.count;
-          this.contacts.addAligned(x,z,entity.owner,bases[offset+8]!,bases[offset]!,stride,batch.wideContact,false,!!shadow);
+          this.contacts.addAligned(x,z,entity.owner,bases[offset+8]!,bases[offset]!,stride,batch.wideContact,false,!!shadow,true,batch.soleOffset);
         }
       } else {
         this.dummy.position.set(x,0,z);
@@ -1231,7 +1255,7 @@ export class IsometricRenderer {
   private estimateTriangles(): number {
     let tris = 2 + this.mapWidthTiles * this.mapHeightTiles * 2 + this.environment.civicPaverCount*2 + this.celebrations.count*384;
     const add = (batch: Batch): void => {
-      const per = batch.structure ? geometryTriangleCount(batch.opaque.geometry) :
+      const per = batch.structure || batch.lodSource===batch.portrait ? geometryTriangleCount(batch.opaque.geometry) :
         this.lodTier === "close"
           ? batch.trianglesClose
           : this.lodTier === "combat"

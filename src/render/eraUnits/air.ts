@@ -1,87 +1,70 @@
 import { MARCH_LIFT } from "./motion";
+import { jet, airscrew, rotor } from "./wings";
+import { compass, glazing, seam, shell } from "./vesselForm";
 import { Surface } from "./surfaces";
 import { petalPose } from "./ornamentMotion";
-import { arch, enamel, inlay, pennant, type Strip } from "./filigree";
-import { BOTH, FLIGHT, Form, OPEN, REST, SIDES, dye, tint, type Point, type Section } from "./form";
+import { enamel, inlay, pennant, type Strip } from "./filigree";
+import { BOTH, FLIGHT, Form, OPEN, REST, SIDES, dye, type Point, type Section } from "./form";
 import { hasEraUnit, lookFor, type Look } from "./wardrobe";
 
-const GLASS=0x2a3843, RUBBER=0x252322, ENGINE=0x3e4047;
-
-function rotor(f:Form,hub:Point,r:number,vertical=false):void {
-  const [x,y,z]=hub;
-  const start=f.mark;
-  const axes=f.close && !vertical ? 2 : 1;
-  for(let i=0;i<axes;i++) {
-    if(vertical) f.fabric([[x-r,y-.023,z],[x+r,y-.034,z],[x+r,y+.023,z],[x-r,y+.034,z]],ENGINE);
-    else if(i===0) f.fabric([[x-r,y,z-.036],[x+r,y,z-.052],[x+r,y,z+.034],[x-r,y,z+.041]],RUBBER);
-    else f.fabric([[x-.037,y,z-r],[x-.051,y,z+r],[x+.031,y,z+r],[x+.044,y,z-r]],ENGINE);
-  }
-  f.rotor(start,hub,vertical);
-}
+const ENGINE=0x3e4047;
 
 export const BALLOON_LIFT=1.414;
 function balloon(f:Form,l:Look):void {
-  const start=f.mark;
-  const sail=0xeed4a7, red=0x9d4529;
-  f.block(0,.614,0,.349,.269,.347,0x926140,1.175,BOTH,Surface.Check);
+  const start=f.mark, sail=0xf0d7a6, red=0x9d4529;
+  f.loft("y",[[0,.437,0,.139,.133,0x6c4727],
+    [0,.648,0,.178,.177,0xb48250],[0,.698,0,.18,.179,0x5f3920]],4,BOTH,Surface.Check,Surface.Timber);
   f.ornament(start,"flex");
   const bags=f.mark;
-  if(f.close)for(const s of SIDES)f.loft("y",[[s*.212,.438,0,.048,.067,0xd1935a],
-    [s*.193,.67,0,.031,.042,0x855536]],4,2,Surface.Mantle);
+  if(f.close)for(const s of SIDES)f.loft("y",[[s*.181,.439,0,.057,.072,0xe1ad6b],
+    [s*.194,.651,0,.022,.037,0x926346]],5,2,Surface.Canvas);
   f.ornament(bags,"wave");
-  f.loft("y",[
-    [0,.902,0,.103,.103,0x76512d],
-    [0,1.403,0,.571,.56,dye(l.cloth,4)],
-    [0,1.547,0,.636,.633,dye(red,4)],
-    [0,1.939,0,.664,.665,sail],
-    [0,2.322,0,.391,.388,0xe7d1a8],
-    [0,2.429,0,0,0,l.trim],
-  ],f.close?10:6,BOTH,Surface.Mantle);
-  f.surface=Surface.Mantle;
-  if(f.close) {
-    // Match the envelope's ten gores. This chevron runs above the
-    // equator where even a high camera can see its alternating folds.
-    const belt:Strip=[];
-    for(let i=0;i<=10;i++) {
-      const t=(i+.5)*Math.PI*.2;
-      const at=(y:number):Point=>[Math.cos(t)*(.646+.071*(y-1.547)),y,
-        Math.sin(t)*(.646+.071*(y-1.547))];
-      const h=i%2?1.758:1.923;
-      belt.push([at(h-.126),at(h),i%2?0x692c22:0xd15225,dye(red,4)]);
+
+  // A scalloped envelope. Stagger the two seams at the equator so
+  // the vermilion band is cut into the surface of the silk itself.
+  const n=f.close?12:6;
+  const rows=[
+    null,
+    [.597,1.431,dye(l.cloth,3)],
+    [.632,1.508,dye(0x912c1f,1)],
+    [.671,1.669,red],
+    [.681,1.718,sail],
+    [.691,1.95,sail],
+    [.446,2.289,0xffebbe],
+  ] as const;
+  const mouth=f.vertex(0,.824,0,0x82421b,1,f.pose,.5,.009,Surface.Canvas);
+  const sequence=f.close?[1,2,3,4,5,6]:[1,3,5,6];
+  for(const j of sequence){
+    const band=f.mark;
+    for(let k=0;k<n;k++){
+      const t=k*2*Math.PI/n, odd=k%2, h=odd?-.084:.087;
+      const [radius,height,paint]=rows[j]!;
+      const r=radius+(j===1||j===2?.411*h:j===3||j===4?.104*h:0);
+      const y=height+(j>=1&&j<5?h:0);
+      const ink=odd&&j>=4?(j===4?0xf3ba74:j===5?0xe5a459:0xbb721d):paint;
+      f.vertex(r*Math.cos(t),y,-r*Math.sin(t),ink,1,f.pose,odd?.958:.042,.048+(y-.892)*.62,Surface.Canvas);
     }
-    f.ribbon(belt,false);
+    if(j===1)for(let k=0;k<n;k++)f.triangle(mouth,band+(k+1)%n,band+k);
+    else seam(f,band-n,band,n,false,true);
   }
+  const center=f.vertex(0,2.438,0,0xebc77b,1,f.pose,.5,.969,Surface.Canvas);
+  for(let i=0;i<n;i++)f.triangle(center-n+i,center-n+(i+1)%n,center);
+  f.surface=Surface.Canvas;
   for(const s of SIDES) {
-    // A cable's fixed end travels with the envelope, its other end
-    // follows the basket pendulum during a turn.
     for(const i of SIDES) {
-      const foot=f.shaft([s*.443,1.56,i*.429],[s*.142,.662,i*.14],.023,0x755136,0,0x382921,3,OPEN);
-      f.ornament(foot,"flex");
+      const cable=f.shaft([s*.438,1.613,i*.437],[s*.153,.684,i*.147],.021,0x8a6649,0,0x36251d,3,OPEN);
+      f.ornament(cable,"flex");
     }
-    if(f.close)pennant(f,[s*.594,1.697,-.172],.576,.159,dye(l.cloth,5),l.trim);
+    if(f.close)pennant(f,[s*.638,1.737,-.126],.582,.167,dye(l.cloth,5),l.trim);
   }
-  // Faceted compass rose follows the envelope instead of hovering
-  // above it as a billboard. The shorter rays alternate in red.
-  for(let i=0;i<8;i+=f.close?1:2) {
-    const t=i*Math.PI/4;
-    const r=i%2?.309:.48;
-    enamel(f,"y",[[0,2.444,0],[Math.cos(t-.607)*.162,2.414,Math.sin(t-.607)*.162],
-      [Math.cos(t)*r,i%2?2.379:2.24,Math.sin(t)*r],
-      [Math.cos(t+.607)*.162,2.414,Math.sin(t+.607)*.162]],i%2?red:dye(l.cloth,4));
+  // A raised compass on the crown, with short brass intercardinal points.
+  for(let i=0;i<8;i+=f.close?1:2){
+    const t=i*Math.PI/4, r=i%2?.297:.448;
+    enamel(f,"y",[[0,2.486,0],[Math.cos(t-.528)*.143,2.423,Math.sin(t-.528)*.143],
+      [Math.cos(t)*r,i%2?2.368:2.309,Math.sin(t)*r],
+      [Math.cos(t+.528)*.143,2.423,Math.sin(t+.528)*.143]],i%2?0x8b341d:dye(0x273a47,4));
   }
   f.fit(start,1,0,BALLOON_LIFT);
-}
-
-function canopy(f:Form,l:Look,y:number,z:number,w:number,d:number):void {
-  // A single curved crown shares its front and rear tips with the hull.
-  // Keep the glazed finish separate from the panel texture of the skin.
-  f.loft("z",[
-    [0,y-w*.31,z-d,0,0,l.metal],
-    [0,y+.021,z,w*1.16,w*.908,GLASS],
-    [0,y-w*.536,z+d,0,0,l.glass],
-  ],f.close?6:3,OPEN,Surface.Grain);
-  if(f.close)enamel(f,"y",[[-w*.57,y+w*.713,z-.019],[-w*.186,y+w*.226,z+d*.611],
-    [w*.093,y+w*.89,z]],0x557c9c);
 }
 
 /** Clear the canopy and keep the same flight level across all three
@@ -103,395 +86,382 @@ export function airAnchor(id:string):number {
   return y>0 ? y+MARCH_LIFT : 0;
 }
 
-/** A single folded cloth or metal skin spans the wing, including the
- * leading edge and the crease where the outer panel changes sweep. */
-function foil(f:Form,rows:Strip,s:number):void {
-  const panel=f.mark;
-  f.ribbon(s<0?rows.reverse():rows);
-  f.ornament(panel,"flex");
-}
-
-function airscrew(f:Form,l:Look):void {
-  const bomber=l.id==="biplane_bomber" || l.id==="dive_bomber";
-  const bi=l.period===10;
-  const span=bomber?1.427:1.074, length=bomber?1.086:.876, y=flightLevel(l);
-  const paint=bi?(bomber?0x73684e:0xbda577):bomber?0x536275:0x667143;
-  const outer=bi?bomber?0xe1ce99:0xb83f25:bomber?0xffdb64:0xeac292;
-  const rows:Section[]=[
-    [0,y+.031,-length,.059,.079,dye(l.shell,3)],
-    [0,y,-length*.199,.168,.162,paint],
-    [0,y,length*.667,.189,.176,dye(paint,2)],
-    [0,y,length*.838,.12,.128,bi?ENGINE:outer],
+/** Continuous graphite keel, a pair of ivory return blades and a
+ * scalloped dorsal fairing. Amber and lapis follow the folded seams.
+ * Keep the suspended brackets outside the banking nacelles. */
+function orbital(f:Form,y:number):void {
+  const ivory=0xc5b6a2, champagne=0x857261, gold=0xd29a5e, bronze=0x875339;
+  const basalt=0x252330,blue=0x1339ef,ice=0x96e4ff,glass=0x0c1533;
+  const hull:Section[]=[
+    [0,y+.102,-1.057,.121,.127,0x282439],
+    [0,y+.034,-.648,.323,.268,dye(0x44414f,2)],
+    [0,y-.041,.214,.331,.266,dye(0x3d3947,2)],
+    [0,y-.111,.848,.153,.127,basalt],
+    [0,y-.139,1.084,0,0,bronze],
   ];
-  if(f.close&&!bi)rows.splice(3,0,[0,y,length*.761,.179,.172,bomber?GLASS:0xe49227]);
-  if(!f.close)rows[0]=[0,y+.031,-length,0,0,dye(l.shell,3)];
-  f.loft("z",rows,f.close?6:4,BOTH,bi?Surface.Mantle:Surface.Alloy);
-  canopy(f,l,y+.151,.089,.129,.312);
-  for(let i=0;i<(bi?2:1);i++) {
-    // At combat zoom the camber folds over three shared sections across
-    // the whole span. The wing has a real underside even in a steep bank.
-    const h=y-.053+i*.389;
-    const edge=(s:number):Section=>[s*span,h+.033,.213,.027,bi?.21:.188,dye(outer,4)];
-    const wing:Section[]=[
-      edge(-1),[0,h,.234,.036,.398,dye(paint,2)],edge(1),
-    ];
-    if(f.close) {
-      const shoulder=(s:number):Section=>[s*span*.626,h-.002,.246,.024,bi?.342:bomber?.376:.334,paint];
-      const stripe=(s:number):Section=>[s*span*.914,h+.024,.219,.023,.24,outer];
-      wing.splice(1,0,stripe(-1),shoulder(-1));
-      wing.splice(4,0,shoulder(1),stripe(1));
-    }
-    const panel=f.mark;
-    f.loft("x",wing,3,BOTH,bi?Surface.Mantle:Surface.Alloy);
-    f.ornament(panel,"flex");
-    if(!bi||i===1) {
-      for(const s of SIDES) {
-        const tip=span*s;
-        const trim=f.mark;
-        enamel(f,"y",[[tip*.676,h+.034,.014],[tip*.689,h+.046,.437],
-          [tip*.902,h+.053,.398],[tip*.883,h+.051,.051]],bomber?0xf9dfab:0xffe6c1,
-          bomber?(bi?Surface.Orbit:Surface.Wings):Surface.Grain);
-        if(bi&&!bomber&&f.close) {
-          enamel(f,"y",[[tip*.143,h+.049,.394],[tip*.507,h+.045,.291],[tip*.373,h+.051,.144]],0xf47824);
-          enamel(f,"y",[[tip*.355,h+.054,.217],[tip*.637,h+.049,.087],[tip*.413,h+.048,.329]],0xf89a2c);
-        }else if(!bi&&!bomber) {
-          enamel(f,"y",[[tip*.177,h+.057,.461],[tip*.704,h+.066,.442],
-            [tip*.881,h+.067,.421],[tip*.194,h+.061,.536]],dye(0xfaa03d,5));
-        }
-        f.ornament(trim,"flex");
-      }
-    }
-  }
-  f.surface=bomber?Surface.Check:Surface.Mantle;
-  const tailEnd=(s:number):Strip[number]=>[
-    [s*.46,y+.059,-length*.974],[s*.397,y+.021,-length*.767],
-    dye(bomber?0xc0ad8e:paint,3),dye(bomber?0xc0ad8e:paint,3),
+  if(!f.close)hull.splice(3,1);
+  shell(f,hull,Surface.Skin,f.close?6:4);
+  // The high tumblehome gives way to an inset cockpit. The first
+  // station lies behind the bezel and the last sinks into the prow.
+  glazing(f,f.close?[
+    [.135,y+.055,.277,.267,0x182444],[.361,y+.078,.203,.213,0x5274b3],
+    [.669,y+.006,.143,.161,0x273d6c],[.947,y-.086,.044,.071,0x476699],
+    [1.004,y-.144,.027,.023,0x11192e],
+  ]:[
+    [.12,y+.11,.196,.18,0x233768],[.59,y+.05,.151,.146,0x507da4],[.967,y-.128,.029,.043,0x20253d],
+  ],glass);
+  const dorsal:Section[]=[
+    [0,y+.163,-1.043,0,0,basalt],
+    [0,y+.283,-.681,.285,.132,dye(0x695c57,2)],
+    [0,y+.249,-.353,.349,.179,0x837469],
+    [0,y+.174,.159,.324,.206,0x4e4442],
   ];
-  f.ribbon([tailEnd(-1),[[0,y,-length],[0,y,-length*.555],paint,paint],tailEnd(1)]);
-  f.surface=Surface.Alloy;
-  for(const s of SIDES) {
-    const tip=span*s;
-    if(bi)f.shaft([tip*.701,y-.081,.187],[tip*.701,y+.366,.165],.026,ENGINE,.021,ENGINE,3,OPEN);
-    if(bomber&&bi&&f.close) {
-      f.shaft([s*.516,y-.157,-.119],[s*.516,y-.159,.457],.098,ENGINE,.073,l.shell,4);
-      f.shaft([s*.846,y-.077,.231],[s*1.091,y+.355,.251],.018,ENGINE,.014,ENGINE,3,OPEN);
-    }
-    if(bomber&&!bi) {
-      f.shaft([s*.483,y-.035,.039],[s*.483,y-.017,.617],.132,paint,.105,ENGINE,f.close?5:3);
-      rotor(f,[s*.483,y-.014,.642],.356,true);
-    }
-  }
-  if(!bomber||bi)rotor(f,[0,y,length*.881],.408,true);
-  const tail=f.mark;
-  f.surface=bomber?Surface.Check:Surface.Wings;
-  f.fabric([[0,y,-length],[0,y+.371,-length*1.036],[0,y+.344,-length*.898],
-    [0,y+.032,-length*.534]],bomber?0xdccaaa:dye(0xb47246,5));
-  f.ornament(tail,"flex");
-  if(f.close&&!bi)enamel(f,"y",[[-.116,y+.166,-.516],[.116,y+.166,-.516],[.088,y+.189,-.276],[-.088,y+.189,-.276]],
-    outer,bomber?Surface.Sun:Surface.Laurel);
-}
-
-function jet(f:Form,l:Look):void {
-  const {id}=l;
-  const stealth=id==="stealth_bomber", orbital=id==="orbital_bomber", deep=id==="void_interceptor";
-  const fighter=id==="stealth_fighter", steel=id==="supersonic_jet";
-  const x=orbital?1.432:stealth?1.554:steel?.936:deep?1.122:1.179;
-  const z=orbital?1.186:stealth?.917:deep?1.228:steel?1.184:1.027, y=flightLevel(l);
-  const skin=steel?0x9ca3a9:orbital?0x8c7fac:deep?0x39314e:fighter?0x42474a:0x323640;
-  const light=steel?0x39658c:orbital?0x8e74ff:deep?0xab73fb:fighter?0xd3dccb:0x778698;
-  f.loft("z",[
-    [0,y,-z*.891,.172,.088,steel?ENGINE:l.glass],
-    [0,y,-z*.561,.253,.146,dye(skin,2)],
-    [0,y,z*.411,.154,.121,skin],
-    [0,y-.062,z*1.166,0,0,tint(l.metal,1.126)],
-  ],f.close?6:4,BOTH,deep||orbital?Surface.Ceramic:Surface.Alloy);
-  canopy(f,l,y+.134,z*.281,.122,.426);
-  for(const s of SIDES) {
-    const tip=s*x;
-    const wing:Strip=[
-      [[s*.093,y-.037,-z*.702],[s*.076,y+.005,z*.787],dye(skin,3),skin],
-      [[tip*.533,y+.072,-z*(stealth?.661:fighter?.711:.458)],
-        [tip*.533,y+.047,z*(stealth?.058:steel?.016:.112)],skin,dye(skin,2)],
-      [[tip,y+.083,-z*(deep?1.133:fighter?.629:.884)],
-        [tip,y+.096,-z*(orbital?.288:fighter?.322:.605)],dye(light,4),light],
-    ];
-    if(orbital || f.close) {
-      const bend=orbital?.752:.716;
-      wing.splice(2,0,[[tip*bend,y+.024,-z*(orbital?.469:fighter?.576:.827)],
-        [tip*bend,y+.038,-z*(orbital?.023:.234)],dye(skin,3),skin]);
-    }
-    foil(f,wing,s);
-    const wash=f.mark;
-    if(steel) {
-      enamel(f,"y",[[tip*.31,y+.074,.107],[tip*.946,y+.101,-.732],
-        [tip*.431,y+.088,-.214]],0x313947);
-      enamel(f,"y",[[tip*.413,y+.076,.111],[tip*.984,y+.103,-.702],
-        [tip*.521,y+.087,-.137]],0xf8f2d5);
-    }else if(stealth) {
-      enamel(f,"y",[[tip*.123,y+.092,.363],[tip*.662,y+.081,-.474],
-        [tip*.623,y+.084,-.249],[tip*.147,y+.097,.572]],light);
-      if(f.close)enamel(f,"y",[[tip*.243,y+.098,.302],[tip*.823,y+.101,-.519],
-        [tip*.65,y+.09,-.217]],0x667076);
-    }else if(fighter) {
-      enamel(f,"y",[[tip*.541,y+.079,.108],[tip,y+.115,-.332],[tip,y+.11,-.429]],light);
-      if(f.close)enamel(f,"y",[[tip*.483,y+.089,-.711],[tip,y+.116,-.631],[tip*.764,y+.113,-.538]],0x899aa6);
-    }else if(orbital) {
-      const line:Strip=[
-        [[s*.159,y+.059,-.719],[s*.205,y+.059,-.838],0xc79fff,0x474ccb],
-        [[tip*.581,y+.097,-.479],[tip*.584,y+.094,-.587],0x8d99ff,0x2b36bd],
-        [[tip*.997,y+.104,-.984],[tip*.987,y+.107,-1.043],0xc0bafd,0x6462ff],
+  if(!f.close)dorsal.splice(2,1);
+  shell(f,dorsal,Surface.Alloy,f.close?6:4,1);
+  f.surface=Surface.Grain;
+  {
+    // The three narrow flutes have the same camber as the roof.
+    const crest=f.mark;
+    for(const i of [-1,0,1]){
+      const x=i*.092,w=f.close?i===0?.025:.018:.029;
+      const stripe:Strip=[
+        [[x-w,y+.431,-.647],[x+w,y+.431,-.647],blue,ice],
+        [[x-w,y+.439,-.346],[x+w,y+.439,-.346],blue,ice],
+        [[x-.006,y+.412,.018],[x+.006,y+.412,.018],blue,blue],
       ];
-      f.ribbon(s>0?line.reverse():line,false);
-    }else {
-      enamel(f,"y",[[tip*.266,y+.091,.421],[tip*.397,y+.108,-.011],
-        [tip*.997,y+.121,-1.291],[tip*.591,y+.094,-.041]],light);
+      if(!f.close)stripe.splice(1,1);
+      f.ribbon(stripe.reverse(),false);
     }
-    f.ornament(wash,deep||orbital?"radiance":"flex");
-    if(!stealth&&!orbital) {
-      const fin=f.mark;
-      f.surface=steel?Surface.Check:Surface.Alloy;
-      f.fabric([[s*.151,y+.028,-z*.312],[s*(fighter?.526:steel?.211:.349),y+(deep?.286:steel?.459:.347),-z*.934],
-        [s*.207,y+.031,-z*.847]],steel?(s<0?0xede9db:0x464957):dye(skin,4));
-      f.ornament(fin,"flex");
-      f.surface=Surface.Alloy;
+    f.ornament(crest,"radiance");
+    // A backward-swept return around the tail. Give its crown a
+    // narrow warm lip and a deep blue reflective inner wall.
+    const cowl=f.mark;
+    const curl:Strip=[], rim:Strip=[], returnEdge:Strip=[];
+    const n=f.close?6:4;
+    for(let i=0;i<=n;i++){
+      const t=(-.096+1.192*i/n)*Math.PI, x=Math.cos(t), a=Math.sin(t);
+      const throat:Point=[.248*x,y+.109+.295*a,-.651-.353*a];
+      const edge:Point=[.355*x,y+.16+.349*a,-.68-.441*a];
+      const lip:Point=[.397*x,y+.134+.285*a,-.71-.515*a];
+      curl.push([throat,edge,blue,i===n/2?ice:0x446cff]);
+      rim.push([edge,lip,0x684631,ivory]);
+      returnEdge.push([lip,throat,champagne,0x342837]);
     }
-    if(f.close&&(!stealth||orbital)) {
-      f.loft("z",[[s*.274,y,-z*.939,.089,.082,steel?ENGINE:light],
-        [s*.315,y,-z*.441,.146,.119,skin],[s*.164,y+.028,z*.374,0,0,GLASS]],3,2);
+    f.ribbon(curl,false);
+    f.ornament(cowl,"radiance");
+    if(f.close){
+      f.ribbon(rim,false);
+      f.ribbon(returnEdge,false);
     }
-  }
-  if(deep||orbital||fighter) {
-    const frame=f.mark;
-    inlay(f,"y",[0,y+(fighter?.178:.232),fighter?-.491:.247],fighter?.165:.229,fighter?.271:.422,
-      fighter?.31:.173,orbital?0xffc267:light,0xfef1d4,f.close?fighter?4:9:4,orbital?.031:0,orbital?.469:1);
-    f.ornament(frame,deep||orbital?"radiance":"flex");
-    if(deep&&f.close) {
-      const star=f.mark;
-      enamel(f,"y",[[0,y+.161,-.011],[-.091,y+.143,-.536],[0,y+.118,-1.061],
-        [.091,y+.143,-.536]],0xca9ffe,Surface.Star);
-      f.ornament(star,"radiance");
-    }
-  }
-}
-
-/** A dark, tapered centre, pale return blades and an optical arch at
- * the canopy seam. The separate light brackets ride the bank at the
- * outer shoulders, leaving clear air between them and the engines. */
-function orbital(f:Form,l:Look,y:number):void {
-  const pearl=0xe1cfac, warm=0xd49351, shell=0x5d637b, glass=0x223454, light=0x72a3fe;
-  const rows:Section[]=[
-    [0,y+.151,-1.018,.092,.183,light],
-    [0,y+.044,-.489,.347,.321,dye(shell,3)],
-    [0,y-.038,.234,.354,.267,shell],
-    [0,y-.117,.988,.082,.084,warm],
-  ];
-  if(f.close)rows.splice(3,0,[0,y-.083,.68,.197,.191,dye(pearl,1)]);
-  f.loft("z",rows,f.close?6:4,BOTH,Surface.Alloy,Surface.Rivet);
-  f.loft("z",[[0,y+.133,.171,.221,.178,dye(glass,2)],
-    [0,y+.115,.491,.179,.146,glass],[0,y-.057,.928,0,0,0x5384d1]],
-    f.close?5:3,OPEN,Surface.Grain);
-  if(f.close) {
-    for(const s of SIDES) {
-      f.loft("z",[[s*.096,y+.287,-.886,0,0,warm],[s*.199,y+.261,-.331,.126,.112,dye(pearl,3)],
-        [s*.269,y+.069,.182,.059,.079,warm],[s*.066,y-.033,.93,0,0,pearl]],3,OPEN,Surface.Grain);
-    }
-    const ridge=f.mark;
-    for(const i of [-1,0,1]) {
-      const x=i*.101;
-      enamel(f,"y",[[x-.026,y+.348,-.603],[x-.024,y+.331,.106],[x+.024,y+.331,.106],
-        [x+.026,y+.369,-.487]],i===0?0xc0eaff:light);
-    }
-    f.ornament(ridge,"radiance");
   }
   for(const s of SIDES) {
-    const x=s*.808;
-    const link:Section[]=[[s*.199,y+.056,-.088,.094,.237,dye(l.shell,2)],
-      [x,y+.093,-.126,.074,.149,shell]];
-    if(s<0)link.reverse();
-    f.loft("x",link,4,OPEN,Surface.Rib);
-    const thruster:Section[]=[
-      [x,y-.053,-.493,.126,.119,light],
-      [x,y+.046,-.216,.211,.251,dye(shell,4)],
-      [x,y+.019,.259,.157,.147,0x36364a],
+    // An S-shaped cheek separates the glass from the shadowed intake.
+    // The upper and side faces meet along the same polished arris.
+    const blade=f.mark;
+    const chine=(z:number,x:number,h:number,w:number,ink:number)=>{
+      const t=.12+.79*(z+1)*.47;
+      const drop=.033+.37*w;
+      f.vertex(s*(x-w),y+h+.012,z,dye(ink,1),.82,f.pose,.12,t,Surface.Alloy);
+      f.vertex(s*x,y+h,z,ivory,.94,f.pose,.68,t,Surface.Alloy);
+      f.vertex(s*(x+.014),y+h-drop,z,bronze,1,f.pose,.733,t,Surface.Alloy);
+      if(f.close)f.vertex(s*(x-.351*w),y+h-.031-1.86*drop,z,dye(basalt,2),.55,f.pose,.947,t,Surface.Alloy);
+      const n=f.close?4:3;
+      if(f.mark>blade+n)seam(f,f.mark-2*n,f.mark-n,n,s>0);
+    };
+    if(f.close)chine(-.926,.247,.174,.093,champagne);
+    chine(-.316,.414,.307,.166,0x9f8978);
+    chine(.211,.378,.088,.137,0x735e4a);
+    if(f.close)chine(.544,.299,.146,.127,champagne);
+    chine(.919,.122,-.067,.065,0x826b51);
+    if(f.close)chine(1.062,.029,-.101,.029,gold);
+    const x=s*.801;
+    const link:Section[]=[
+      [s*.247,y+.053,-.119,.078,.215,dye(0x383540,1)],
+      [x,y+.093,-.151,.053,.156,0x6e6966],
     ];
-    if(f.close)thruster.splice(2,0,[x,y+.042,.141,.182,.223,pearl]);
-    f.loft("z",thruster,f.close?6:4,BOTH,Surface.Alloy,Surface.Rivet);
-    const glow=f.mark;
-    if(f.close) {
-      enamel(f,"z",[[x-.067,y-.069,.266],[x+.067,y-.069,.266],
-        [x+.061,y+.116,.266],[x-.061,y+.116,.266]],light,Surface.Rib);
-      f.loft("y",[[x,y-.286,-.089,.094,.112,light],[x,y-.107,-.089,.16,.197,0x345fae]],4,2,Surface.Grain);
+    if(s<0)link.reverse();
+    f.loft("x",link,f.close?4:3,OPEN,Surface.Skin);
+    if(f.close){
+      const side=f.mark;
+      enamel(f,"z",[[s*.31,y+.057,.104],[s*.747,y+.08,.033],
+        [s*.75,y+.12,.036],[s*.31,y+.104,.121]],blue);
+      f.ornament(side,"radiance");
     }
-    f.ornament(glow,"radiance");
+    const pod:Section[]=[
+      [x,y+.049,-.535,.189,.175,dye(basalt,3)],
+      [x,y+.066,.176,.194,.203,0x56493f],
+      [x,y+.027,.329,.153,.142,f.close?0x312937:0x645251],
+    ];
+    // The broad end planes of the outriggers carry through the low
+    // tier. Join the two ends directly at that scale.
+    if(!f.close)pod.splice(1,1);
+    shell(f,pod,Surface.Skin,f.close?8:4);
+    if(f.close){
+      enamel(f,"x",[[x+s*.198,y+.084,-.312],[x+s*.199,y+.028,-.287],
+        [x+s*.199,y-.032,.162],[x+s*.201,y+.012,.146]],gold);
+      // The sky line on each shoulder breaks at an exposed dark spline.
+      enamel(f,"y",[[x-.056,y+.242,-.357],[x+.056,y+.242,-.357],
+        [x+.035,y+.279,.166],[x-.035,y+.279,.166]],basalt,Surface.Skin);
+      const glow=f.mark;
+      f.panel([[x-.108,y+.042,-.54],[x+.108,y+.042,-.54],
+        [x+.05,y+.112,-.54],[x-.05,y+.112,-.54]],0x4881ff,true);
+      for(const i of SIDES) {
+        const dx=x+i*.039;
+        enamel(f,"z",[[dx-.016,y-.046,.333],[dx+.016,y-.046,.333],
+          [dx+.017,y+.104,.333],[dx-.017,y+.104,.333]],i===s?blue:0x77a9ff);
+      }
+      const night:Strip=[
+        [[x+s*.133,y-.128,-.366],[x+s*.192,y-.092,-.366],blue,basalt],
+        [[x+s*.156,y-.216,-.127],[x+s*.203,y-.142,-.124],blue,ice],
+        [[x+s*.122,y-.136,.176],[x+s*.188,y-.081,.168],blue,basalt],
+      ];
+      f.ribbon(s>0?night:night.reverse(),false);
+      f.ornament(glow,"radiance");
+    }
     const rim=f.mark;
     const bracket:Strip=[
-      [[s*.919,y+.025,.273],[s*.935,y+.021,.249],warm,warm],
-      [[s*1.137,y+.021,.105],[s*1.191,y+.021,.102],light,0xc0e3ff],
-      [[s*1.148,y+.021,-.231],[s*1.202,y+.021,-.236],light,0xc0e3ff],
-      [[s*.954,y+.052,-.476],[s*.964,y+.055,-.49],warm,warm],
+      [[s*1.14,y+.087,.273],[s*1.166,y+.078,.264],gold,ivory],
+      [[s*1.304,y+.089,.138],[s*1.391,y+.046,.139],ivory,blue],
+      [[s*1.344,y+.085,-.087],[s*1.425,y+.032,-.082],blue,ice],
+      [[s*1.301,y+.095,-.286],[s*1.38,y+.049,-.301],ivory,blue],
+      [[s*1.114,y+.066,-.517],[s*1.127,y+.056,-.513],gold,ivory],
     ];
-    // Both mirrored top strips face up; the tilt animation never inverts.
-    if(s<0)bracket.reverse();
-    f.surface=Surface.Grain;
-    f.ribbon(bracket,false);
-    if(f.close)f.loft("y",[[s*1.188,y+.069,-.051,0,0,warm],
-      [s*1.188,y+.187,-.051,.051,.056,light],[s*1.188,y+.287,-.051,0,0,0xe3eaff]],3);
+    if(!f.close)bracket.splice(2,1);
+    f.ribbon(s<0?bracket.reverse():bracket,false);
+    if(f.close)f.loft("y",[[s*1.224,y+.005,-.099,0,0,blue],
+      [s*1.224,y+.097,-.099,.056,.061,0xc9f7ff],[s*1.224,y+.18,-.099,0,0,blue]],3);
     f.ornament(rim,"flex");
-    f.surface=Surface.Alloy;
   }
-  const arc=f.mark;
-  if(f.close)inlay(f,"z",[0,y+.114,.207],.344,.344,.281,0x4471db,0xb7e6ff,8,-.067,.567);
-  else inlay(f,"z",[0,y+.114,.176],.327,.329,.26,0x4471db,0xb7e6ff,4,-.067,.567,true);
-  f.ornament(arc,"radiance");
-  if(f.close)arch(f,"z",[0,y+.114,.157],.344,.349,.045,warm,pearl,8,-.067,.567);
+  // Seat the optical edge on the front face of a deep arch.
+  const pivot:Point=[0,y+.107,.208];
+  const rim=f.mark;
+  inlay(f,"z",pivot,.339,.342,.137,blue,ice,f.close?9:5,-.045,.545);
+  f.ornament(rim,"radiance");
+  if(f.close){
+    const cap:Strip=[];
+    for(let j=0;j<=9;j++){
+      const t=(-.045+.59*j/9)*2*Math.PI;
+      const dx=Math.cos(t),dy=Math.sin(t);
+      cap.push([[dx*.327,y+.107+dy*.34,.213],[dx*.373,y+.107+dy*.375,.079],
+        j===0||j===9?gold:ivory,bronze]);
+    }
+    f.ribbon(cap,false);
+    const sill=f.mark;
+    for(const s of SIDES){
+      const edge:Strip=[
+        [[s*.169,y+.25,.254],[s*.144,y+.254,.254],blue,ice],
+        [[s*.116,y+.127,.67],[s*.099,y+.132,.67],blue,blue],
+        [[s*.045,y-.082,.927],[s*.039,y-.089,.927],ice,blue],
+      ];
+      f.ribbon(s<0?edge.reverse():edge,false);
+    }
+    f.ornament(sill,"radiance");
+  }
 }
 
 function gunship(f:Form,l:Look):void {
-  const tilt=l.id==="stealth_gunship", y=flightLevel(l);
-  if(l.id==="orbital_gunship")return orbital(f,l,y);
-  const paint=tilt?0x474e59:0x716d54;
-  const rows:Section[]=[
-    [0,y+.16,tilt?-.791:-1.291,.073,.092,dye(l.cloth,3)],
-    [0,y,-.379,.263,.236,dye(paint,3)],
-    [0,y,.291,.266,.21,paint],
-    [0,y-.064,.711,.126,.127,GLASS],
-    [0,y-.146,.861,0,0,l.metal],
+  const y=flightLevel(l);
+  if(l.id==="orbital_gunship")return orbital(f,y);
+  const tilt=l.id==="stealth_gunship", paint=tilt?0x26313f:0x5d5d41;
+  const bone=tilt?0x668790:0xe5b970;
+  const hull:Section[]=[
+    [0,y+.151,tilt?-.904:-1.321,.048,.051,dye(paint,4)],
+    [0,y+.012,-.341,.263,.213,dye(paint,3)],
+    [0,y-.047,.238,.272,.189,paint],
+    [0,y-.147,.879,0,0,bone],
   ];
-  if(!tilt && f.close) {
-    rows.splice(1,0,[0,y+.112,-.998,.128,.139,0xe0c586],
-      [0,y+.091,-.811,.146,.147,dye(0x444846,5)]);
+  if(f.close) {
+    hull.splice(3,0,[0,y-.115,.668,.142,.128,tilt?0x283647:0x3f493d]);
+    if(!tilt)hull.splice(1,0,[0,y+.098,-.964,.078,.083,0xe1c480],
+      [0,y+.081,-.827,.093,.102,dye(0x3a443b,5)]);
   }
-  f.loft("z",rows,f.close?6:4,BOTH);
-  canopy(f,l,y+.118,.319,.164,.362);
+  shell(f,hull,Surface.Skin,f.close?6:4,2);
+
+  // Seat the canopy into a lowered foredeck. Let the reflection flow
+  // over the stepped crown, down to a black sill on each cheek.
+  glazing(f,[
+    [tilt?-.279:-.061,y+.052,.156,.098,0x304754],
+    [.278,y+.043,.212,.203,tilt?0x82b2bb:0x7894ae],
+    [.751,y-.142,.064,.049,0x17364a],
+  ],tilt?0x192735:0x1e2b36);
   if(!tilt) {
-    f.shaft([0,y+.127,-.071],[0,y+.514,-.071],.068,ENGINE,.033,ENGINE,3,OPEN);
-    rotor(f,[0,y+.537,-.071],1.169);
+    f.shaft([0,y+.126,-.123],[0,y+.504,-.123],.069,ENGINE,.041,bone,3,1);
+    rotor(f,[0,y+.487,-.123],1.179);
     const tail=f.mark;
-    f.fabric([[0,y+.152,-.806],[0,y+.49,-1.284],[0,y+.048,-1.338]],dye(l.shell,4));
+    f.fabric([[0,y+.081,-.821],[0,y+.491,-1.252],[0,y+.459,-1.383],
+      [0,y+.038,-1.36]],dye(paint,4));
+    if(f.close){
+      f.fabric([[-.357,y+.115,-1.177],[0,y+.133,-1.002],[.357,y+.115,-1.177],
+        [0,y+.118,-1.219]],0xc5b67e);
+      for(const s of SIDES)enamel(f,"x",[[s*.006,y+.306,-1.059],[s*.006,y+.38,-1.135],
+        [s*.006,y+.342,-1.383],[s*.006,y+.269,-1.372]],bone);
+    }
     f.ornament(tail,"flex");
-  } else {
+  }else{
     const crescent=f.mark;
-    inlay(f,"y",[0,y+.224,-.383],.322,.435,.25,0x37bba1,0xc0fff0,f.close?7:4,.091,.409);
+    inlay(f,"y",[0,y+.233,-.314],.276,.363,.217,0x2386ab,0xb2ffe9,f.close?7:4,.013,.487);
     f.ornament(crescent,"radiance");
-    if(f.close)enamel(f,"y",[[0,y+.255,-.214],[.057,y+.237,.163],[.199,y+.149,-.139]],0xffb655);
+    if(f.close)enamel(f,"y",[[.024,y+.236,-.324],[.193,y+.176,-.032],
+      [.131,y+.217,-.359],[.071,y+.236,-.437]],0xd99347);
   }
-  for(const s of SIDES) {
-    const x=s*(tilt?.743:.486);
+  for(const s of SIDES){
+    const x=s*(tilt?.801:.483);
     const support:Section[]=[
-      [x*.074,y+.019,-.012,.077,.226,dye(paint,3)],
-      [x,y+.071,-.036,.051,.157,dye(l.metal,2)],
+      [s*.127,y+.016,-.108,.084,.253,dye(paint,2)],
+      [x,y+(tilt?.129:-.078),-.112,.051,.148,dye(bone,1)],
     ];
-    f.loft("x",s>0?support:support.reverse(),f.close?4:3,tilt?OPEN:s>0?1:2,Surface.Alloy);
-    if(tilt) {
-      f.loft("z",[[x,y-.047,-.421,.089,.133,GLASS],[x,y+.019,-.016,.161,.212,dye(paint,4)],
-        [x,y+.049,.368,0,0,l.glass]],f.close?5:3,2);
-      f.shaft([x,y+.139,.081],[x,y+.39,.081],.04,ENGINE,.033,ENGINE,3,OPEN);
-      rotor(f,[x,y+.409,.081],.562);
+    f.loft("x",s>0?support:support.reverse(),3,OPEN,Surface.Skin);
+    if(tilt){
+      const wing:Section[]=[
+        [x*.87,y+.077,-.538,.067,.084,0x497181],
+        [x,y+.099,-.099,.184,.136,dye(paint,4)],
+        [x*.951,y+.039,.437,0,0,bone],
+      ];
+      if(f.close)wing.splice(2,0,[x,y+.067,.214,.136,.131,0x405669]);
+      shell(f,wing,Surface.Skin,f.close?6:4,2);
+      f.shaft([x,y+.206,.002],[x,y+.428,.002],.038,ENGINE,.026,bone,3,OPEN);
+      rotor(f,[x,y+.417,.002],.594);
       const light=f.mark;
-      inlay(f,"y",[x,y+.144,.07],.141,.249,.324,l.glass,0xffffba,f.close?4:3,.516,.984);
+      inlay(f,"y",[x,y+.216,.062],.126,.256,.291,l.glass,0xfff7b6,f.close?5:3,.521,.979);
       f.ornament(light,"radiance");
     }else{
-      enamel(f,"x",[[s*.254,y+.007,.343],[s*.129,y+.039,.724],
-        [s*.198,y+.124,.404],[s*.242,y+.082,.291]],0x77bbf5);
-    }
-    if(f.close) {
-      f.shaft([s*.419,y-.029,-.134],[s*.419,y-.029,.437],.082,l.lining,.073,l.metal,4);
-      if(!tilt)f.shaft([s*.157,y-.226,-.321],[s*.157,y-.226,.517],.027,ENGINE);
+      // A blue shard inset through the flank of the cockpit.
+      enamel(f,"x",[[s*.236,y+.019,.298],[s*.113,y-.083,.668],
+        [s*.172,y+.089,.422],[s*.231,y+.123,.254]],0x69addb);
+      if(f.close){
+        f.loft("z",[[x,y-.078,-.338,.074,.078,0x282e2f],
+          [x,y-.068,.246,.101,.096,dye(paint,1)],
+          [x,y-.061,.383,0,0,0x262828]],5,2,Surface.Skin);
+        f.shaft([s*.141,y-.177,-.31],[s*.141,y-.227,.521],.028,ENGINE,.02,ENGINE,3,OPEN);
+      }
     }
   }
 }
 
 function satellite(f:Form,l:Look,y:number):void {
-  const pearl=0xf3e7d5;
-  f.loft("z",[[0,y,-.374,.107,.116,0x293d54],[0,y,-.079,.226,.221,dye(l.shell,3)],
-    [0,y,.289,.144,.158,GLASS],[0,y,.374,0,0,pearl]],f.close?6:4,2,Surface.Star);
-  for(const s of SIDES) {
+  // An astrolabe with hinged, bowed lapis panels. Their tips
+  // flank a silver observer. A moving chart ring ticks past its axis.
+  const ivory=0xf3ebcf, blue=0x293d58, indigo=0x493b84, gold=0xdeae62;
+  const body:Section[]=[
+    [0,y,-.372,.068,.083,gold],
+    [0,y,-.039,.223,.216,dye(blue,3)],
+    [0,y,.318,.132,.139,0x182336],
+  ];
+  if(f.close)body.splice(2,0,[0,y,.207,.153,.164,0xd8bb86]);
+  shell(f,body,Surface.Skin,f.close?6:4);
+  if(f.close)inlay(f,"z",[0,y,.324],.101,.103,.39,0x6d82c0,ivory,7);
+  if(f.close)compass(f,[0,y+.214,.032],.153,-.175);
+  else enamel(f,"y",[[-.122,y+.217,-.116],[.12,y+.217,-.116],
+    [.107,y+.173,.168],[-.109,y+.173,.168]],ivory,Surface.Star);
+
+  for(const s of SIDES){
     const blade=f.mark;
-    const rows:Strip=[
-      [[s*.134,y,-.176],[s*.134,y,.163],dye(l.trim,1),dye(l.trim,1)],
-      [[s*.547,y+.045,-.221],[s*.562,y+.052,.191],dye(0x293d58,4),dye(0x293d58,4)],
-      [[s*.869,y+.112,-.232],[s*.871,y+.045,.069],l.metal,l.trim],
+    const leaf:Strip=[
+      [[s*.121,y,-.121],[s*.121,y,.097],dye(l.trim,2),dye(l.trim,2)],
+      [[s*.358,y+.073,-.211],[s*.379,y+.062,.171],dye(blue,4),dye(blue,4)],
+      [[s*.741,y+.073,-.193],[s*.706,y+.13,.188],indigo,blue],
+      [[s*.951,y-.035,-.188],[s*.953,y+.011,.071],dye(gold,3),gold],
     ];
-    f.ribbon(s<0?rows.reverse():rows);
+    if(!f.close)leaf.splice(2,1);
+    f.surface=Surface.Port;
+    f.ribbon(s>0?leaf:leaf.reverse());
     f.ornament(blade,"flex");
-    if(f.close)f.shaft([0,y,-.092],[s*.166,y+s*.373,-.099],.062,l.metal,0,l.glass,3,OPEN);
   }
   const halo=f.mark;
-  // Three concentric rings give the orbital frame thickness. Both
-  // bevels reuse its bright outer edge instead of duplicating a lining.
-  f.loft("z",[
-    [0,y,-.323,.558,.558,0x8e6ede],
-    [0,y,-.294,.628,.628,pearl],
-    [0,y,-.263,.548,.548,0x8a6bee],
-  ],f.close?13:8,OPEN,Surface.Grain);
-  for(const s of SIDES) {
+  // One faceted bevel is shared by the front and back. The raised
+  // cartouches live in the same rotating plane as the ring.
+  const n=f.close?12:8;
+  for(let j=0;j<3;j++){
+    const start=f.mark;
+    for(let k=0;k<n;k++){
+      const a=k*2*Math.PI/n;
+      const r=j===1?.612:.574;
+      const ink=j===1?ivory:k%3?indigo:gold;
+      f.vertex(r*Math.cos(a),y+r*Math.sin(a),-.306+j*.029,ink,1,f.pose,.5,.5,Surface.Grain,3);
+    }
+    if(j)seam(f,start-n,start,n,false,true);
+  }
+  for(const s of SIDES){
     const x=s*.581;
-    enamel(f,"z",[[x-.117,y,-.26],[x,y-.059,-.26],[x+.117,y,-.26],[x,y+.059,-.26]],l.trim);
-    if(f.close)enamel(f,"z",[[-.036,y+x,-.261],[0,y+x-.076,-.261],[.036,y+x,-.261],[0,y+x+.076,-.261]],pearl);
+    enamel(f,"z",[[x-.124,y,-.241],[x,y-.061,-.241],[x+.124,y,-.241],[x,y+.061,-.241]],gold);
+    if(f.close)enamel(f,"z",[[-.044,y+x,-.247],[0,y+x-.138,-.247],
+      [.044,y+x,-.247],[0,y+x+.138,-.247]],ivory);
   }
   f.ornament(halo,"halo",0,y);
 }
 
 function drone(f:Form,l:Look):void {
-  const medic=l.id==="nano_medic";
   const y=flightLevel(l);
   if(l.id==="recon_satellite")return satellite(f,l,y);
-  const plate=medic?0xe7eadc:l.shell, lamp=medic?0x5cf6c0:l.glass;
+  const medic=l.id==="nano_medic";
+  const plate=medic?0xf0e8d4:0x414a56, lamp=medic?0x66ffb9:0x70ddff;
+  const glass=medic?0x1b423e:0x1b2e45;
   const body:Section[]=[
-    [0,y,-.439,0,0,l.metal],
-    [0,y,-.054,.253,.199,dye(plate,2)],
-    [0,y-.029,.34,.137,.109,GLASS],
+    [0,y,medic?-.399:-.499,0,0,medic?0x2fbd98:0x697484],
+    [0,y,-.012,.258,.216,dye(plate,2)],
+    [0,y-.031,.354,medic?.163:.132,.129,glass],
   ];
-  if(f.close) {
-    body[0]=[0,y,-.439,.068,.071,l.metal];
-    body.splice(2,0,[0,y-.018,.236,.192,.141,dye(plate,1)]);
+  if(f.close){
+    body.splice(2,0,[0,y+.006,.218,.212,.157,medic?0xc5ead7:0x374054]);
   }
-  f.loft("z",body,f.close?6:4,BOTH,Surface.Grain,Surface.Alloy);
-  for(const s of SIDES) {
-    const x=s*.456;
-    f.shaft([s*.116,y,.038],[x,y,-.05],.071,ENGINE,.041,plate,3,OPEN);
+  // A pod for each folded wing. The medic wears round porcelain pads,
+  // the scout has a sharper jet-black eye and a fin-like outer cheek.
+  if(medic)f.loft("z",body,f.close?8:6,1,Surface.Grain,Surface.Grain);
+  else shell(f,body,Surface.Skin,f.close?6:4);
+  for(const s of SIDES){
+    const x=s*(medic?.401:.459);
+    f.shaft([s*.141,y,.057],[x,y,-.074],.071,ENGINE,.048,plate,3,OPEN);
     const fin=f.mark;
     const lens:Section[]=[
-      [x,y-.117,0,0,0,lamp],
-      [x,y+.034,-.05,.226,.237,dye(plate,4)],
-      [x,y+.059,-.044,.138,.147,medic?lamp:GLASS],
+      [x,y-.116,0,0,0,medic?lamp:0x223445],
+      [x,y+.062,-.048,.207,medic?.274:.233,dye(plate,4)],
+      [x*.982,y+.103,-.081,.126,.147,medic?0x44bfa3:0x253853],
     ];
-    if(f.close)lens[0]=[x,y-.099,0,.129,.135,lamp];
-    f.loft("y",lens,f.close?6:4,BOTH,Surface.Alloy,medic?Surface.Rosette:Surface.Rib);
-    if(!medic&&f.close) {
-      enamel(f,"y",[[x+s*.021,y+.051,.184],[x+s*.177,y+.048,.033],
-        [x+s*.156,y+.046,-.158],[x+s*.093,y+.071,-.046]],0x55c5f8);
-      enamel(f,"y",[[x-s*.108,y+.066,-.118],[x+s*.096,y+.064,-.119],[x,y+.05,-.252]],0xf8eb94);
+    f.loft("y",lens,f.close?7:4,BOTH,medic?Surface.Grain:Surface.Skin,medic?Surface.Ceramic:Surface.Rib);
+    if(!medic&&f.close){
+      enamel(f,"y",[[x+s*.035,y+.078,.139],[x+s*.186,y+.072,.036],
+        [x+s*.164,y+.076,-.151],[x+s*.115,y+.124,-.018]],0x77d1fd);
+      enamel(f,"y",[[x-s*.109,y+.117,-.14],[x+s*.071,y+.119,-.127],[x,y+.074,-.264]],0xffda76);
     }
     f.ornament(fin,"flex");
-    if(medic) {
+    if(medic){
       const arm=f.mark;
-      f.shaft([s*.126,y-.062,0],[s*.301,y-.236,.117],.043,plate,.042,plate,3,OPEN);
-      f.shaft([s*.301,y-.236,.117],[s*.204,y-.389,.227],.039,ENGINE,.026,lamp,3);
+      if(f.close)f.bend([[[s*.126,y-.062,0],.048,plate],[[s*.309,y-.216,.133],.046,plate],
+        [[s*.204,y-.389,.227],.027,lamp]],3,1);
+      else f.loft("y",[[s*.204,y-.389,.227,0,0,lamp],[s*.309,y-.216,.133,.059,.063,plate],
+        [s*.126,y-.062,0,.058,.061,plate]],3,OPEN,Surface.Grain);
       f.articulate(arm,"floatCast",y-.062,0);
-      const eyes=f.mark;
-      const xx=s*.064;
-      enamel(f,"z",[[xx-.029,y-.087,.349],[xx+.026,y-.087,.349],[xx+.031,y+.014,.349],
-        [xx-.031,y+.014,.349]],lamp);
+      const eyes=f.mark, xx=s*.061;
+      enamel(f,"z",[[xx-.028,y-.073,.363],[xx+.026,y-.073,.363],
+        [xx+.034,y+.029,.363],[xx-.034,y+.029,.363]],lamp);
       f.ornament(eyes,"radiance");
     }
   }
-  if(medic) {
+  if(medic){
     const prior=f.pose;
     f.pose=petalPose(0,-.019);
-    enamel(f,"y",[[-.118,y+.195,-.143],[-.118,y+.183,.106],[.118,y+.183,.106],
-      [.118,y+.195,-.143]],0x55ddb2,Surface.Rosette);
+    // A gently raised, four-lobed badge opens with the support arms.
+    const count=f.close?12:8;
+    const root=f.vertex(0,y+.243,-.019,0x1c7863,1,f.pose,.5,.5,Surface.Grain);
+    for(let j=0;j<count;j++){
+      const t=j*2*Math.PI/count;
+      const r=j%(count/4)?.145:.061;
+      f.vertex(r*Math.cos(t),y+.216,-.019-r*Math.sin(t),0x30cf87,1,f.pose,.5,.5,Surface.Grain);
+    }
+    for(let j=0;j<count;j++)f.triangle(root,root+1+j,root+1+(j+1)%count);
     f.pose=prior;
   }else{
-    f.fabric([[0,y+.021,-.177],[0,y+.321,-.491],[0,y+.047,-.432]],dye(l.cloth,4));
+    f.surface=Surface.Skin;
+    f.fabric([[0,y+.074,-.109],[0,y+.346,-.467],[0,y+.029,-.466]],dye(l.cloth,4));
     const iris=f.mark;
-    inlay(f,"z",[0,y-.024,.361],.21,.213,.233,0x336dbe,lamp,f.close?10:5,0,.938);
-    f.ornament(iris,"halo",0,y-.024);
-    if(f.close) {
+    inlay(f,"z",[0,y-.032,.377],.199,.198,.203,0x254488,lamp,f.close?10:5,0,.938);
+    if(f.close)inlay(f,"z",[0,y-.032,.369],.104,.102,.37,0x546eb4,0xe9a043,6,.026,.801);
+    f.ornament(iris,"halo",0,y-.032);
+    if(f.close){
       const dots=f.mark;
-      for(let i=0;i<3;i++) {
-        const t=i*Math.PI*2/3, x=.113*Math.cos(t),z=.113*Math.sin(t);
-        f.loft("y",[[x,y+.217,z,.042,.042,lamp],[x,y+.262,z,0,0,0xfcf1cb]],3,2);
+      for(let i=0;i<3;i++){
+        const t=i*Math.PI*2/3, x=.111*Math.cos(t),z=.111*Math.sin(t);
+        f.loft("y",[[x,y+.21,z,.038,.038,lamp],[x,y+.274,z,0,0,0xffefc3]],3,2);
       }
       f.ornament(dots,"orbit");
     }
@@ -502,8 +472,8 @@ export function aircraft(f:Form,l:Look):void {
   f.pose=FLIGHT;
   f.surface=Surface.Alloy;
   if(l.model==="balloon") balloon(f,l);
-  else if(l.model==="prop") airscrew(f,l);
-  else if(l.model==="jet") jet(f,l);
+  else if(l.model==="prop") airscrew(f,l,flightLevel(l));
+  else if(l.model==="jet") jet(f,l,flightLevel(l));
   else if(l.model==="rotor") gunship(f,l);
   else drone(f,l);
   f.pose=REST;

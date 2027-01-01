@@ -50,22 +50,26 @@ function shell(rows: Point[][], top?: Point, bottom?: Point, length=1) {
 
 export function operatorBody(side:number) {
   const back = shell([
-    ring(8,a=>[.106*sin(a),.036,.082*cos(a),.62]),
-    ring(8,a=>[.196*sin(a),.229+.034*sin(a)**2,.133*cos(a)-.011,1.04+.071*cos(2*a)]),
-    ring(8,a=>[.083*sin(a),.352-.023*sin(a)**2,.071*cos(a)+.011,.84]),
+    ring(8,a=>[.119*sin(a),.037,.094*cos(a),.59]),
+    ring(8,a=>[.121*sin(a),.138,.092*cos(a),.98-.21*Math.abs(sin(a))]),
+    ring(8,a=>[.169*sin(a),.235+.028*sin(a)**2,.121*cos(a)-.005,
+        .98-.096*cos(2*a)-.13*Math.abs(sin(a))]),
+    ring(8,a=>[.145*sin(a),.298+.009*sin(a)**2,.088*cos(a),1.131]),
+    ring(8,a=>[.055*sin(a),.366-.021*sin(a)**2,.059*cos(a)+.022,.62]),
   ]);
   // The split wrap widens over the flexed thighs. Keep the rear hem short
   // enough to settle on the ground as the operator falls backwards.
   const wrap = shell([
-    ring(8,(a,i)=>[.181*sin(a),-.054-.072*sin(a)**2+.018*sin(3*a),.155*cos(a),i%2?.72:.43]),
+    ring(8,(a,i)=>[.169*sin(a),-.064-.06*sin(a)**2+.031*sin(3*a),.149*cos(a),i%2?.87:.41]),
+    ring(8,(a,i)=>[.138*sin(a),.052+.022*sin(a)*side,.112*cos(a),i%2?1.23:.72]),
     ring(8,(a,i)=>[.139*sin(a),.082+.012*sin(a)*side,.112*cos(a),i%2?1.08:.79]),
   ]);
   // One strip of dyed rawhide crosses the bare back, passes over the outer
   // shoulder and returns to the waist. The port and starboard cuts mirror.
   const strap: Point[] = [], stitching:number[] = [];
   const path: Point[] = [
-    [-.059,.014,-.125,.32], [.018,.171,-.141,.76], [.091,.253,-.134,.63],
-    [.126,.322,-.055,.84], [.118,.317,.048,1], [.049,.233,.128,.79], [-.073,.061,.105,.38],
+    [-.059,.014,-.139,.32], [.018,.171,-.14,.81], [.091,.253,-.127,.7],
+    [.114,.32,-.061,.88], [.114,.32,.059,1], [.049,.233,.131,.83], [-.073,.061,.12,.38],
   ];
   for (const [x,y,z,light] of path) {
     const i=strap.length;
@@ -79,38 +83,50 @@ export function operatorBody(side:number) {
 
 export function operatorHead(side:number) {
   const face:Point[] = [], facets:number[] = [];
-  for (const brow of [false,true]) {
-    for (let i=-2;i<=2;i++) {
-      const a=i*1.054;
-      face.push([(brow?.091:.076)*sin(a),brow?.046:-.052+.018*Math.abs(sin(a)),
-        .021+(brow?.089:.082)*cos(a),brow?.89:.78]);
+  // Forehead, eye socket, nasal apex, jaw and beard in head space.
+  // The five jaw stations are also the field mesh; rows above them
+  // continue the relief without separate eyes or floating nose pieces.
+  const texels:number[]=[];
+  for(let j=0;j<5;j++) {
+    const h=[-.047,-.027,.001,.016,.043][j]!;
+    for(let i=-3;i<=3;i++){
+      const t=Math.abs(i);
+      const w=[0,.024,.049,.059][t]!*(j===0?.84:1);
+      let z=[.088,.076,.052,.009][t]!;
+      if(j===1 && !i)z+=.016;
+      if(j===2 && t===1)z-=.004;
+      if(j===3)z+=.004;
+      const n=face.length;
+      face.push([Math.sign(i)*w,h+(j===0?t*.006:0),z,t===3?.73:j===0?.68:j===2?1.23:1.09]);
+      texels.push((742+Math.sign(i)*w*438)/1024,(183-h*562)/1024);
+      if(j && i<3)facets.push(n-7,n-6,n,n-6,n+1,n);
     }
   }
-  for (let i=0;i<4;i++) facets.push(i,i+1,i+5,i+1,i+6,i+5);
-  face.push([-.028,-.014,.091,.72],[.028,-.014,.091,.72],[0,-.009,.138,1.13],[0,.032,.104,1]);
-  facets.push(10,11,12,10,12,13,12,11,13);
-
+  const visage=mesh(face,facets);
+  visage.setAttribute("uv",new THREE.Float32BufferAttribute(texels,2));
   const hair = shell([
-    ring(8,(a,i)=>[.105*sin(a),.069*cos(a)-.023+.016*sin(3*a)*side,.117*cos(a),i%2?.53:.66]),
-    ring(8,(a,i)=>[.093*sin(a)+.007*side,.082-.016*cos(a),.104*cos(a)-.012,i%2?1.32:.96]),
-  ],[.016*side,.139,-.026,1.2]);
+    ring(8,(a,i)=>[.072*sin(a),.052*cos(a)-.014+.008*sin(3*a)*side,.092*cos(a),i%2?.52:.73]),
+    ring(8,(a,i)=>[.078*sin(a),.038+.018*cos(a),.095*cos(a),i%2?1.31:.68]),
+    ring(8,(a,i)=>[.062*sin(a)+.006*side,.082-.014*cos(a),.078*cos(a)-.008,i%2?1.43:.84]),
+  ],[.013*side,side<0?.096:.113,-.026,1.11]);
   const beard = mesh([
-    [0,side<0?-.117:-.097,.072,.43],[-.086,.017,.018,.79],[-.070,-.018,.083,.88],
-    [0,-.021,.123,.72],[.070,-.018,.083,.88],[.086,.017,.018,.79],
+    [0,side<0?-.089:-.07,.067,.49],[-.064,.02,.018,.79],[-.05,-.028,.059,.94],
+    [0,-.033,.093,.78],[.05,-.028,.059,.94],[.064,.02,.018,.79],
   ],[0,2,1,0,3,2,0,4,3,0,5,4]);
-  return {face:mesh(face,facets), hair, beard};
+  return {face:visage, hair, beard};
 }
 
 export function operatorLimbs() {
   const section = (n:number, r:number, y:number, shade:number) =>
     ring(n,a=>[r*sin(a),y,r*cos(a),shade]);
   return {
-    shoulder:shell([section(5,.086,-.341,1.09),section(5,.053,.579,.85)],
-      undefined,[0,-.802,0,.91],.244),
-    forearm:shell([section(5,.064,-.601,.97),section(5,.041,.52,.69)],undefined,undefined,.244),
-    thigh:shell([section(4,.106,-.561,.6),section(4,.072,.554,1.09)],undefined,undefined,.36),
-    shin:shell([section(4,.071,-.553,.91),section(4,.047,.51,.63)],undefined,undefined,.36),
-    foot:shell([ring(6,a=>[.069*sin(a),-.0445+.009*Math.max(0,cos(a)),.012+.102*cos(a),.68])],
-      [0,.081,-.036,1.11]),
+    shoulder:shell([section(5,.069,-.393,1.11),section(5,.056,.103,.97),section(5,.044,.611,.84)],
+      undefined,[0,-.684,0,.95],.244),
+    forearm:shell([section(5,.046,-.617,.75),section(5,.052,-.263,1.07),section(5,.031,.533,.69)],undefined,undefined,.244),
+    thigh:shell([section(4,.083,-.562,.62),section(4,.08,-.035,1.11),section(4,.052,.574,.98)],undefined,undefined,.36),
+    shin:shell([section(4,.053,-.573,.94),section(4,.061,-.032,1.04),section(4,.033,.515,.57)],undefined,undefined,.36),
+    foot:shell([ring(6,a=>[.055*sin(a),-.0445+.006*Math.max(0,cos(a)),.012+.101*cos(a),.53]),
+        ring(6,a=>[.051*sin(a),-.017-.005*cos(a),.01+.092*cos(a),1.02])],
+      [0,.07,-.036,.96]),
   };
 }

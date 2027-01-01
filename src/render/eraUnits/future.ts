@@ -7,36 +7,25 @@ import type { Look } from "./wardrobe";
 const NIGHT=0x191724, PEARL=0xffeed9, GOLD=0xffc971;
 type Strip=[Point,Point,number,number][];
 
-/** Set the mask into the face, with the temples swept back to the cowl.
- * The dark field and the bright edge turn together on the neck joint. */
-export function visor(f:Form,l:Look,z:number):void {
-  const {id,glass}=l;
-  if(!f.close)return;
-  const cut=id==="merc_phantom_saboteur" || id==="phase_sniper";
-  const seam=id==="rail_sniper"?.056:cut?-.046:0;
-  const peak=id==="de_aa_squad" || id==="singularity_vanguard" ? .039 : 0;
-  const dark=id==="merc_void_saboteur"?0x57367c:id==="exo_breacher"?0x23252b:0x17202b;
-  f.surface=Surface.Ceramic;
-  f.ribbon([[[cut?-.055:-.129,1.399-seam,z+.123],[.126,1.396+seam,z+.123],dark,dark],
-    [[-.039,1.356,z+.194],[.064,1.358,z+.194],dark,dark],
-    [[-.088,1.475,z+.185],[.089,1.475,z+.185],dark,dark],
-    [[-.146,1.467-seam,z+.105],[.146,1.477+seam,z+.105],l.metal,l.lining]],false);
+/** Secondary cut into the faceplate. The shell supplies the primary
+ * opening and bevel. The additional inlay turns with the same head. */
+export function visor(f:Form,l:Look):void {
+  const id=l.id;
   f.surface=Surface.Grain;
-  if(id==="merc_void_saboteur" || id==="merc_phantom_saboteur") {
+  if(id==="merc_void_saboteur" || id==="merc_phantom_saboteur"){
     const voidMask=id==="merc_void_saboteur";
-    arc(f,[voidMask?0:.044,1.444,z+.199],voidMask?.143:.08,.098,.047,
+    arc(f,[voidMask?0:.041,1.467,.309],voidMask?.139:.078,.111,.037,
       voidMask?3.16:1.55,voidMask?6.23:4.83,voidMask?0xd4acf9:PEARL,5,voidMask?0:-.024);
-    return;
+  } else if(id==="merc_rogue_exo" || id==="exo_breacher"){
+    const cheek=id==="merc_rogue_exo"?0x7f3327:0xd89d3b;
+    f.ribbon([[[ -.106,1.369,.161],[-.128,1.418,.175],NIGHT,cheek],
+      [[-.042,1.297,.207],[-.047,1.383,.228],0x4b4440,cheek],
+      [[.058,1.298,.208],[.067,1.381,.213],NIGHT,0x6c6058]],false);
+  } else if(id==="rail_sniper" || id==="phase_sniper"){
+    const ghost=id==="phase_sniper";
+    const point:Point=ghost?[.247,1.556,-.192]:[-.201,1.554,-.173];
+    f.fabric([[.129,1.413,.242],[.061,1.482,.291],point],ghost?0xb584ff:0x96dfce);
   }
-  const thick=id==="exo_breacher"?.054:.032;
-  const lens:Strip=[];
-  for(const s of [-1,0,1]) {
-    const y=1.415+s*seam-(s?0:peak);
-    const depth=s?z+.161:z+.216;
-    const edge=s<0 && cut?-.039:s*.124;
-    lens.push([[edge,y+thick,depth],[edge,y,depth],s>0?glass:PEARL,glass]);
-  }
-  f.ribbon(lens,false);
 }
 
 /** Independent pieces suspended in an open, oblique arc. The varying
@@ -168,7 +157,29 @@ export function futureInsignia(f:Form,l:Look):void {
     case "psi_splicer":
       fragments(f,l,false);
       for(const s of SIDES)collar(f,s,1.531,l.lining,glass);
-      if(f.close)badge(f,[0,1.136,.278],.129,PEARL,glass,Surface.Rosette);
+      if(f.close){
+        // Three raised curves share a single recessed centre. Their
+        // returning ends continue the narrow light seam into the skirt.
+        const gem=f.mark;
+        for(let i=0;i<3;i++){
+          const a=Math.PI*(.5+2*i/3);
+          const tip=(r:number,d:number,z:number):Point=>
+            [r*Math.cos(a)-d*Math.sin(a),1.114+r*Math.sin(a)+d*Math.cos(a),z];
+          f.surface=Surface.Grain;
+          f.ribbon([[tip(.012,.023,.288),tip(.012,-.023,.288),PEARL,glass],
+            [tip(.082,.06,.266),tip(.082,-.06,.266),0x103e53,glass],
+            [tip(.164,.01,.237),tip(.164,-.01,.237),glass,PEARL]],false);
+        }
+        f.drape(gem,1.114,.166,"ornament");
+        for(const s of SIDES){
+          const seam:Strip=[
+            [[s*.151,.183,.252],[s*.198,.26,.211],0xc67299,glass],
+            [[s*.177,.471,.208],[s*.21,.519,.178],glass,0x15324b],
+            [[s*.013,.948,.211],[s*.086,.97,.18],PEARL,0x2b9ba4],
+          ];
+          f.ribbon(s<0?seam.reverse():seam,false);
+        }
+      }
       break;
     case "merc_phantom_saboteur":
       collar(f,1,1.374,0x665c70,PEARL);

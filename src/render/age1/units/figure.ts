@@ -18,14 +18,10 @@ type Course = [height: number, x: number, z: number, width: number, depth: numbe
 type Point = { x:number; y:number; z:number; light:number; u:number; v:number };
 type Tailor = (p: Point, row:number, column:number, sine:number, cosine:number) => void;
 
-const skin: Finish = {color:0xab6848,skin:1};
-const hand: Finish = {color:0x9c5b41,skin:1};
 const buckskin: Finish = {color:0x8a5636,grain:2};
 const boot: Finish = {color:0x70462c,grain:2};
-const gaiter: Finish = {color:0x885735,grain:5};
-const sole: Finish = {color:0x35251c};
 const rawhide: Finish = {color:0xb68450,grain:2};
-const leather: Finish = {color:0x452d20};
+const leather: Finish = {color:0x452d20,grain:2};
 const braid: Finish = {color:0xdeac68,grain:2};
 const ivory: Finish = {color:0xe5cc9c,grain:3,fabric:.18};
 
@@ -60,7 +56,8 @@ class Form {
     // Mirrored U closes the seam without splitting the animation samples.
     // Leave white at the right edge for unpainted bone and head pieces.
     const swatch=f.grain??0;
-    if(swatch===9) {
+    if(!swatch)this.uv.push(1005/1024,929/1024);
+    else if(swatch===9) {
       // The ruler uses one source map, leaving the upper inset free.
       this.uv.push((786+224*p.u)/1024,(8+224*p.v)/1024);
     } else if(swatch===8) {
@@ -94,13 +91,13 @@ class Form {
 
   // An oblique hide baldric passes over one shoulder and around the ribs.
   // Midline samples carry the lit ridge. The darker returns hug the skin.
-  sling(reverse:number, sash:Finish, thick:number) {
+  sling(reverse:number, sash:Finish, thick:number, build:number) {
     this.sections.push(["strap",this.positions.length/3,3]);
     const path=[
-      [-.176,1.026,.093],[-.132,1.105,.14],[-.062,1.226,.189],
-      [.017,1.308,.214],[.095,1.391,.203],[.154,1.461,.148],
-      [.17,1.513,.047],[.161,1.50,-.082],[.104,1.437,-.157],
-      [.027,1.337,-.206],[-.071,1.221,-.19],[-.154,1.091,-.135],[-.18,1.019,-.077]
+      [-.153,1.075,.096],[-.112,1.142,.118],[-.052,1.222,.14],
+      [.015,1.311,.172],[.079,1.386,.184],[.13,1.458,.119],
+      [.144,1.494,.039],[.135,1.49,-.062],[.091,1.434,-.121],
+      [.028,1.338,-.147],[-.058,1.226,-.139],[-.114,1.14,-.111],[-.15,1.075,-.067]
     ] as const;
     const start=this.positions.length/3;
     for (let i=0;i<path.length;i++) {
@@ -112,9 +109,9 @@ class Form {
         const turn=i===6 ? 0 : i===7 ? -.35 : Math.sign(z);
         const lift=(1-Math.abs(t))*.009;
         this.vertex({
-          x:x*reverse+t*thick*reverse,
+          x:x*reverse*build+t*thick*reverse,
           y:y-turn*offset*(i<6||i>8?.72:.3)+(i===6?lift:0),
-          z:z+turn*(lift-offset*x*2.8),light:k===0?1.14:k<0?.57:.78,
+          z:z+turn*(lift-offset*x*3.18),light:k===0?1.14:k<0?.57:.78,
           u:(k+1)*.5,v:i/(path.length-1)
         },"Spine","Chest",weight,sash);
         const a=start+i*3+k+1;
@@ -129,11 +126,11 @@ class Form {
     const start=this.positions.length/3;
     this.sections.push(["panel",start,5]);
     for(let i=0;i<4;i++) {
-      const y=[hem-.035,hem+.046,.911,1.015][i]!;
-      const depth=[.262,.265,.21,.176][i]!;
+      const y=[hem-.035,hem+.046,.917,1.052][i]!;
+      const depth=[.235,.244,.184,.16][i]!;
       for(let k=0;k<5;k++) {
         const u=(k-2)*.5;
-        const x=u*(.155-.016*i)+side*(1-i/4);
+        const x=u*(.14-.014*i)+side*(1-i/4);
         const fold=k===1||k===3;
         const shade=k===0||k===4?.72:fold?.81:1.17;
         this.vertex({
@@ -181,16 +178,16 @@ class Form {
           z=-.411+.051*v+.04*edge*edge;
           break;
         case "hide":
-          x=.216+.166*side+.042*v;
-          y=1.516-.326*v-.059*side+.031*Math.sin(k*2.7)*v;
-          z=.093+.125*v-.044*edge;
+          x=.195+.144*side+.058*v;
+          y=1.493-.273*v-.039*side-.045*edge*edge+.018*Math.sin(k*2.7)*v;
+          z=.14+.075*v-.052*edge**2+.026*Math.sin(v*Math.PI);
           b="UpperArmL";
           w=.32+.37*v+.21*side;
           break;
         case "sash":
           x=-.096+side*.122-v*.077;
-          y=1.013-.481*v+.05*side*v;
-          z=.179+.113*v-.072*edge*edge;
+          y=1.06-.509*v+.047*side*v;
+          z=.154+.103*v-.051*edge*edge;
           a="Hips"; b="ThighR";
           w=.58*v;
           break;
@@ -217,6 +214,46 @@ class Form {
       const z=-.263-.454*v+.109*edge*edge-.018;
       this.vertex({x,y,z,light:edge?.97:1.04,u:k*.5,v},"Spine","Chest",1-.73*v,i===0?border:ink);
       if(i && k<2)this.join(j-3,j-2,j,j+1);
+    }
+  }
+
+  /** Fold a single pelt over the near shoulder and down the back.
+   * The lower teeth and the inner return follow the same upper arm as
+   * the ochre panel on the front. No extra motion samples per frame. */
+  hide() {
+    const start=this.positions.length/3;
+    this.sections.push(["trim",start,7]);
+    for(let j=0;j<5;j++) for(let k=0;k<7;k++) {
+      const u=k/6,v=j*.25;
+      const t=Math.sin(3.7*k);
+      const x=.055+.303*u+.028*v+.014*t*v;
+      const y=1.497+.025*Math.sin(Math.PI*u)-.077*u*u-
+        [.32,.117,.001,.056,.18][j]!+.039*t*(1-v);
+      const z=[-.205,-.17,-.057,.098,.169][j]!+.022*t-.055*u**3;
+      const light=([.61,.81,1.09,.94,.83][j]!+.204*t);
+      this.vertex({x,y,z,u,v:1-v,light},"Chest","UpperArmL",.08+u*.77,
+        {color:k===0||k===6?0x603829:j===0?0xe2c293:0xb28862,grain:3});
+      const i=start+j*7+k;
+      if(j && k<6)this.join(i-6,i-7,i+1,i);
+    }
+  }
+
+  /** Bound neck and shoulder opening. Carry the cord around the back
+   * and keep a little clearance at the point of the sternum. */
+  edging(width:number, tip:number, ink:Finish, upper:Finish) {
+    const start=this.positions.length/3, n=14;
+    this.sections.push(["trim",start,n]);
+    for(let j=0;j<3;j++)for(let k=0;k<n;k++) {
+      const a=k*Math.PI*2/n,x=Math.sin(a),z=Math.cos(a);
+      const deep=Math.max(0,z)**4;
+      const w=width-j*.023;
+      const point=tip*deep;
+      const p={x:x*w,y:1.464+.021*j+.019*x*x-point,
+        z:z*(.143-j*.021)+deep*.329*tip+.005+.007*(j===1?1:0),
+        u:1-Math.abs(k/7-1),v:1-j*.5,light:j===0?.68:j===1?1.43:.92};
+      this.vertex(p,"Chest","Neck",j*.093,j===1?upper:ink);
+      const i=start+j*n+k, next=k===n-1?i-n+1:i+1;
+      if(j)this.join(i-n,next-n,i,next);
     }
   }
 
@@ -247,106 +284,46 @@ class Form {
   }
 }
 
-function arms(body:Form, side:number, build:number, sleeve:Finish | undefined) {
-  const handSide=side>0?"L":"R", upper="UpperArm"+handSide;
-  const lower="Forearm"+handSide, fist="Hand"+handSide;
-  const s=side, w=build*.899, z=s>0?.01:.02;
-  // Closed grip, thumb mound, laced cuff, brachioradialis, joint,
-  // biceps and the rounded cap of the deltoid. Slightly uneven forearms
-  // keep the hand side distinct from the outside of the elbow.
-  body.loft("arm",6,[
-    [.789,.417*s,z,.017,.03,fist,hand,.54],
-    [.826,.415*s,z+.023,.060,.067,fist,hand,.96],
-    [.897,.397*s,z+.022,.065,.073,fist,skin,.95],
-    [.922,.391*s,z,.06,.059,fist,hand,.58,lower,.29],
-    [.937,.383*s,z,.066,.061,lower,rawhide,1,fist,.33],
-    [1.019,.364*s,.01,.083*w,.078*w,lower,boot,1.18],
-    [1.036,.36*s,.01,.086*w,.081*w,lower,rawhide,.92],
-    [1.085,.347*s,.005,.093*w,.091*w,lower,skin,1.09],
-    [1.158,.32*s,-.013,.074*w,.08*w,lower,skin,.8,upper,.5],
-    [1.215,.30*s,-.005,.091*w,.101*w,upper,skin,.95],
-    [1.293,.269*s,.004,.106*w,.115*w,upper,skin,1.12],
-    [1.344,.25*s,.001,.101*w,.108*w,upper,sleeve??skin,.77],
-    [1.411,.23*s,.003,.127*w,.123*w,upper,sleeve??skin,1.05,"Chest",.15],
-    [1.481,.217*s,.003,.099*w,.092*w,upper,sleeve??skin,1.22,"Chest",.36],
-    [1.517,.192*s,.0,.02,.023,upper,sleeve??skin,1.08,"Chest",.64]
-  ],(p,i,k,x,c)=>{
-    // A broad outer knuckle and flattened inner plane keep the same
-    // width as the old seven-point ring with one fewer running seam.
-    p.x+=.009*x;
-    if(i<4 && x*s<-.45 && c>0) {p.z+=.022;p.y+=.014;}
-    if(i>=7 && i<=12) {
-      p.y+=x*s*.026;
-      p.light*=.84+.19*x*s+.13*c;
-      if(i===10) p.light*=1+.18*c;
-      if(i===8) p.light*=.89-.19*c;
-    }
-    if(i===8) p.z-=.02*(1-c);
-    if(i===2 && k===0) p.light*=.68;
-    if(i<3) {
-      // Squared knuckle plane facing away from the thumb.
-      if (x*s>.55) { p.x=s*(i===0?.443:.469); p.light*=.87+.13*c; }
-      if(i===1) p.y-=.011*c;
-    }
-  });
-  // The opposing thumb wraps across the handle, with the palm hollow
-  // left in shadow behind it. It is rigid on the existing hand joint.
-  body.loft("thumb",4,[
-    [.821,.383*s,z+.065,.011,.01,fist,hand,.62],
-    [.86,.366*s,z+.06,.031,.038,fist,skin,1.12],
-    [.908,.35*s,z+.025,.021,.018,fist,hand,.83]
-  ]);
-}
-
-function legs(body:Form, side:number, build:number) {
-  const suffix=side>0?"L":"R", thigh="Thigh"+suffix;
-  const shin="Shin"+suffix, foot="Foot"+suffix;
-  const s=side, w=build;
-  // Heel, moccasin welt, instep, calf binding, patella and thigh.
-  body.loft("leg",6,[
-    [.008,.17*s,.03,.073,.146,foot,sole,.48],
-    [.042,.17*s,.036,.1,.182,foot,leather,.87],
-    [.099,.17*s,.015,.088,.149,foot,gaiter,1.16],
-    [.148,.17*s,-.021,.073,.084,foot,gaiter,1,shin,.49],
-    [.235,.164*s,-.023,.086,.092,shin,gaiter,1.08],
-    [.337,.16*s,-.024,.106*w,.115*w,shin,gaiter,1.24],
-    [.368,.159*s,-.018,.106*w,.111*w,shin,rawhide,1.08],
-    [.414,.154*s,-.015,.09*w,.103*w,shin,leather,.8],
-    [.485,.151*s,.016,.09*w,.105*w,shin,hand,.97,thigh,.36],
-    [.548,.147*s,.021,.098*w,.112*w,thigh,skin,1.02,shin,.32],
-    [.68,.14*s,.008,.117*w,.133*w,thigh,boot,.54],
-    [.921,.125*s,-.006,.133*w,.138*w,thigh,leather,.68,"Hips",.49]
-  ],(p,i,_k,x,c)=>{
-    if (i<3) {p.x+=s*.017*c;if(i===2 && c>0)p.y-=.026*c;}
-    if(i===8||i===9) {p.z+=Math.max(0,c)*.027;p.y+=x*s*.012;}
-    if(i>7) p.light*=.84+.25*x*s;
-    if(i>=2 && i<=5) p.v=(i-2)*.323;
-  });
-}
-
-function torso(body:Form, build:number, vest:Finish | undefined, waist:number) {
+function torso(body:Form, build:number, vest:Finish | undefined, waist:number,complexion:number) {
+  const skin={color:complexion,skin:1,grain:vest?.grain??4};
   const outer=vest??{...skin,grain:4};
+  const neck=build>1.09?.062:build<.93?.047:.054;
   // Broad upper back, recessed centre between the pectorals, full
   // shoulder girdle, dark hollows at the throat and under the arms.
   body.loft("torso",12,[
-    [1.014,0,.002,.174*waist,.137,"Hips",outer,.65,"Spine",.66],
-    [1.138,0,-.002,.171*waist,.147,"Spine",outer,.94],
-    [1.232,0,.003,.203*build,.162,"Spine",outer,.89,"Chest",.79],
-    [1.287,0,.014,.228*build,.17,"Chest",outer,.76],
-    [1.345,0,.01,.255*build,.182,"Chest",outer,1.06],
-    [1.414,0,.003,.262*build,.169,"Chest",outer,1.115],
-    [1.466,0,-.005,.221*build,.135,"Chest",outer,1.01],
-    [1.507,0,-.006,.111,.104,"Chest",outer,.82,"Neck",.25],
-    [1.535,0,.003,.09,.087,"Neck",skin,.72],
-    [1.631,0,.009,.083,.081,"Head",hand,.57,"Neck",.43]
+    [1.018,0,0,.161*waist,.12,"Hips",outer,.66,"Spine",.54],
+    [1.14,0,-.002,.17*waist,.126,"Spine",outer,.93],
+    [1.222,0,.001,.185*build,.131,"Spine",outer,.89,"Chest",.74],
+    [1.318,0,.006,.201*build,.145,"Chest",outer,.94],
+    [1.386,0,.007,.219*build,.145,"Chest",outer,1.06],
+    [1.423,0,.003,.23*build,.13,"Chest",outer,1.11],
+    [1.466,0,-.002,.203*build,.109,"Chest",outer,1.025],
+    [1.497,0,.003,neck*1.25,neck*1.173,"Chest",outer,.71,"Neck",.25],
+    [1.537,0,-.006,neck,neck*.976,"Neck",skin,.859],
+    [1.627,0,-.007,neck*.948,neck*1.106,"Head",skin,.498,"Neck",.43]
   ],(p,row,_k,x,z)=>{
+    if(vest && row<7){
+      // Keep the hem braid on the skirt and close soft gathers at the belt.
+      const roll=.5+.5*Math.cos(_k*3.14);
+      if(row<4){
+        p.z+=(.017*roll-.005)*z;
+        p.x+=(.016*roll-.006)*x;
+        p.light*=.717+.42*roll;
+      }
+      p.v=.051+p.v*.682;
+    }
+    if(row>6){ p.v=.11; p.u=.026; }
     const i=row+1;
     if (i<2 || i>8) return;
     const inside=1-Math.abs(x), mid=inside**6;
     if(z>0){
       const swell=1-mid;
       if(i===5||i===6) {
-        p.z+=swell*z*.028-mid*.012;
+        p.z+=swell*z*.026-mid*.006;
+        if(waist<.9) {
+          p.z+=swell*z*(i===5?.022:.009);
+          p.y-=.02*swell*z;
+        }
         p.light*=1.11-.27*mid;
       } else if(i===7) {
         p.y-=.027*mid;
@@ -357,9 +334,9 @@ function torso(body:Form, build:number, vest:Finish | undefined, waist:number) {
       if(i===4) p.light*=.81+.17*mid;
       p.z+=mid*.022;
     }
-    p.light*=1-.44*Math.abs(x)**4;
+    p.light*=1-.29*Math.abs(x)**4;
     const strap=Math.abs(p.x-(p.y-1.29)*.843);
-    p.light*=.55+.45*THREE.MathUtils.smoothstep(strap,.04,.119);
+    p.light*=.72+.28*THREE.MathUtils.smoothstep(strap,.04,.119);
   });
 }
 
@@ -367,43 +344,47 @@ function waistcloth(body:Form, hem:number, cloth:Finish, worker:boolean, royal:b
   // The skirt is pinned at the belt, then picks up the movement of
   // the corresponding thigh. Uneven pleats and the inset lining read
   // in silhouette even at a three-quarter rear view.
-  const sweep=hem<.6?.347:.29;
-  const trim=royal?braid:worker?rawhide:leather;
+  const sweep=hem<.4?.347:hem<.6?.313:worker?.278:.262;
+  const trim={...(royal?braid:worker?rawhide:leather),grain:1};
   body.loft("hem",14,[
-    [hem+.017,0,0,sweep-.036,.206,"Hips",leather,.43,"Thigh",.57],
-    [hem,0,0,sweep,.237,"Hips",trim,.91,"Thigh",.57],
-    [hem+.048,0,.001,sweep-.006,.234,"Hips",cloth,1,"Thigh",.53],
-    [.906,0,-.007,.262,.197,"Hips",cloth,1.07,"Thigh",.16],
-    [1.014,0,-.002,.208,.165,"Hips",cloth,.64],
-    [1.025,0,-.003,.205,.159,"Hips",leather,.56,"Spine",.26]
+    [hem+.017,0,0,sweep-.039,.177,"Hips",trim,.33,"Thigh",.57],
+    [hem,0,0,sweep,.216,"Hips",trim,.91,"Thigh",.57],
+    [hem+.048,0,.001,sweep-.004,.217,"Hips",cloth,1,"Thigh",.53],
+    [.889,0,-.007,worker?.246:.23,.169,"Hips",cloth,1.07,"Thigh",.16],
+    [1.051,0,-.002,.184,.143,"Hips",cloth,.64],
+    [1.082,0,-.003,.176,.135,"Hips",trim,.56,"Spine",.26]
   ],(p,i,k,x,z)=>{
     if(i===5)return;
     const ridge=k%2===0;
     if(i<=2){
-      p.y+=.032*Math.sin(k*4.2)+.054*Math.abs(x)-.063*Math.max(0,z)**3;
+      p.y+=.019*Math.sin(k*4.2)+.043*Math.abs(x)-.063*Math.max(0,z)**3;
       if(!worker && !royal) p.y-=.03*x+.036*Math.max(0,-z);
-      p.x+=x*(ridge?.01:-.019);
+      p.x+=x*(ridge?.013:-.01);
       p.z+=z*(ridge?.018:-.013);
     }
-    p.light*=ridge?1.13:.46;
+    if(i===3){
+      p.x+=x*(ridge?.01:-.003);
+      p.z+=z*(ridge?.013:-.006);
+    }
+    p.light*=ridge?1.28:.558;
     p.v=[.99,.97,.84,.3,.091,.02][i]!;
   });
   body.loft("belt",8,[
-    [.974,0,0,.213,.181,"Hips",leather,.69,"Spine",.18],
-    [.998,0,0,.217,.181,"Hips",royal?braid:boot,1.17,"Spine",.27],
-    [1.057,0,0,.207,.169,"Spine",royal?rawhide:boot,.96,"Hips",.36],
-    [1.074,0,0,.198,.16,"Spine",royal?ivory:rawhide,1.06,"Hips",.28]
-  ],(p,_i,_k,x,z)=>{p.y+=x*.024-.009*z;});
+    [1.022,0,0,.198,.157,"Hips",boot,.69,"Spine",.18],
+    [1.036,0,0,.201,.156,"Hips",royal?braid:boot,1.17,"Spine",.27],
+    [1.089,0,0,.188,.148,"Spine",royal?rawhide:boot,.96,"Hips",.36],
+    [1.101,0,0,.185,.144,"Spine",royal?ivory:rawhide,1.06,"Hips",.28]
+  ],(p,_i,_k,x,z)=>{p.y+=x*.021-.009*z;p.v=.14+.75*p.v;});
 }
 
 function mantle(body:Form, fur:Finish, long:boolean, royal:boolean) {
   // Split feathered tips hang clear of the upper arms. The long
   // back panels follow the spine on the run and settle over the hips.
   body.loft("mantle",22,[
-    [1.344,0,0,.345,.26,"Chest",fur,.88,"Spine",long?.32:.085],
-    [1.388,0,0,.331,.23,"Chest",fur,.95],
-    [1.505,0,-.009,.247,.19,"Chest",fur,1.25],
-    [1.558,0,0,.111,.113,"Neck",fur,.8,"Chest",.65]
+    [1.337,0,0,.301,.234,"Chest",fur,.88,"Spine",long?.32:.085],
+    [1.388,0,0,.292,.202,"Chest",fur,.95],
+    [1.493,0,-.009,.226,.155,"Chest",fur,1.25],
+    [1.531,0,0,.091,.089,"Neck",fur,.8,"Chest",.65]
   ],(p,i,k,x,z)=>{
     const back=Math.max(-z,0), front=Math.max(z,0);
     const length=back*(long?.598:.187);
@@ -432,30 +413,18 @@ function mantle(body:Form, fur:Finish, long:boolean, royal:boolean) {
   });
 }
 
-export function figure(skeleton:THREE.Skeleton, role:string):THREE.BufferGeometry {
+export function figure(skeleton:THREE.Skeleton, role:string, complexion:number):THREE.BufferGeometry {
   const body=new Form(skeleton);
   const worker=role.startsWith("civilian"), woman=role==="civilian_f";
   const scout=role==="trail_scout", elder=role==="hearth_shaman", king=role==="hero_a1";
   const warrior=role==="clubman", sling=role==="rock_slinger";
-  const build=king?1.046:warrior?1.023:woman?.786:elder?.86:scout?.902:sling?.915:.935;
+  const build=warrior?1.145:woman?.89:elder?.94:scout?.982:sling?.95:1.014;
   const cloth:Finish={color:king?0x30516e:scout?0x8c4c28:sling?0x3c6764:elder?0xb85729:0x875b3e,
-    dye:elder?.43:worker?.68:king?.28:.573,fabric:king?.44:1,grain:1};
+    dye:elder?.414:worker?.487:king?.28:.47,fabric:king?.44:1,grain:1};
   const sash:Finish={color:0x956634,dye:worker?.04:king?.46:.745,fabric:.54,grain:2};
-  const tunic=worker||elder ? {...cloth,dye:woman?.577:.687,color:woman?0x9c8569:0x836650}
+  const tunic=worker||elder ? {...cloth,dye:woman?.411:.486,color:woman?0xb78c61:0x9d7453}
     : scout?buckskin:undefined;
-  for (const side of [-1,1]) {
-    legs(body,side,build);
-    arms(body,side,build,tunic);
-    if ((warrior||king) && side===1) {
-      // Wrapped biceps on the unarmed side.
-      body.loft("band",7,[
-        [1.272,.278,.006,.103,.115,"UpperArmL",leather,.72],
-        [1.309,.267,.004,.108,.119,"UpperArmL",sash,1.2],
-        [1.323,.261,.003,.103,.116,"UpperArmL",rawhide,.9]
-      ],(p,_i,_k,x)=>{p.y+=x*.027;});
-    }
-  }
-  torso(body,build,tunic,woman?.855:.977);
+  torso(body,build,tunic,woman?.856:warrior?1.064:worker?1.014:.945,complexion);
   waistcloth(body,elder?.312:woman?.46:worker?.642:king?.544:scout?.591:.688,cloth,worker,king);
   const gold:Finish={color:0xfbb449}, turquoise:Finish={color:0x38afa9};
   const paint:Finish={color:0xfff8e6,grain:6};
@@ -469,8 +438,11 @@ export function figure(skeleton:THREE.Skeleton, role:string):THREE.BufferGeometr
   } else if (worker) {
     body.panel(woman?.497:.593,-.046,trim,trim);
     body.applique("trade",{color:0xfff6df,dye:-1,grain:8});
+    body.edging(woman?.142:.128,woman?.092:.055,leather,{...braid,color:woman?0xe8d3af:0xc59666});
+    body.carving(-.014,1.058,.175,.041,.038,braid,"Hips");
   } else if (warrior) {
-    body.panel(.607,-.046,boot,{color:0x975833,dye:.28,grain:1,fabric:.46});
+    body.hide();
+    body.panel(.607,-.046,{...boot,grain:1},{color:0x975833,dye:.28,grain:1,fabric:.46});
   }
   if (worker || sling || scout) {
     // A rounded pouch of stones or a split tool wrap on the left hip.
@@ -480,7 +452,7 @@ export function figure(skeleton:THREE.Skeleton, role:string):THREE.BufferGeometr
       [.789,x,.109,scout?.129:.097,.104,"Hips",bag,.91,"ThighL",.19],
       [.91,x-.02,.118,.1,.09,"Hips",bag,1.1],
       [.926,x-.021,.117,scout?.047:.103,scout?.041:.095,"Hips",leather,.71],
-      [.958,x-.022,.114,scout?.041:.09,scout?.045:.09,"Hips",scout?turquoise:rawhide,1.04],
+      [.958,x-.022,.114,scout?.041:.09,scout?.045:.09,"Hips",scout?{...turquoise,grain:2}:rawhide,1.04],
       [1.022,x-.058,.062,.026,.032,"Hips",boot,.75]
     ]);
   }
@@ -488,7 +460,7 @@ export function figure(skeleton:THREE.Skeleton, role:string):THREE.BufferGeometr
     const fur=elder?ivory:king?{color:0xd8ac62,grain:3}:scout?{color:0xad926b,grain:3}:{color:0x786557,grain:3};
     mantle(body,fur,elder||scout,king);
   }
-  body.sling(1,king?braid:sash,worker?.034:.054);
+  body.sling(1,king?braid:sash,worker?.03:.041,build);
   if(king){
     body.applique("train",paint);
     body.lining();
@@ -499,19 +471,27 @@ export function figure(skeleton:THREE.Skeleton, role:string):THREE.BufferGeometr
     }
   } else if(elder) {
     body.applique("collar",paint);
+    for(let i=-2;i<=2;i++) {
+      body.carving(i*.051,1.192+Math.abs(i)*.039,.311-.037*Math.abs(i),
+        .026,i?.062:.088,i%2?ivory:turquoise);
+    }
     for(const s of [-1,1]) {
       body.carving(s*.201,1.367,.255,.041,.078,ivory);
       body.carving(s*.129,1.318,.302,.038,.06,s>0?turquoise:gold);
     }
   } else if(warrior) {
     body.applique("hide",paint);
-    body.carving(.104,1.44,.189,.041,.083,ivory);
+    body.carving(.103,1.438,.172,.034,.055,ivory);
   } else if(sling){
     body.applique("sash",paint);
+    body.edging(.163,.076,leather,{color:0xdb8241,grain:2});
+    body.carving(-.063,1.055,.164,.037,.05,braid,"Hips");
     for(let i=0;i<3;i++)body.carving(.172+.066*i,.958+(i%2)*.032,.182,
       .047,.058,{color:i%2?0xa88665:0xc8beac},"Hips");
   } else if(scout) {
     body.applique("map",paint);
+    body.edging(.168,.068,leather,braid);
+    body.carving(-.157,1.351,.217,.031,.043,gold);
     body.carving(-.156,1.352,.204,.059,.073,turquoise);
   }
   return body.finish();

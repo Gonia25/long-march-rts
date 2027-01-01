@@ -1,4 +1,5 @@
 import { BALLOON_LIFT, flightLevel } from "./air";
+import { cut } from "./anatomy";
 import { wheelFace } from "./chassis";
 import { RAM_STROKE } from "./engines";
 import { assassinGesture, leaderGesture } from "./equipment";
@@ -88,13 +89,39 @@ function flight(f:Form,l:Look,team:number):void {
   const span=satellite?1.38:bomber?1.344:deep?1.1:l.model==="rotor"?.808:1.084;
   const sweep=deep?-1.1:l.model==="jet"?-.674:orbital?-.706:-.125;
   const width=orbital?.454:bomber?.331:.267;
-  f.loft("z",[[0,y+.045,-.941*s,0,0,l.metal],[0,y,-.217*s,width*s,.222*s,team],
-    [0,y-.045,nose*s,0,0,l.shell]],4);
+  if(satellite || l.model==="drone"){
+    f.loft("z",[[0,y+.045,-.941*s,0,0,l.metal],[0,y,-.217*s,width*s,.222*s,team],
+      [0,y-.045,nose*s,0,0,l.shell]],4);
+  } else {
+    const aft=f.vertex(0,y+.045*s,-.941*s,l.metal);
+    const port=f.vertex(-width*s,y-.146*s,-.217*s,team,.854);
+    const starboard=f.vertex(width*s,y-.146*s,-.217*s,team,.94);
+    const canopy=f.vertex(0,y+.237*s,-.131*s,l.glass);
+    const tip=f.vertex(0,y-.045*s,nose*s,l.shell);
+    f.patch([port,starboard,tip,starboard,canopy,tip,canopy,port,tip,
+      starboard,port,aft,canopy,starboard,aft,port,canopy,aft]);
+  }
   if(satellite) {
     f.fabric([[-span*s,y,-.218],[span*s,y,-.218],[span*s,y,.218],[-span*s,y,.218]],l.metal);
   } else {
     const dihedral=(l.period>=13?.188:.023)*s;
-    f.fabric([[-span*s,y+dihedral,sweep*s],[span*s,y+dihedral,sweep*s],[0,y,(deep?.8:.481)*s]],l.shell);
+    if(l.model==="prop" || l.model==="drone" || l.model==="rotor"){
+      // Broad, straight leading edges on the early planes. A tapered
+      // trailing edge separates rotor outriggers and survey platforms.
+      const half=span*s,tip=y+dihedral;
+      const start=sweep*s, end=start+(l.model==="prop"?.478:.268)*s;
+      const inner=half*(l.model==="prop"?.931:.518);
+      f.ribbon([[[-inner,tip,start],[inner,tip,start],l.shell,l.shell],
+        [[-half,y,end],[half,y,end],l.trim,team]]);
+    } else {
+      // Break the single triangle at the spine. The inward cut at
+      // the tail gives flying wings and interceptors different plans.
+      const tail=deep?-.631:orbital?-.55:l.id==="stealth_bomber"?-.247:-.489;
+      for(const side of SIDES){
+        f.fabric([[0,y+.041*s,tail*s],[side*span*s,y+dihedral,sweep*s],
+          [0,y,(deep?.848:orbital?.297:.581)*s]],l.shell);
+      }
+    }
   }
   if(l.model==="rotor" && l.id!=="orbital_gunship") {
     const tilt=l.id==="stealth_gunship";
@@ -146,7 +173,11 @@ function fleet(f:Form,l:Look,team:number,shadow:number):void {
     team,dye(l.shell,2),wood?l.trim:l.metal,shadow);
   if(l.model==="sail") {
     const r=galley?.572:.655, h=fishing?1.042:galley?1.418:1.926;
-    f.fabric([[-r,.364,.194],[r,.364,.194],[r*.723,h,-.135],[-r*.914,h,-.135]],0xead8b4);
+    // A dyed yard and an ivory belly stay visible from either side.
+    f.surface=Surface.Mantle;
+    f.ribbon([[[-r,.364,.194],[r,.364,.194],0xd1ad76,0xf8ebc6],
+      [[-r*.914,h,-.135],[r*.723,h,-.135],team,0xf5eac8]]);
+    f.surface=Surface.Grain;
     if(!fishing && !rowing) {
       const pennant=f.mark;
       f.fabric([[0,h,-.135],[0,h-.269,-.074],[0,h+.062,-.833]],team);
@@ -183,9 +214,28 @@ function machine(f:Form,l:Look,shadow:number):void {
     // Pull the chariot up into the bronze crew's crested outline.
     f.stance([0,.641,0,.481,.837,dye(l.shell,3)],[0,1.252,-.33,0,0,0xdc7f4e],
       [0,.317,0],[.287,.026,.306],.182,.087,shadow);
-  } else f.loft("y",[[0,hover?.206:.039,0,width*(hover?.608:1),length,shadow],
-    [0,high?.728:scout?.496:.583,0,width*(hover?1.14:.872),length*(hover?.97:.838),dye(l.shell,3)],
-    [0,high?.966:scout?.721:.861,high?.275:-.231,0,0,l.metal]],4);
+  } else {
+    // Use a sloping glacis, swept shoulders on skimmers and a high
+    // cab on wagons. The eight corners share wheel wells, nose and
+    // rear deck. A wider stance below the cab keeps the hubs visible.
+    const y=hover?.206:.039, w=width*(hover?.62:1), t=length;
+    const prow=hover?.35:scout?.81:.944;
+    const top=width*(hover?1.157:carriage?.65:.875);
+    const front=top*(hover?.327:high?.874:scout?.75:.927);
+    const deck=high?.942:scout?.702:carriage?.514:heavy?.803:.751;
+    const lip=high?.636:hover?.519:scout?.389:carriage?.371:.544;
+    const rail=dye(l.shell,4), trim=hover?l.glass:cart?l.trim:l.metal;
+    f.surface=cart ? Surface.Grain : hover ? Surface.Ceramic : Surface.Alloy;
+    const a=f.vertex(-w,y,-t,shadow,.79,f.pose,0,0);
+    const b=f.vertex(w,y,-t,shadow,.86,f.pose,1,0);
+    const c=f.vertex(-w*prow,y,t,shadow,.94,f.pose,0,1);
+    const d=f.vertex(w*prow,y,t,shadow,1,f.pose,1,1);
+    const e=f.vertex(-top,deck,-.74*t,rail,.85,f.pose,0,.116);
+    const h=f.vertex(top,deck,-.74*t,rail,1.176,f.pose,1,.116);
+    const g=f.vertex(-front,lip,hover?1.17*t:.914*t,trim,1.035,f.pose,0,.904);
+    const j=f.vertex(front,lip,hover?1.17*t:.914*t,rail,.862,f.pose,1,.904);
+    f.patch([a,e,b,b,e,h, a,c,e,e,c,g, b,h,d,h,j,d, c,d,g,d,j,g, e,g,h,g,j,h]);
+  }
   if(!hover) {
     const compact=l.model==="engine" || l.id==="weather_controller";
     for(const s of SIDES) wheelFace(f,s*(width+.009),.228,warCart?-.344:high?-.248:0,.19,shadow,compact);
@@ -210,6 +260,74 @@ function machine(f:Form,l:Look,shadow:number):void {
     f.shaft([0,.636,.058],[0,raised?1.614:carriage?.889:.69,raised?.764:reach],
       raised?.233:carriage?.163:.123,l.metal,0,hover?l.glass:shadow,3,OPEN);
   }
+}
+
+/** Above a formation the eye sees the rounded shoulder line, the
+ * crown and one boot passing the other. Split a triangular coat into
+ * two leg fans. The free vertex behind the waist makes the coat hang
+ * clear of the feet. Eight facets leave a short ridge for the helm. */
+function silhouette(f:Form,l:Look,shadow:number,team:number):void {
+  if(l.model==="horse" || l.model==="walker")return;
+  const role=l.model as Costume;
+  const c=cut(l,role);
+  const cloak=c.civil||c.royal||role==="marksman";
+  const height=c.crouch?1.168:c.royal?1.312:1.271;
+  const width=(c.mail?.349:c.royal?.36:.312)*c.weight;
+  const seam=cloak?-.328:c.crouch?-.281:-.236;
+  const forward=c.crouch?.377:role==="heavy"?.349:.274;
+  const dark=tint(l.lining,.681);
+  const collar=c.mail?l.metal:c.exo?l.shell:cloak?l.trim:l.cloth;
+  f.surface=c.machine?Surface.Alloy:Surface.Tunic;
+  const a=f.vertex(width,height,-.128,dye(team,5),.88,f.pose,.845,.74);
+  const b=f.vertex(-width,height-.018,-.128,dye(team,5),1.09,f.pose,.136,.74);
+  const chest=f.vertex(0,height+.025,forward,collar,.976,f.pose,.517,.892);
+  const hem=f.vertex(0,cloak?.34:.617,seam,dark,.974,f.pose,.534,.237);
+  const step=c.broad?.196:.162;
+  const left=f.vertex(-step,.005,-.071,shadow,.75,[-.25,.131,0],.165,.15);
+  const right=f.vertex(step,.005,.154,shadow,.75,[.25,.131,0],.864,.15);
+  f.patch([a,b,chest,b,a,hem, chest,b,left,b,hem,left,chest,left,hem,
+    a,chest,right,a,right,hem,chest,hem,right]);
+  const ridge=f.mark;
+  const crest=c.royal||role==="oracle"||l.id==="legionary"||l.id==="alloy_phalanx"||
+    l.id==="assault_grenadier"||l.id==="halberdier";
+  const hardy=c.mail || c.exo || l.period>=10;
+  const brim=c.royal?l.metal:c.crouch?l.lining:hardy?l.shell:c.hair;
+  const peak=crest?l.trim:c.machine?l.glass:hardy?tint(l.metal,1.08):tint(c.hair,1.35);
+  const neck=c.crouch?.09:.018;
+  const w=c.broad?.203:c.soft?.148:.167;
+  f.surface=Surface.Grain;
+  const x=f.vertex(w,height-.009,neck-.11,brim,.72);
+  const y=f.vertex(-w,height-.009,neck-.11,brim,.926);
+  const z=f.vertex(0,height+.014,neck+.221,c.machine?l.glass:c.skin,.816);
+  const crown=f.vertex(0,height+(crest?.547:c.crouch?.36:.431),neck+.029,peak,1.136);
+  f.patch([x,y,crown, y,z,crown, z,x,crown]);
+  f.glance(ridge,0,neck);
+}
+
+/** The saddle and arch of the neck share an edge. A separate small
+ * rider keeps the commander's colour distinct from the horse's hide. */
+function destrier(f:Form,l:Look,team:number,shadow:number):void {
+  const command=l.id.startsWith("hero_");
+  const armoured=l.id==="cataphract"||l.id==="bastion_knight"||l.id==="cuirassier";
+  const pale=l.id==="hero_a5"||l.id==="hero_a8"||l.id==="merc_desert_raider";
+  const hide=pale?0xc9b697:armoured?0x543a2d:0x894e2d;
+  const size=armoured?.367:.301;
+  const tack=armoured?l.metal:l.lining;
+  f.surface=Surface.Pelt;
+  const right=f.vertex(size,.981,.268,tack);
+  const left=f.vertex(-size,.981,.268,hide);
+  const rump=f.vertex(0,1.069,-.722,hide);
+  const belly=f.vertex(0,.478,-.031,shadow);
+  const front=f.vertex(.187,.014,.423,shadow,1,[.283,.134,0]);
+  const back=f.vertex(-.187,.014,-.421,shadow,1,[-.283,.134,0]);
+  f.patch([left,right,rump,right,left,front,left,belly,front,right,front,belly,
+    rump,right,back,right,belly,back,rump,back,belly,left,rump,belly]);
+  const poll=f.vertex(0,1.473,.655,armoured?l.trim:hide);
+  const nose=f.vertex(0,1.116,.994,l.lining);
+  f.patch([right,left,poll, left,nose,poll, nose,right,poll, right,nose,left]);
+  const rider=command?2.088:1.818;
+  f.surface=Surface.Grain;
+  f.loft("y",[[0,.918,-.07,.365,.431,dye(team,5)],[0,rider,-.01,0,0,command?l.trim:l.metal]],3,OPEN);
 }
 
 /** At 55+ tiles, preserve the silhouette and movement within 20 triangles.
@@ -258,27 +376,19 @@ export function strategic(l:Look):Form {
       break;
     }
     case "horse": {
-      const command=l.id.startsWith("hero_"), armored=l.id==="cataphract" || l.id==="bastion_knight" || l.id==="cuirassier";
       f.pose=BREATHE;
-      f.stance([0,.895,0,armored?.419:.33,command?.744:.672,armored?dye(l.metal,3):0x835138],
-        [0,command?2.122:1.896,-.085,0,0,team],
-        [0,.542,0],[.213,.026,.314],.283,.134,shadow);
-      f.shaft([0,.729,.398],[0,1.587,.933],.263,team,0,tint(l.shell,.677),3,OPEN);
+      destrier(f,l,team,shadow);
       equipment(f,l,mountedRole(l.id),true);
       break;
     }
     default: {
       const floating=l.model==="avatar" || l.id==="merc_void_corsair";
-      const cloak=l.model==="oracle" || l.model==="leader" || l.model==="marksman";
       f.pose=BREATHE;
       const leader=l.model==="leader", hood=l.model==="assassin" || l.model==="marksman";
-      const plated=l.model==="shield" || l.model==="heavy" || l.model==="blade";
       const crown=leader?l.trim:hood?l.lining:l.period>=13?l.shell:l.trim;
       const height=leader?1.951:hood?1.586:l.model==="oracle"?1.864:1.731;
-      const width=plated?.399:leader?.382:hood?.27:.317;
       if(floating) f.loft("y",[[0,.097,-.172,0,0,shadow],[0,1.222,.019,.391,.215,team],[0,height,.076,0,0,crown]],4);
-      else f.stance([0,1.222,.019,width,plated?.276:.214,team],[0,height,hood?.202:.076,0,0,crown],
-        [0,cloak?.319:.619,cloak?-.178:0],[.164,.026,.093],.25,.131,shadow);
+      else silhouette(f,l,shadow,team);
       equipment(f,l,l.model);
       if(leader) {
         const tail=f.mark;

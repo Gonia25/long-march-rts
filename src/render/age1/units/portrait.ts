@@ -11,26 +11,41 @@ function pigment(hex: number, skin = 0, hair = 0, cloth = 0, dye = 0) {
 
 /** A rigid part of the existing head joint. Each ring follows a silhouette
  * or a change of plane. The cheeks, eyes and beard are shaped for the high
- * camera. All shading stays on the vertices, including the shaded sockets. */
-export function portrait(role: string, second=false): THREE.BufferGeometry {
+ * camera. The small wraparound face chip shares the fitted garment sheet. */
+export function portrait(role:string, depth:(x:number,y:number)=>number, complexion:number, second=false):THREE.BufferGeometry {
   const elder = role === "hearth_shaman", chief = role === "hero_a1";
   const scout = role === "trail_scout", sling = role === "rock_slinger";
   const gatherer = role === "civilian_f", warrior = role === "clubman";
   const worker = role === "civilian", young = scout || gatherer;
   const beard = elder || warrior || worker || chief;
-  const skin = pigment(0xbf7853,1), mouth = pigment(0x783725,.54);
-  const hair = elder ? pigment(0xd7c2a3,0,1) : pigment(young ? 0x321f19 : 0x271a15,0,.5);
-  const brow = elder ? pigment(0xc6b192) : pigment(0x311c15,0,.5);
-  const socket = pigment(0x743722), eye = pigment(0x191416), sclera = pigment(0xead2b8);
+  const skin = pigment(complexion,1);
+  const hair = elder ? pigment(0xd7c2a3,0,1) : pigment(young ? 0x482719 : 0x322018,0,.5);
+
   const hide = pigment(sling ? 0x2d2a2b : 0x50322a,0,0,.63);
   const wrap = pigment(chief?0x16385a:0x795035,0,0,.57,chief || elder ? .18 : .51);
   const ivory = pigment(0xe1c6a1), honey = pigment(0xdb9445);
 
   const positions: number[] = [], colors: number[] = [], faces: number[] = [];
-  const surfaces: number[] = [], dye: number[] = [];
+  const surfaces: number[] = [], dye: number[] = [], uv:number[]=[];
+  const complexionScale=warrior?1.056:gatherer?.942:scout?.963:elder?.985:1;
+  let headwear=false;
   function vertex(x: number, y: number, z: number, p: Paint, light = 1) {
     const i = dye.length;
-    positions.push(x*.001,y*.001,z*.001);
+    if(headwear){
+      // Fit existing hair, feather, hide and antlers to the new hairline.
+      // Keep the tips of the antlers and scout plume at their signed heights.
+      const t=THREE.MathUtils.smoothstep(y,180,360);
+      const w=THREE.MathUtils.lerp(.816,1,t);
+      x*=w; y*=THREE.MathUtils.lerp(.885,1,t); z*=THREE.MathUtils.lerp(.773,1,t);
+    }
+    positions.push(x*.001*complexionScale,y*.001,z*.001);
+    if(p===hair){
+      // Project hair along the comb and continue down both temples.
+      // The return on the beard is darker than the outer lock.
+      const u=THREE.MathUtils.clamp(.5+x/282+.076*Math.sin(.019*z+.013*y),0,1);
+      const v=THREE.MathUtils.clamp(.54-y/448+.38*z/166,0,1);
+      uv.push((967+43*u)/1024,(898+19*v)/1024);
+    } else uv.push(1005/1024,929/1024);
     colors.push(p.color.r*light,p.color.g*light,p.color.b*light);
     surfaces.push(Math.min(1,.51+.54*light),p.skin,p.hair,p.cloth);
     dye.push(p.dye);
@@ -82,110 +97,114 @@ export function portrait(role: string, second=false): THREE.BufferGeometry {
     close(last!,vertex(...end,p,.74));
   }
 
-  const front = (row: number[]) => [...row.slice(-3),...row.slice(0,4)];
-  const jaw = young ? 67 : warrior ? 98 : 85;
-  const point = elder ? (second?-144:-180) : warrior ? (second?-38:-108) : beard ? (worker&&second?-101:-64) : -54;
-  const lower = beard ? hair : skin;
-  const chin = ring([[0,point,elder ? 173:126,.91],[elder ? 24:young ? 29:42,point+8,elder ? 157:113,.96],
-    [jaw,elder ? -72:young ? -21:-34,76,.82],[100,-9,9,.64],[74,3,-76,.38],[0,7,-108,.36]],lower);
-  close(chin,vertex(0,-51,-31,lower,.35),true);
-  const jawline: Section = [[0,5,147,.94],[43,beard ? 14:5,135,.83],[young ? 79:89,beard ? 39:16,102,.59],
-    [112,43,20,.51],[93,40,-93,.46],[0,37,-119,.38]];
-  const lip = ring(jawline,skin,beard);
-  if (beard) {
-    const fringe = ring(jawline,hair);
-    if (elder || warrior) {
-      const sweep = ring([[0,second&&warrior?-13:-36,second&&warrior?155:169,1.4],[57,second&&warrior?-18:-31,147,1.05],[97,-8,95,1.08],
-        [111,6,17,.72]],hair,true);
-      join(front(chin),front(sweep),true);
-      join(front(sweep),front(fringe),true);
-      join(chin.slice(3,8),fringe.slice(3,8),true);
-      // Finish the beard against the unbroken underside of the jaw.
-      faces.push(chin[3]!,fringe[3]!,sweep[3]!,chin[7]!,sweep[4]!,fringe[7]!);
-    } else join(chin,fringe);
-  } else join(chin,lip);
-  // The exposed part of the face ends at the temples. The nape is
-  // continuous with the hair or hood, without a second skull inside it.
-  const cheeks = front(ring([[0,43,138,.78],[43,48,136,.95],[young ? 85:89,57,119,1.32],
-    [young ? 112:119,61,40,.8]],skin,true));
-  const brows = front(ring([[0,98,149,.85],[45,104,149,1.16],[91,110,118,.92],
-    [116,100,56,.68]],skin,true));
-  const parting: Section = [[0,144,132,.79],[54,157,126,.79],[95,131,99,.42],
+  // Resample the court sculpt at its changes of plane. Coordinates in
+  // the weave precede each character's jaw, cheek and brow adjustments.
+  const breadth=warrior?1.046:young?.896:elder?.96:1;
+  const nose=elder?1.048:worker?1.012:gatherer?.935:sling?.962:.989;
+  const jaw=elder?-124:warrior?(second?-21:-56):worker?(second?-54:-33):-11;
+  const rows=[
+    [1,.722],[17,.824],[31,.886],[41,.916],[50,.94],[79,1],[102,.99],[135,.99]
+  ] as const;
+  let last:number[]=[];
+  let chin:number[]=[];
+  for(const [h,width] of rows) {
+    const row:number[]=[];
+    for(let k=0;k<12;k++) {
+      const j=Math.min(k,12-k);
+      const side=k>6?-1:1;
+      const a=[0,18,39,68,89,66,0][j]! * width;
+      const x=a*side;
+      const behind=j>4;
+      let y=h, z=depth(x,y);
+      if(behind){
+        z=(j===5?-79:-111)*Math.min(1,.68+h/115);
+        y+=.18*(132-h);
+      } else {
+        if(h===1) y+=(gatherer?.0041:.0032)*a*a;
+        if(h===17) y+=.0022*a*a;
+        if(h===31) y+=.0013*a*a;
+        if(j<2 && h>=31 && h<=79)z*=nose;
+        if(j===0 && h===50)z+=young?1:5;
+        if(h===17 && j<2)z+=4;
+        if(h===41 && j===0)z+=2;
+        if(h===79 && j===2)z-=4;
+        if(j===2 && h===102)z+=4;
+        if(j===3 && h===50)z+=3;
+        if(h<=24)z+=young?1:5;
+      }
+      const taper=.884+.116*THREE.MathUtils.smoothstep(y,39,125);
+      const lamp=behind?.81:j===4?.85:h===1?.93:h===50?1.26:h===79?1.211:h===102?1.16:1.12;
+      const id=vertex(x*taper*(h<=24?breadth:1),y,z,behind?hair:skin,lamp*(behind?1:young?1.13:1.07));
+      // The projection ends at the ears. Only the frontal arc crosses
+      // the eyelids, the rear of the skull stays on the lower margin.
+      uv[2*id]=(24+132*(.5+x/178))/1024;
+      uv[2*id+1]=(790+144*(behind?1:1-(h+16)/151))/1024;
+      row.push(id);
+    }
+    if(last.length)join(last,row);
+    else chin=row;
+    last=row;
+  }
+  // A continuous ring along the underside, drawn into a beard for
+  // three older members of the party. Split the beard from the face
+  // so the interpolation never wipes the lower lip off a smiling jaw.
+  const lower=beard?hair:skin;
+  const fringe=beard?chin.map(i=>vertex(positions[i*3]!*1000/complexionScale,positions[i*3+1]!*1000,
+    positions[i*3+2]!*1000,lower,.85)):chin;
+  const rim=ring([[0,jaw,elder?140:beard?113:97,.96],[21,jaw+3,beard?108:90,.97],
+    [39,jaw*.688,beard?91:75,.82],[52,jaw*.318,54,.89],[56,8,11,.52],
+    [44,7,-42,.66],[0,8,-69,.44]],lower);
+  join(rim,fringe);
+  const throat=vertex(0,-12,-2,lower,.52);
+  close(rim,throat,true);
+  if(!beard){
+    // Share the skin normals around the jaw. The projected chin turns
+    // into the underside of the same patch, with no dark seam above it.
+    for(const [j,i] of rim.entries()){
+      uv[i*2]=uv[chin[j]!*2]!;
+      uv[i*2+1]=931/1024;
+    }
+    uv[throat*2]=90/1024;uv[throat*2+1]=932/1024;
+  }
+  for(const side of [-1,1]){
+    const flip=side<0;
+    const ear=[vertex(81*side,35,9,skin,.76),vertex(99*side,51,-1,skin,1.11),
+      vertex(99*side,88,-7,skin,1.25),vertex(83*side,93,18,skin,1.14)];
+    close(ear,vertex(91*side,63,7,pigment(0x783521),.83),flip);
+    if(beard) {
+      const tuft=[vertex(0,22,115,hair,.77),vertex(side*26,13,106,hair,.94),
+        vertex(side*37,2,105,hair,.78),vertex(side*24,27,108,hair,1.09),vertex(0,37,118,hair,.94)];
+      close(tuft,vertex(side*13,28,122,hair,1.59),flip);
+    }
+    if(elder){
+      const stroke=(h:number,ink:Paint)=>{
+        const a=vertex(26*side,h,115,ink),b=vertex(66*side,h+12,80,ink),c=vertex(54*side,h-5,98,ink);
+        faces.push(a,flip?b:c,flip?c:b);
+      };
+      stroke(54,pigment(0xb9351d));stroke(61,pigment(0x58b6a8));
+    }
+  }
+  headwear=true;
+  const parting: Section = [[0,146,132,.79],[54,157,126,.79],[95,131,99,.42],
     [118,119,56,.34],[112,43,20,.47],[93,40,-93,.43],[0,37,-119,.39]];
-  const start = front(lip), end = front(ring(parting,skin,true));
-  join(start,cheeks,true);
-  join(cheeks,brows,true);
-  join(brows,end,true);
-  faces.push(start[6]!,end[6]!,cheeks[6]!,cheeks[6]!,end[6]!,brows[6]!,
-    start[0]!,cheeks[0]!,end[0]!,cheeks[0]!,brows[0]!,end[0]!);
-
-  if(elder) {
-    const ochre=pigment(0xbb3b22), chalk=pigment(0x52caaf);
-    for(const s of [-1,1]){
-      const cheek=[vertex(s*31,53,147,ochre),vertex(s*94,73,125,ochre),vertex(s*71,37,136,ochre)];
-      const line=[vertex(s*38,50,148,chalk),vertex(s*87,64,130,chalk),vertex(s*59,52,146,chalk)];
-      faces.push(...(s>0?cheek.reverse():cheek),...(s>0?line.reverse():line));
-    }
-  }
-  // Model a dark upper lid sunk below the brow. A lighter wedge at
-  // either end of the iris opens the eyes without white pinpoints.
-  for (const s of [-1,1]) {
-    const inner = vertex(15*s,young ? 83:77,148,socket,.57);
-    const lid = vertex(45*s,83,151,eye,.43);
-    const corner = vertex(80*s,87,127,socket,.58);
-    const iris = vertex((elder ? 46:39)*s,70,152,eye,.39);
-    const pupil = elder ? iris : vertex(53*s,72,148,eye,.42);
-    const light = vertex(27*s,71,147,sclera,.94);
-    const outer = vertex(66*s,75,139,sclera,.97);
-    const ridge = vertex(18*s,young ? 94:89,151,brow,.78);
-    const forehead = vertex(52*s,young ? 100:104,154,brow,.98);
-    const arch = vertex(91*s,young ? 92:98,119,brow,.55);
-    const tri = (a: number,b: number,c: number) => s>0 ? faces.push(a,b,c) : faces.push(a,c,b);
-    tri(inner,light,lid); tri(lid,light,iris);
-    if (!elder) tri(lid,iris,pupil);
-    tri(lid,pupil,outer); tri(lid,outer,corner);
-    tri(inner,lid,ridge); tri(ridge,lid,forehead); tri(lid,corner,forehead); tri(forehead,corner,arch);
-    if (worker || gatherer || chief) {
-      const high = vertex(137*s,85,35,skin,1.06);
-      const bridge = vertex(116*s,66,54,skin,1);
-      const lobe = vertex(123*s,32,39,skin,.9);
-      const fold = vertex(131*s,58,41,mouth,.95);
-      tri(bridge,lobe,fold); tri(bridge,fold,high);
-      const back = vertex(123*s,69,8,skin,.64);
-      tri(high,fold,back); tri(fold,lobe,back);
-    }
-  }
-  const nose = [vertex(0,118,138,skin,.95),vertex(-21,35,135,skin,.92),
-    vertex(0,24,143,mouth,.79),vertex(21,35,135,skin,.92)];
-  close(nose,vertex(0,42,young ? 166:elder ? 181:175,skin,1.31));
-  const upper = vertex(0,9,153,mouth,.89), line = vertex(0,1,155,eye,.64);
-  const bottom = elder ? line : vertex(0,-8,beard ? 156:148,beard ? hair:mouth,1.06);
-  for (const s of [-1,1]) {
-    const corner = vertex(32*s,2,140,mouth,.54);
-    if (s>0) faces.push(line,corner,upper);
-    else faces.push(line,upper,corner);
-    if (!elder) {
-      if (s>0) faces.push(line,bottom,corner);
-      else faces.push(line,corner,bottom);
-    }
-    if (beard) {
-      const lipTuft = [vertex(0,11,151,hair,.48),vertex(37*s,2,151,hair,.62),
-        vertex(64*s,-14,139,hair,.55),vertex(53*s,15,129,hair,.71),
-        vertex(20*s,26,142,hair,.84)];
-      close(lipTuft,vertex(24*s,14,163,hair,1.52),s<0);
-    }
-  }
-
   const covering = sling || scout;
   const cap = covering ? hide : hair;
   const roots = ring(parting,cap);
-  const fall = elder ? 112 : covering ? 76 : warrior ? 43 : worker ? -29 : 0;
+  // Seal around the whole hairline without pulling the facial UVs
+  // into the hair. The ring below the hide uses a darker return.
+  const seat=last.map(i=>{
+    const id=vertex(0,0,0,cap,.68);
+    for(let a=0;a<3;a++)positions[id*3+a]=positions[i*3+a]!;
+    return id;
+  });
+  join(seat,roots);
+  const fall = elder ? 112 : covering ? 63 : warrior ? 43 : worker ? -19 : 0;
   const brim = ring([[0,covering ? 141:153,covering ? 187:149,.69],[64,159,147,.78],
     [110,138,111,.88],[124,111,covering ? 81:64,.49],[124,37-fall,covering || elder ? 54:3,.35],
     [114,9-fall,-89,.67],[0,17-fall,-147,.29]],cap);
   join(roots,brim);
-  const ridge: Section = [[0,207,107,.18],[59,209,115,1.69],[102,182,71,.21],
-    [134,156,21,1.43],[116,128,-58,.24],[93,136,-129,1.65],[0,117,-161,.19]];
+  const ridge: Section = [[0,204,107,.68],[59,201,102,1.39],[102,182,71,.71],
+    [130,156,21,1.21],[119,136,-58,.59],[89,139,-119,1.26],[0,124,-157,.53]];
   let comb: number[] | undefined;
   if (chief) {
     // A tall pale felt crown rising from a bound ochre brow.
@@ -210,17 +229,27 @@ export function portrait(role: string, second=false): THREE.BufferGeometry {
     join(brim,crown);
     if (!covering) comb = crown;
     if (covering) {
-      close(crown,vertex(scout ? 7:-19,scout ? 227:251,scout ? -76:-12,cap,1.14));
+      const fold = ring([[0,216,72,.93],[44,213,71,1.03],[76,205,44,1.18],[87,199,-6,.75],
+        [78,193,-70,1.19],[42,184,-114,.89],[0,173,-123,.72]],cap);
+      join(crown,fold);
+      close(fold,vertex(scout ? 7:-8,scout ? 229:231,scout ? -36:-22,cap,1.14));
     } else {
       // A slight off-centre part. Two raised planes split the broad
       // reflection at the crown even when it covers only a few pixels.
-      const seam = vertex(-16,224,42,hair,.14);
-      const nape = vertex(12,203,-95,hair,.23);
+      const seam = vertex(-15,231,38,hair,.88);
+      const nape = vertex(8,215,-88,hair,.66);
       for (const s of [-1,1]) {
-        const top = vertex(59*s,237+s*7,-24+s*19,hair,1.37);
+        const top = vertex(52*s,226+s*5,-22+s*18,hair,1.12);
         const path = [crown[0]!,...(s>0 ? crown.slice(1,7) : crown.slice(6).reverse()),nape,seam];
         close(path,top,s<0);
       }
+    }
+  }
+  if (worker){
+    // The worker's cropped coarse locks turn back behind the ears.
+    for(const s of [-1,1]) {
+      strand(hair,[0,175,93],[[67*s,147,121,28],[108*s,111,73,21]],[90*s,21,26]);
+      strand(hair,[80*s,146,-38],[[104*s,79,-92,37]],[88*s,-4,-78]);
     }
   }
   if (warrior || gatherer) {
@@ -246,17 +275,17 @@ export function portrait(role: string, second=false): THREE.BufferGeometry {
     } else {
       // A tied knot sits high over the nape. Keep the binding distinct
       // from dark hair even on the smaller field model.
-      const cord: Section = [[0,248,-13,.82],[65,246,-48,1.1],
-        [61,241,-122,.81],[0,241,-159,.96]];
+      const cord: Section = [[0,218,-4,.82],[62,215,-38,1.1],
+        [61,211,-111,.81],[0,201,-146,.96]];
       const tie = ring(cord,honey);
-      const knot = ring([[0,302,-7,.8],[77,303,-43,.96],
-        [74,302,-126,1.28],[0,288,-174,.66]],hair);
-      const binding = ring([[0,227,-22,.91],[55,224,-49,.94],
-        [56,220,-120,.86],[0,212,-157,.76]],wrap);
+      const knot = ring([[0,287,-5,.8],[71,281,-38,.96],
+        [68,274,-122,1.28],[0,259,-159,.66]],hair);
+      const binding = ring([[0,178,17,.85],[55,158,-11,.94],
+        [59,148,-77,.86],[0,141,-113,.76]],wrap);
       close(binding,vertex(0,178,-78,hair,.49),true);
       join(binding,tie);
       join(ring(cord,hair),knot);
-      close(knot,vertex(0,331,-79,hair,1.32));
+      close(knot,vertex(0,305,-74,hair,1.32));
       strand(hair,[-106,141,83],[[-118,66,70,35],[-118,-11,94,30],
         [-103,-71,123,25]],[-122,-161,113]);
     }
@@ -265,6 +294,13 @@ export function portrait(role: string, second=false): THREE.BufferGeometry {
     for (const s of [-1,1]) {
       strand(wrap,[0,144,182],[[86*s,159,134,13],[121*s,98,97,15]],[131*s,-46,35]);
     }
+    // A broad turned edge with a central bone toggle makes the soft
+    // hat distinct from the hair, with the plume anchored in the band.
+    const band:Section=[[0,139,167,.86],[53,144,159,1.1],[99,129,115,.83],
+      [128,97,66,.98],[130,79,7,.84],[99,66,-92,.74],[0,62,-147,.63]];
+    const top:Section=band.map(([x,y,z,k])=>[x*1.01,y+29,z*.969,k*1.16]);
+    join(ring(band,wrap),ring(top,wrap));
+    strand(scout?honey:ivory,[0,125,168],[[0,155,173,22]],[0,184,162]);
     if (scout) {
       // Striped, split feather held by a painted leather band.
       const fan:Section=[[-87,171,-54,8],[-156,261,-76,51],[-187,319,-87,61],
@@ -302,7 +338,7 @@ export function portrait(role: string, second=false): THREE.BufferGeometry {
       strand(hair,[24*s,198,96],[[92*s,182,119,42],[132*s,44,90,36]],[111*s,-149,78]);
       strand(hair,[70*s,188,-58],[[119*s,124,-78,34],[125*s,28,-78,49]],[136*s,-146,-82]);
       strand(honey,[0,139,139],[[72*s,160,146,19],[110*s,116,97,17]],[128*s,39,67]);
-      strand(hair,[43*s,0,143],[[38*s,-73,157,30]],[6*s,-213,178]);
+      strand(hair,[43*s,0,143],[[38*s,-73,157,30]],[6*s,-168,178]);
     }
   }
 
@@ -317,14 +353,14 @@ export function portrait(role: string, second=false): THREE.BufferGeometry {
       if (warrior || worker) {
         // A longer tied nape and swept part, or a cropped beard.
         const locks=behind*(1-top);
-        positions[3*i]=x*(1+locks*.097)+top*.032;
-        positions[3*i+1]=y+top*.026-locks*(warrior?.102:.081);
-        positions[3*i+2]=z-locks*.052-top*.044;
+        positions[3*i]=x*(1+locks*.097)+top*.016;
+        positions[3*i+1]=y+top*.007-locks*(warrior?.102:.081);
+        positions[3*i+2]=z-locks*.052-top*.023;
       } else if (gatherer) {
         // Draw the knot back over the nape, well clear of the basket.
-        const knot=THREE.MathUtils.smoothstep(y,.215,.301);
-        positions[3*i+1]=y-knot*.074;
-        positions[3*i+2]=z-knot*.119;
+        const knot=THREE.MathUtils.smoothstep(y,.184,.307);
+        positions[3*i+1]=y-knot*.049;
+        positions[3*i+2]=z-knot*.09;
       } else if (elder) {
         positions[3*i]=x*(1+.31*top);
         positions[3*i+1]=y-top*.041;
@@ -336,6 +372,7 @@ export function portrait(role: string, second=false): THREE.BufferGeometry {
     }
   }
   const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
   geometry.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
   geometry.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
   geometry.setAttribute("_surface",new THREE.Float32BufferAttribute(surfaces,4));

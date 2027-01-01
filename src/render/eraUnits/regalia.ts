@@ -1,3 +1,6 @@
+import { broadCollar, courtDress, crownTrim, mantleGuard } from "./finery";
+import { seatHead } from "./profiles";
+import { cut } from "./anatomy";
 import { BREATHE, Form, OPEN, SIDES, TOP, dye, tint, type Point } from "./form";
 import { badge, embroidery } from "./mantles";
 import { Surface } from "./surfaces";
@@ -32,10 +35,40 @@ export function plume(f:Form,ink:number,y:number,height:number,reach:number,
   f.surface=Surface.Pelt;
   const root:Point=[0,y,.051], mid:Point=[lean*.37,y+height,-.06];
   const tip:Point=[lean,y+height*.48,-reach];
-  if(f.close) {
+  if(f.inspection) {
+    // Rachis and two feather edges. The narrow plume of a general
+    // sweeps out wider and turns down later than a low laurel spray.
+    const size=height/.31, hue=tint(ink,1.142);
+    const widths=[.03,.057,.077,.074,.058,.033,.013];
+    const rows:[Point,Point,number,number][]=[];
+    for(let j=0;j<7;j++) {
+      const t=j/6;
+      const x=lean*(.942*t+.195*Math.sin(t*Math.PI));
+      const z=.051-(reach+.051)*t;
+      const h=1-(t<.5?Math.pow(1-2*t,3):.52*(2*t-1)**2);
+      const center=y+h*height;
+      const radius=widths[j]!;
+      const fletching=radius*(.832+size*.64);
+      rows.push([[x-radius*.31,center-fletching,z],[x+radius*.25,center+fletching,z-.059],
+        j===0?base:tint(ink,.548),t>.88?tint(ink,.745):hue]);
+    }
+    for(const s of SIDES) {
+      const barbs:[Point,Point,number,number][]=[];
+      for(let j=0;j<rows.length;j++){
+        const [a,b,c,d]=rows[j]!;
+        const shaft:Point=[a[0]+s*widths[j]!,a[1]*.51+b[1]*.49,a[2]-.017];
+        const rootColor=j===0?base:tint(ink,j%2===1?.969:1.071);
+        barbs.push([shaft,b,rootColor,d],[a,shaft,c,rootColor]);
+      }
+      for(let i=0;i<2;i++){
+        const strips=barbs.filter((_,j)=>j%2===i);
+        f.ribbon(s<0?strips.reverse():strips,false);
+      }
+    }
+  } else if(f.close) {
     f.loft("z",[[...tip,0,0,tint(ink,.68)],
       [lean*.81,y+height*.95,-reach*.59,.051,.08,ink],
-      [...mid,.061,.092,tint(ink,1.21)],[...root,.042,.033,base]],3,TOP);
+      [...mid,.061,.092,tint(ink,1.21)],[...root,.042,.033,base]],f.inspection?6:3,TOP);
   } else f.loft("z",[[...tip,0,0,ink],[...mid,.071,.11,ink],[...root,0,0,base]],3);
   f.drape(mark,.051,reach+.051,"flag");
 }
@@ -44,6 +77,7 @@ export function plume(f:Form,ink:number,y:number,height:number,reach:number,
  * square shoulder blocks shared by the old infantry and commander rigs. */
 function wings(f:Form,l:Look,height:number,extent:number,
   shell:number,accent:number,asymmetric=false):void {
+  if(f.inspection)return mantleGuard(f,l,height,extent,shell,accent,asymmetric);
   const mark=f.mark, p=l.period;
   const wide=p===17, fitted=p===13 || p===14;
   for(const s of SIDES) {
@@ -86,12 +120,12 @@ function astrolabe(f:Form,l:Look):void {
   // angular constellation. The two crescents sit ahead of that plane.
   const mark=f.mark;
   const light=0xffedc9, moon=0xffd26d;
-  arc(f,[0,1.542,-.258],.724,.412,.046,-.568,3.407,l.glass,f.close?9:4,.22);
+  arc(f,[0,1.542,-.258],.724,.412,.046,-.568,3.407,l.glass,f.inspection?24:f.close?9:4,.22);
   f.drape(mark,1.365,.3,"ornament");
   if(f.close) {
     const filigree=f.mark;
-    arc(f,[-.132,1.753,.163],.213,.218,.065,1.574,5.626,moon,5,-.076);
-    arc(f,[-.033,1.704,.176],.177,.172,.045,1.909,5.917,light,4,-.062);
+    arc(f,[-.132,1.753,.163],.213,.218,.065,1.574,5.626,moon,f.inspection?15:5,-.076);
+    arc(f,[-.033,1.704,.176],.177,.172,.045,1.909,5.917,light,f.inspection?13:4,-.062);
     f.drape(filigree,1.539,-.33,"plume");
     jewel(f,[-.554,1.822,-.417],.087,l.glass);
     jewel(f,[.655,1.739,-.078],.083,light);
@@ -109,15 +143,15 @@ export function regalia(f:Form,l:Look):void {
     case 2: {
       // Interlocking red and pale crowns, with a turquoise front inlay.
       f.loft("y",[[0,1.493,.03,.164,.174,GOLD],[-.046,1.682,-.036,.14,.121,CARMINE],
-        [-.053,1.828,-.084,.092,.057,CARMINE]],f.close?5:3,TOP);
+        [-.053,1.828,-.084,.092,.057,CARMINE]],f.inspection?9:f.close?5:3,TOP,Surface.Mantle);
       f.loft("y",[[.027,1.525,.107,.099,.131,PALE],[.011,1.823,.061,.068,.071,0xfffcdd],
-        [.018,1.93,.085,0,0,GOLD]],f.close?4:3);
+        [.018,1.93,.085,0,0,GOLD]],f.inspection?9:f.close?4:3,TOP,Surface.Grain);
       if(f.close)badge(f,[.021,1.617,.223],.06,GOLD,0x299eab,Surface.Palmette);
       break;
     }
     case 3: {
       f.loft("y",[[0,1.488,.038,.171,.194,l.trim],[0,1.607,.031,.173,.172,0xa96a47],
-        [0,1.726,-.064,.102,.127,0x26456c]],f.close?6:4,TOP,Surface.Knot);
+        [0,1.726,-.064,.102,.127,0x26456c]],f.inspection?10:f.close?6:4,TOP,Surface.Knot);
       if(f.close)for(const s of SIDES) {
         f.surface=Surface.Pelt;
         f.bend([[[s*.116,1.546,.032],.079,0x2c1817],[[s*.163,1.349,.027],.071,0x463331],
@@ -136,7 +170,7 @@ export function regalia(f:Form,l:Look):void {
       }
       break;
     case 5: {
-      plume(f,dye(0x47267a,1),1.548,.339,.619,PALE,-.163);
+      plume(f,dye(0x47267a,1),1.564,.243,.493,PALE,-.119);
       f.surface=Surface.Laurel;
       for(const s of SIDES) {
         const a:Point=[s*.016,1.496,.254], b:Point=[s*.178,1.491,.093];
@@ -153,18 +187,18 @@ export function regalia(f:Form,l:Look):void {
     }
     case 6: {
       f.loft("y",[[0,1.469,.061,.175,.183,GOLD],[0,1.601,.044,.18,.181,0x405072],
-        [0,1.686,.025,.146,.119,GOLD]],f.close?6:4,TOP,Surface.Scale);
+        [0,1.686,.025,.146,.119,GOLD]],f.inspection?10:f.close?6:4,TOP,Surface.Scale);
       for(const s of [-1,0,1]){
         const end:Point=[s*.281,s?1.839:1.996,-.062];
         if(f.close)f.loft("y",[[s*.118,1.627,.045,.058,.047,l.metal],
-          [s*.208,s?1.754:1.861,.021,.093,.069,GOLD],[...end,0,0,PALE]],3,OPEN);
+          [s*.208,s?1.754:1.861,.021,.093,.069,GOLD],[...end,0,0,PALE]],f.inspection?6:3,OPEN);
         else f.shaft([s*.098,1.61,.045],end,.091,GOLD,0,PALE,3,OPEN);
       }
       break;
     }
     case 7: {
       f.loft("y",[[0,1.487,.067,.178,.196,0xb58257],[0,1.601,.061,.246,.246,0xffefd7],
-        [0,1.738,.049,.186,.17,0xeccd99],[0,1.831,.057,.12,.099,CARMINE]],f.close?7:4,TOP,Surface.Mantle);
+        [0,1.738,.049,.186,.17,0xeccd99],[0,1.814,.057,.12,.099,CARMINE]],f.inspection?14:f.close?7:4,TOP,Surface.Mantle);
       plume(f,PALE,1.697,.297,.317,GOLD,-.178);
       if(f.close) {
         f.surface=Surface.Mantle;
@@ -195,13 +229,36 @@ export function regalia(f:Form,l:Look):void {
           [[.076,1.816,.178],[.081,1.772,.183],GOLD,0x8d5725],
           [[.385,1.631,.076],[.389,1.601,.072],l.trim,GOLD]],false);
         f.surface=Surface.Helmet;
-        f.loft("y",[[0,1.608,.046,.16,.154,hat],[0,1.797,.046,.115,.141,hat]],4);
+        f.loft("y",[[0,1.608,.046,.16,.154,hat],[0,1.797,.046,.115,.141,hat]],f.inspection?8:4);
         badge(f,[.078,1.705,.221],.066,CARMINE,PALE,Surface.Sun);
       }
       break;
     }
     case 9:
-      f.loft("y",[[0,1.503,.059,.287,.283,DARK],[-.009,1.533,.061,.291,.302,0x302637],
+      if(f.inspection){
+        // Pinch the front of the crown and roll up the outer brim.
+        // There is a small reverse curve before the line of the band.
+        const n=13,root=f.mark;
+        f.surface=Surface.Grain;
+        for(const [height,rx,rz,ink] of [
+          [1.51,.28,.278,0x362623],[1.531,.29,.282,0x583427],
+          [1.556,.164,.163,0x3d2926],[1.667,.148,.137,0x34242a],[1.736,.132,.126,0x211926],
+        ] as const) {
+          const start=f.mark;
+          for(let i=0;i<n;i++){
+            const angle=i*2*Math.PI/n,x=Math.sin(angle),z=Math.cos(angle);
+            const brim=height<1.55;
+            const curl=brim?.047*x*x+.027*z*z-.018*z:0;
+            const pinch=brim?0:Math.max(0,z)*.011;
+            f.vertex(rx*x-.026,height+.031*x-.006*z+curl,
+              .056+rz*z-pinch,ink,.899+.124*z,BREATHE,.5+x*.462,.5+z*.462);
+            const a=start+i,b=start+(i+1)%n;
+            if(start>root)f.patch([a-n,b-n,a, b-n,b,a]);
+          }
+        }
+        const tip=f.vertex(-.023,1.709,.023,0x392825,1,BREATHE);
+        for(let i=0;i<n;i++)f.triangle(tip-n+i,tip-n+(i+1)%n,tip);
+      } else f.loft("y",[[0,1.503,.059,.287,.283,DARK],[-.009,1.533,.061,.291,.302,0x302637],
         [-.018,1.549,.044,.159,.143,0x6a4625],[-.032,1.721,.024,.141,.136,0x29253e]],
         f.close?7:4,TOP,Surface.Gaiter);
       if(f.close){
@@ -211,24 +268,30 @@ export function regalia(f:Form,l:Look):void {
       }
       break;
     case 10:
-      f.loft("y",[[0,1.508,.046,.16,.184,0x201c1f],[0,1.632,.03,.212,.211,0x2c2526],
-        [.012,1.787,.021,.175,.176,0x514138]],f.close?7:4,TOP,Surface.Pelt);
+      f.loft("y",[[0,1.508,.046,.16,.184,0x201c1f],[.008,1.633,.048,.211,.213,0x2c2526],
+        [.013,1.793,.057,.183,.187,0x564032]],f.inspection?12:f.close?7:4,TOP,Surface.Pelt);
       if(f.close) {
         f.loft("y",[[0,1.499,.051,.172,.181,0x745244],[0,1.541,.046,.187,.198,0xbe8e58]],
-          7,OPEN,Surface.Knot);
+          f.inspection?11:7,OPEN,Surface.Knot);
         badge(f,[.013,1.609,.246],.071,0x986635,0xa11e26,Surface.Star);
       }
       break;
     case 11:
       if(f.close) {
-        f.loft("y",[[0,1.484,.052,.174,.198,0x2b3220],[0,1.548,.049,.169,.197,0x4f5639]],
-          6,OPEN,Surface.Wings);
-        badge(f,[0,1.554,.252],.061,PALE,GOLD,Surface.Star);
+        f.loft("y",[[0,1.469,.054,.163,.187,0x25231c],[0,1.518,.058,.172,.192,0x524f37],
+          [-.007,1.611,.069,.218,.225,0x595b3a],[-.017,1.653,.036,.183,.16,0x34382a]],
+          f.inspection?12:7,TOP,Surface.Tunic);
+        f.surface=Surface.Grain;
+        f.ribbon([[[ -.157,1.474,.139],[-.154,1.492,.149],0x191818,0x54432a],
+          [[-.083,1.468,.319],[-.078,1.498,.249],0x291e19,0x705527],
+          [[.09,1.469,.312],[.089,1.498,.249],0x291e19,0x705527],
+          [[.155,1.474,.144],[.159,1.494,.151],0x191818,0x54432a]]);
+        badge(f,[.003,1.572,.299],.052,PALE,GOLD,Surface.Star);
       }
       break;
     case 12:
-      f.loft("y",[[0,1.488,.053,.177,.218,l.lining],[0,1.574,.036,.217,.227,l.trim],
-        [0,1.672,.025,.172,.177,l.cloth]],f.close?6:3,TOP,Surface.Tunic);
+      f.loft("y",[[0,1.488,.053,.17,.212,0x594c32],[-.004,1.546,.048,.213,.223,0xb89663],
+        [.026,1.636,.031,.151,.149,0xaf9c74]],f.inspection?10:f.close?6:3,TOP,Surface.Tunic);
       if(f.close) {
         f.surface=Surface.Webbing;
         f.fabric([[-.168,1.518,.149],[.168,1.518,.149],[.137,1.476,.352],[-.137,1.476,.352]],0x907646);
@@ -284,8 +347,10 @@ export function regalia(f:Form,l:Look):void {
       wings(f,l,.207,.548,0x293564,0xffd18a,true);
       break;
   }
-  if(p<=12)f.glance(crown);
+  if(f.inspection)crownTrim(f,l);
+  if(p<=12)seatHead(f,l,cut(l,"leader"),crown);
   if(!f.close)return;
+  if(f.inspection)courtDress(f,l);
   if(p<=12) {
     dress(f,l);
     return;
@@ -294,12 +359,14 @@ export function regalia(f:Form,l:Look):void {
   f.surface=embroidery(l);
   const sash=l.metal, facing=l.glass;
   for(const s of SIDES) {
-    const chain:[Point,Point,number,number][]=[[[s*.012,1.026,.218],[s*.072,1.021,.215],sash,l.trim],
-      [[s*.184,1.202,.213],[s*.242,1.22,.16],facing,sash],
+    const chain:[Point,Point,number,number][]=[[[s*(p===13?.008:.012),p===17?.986:1.026,.218],
+        [s*(p===17?.133:p===14?.036:.072),p===14?.962:1.021,.215],sash,l.trim],
+      [[s*(p===13?.092:p===14?.158:.184),p===18?1.284:1.202,.213],
+        [s*(p===15?.316:p===18?.269:.242),1.22,.16],facing,sash],
       [[s*.146,1.307,.104],[s*.245,1.302,.074],l.trim,sash]];
     f.ribbon(s<0?chain.reverse():chain,false);
   }
-  if(p!==16 && p!==14)badge(f,[0,1.124,.247],.076,GOLD,sash,embroidery(l));
+  if(p!==16 && p!==14)badge(f,[p===13?.082:0,p===15?.984:p===17?1.031:1.124,.247],p===17?.099:.076,GOLD,sash,embroidery(l));
 }
 
 /** Shoulder to hip, clear of the moving elbow. A loose lower edge can
@@ -323,7 +390,8 @@ function dress(f:Form,l:Look):void {
       f.surface=Surface.Palmette;
       // Successive bright and dark concentric tiers, broad over the
       // shoulder and narrow against the throat.
-      f.loft("y",[[0,1.055,.046,.253,.194,l.trim],
+      if(f.inspection)broadCollar(f,l);
+      else f.loft("y",[[0,1.055,.046,.253,.194,l.trim],
         [0,1.109,.046,.307,.214,0x069591],
         [0,1.201,.031,.376,.207,dye(0x056375,3)],
         [0,1.279,.022,.28,.189,PALE],
@@ -333,8 +401,8 @@ function dress(f:Form,l:Look):void {
     case 3: {
       baldric(f,dye(0x203b70,4),l.metal,true);
       f.surface=Surface.Wings;
-      f.loft("y",[[0,1.167,.018,.349,.197,0x653c32],
-        [0,1.288,.018,.384,.168,l.metal],[0,1.356,-.027,.199,.138,0xffd088]],7,OPEN);
+      f.loft("y",[[0,1.167,.018,.298,.189,0x653c32],
+        [0,1.283,.018,.325,.155,l.metal],[0,1.342,-.027,.154,.118,0xffd088]],f.inspection?12:7,OPEN);
       const knot=f.mark;
       badge(f,[-.068,.829,.187],.122,l.trim,dye(0x303677,5),Surface.Rosette);
       f.drape(knot,.943,.23);
@@ -346,8 +414,8 @@ function dress(f:Form,l:Look):void {
       break;
     case 5:
       f.surface=Surface.Mantle;
-      f.loft("y",[[-.277,1.126,.015,.15,.152,0x892428],
-        [-.226,1.253,.006,.178,.19,CARMINE],[-.169,1.35,-.054,0,0,GOLD]],4,OPEN);
+      f.loft("y",[[-.247,1.157,.015,.109,.126,0x892428],
+        [-.211,1.239,.006,.139,.167,CARMINE],[-.151,1.319,-.039,0,0,GOLD]],f.inspection?10:4,OPEN);
       baldric(f,0x9f202c,0xec4342);
       badge(f,[-.212,1.226,.202],.123,GOLD,0xd19339,Surface.Sun);
       break;
@@ -359,15 +427,15 @@ function dress(f:Form,l:Look):void {
           [[s*.158,1.309,-.052],[s*.322,1.224,-.128],l.trim,l.metal]];
         f.ribbon(s<0?trim.reverse():trim,false);
       }
-      badge(f,[0,1.113,.212],.161,l.trim,dye(0x224572,3),Surface.Knot);
+      badge(f,[0,1.113,.212],.107,l.trim,dye(0x224572,3),Surface.Knot);
       break;
     case 7: {
       const cloak=f.mark;
       for(const s of SIDES) {
         const panel:Strip=[
-          [[s*.113,.072,.237],[s*.441,.131,.086],GOLD,l.trim],
+          [[s*.091,.104,.255],[s*.321,.139,.088],GOLD,l.trim],
           [[s*.079,.691,.199],[s*.307,.715,.127],0x742124,dye(0x562334,3)],
-          [[s*.101,1.208,.26],[s*.443,1.129,.105],l.trim,0x442f30],
+          [[s*.101,1.208,.246],[s*.321,1.167,.119],l.trim,0x442f30],
           [[s*.156,1.321,.116],[s*.276,1.297,-.091],l.metal,0x704132],
         ];
         f.surface=Surface.Rosette;
@@ -393,7 +461,7 @@ function dress(f:Form,l:Look):void {
       f.surface=Surface.Tunic;
       for(const s of SIDES) {
         const front:Strip=[
-          [[s*.014,.629,.177],[s*.163,.582,.119],l.lining,l.lining],
+          [[s*.014,.754,.177],[s*.163,.693,.119],l.lining,l.lining],
           [[s*.012,1.077,.203],[s*.123,1.115,.194],0x817561,l.lining],
           [[s*.111,1.298,.167],[s*.203,1.26,.146],0x9c835d,0x715b46],
         ];
@@ -404,7 +472,7 @@ function dress(f:Form,l:Look):void {
     case 11:
       baldric(f,0x704226,0x442918,true);
       for(const s of SIDES)badge(f,[s*.113,1.241,.224],.057,PALE,l.lining,Surface.Star);
-      badge(f,[-.347,1.174,.191],.099,l.trim,dye(0x8c4129,5),Surface.Wings);
+      badge(f,[-.291,1.173,.138],.099,l.trim,dye(0x8c4129,5),Surface.Wings);
       badge(f,[0,.861,.164],.068,GOLD,l.lining,Surface.Knot);
       break;
     case 12:
@@ -412,7 +480,7 @@ function dress(f:Form,l:Look):void {
       f.ribbon([[[-.216,.836,.121],[.207,.835,.125],l.lining,l.lining],
         [[-.223,1.113,.183],[.219,1.114,.176],0x9e8d69,0xb69b69],
         [[-.143,1.252,.225],[.176,1.222,.213],l.cloth,l.cloth]],false);
-      badge(f,[.303,1.259,.186],.096,l.trim,0x64462f,Surface.Sun);
+      badge(f,[.247,1.251,.161],.096,l.trim,0x64462f,Surface.Sun);
       badge(f,[-.122,1.174,.24],.068,PALE,0xfff1bd,Surface.Check);
       badge(f,[.124,1.171,.244],.078,l.trim,dye(0x446557,5),Surface.Wings);
       break;

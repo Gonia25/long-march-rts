@@ -237,7 +237,7 @@ export async function loadAge1GltfKit(visualId: string): Promise<LoadedAge1Kit |
   if (authored) {
     // Character GLBs are self-contained, GPU-ready derivatives of the masters.
     // Avoid loading a Draco decoder or attaching a second weapon at runtime.
-    const { scene, animations } = await loader.loadAsync(`${BASE}${authored}?v=${visualId==="hero_a1"?9:7}`);
+    const { scene, animations } = await loader.loadAsync(`${BASE}${authored}?v=${visualId==="hero_a1"?9:8}`);
     const height = spec.height * (spec.scaleBoost ?? 1);
     refineBearing(animations, visualId);
     dressBearing(animations,visualId);

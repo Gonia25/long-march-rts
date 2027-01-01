@@ -35,8 +35,8 @@ export function poseStart(vat: BakedVat, clip: Age1Clip): number {
   return vat.wildlife ? (animalStarts[clip] ?? 0) : (vat.hearth?.clips[clip]?.start ?? clipRowStart(clip));
 }
 
-export function dataTexture(data: Uint16Array | Uint8Array, width: number, height: number, type: THREE.TextureDataType) {
-  const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, type);
+export function dataTexture(data: Uint16Array | Uint8Array, width: number, height: number, type: THREE.TextureDataType, format:THREE.PixelFormat=THREE.RGBAFormat) {
+  const texture = new THREE.DataTexture(data, width, height, format, type);
   texture.minFilter = texture.magFilter = THREE.NearestFilter;
   texture.needsUpdate = true;
   return texture;

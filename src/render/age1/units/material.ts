@@ -57,6 +57,15 @@ attribute vec3 instanceTeamColor;
 attribute vec4 instanceAnim;
 uniform sampler2D uVat;
 uniform sampler2D uVatNrm;
+void readPose(vec2 address, out vec3 point, out vec3 facing) {
+  vec4 samplePoint=texture2D(uVat,address);
+  point=samplePoint.xyz;
+  #ifdef PACKED_NORMAL
+    facing=vec3(texture2D(uVatNrm,address).rg,samplePoint.w);
+  #else
+    facing=texture2D(uVatNrm,address).xyz;
+  #endif
+}
 uniform vec2 uVatSize;
 uniform float uRowsPerFrame;
 uniform float uOpacity;
@@ -182,8 +191,7 @@ void main() {
   // exactly and let the half-float and UNORM samplers do the interpolation.
   vec2 texel = vec2(columnId, instanceAnim.x + min(instanceAnim.y,instanceAnim.w)) + .5;
   vec2 now = texel / uVatSize;
-  transformed = texture2D(uVat, now).xyz;
-  n = texture2D(uVatNrm, now).xyz;
+  readPose(now,transformed,n);
   #else
   // Very large fallback meshes span multiple rows per frame. Their
   // adjacent lines belong to other vertices so keep explicit interpolation.
@@ -196,10 +204,9 @@ void main() {
   vec2 texel = vec2(column, bandRow) + 0.5;
   vec2 uv0 = (texel + vec2(0.0, row0 * uRowsPerFrame)) / uVatSize;
   vec2 uv1 = (texel + vec2(0.0, row1 * uRowsPerFrame)) / uVatSize;
-  vec3 p0 = texture2D(uVat, uv0).xyz;
-  vec3 p1 = texture2D(uVat, uv1).xyz;
-  vec3 n0 = texture2D(uVatNrm, uv0).xyz;
-  vec3 n1 = texture2D(uVatNrm, uv1).xyz;
+  vec3 p0,p1,n0,n1;
+  readPose(uv0,p0,n0);
+  readPose(uv1,p1,n1);
   transformed = mix(p0, p1, blend);
   n = mix(n0, n1, blend);
   #endif
@@ -210,16 +217,18 @@ void main() {
       float previous = instancePoseMix.x;
       #ifdef FILTER_POSE
       vec2 oldUv = vec2(texel.x, previous + .5) / uVatSize;
-      vec3 oldPos = texture2D(uVat, oldUv).xyz;
-      vec3 oldN = texture2D(uVatNrm, oldUv).xyz;
+      vec3 oldPos,oldN;
+      readPose(oldUv,oldPos,oldN);
       #else
       vec2 oldUv = (texel + vec2(0., floor(previous) * uRowsPerFrame)) / uVatSize;
-      vec3 oldPos = texture2D(uVat, oldUv).xyz;
-      vec3 oldN = texture2D(uVatNrm, oldUv).xyz;
+      vec3 oldPos,oldN;
+      readPose(oldUv,oldPos,oldN);
       if (fract(previous) > .001) {
         oldUv.y += uRowsPerFrame / uVatSize.y;
-        oldPos = mix(oldPos, texture2D(uVat, oldUv).xyz, fract(previous));
-        oldN = mix(oldN, texture2D(uVatNrm, oldUv).xyz, fract(previous));
+        vec3 nextPos,nextN;
+        readPose(oldUv,nextPos,nextN);
+        oldPos = mix(oldPos,nextPos,fract(previous));
+        oldN = mix(oldN,nextN,fract(previous));
       }
       #endif
       // Negative weights borrow just the upper-body guard pose. Fade
@@ -426,8 +435,8 @@ void main() {
     // Grazing light describes the shoulder and weapon on the sunward
     // side. Keep a weaker blue reflection on the silhouette in shade.
     float edgeSun = visibility * smoothstep(-.19,.54,incidence);
-    lit *= .30 + .70*smoothstep(.026,.48,facing);
-    lit += mix(vec3(.04,.054,.082),vec3(.97,.72,.385),edgeSun) * edge * up;
+    lit *= .44 + .56*smoothstep(.011,.49,facing);
+    lit += mix(vec3(.033,.045,.067),vec3(.69,.467,.241),edgeSun) * edge * up;
     vec3 H = normalize(V+uSunDir);
     float gloss = max(0.,dot(N,H));
     gloss *= gloss;
@@ -435,14 +444,17 @@ void main() {
     gloss *= gloss;
     float sheen = gloss*gloss * visibility;
     float flint = smoothstep(1.3,1.95,-vTeamMask);
-    lit += vec3(1.,.83,.63) * sheen * (.019 + .088*skin + .042*hair + .55*flint);
+    lit += vec3(1.,.83,.63) * sheen * (.012 + .049*skin + .032*hair + .467*flint);
     lit += vec3(.72,.77,.82)*flint*edgeSun*(.093+.61*edge);
     // Warm transmission through thin exposed skin along the lit edge.
     float wrap=max(.0,(.48+incidence)*.68);
-    lit+=vec3(.128,.043,.025)*skin*visibility*wrap*(.072+edge+up*.108);
+    lit+=vec3(.12,.046,.025)*skin*visibility*wrap*(.072+edge+up*.108);
     // Reflected daylight keeps the clan dye distinct inside tree and
     // wall shadows. Preserve the shaded folds and coloured warps.
     lit += bandDye*strap*(.19+.48*(1.-sun))*up;
+    // Broad reflected light in the eye sockets and on the forearm,
+    // faded at grazing angles. Give the turned locks a diffuse sheen.
+    lit+=base*((.316*skin+.153*hair)*facing+.14*hair*up);
     lit *= mix(vec3(.842,.897,.995),vec3(1.),visibility);
     lit *= mix(.48,1.,vSurface.r) * mix(.54,1.,smoothstep(.06,.68,vWorldPos.y));
     #endif
@@ -454,7 +466,7 @@ void main() {
     #ifdef SCORPION
       gl_FragColor = vec4(lit + uShadowLift * (.437+.195*hair), alpha);
     #else
-      gl_FragColor = vec4(lit + uShadowLift * .704, alpha);
+      gl_FragColor = vec4(lit + uShadowLift * .548, alpha);
     #endif
     #include <colorspace_fragment>
   #elif defined(FAUNA)
@@ -510,7 +522,7 @@ void main() {
 
 export function createAge1VatMaterial(vat: THREE.DataTexture, vatNrm: THREE.DataTexture, width: number, height: number, stealth: boolean, atlas?: THREE.Texture, layers = 1, fauna = false, graded = false): THREE.ShaderMaterial {
   const daylight = graded && (!!atlas || fauna);
-  // RGBA16F and RGBA8 are filterable in core WebGL 2. Leave a multi-row
+  // RGBA16F, RG8 and RGBA8 are filterable in core WebGL 2. Leave a multi-row
   // frame on nearest sampling, including on the fallback wildlife rigs.
   const filtered = layers === 1 && vat.type === THREE.HalfFloatType && vatNrm.type === THREE.UnsignedByteType;
   if (filtered) {
@@ -520,6 +532,7 @@ export function createAge1VatMaterial(vat: THREE.DataTexture, vatNrm: THREE.Data
   const material = new THREE.ShaderMaterial({
     defines: {
       ...(filtered ? { FILTER_POSE: 1 } : {}),
+      ...(vatNrm.format===THREE.RGFormat ? { PACKED_NORMAL: 1 } : {}),
       ...(atlas ? { HEARTH: 1 } : fauna ? { FAUNA: 1 } : {}),
       ...(daylight ? {DAYLIGHT: 1} : {}),
     },
@@ -625,6 +638,7 @@ export function posedShadow(source: THREE.ShaderMaterial): THREE.ShaderMaterial 
       CAST_SHADOW: 1,
       ...(source.defines.SCORPION ? { SCORPION: 1 } : {}),
       ...(source.defines.HEARTH ? { HEARTH: 1 } : { FAUNA: 1 }),
+      ...(source.defines.PACKED_NORMAL ? { PACKED_NORMAL: 1 } : {}),
       ...(source.defines.FILTER_POSE ? { FILTER_POSE: 1 } : {}),
     },
     uniforms: { ...(source.defines.SCORPION ? {uCourt: source.uniforms.uCourt!,uClothTime:source.uniforms.uClothTime!} : {}), uVat: uVat!, uVatSize: uVatSize!, uRowsPerFrame: uRowsPerFrame! },

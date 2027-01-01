@@ -1,3 +1,4 @@
+import { faceRelief } from "../../characterRelief";
 import { drawPins } from "./costume";
 
 /** One shared sheet of original material studies in the empty space
@@ -16,7 +17,10 @@ function shade(lane:number, u:number, v:number) {
       const peak=120+abs(u%16-8);
       const seam=abs(v-115)<2||abs(v-132)<3;
       const stitch=abs(v-peak)<2.4||seam&&cos(u*.95)>.0;
-      return stitch?255:seam || (v>=117 && v<131)?101:221+grain*13+wave*27;
+      const cord=cos(.558*u+.012*v+1.11*sin(.056*v+.26*u));
+      const roll=1-abs(sin(.138*u+.84*sin(.039*v+.17*u)));
+      const pleat=203+grain*17+wave*36+cord*16+32*roll*roll;
+      return stitch?255:seam || (v>=117 && v<131)?101:pleat;
     }
     case 2: {
       // Edge bindings, wear and shadow on the turned leather.
@@ -66,13 +70,56 @@ export function drawWeave(ctx:CanvasRenderingContext2D):void {
     const sheet=ink.createImageData(948,160);
     for(let y=0;y<160;y++) for(let x=0;x<sheet.width;x++) {
       const i=4*(y*sheet.width+x),lane=Math.floor(x/158);
-      const tone=shade(lane,x%158-12,y-8);
+      const tone=lane===0
+        ? Math.min(255,1.34*faceRelief(55*Math.max(0,Math.min(1,(x-12)/132)),55*Math.max(0,Math.min(1,1-(y-8)/144))))
+        : shade(lane,x%158-12,y-8);
       sheet.data[i]=tone;
       sheet.data[i+1]=tone;
       sheet.data[i+2]=tone;
+      if(lane===0){
+        const horizontal=abs(x-78)*55/132, height=(152-y)*55/144;
+        const flush=falloff((horizontal-16)/6)*falloff((height-26)/5);
+        const lip=falloff(horizontal/7)*falloff((height-12)/1.9);
+        const brow=falloff((horizontal-11)/7)*falloff((height-36)/4);
+        sheet.data[i+1]=tone*(1-.092*flush-.244*lip-.036*brow);
+        sheet.data[i+2]=tone*(1-.137*flush-.209*lip+.058*brow);
+      }
       sheet.data[i+3]=255;
     }
     ink.putImageData(sheet,12,6);
+    // The four knuckles run across the strip over the binding. The
+    // folds fade on the back of the hand, leaving a broad plane.
+    const pads=ink.createImageData(54,18);
+    for(let y=0;y<18;y++)for(let x=0;x<54;x++){
+      const i=(54*y+x)*4, turn=(y-9)/8;
+      const s=x-6+turn*turn*1.6;
+      const crease=falloff((s-10)/1.51)+falloff((s-20)/1.59)+falloff((s-31.2)/1.57);
+      const tone=248-8*cos(s*.6)-(54-25*turn)*crease;
+      pads.data[i]=tone;
+      pads.data[i+1]=tone-10*crease;
+      pads.data[i+2]=tone-14*crease;
+      pads.data[i+3]=255;
+    }
+    ink.putImageData(pads,964,3);
+    // Overlapping turns of a stitched hide cuff. Outside the turned
+    // edges a white gutter leads into the hand or upper arm.
+    for(let y=14;y<=79;y++)for(let x=-6;x<=49;x++) {
+      const t=(y+x*.27)%17;
+      const binding=y<20 || y>74;
+      const knot=abs(x-16)<1.4 && y%9>3;
+      const gray=knot?251:binding?(y%4===1?151:231):
+        t<1.7?112:t<4?245:183+t*2+13*cos(x*.57+y*1.7);
+      ink.fillStyle="rgb("+gray+","+gray+","+gray+")";
+      ink.fillRect(970+x,23+y,1,1);
+    }
+    // The small return under the cuff carries combed hair and beard.
+    // End well above the white swatch at (1005,929).
+    for(let y=117;y<=145;y++)for(let x=964;x<=1014;x++){
+      const s=x+.126*y+1.28*sin(x*.53+y*.328);
+      const grey=216+18*sin(s*1.487)+21*cos(s*.688)+9*sin(s*2.53+y*.28);
+      ink.fillStyle="rgb("+grey+","+grey+","+grey+")";
+      ink.fillRect(x,y,1,1);
+    }
     ink.translate(0,-776);
     drawPins(ink);
     swatches=strip;

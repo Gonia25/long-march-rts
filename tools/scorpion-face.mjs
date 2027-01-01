@@ -789,3 +789,6 @@ export function face(level=0) {
   }
   return geom;
 }
+
+// Sample the continuous nasal bridge, cheek and orbital planes for the cast.
+export { depth as faceDepth };

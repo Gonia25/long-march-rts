@@ -58,21 +58,21 @@ export function fitCrew(root: THREE.Group, kit: {
     }
 
     // Six-sided torso and crown. Preserve the beard and the grip on the bar.
-    join(combat,ring(back,...six),ring(back+8,...six),ring(back+16,...six));
-    join(combat,ring(wrap,1,3,5,7),ring(wrap+8,1,3,5,7));
-    join(combat,ring(hair,...six),ring(hair+8,...six),[hair+16]);
-    for (const i of [face,face+2]) combat.push(i,i+2,i+5,i+2,i+7,i+5);
+    join(combat,ring(back,...six),ring(back+16,...six),ring(back+32,...six));
+    join(combat,ring(wrap,1,3,5,7),ring(wrap+16,1,3,5,7));
+    join(combat,ring(hair,...six),ring(hair+16,...six),[hair+24]);
+    for (const i of [face,face+3]) combat.push(i,i+3,i+28,i+3,i+31,i+28);
     for (let i=1; i<=4; i++) combat.push(chin,chin+i+1,chin+i);
     strap(combat,0,2,3,4,6);
 
     // At field scale the shoulder line and dark head carry the silhouette.
-    const neck=back+16, left=back+14, right=back+10, spine=back+12;
+    const neck=back+32, left=back+22, right=back+18, spine=back+20;
     join(far,[wrap+2,back+4,wrap+6],[right,spine,left],[neck]);
-    join(far,[back+8],[face+7,hair+10,hair+4,hair+14],[hair+16]);
+    join(far,[back+16],[face+31,hair+18,hair+4,hair+22],[hair+24]);
     strap(far,0,2);
-    join(crowd,ring(wrap,0,3,5),[back+8,right,left],[neck]);
-    join(crowd,[back+8],[hair+16,hair+3,hair+5]);
-    crowd.push(hair+16,hair+3,hair+5);
+    join(crowd,ring(wrap,0,3,5),[back+16,right,left],[neck]);
+    join(crowd,[back+16],[hair+24,hair+3,hair+5]);
+    crowd.push(hair+24,hair+3,hair+5);
 
     // Left and right chains follow rigCrew's joint order. Keep the complete
     // grip at combat distance so it encloses the bar throughout the stroke.
@@ -80,17 +80,17 @@ export function fitCrew(root: THREE.Group, kit: {
     for (const i of [2,8]) {
       const upper=joint(i), arm=joint(i+1), thigh=joint(i+2), shin=joint(i+3);
       const boot=joint(i+4), hand=joint(i+5);
-      join(combat,[upper+10],ring(upper,...tri),ring(upper+5,...tri));
-      join(combat,ring(arm,...tri),ring(arm+5,...tri));
-      join(combat,ring(thigh,0,1,3),ring(thigh+4,0,1,3));
-      join(combat,ring(shin,0,1,3),ring(shin+4,0,1,3));
-      join(combat,ring(boot,0,1,3,5),[boot+6]);
+      join(combat,[upper+15],ring(upper,...tri),ring(upper+10,...tri));
+      join(combat,ring(arm,...tri),ring(arm+10,...tri));
+      join(combat,ring(thigh,0,1,3),ring(thigh+8,0,1,3));
+      join(combat,ring(shin,0,1,3),ring(shin+8,0,1,3));
+      join(combat,ring(boot,0,1,3,5),[boot+12]);
       const palm=hands.get(hand);
       if (!palm) return;
       for (let k=0; k<palm.count; k++) combat.push(hand+palm.getX(k));
-      join(far,[i===2 ? left : right],ring(arm,...tri),[arm+5]);
-      join(far,ring(thigh,0,1,3),ring(shin,0,1,3),ring(shin+4,0,1,3));
-      far.push(shin+5,shin+7,boot);
+      join(far,[i===2 ? left : right],ring(arm,...tri),[arm+10]);
+      join(far,ring(thigh,0,1,3),ring(shin,0,1,3),ring(shin+8,0,1,3));
+      far.push(shin+9,shin+11,boot);
       join(crowd,ring(thigh,0,1,3),[boot]);
     }
   }
