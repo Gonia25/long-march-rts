@@ -13,7 +13,7 @@ import { readCuts, type Cuts } from "./distancePaint";
 import { drawWeave } from "./loom";
 import { drawHeirlooms } from "./heirlooms";
 import { bakeTrim, trimWeights } from "./hearthTrim";
-import { drawCartHide, drawRamBrow } from "./ramFinish";
+import { drawCartHide, drawRamBrow, drawAxle } from "./ramFinish";
 import { dataTexture, normalByte as byte, sampleVatPosition, type BakedVat } from "./bake";
 
 interface MotionRange {
@@ -104,6 +104,7 @@ function makeAtlas(parts: Surface[], role?:string) {
   if (parts.some(p => p.name === "RamMantle")) {
     drawCartHide(ctx,2,2,940);
     drawRamBrow(ctx,2,2,940);
+    drawAxle(ctx,2,2,940);
   }
   if(fitted && !royal) {
     drawWeave(ctx);
@@ -148,7 +149,7 @@ function assemble(parts: Surface[], maps: Map<THREE.Texture, Rect>, white: Rect,
     const sculpted = part.name === "Fitted" || part.name === "Portrait";
     const tool = part.name === "Tool", weapon = part.name === "Weapon" && mat.name!=="RoyalLoom";
     const club = part.name === "WarClub_Hardwood", flint = part.name === "WarClub_Flint" || mat.name === "ram_flint";
-    const dyed = part.name.endsWith("_TeamDye") || (!mat.map && /^team[_ -]?colou?r/i.test(mat.name));
+    const dyed = mat.name==="ram_braid" || part.name.endsWith("_TeamDye") || (!mat.map && /^team[_ -]?colou?r/i.test(mat.name));
     const rect = mat.map ? maps.get(mat.map)! : white;
     const start = ids.length;
     const seen = new Map<string, number>();
@@ -175,7 +176,7 @@ function assemble(parts: Surface[], maps: Map<THREE.Texture, Rect>, white: Rect,
       const b = mat.color.b * (colors?.getZ(i) ?? 1);
       const clasp = part.name === "Clasp", crest = part.name === "RamMantle" && n && n.getY(i) > .95;
       if (clasp || crest) uvs.push((2 + 60 * u) / SIZE, (958 + 60 * (1 - v)) / SIZE);
-      else if (part.name === "Fitted" || part.name === "ClubMark" || part.name === "CreelContents") uvs.push(u,v);
+      else if ((mat.name==="ram_skin" && uv) || part.name === "Fitted" || (part.name === "Portrait" && uv && role !== "hero_a1") || part.name === "ClubMark" || part.name === "CreelContents") uvs.push(u,v);
       else uvs.push((rect.x + rect.span * u) / SIZE, (rect.y + rect.span * v) / SIZE);
       let tint = clasp || crest ? 2 : dyed ? 1 : pigment?.getX(i) ?? 0;
       let light = 1;
@@ -188,6 +189,7 @@ function assemble(parts: Surface[], maps: Map<THREE.Texture, Rect>, white: Rect,
       }
       paint.push(r*light, green*light, b*light);
       if (mat.name === "ram_skin") surfaces.push(.94,1,0,0);
+      else if (mat.name === "ram_canopy") surfaces.push(.956,0,0,0);
       else if (mat.name === "ram_hair") surfaces.push(.92,0,.5,0);
       else if (mat.name === "ram_hide") surfaces.push(.88,0,0,.64);
       else surfaces.push(surface?.getX(i) ?? 1, skin, surface?.getZ(i) ?? 0, surface?.getW(i) ?? 0);
@@ -283,7 +285,12 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
   const layers = Math.ceil(samples.length / 4096);
   const width = Math.ceil(samples.length / layers), height = rows * layers;
   const pos = new Uint16Array(width * height * 4);
-  const normals = new Uint8Array(pos.length);
+  // The fitted cast has an unused fourth half in each XYZ sample.
+  // Store the third normal channel here so the matching texture needs
+  // just two bytes per texel. A linear encoding preserves the hardware
+  // interpolation of all six components without reconstructing a sign.
+  const packed = !!role && role!=="hero_a1";
+  const normals = new Uint8Array(packed ? pos.length/2 : pos.length);
   const heights = new Float32Array(samples.length);
   const point = new THREE.Vector3(), normal = new THREE.Vector3();
   const sampler = poseSampler(samples);
@@ -320,8 +327,14 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
         if (onRig) minY = Math.min(minY, point.y);
         const k = base + v * 4;
         heights[v] = point.y;
-        pos[k] = half(point.x); pos[k + 2] = half(point.z); pos[k + 3] = 0x3c00;
-        normals[k] = byte(normal.x); normals[k + 1] = byte(normal.y); normals[k + 2] = byte(normal.z); normals[k + 3] = 255;
+        pos[k] = half(point.x); pos[k + 2] = half(point.z);
+        if(packed) {
+          normals[k/2]=byte(normal.x); normals[k/2+1]=byte(normal.y);
+          pos[k+3]=half(THREE.MathUtils.clamp(.5+.5*normal.z,0,1));
+        } else {
+          pos[k+3]=0x3c00;
+          normals[k] = byte(normal.x); normals[k + 1] = byte(normal.y); normals[k + 2] = byte(normal.z); normals[k + 3] = 255;
+        }
       }
       bakeTrim(trimmings,source.name,frame/(range.frames-1),scale,pos,heights,base);
       // A runner can have both feet off the ground in the flight phase.
@@ -338,7 +351,7 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
   mixer.uncacheRoot(root);
   const vat: BakedVat = {
     texture: dataTexture(pos, width, height, THREE.HalfFloatType),
-    normalTexture: dataTexture(normals, width, height, THREE.UnsignedByteType),
+    normalTexture: dataTexture(normals, width, height, THREE.UnsignedByteType, packed ? THREE.RGFormat : THREE.RGBAFormat),
     width, height, vertexCount: samples.length, hearth: { atlas, clips },
   };
   if (court) vat.hearth!.court=court.texture;

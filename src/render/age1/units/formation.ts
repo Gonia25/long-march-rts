@@ -62,19 +62,23 @@ export function appendFormation(root: THREE.Object3D, role: string, stream: Stre
   const worker = role.startsWith("civilian"), woman = role === "civilian_f";
   const club = role === "clubman", sling = role === "rock_slinger", scout = role === "trail_scout";
   const priest = role === "hearth_shaman", king = role === "hero_a1";
-  const leather = 0x68472d, skin = king ? 0x965433 : 0xb66f49;
+  const leather = 0x68472d, skin = king ? 0x965433 : woman ? 0xbc7951 : club ? 0x9b593c : scout ? 0x98583e : 0xac6d48;
   const cloth = priest ? 0x87705c : woman ? 0x956f53 : king ? 0xe0be92 : 0x885737;
   const hair = king ? 0xf3dfac : priest ? 0xdec7a5 : sling ? 0x362a28 : scout ? 0x533725 : 0x2f1c14;
+  // Fit the same art directions to the existing crowd vertices. The
+  // raised forearm and contacting toe keep their original joint travel.
+  const muscle=king?1:club?.98:woman?.77:sling||priest?.787:.849;
+  const thigh=king?1:club?.937:woman?.82:.849;
   for (const side of ["L", "R"]) {
     for (const arm of [false, true]) {
       const u = (arm ? "UpperArm" : "Thigh") + side, l = (arm ? "Forearm" : "Shin") + side;
       const end = (arm ? "Hand" : "Foot") + side;
       const joint = ring(u, -.06, 0, 0, arm ? skin : cloth);
-      const top = ring(u, 0, arm ? .117 : .131, arm ? .117 : .146, arm ? skin : cloth);
-      const bend = ring(l, 0, arm ? .086 : .105, arm ? .089 : .119, arm ? skin : 0x96633f);
-      const ankle = ring(l, arm ? .26 : .427, arm ? .068 : .101, arm ? .069 : .11, leather);
+      const top = ring(u, 0, arm ? .117*muscle : .131*thigh, arm ? .117*muscle : .146*thigh, arm ? skin : cloth);
+      const bend = ring(l, 0, arm ? .086*muscle : .105*thigh, arm ? .089*muscle : .119*thigh, arm ? skin : 0x96633f);
+      const ankle = ring(l, arm ? .26 : .427, arm ? .068*muscle : .101*(king?1:.714), arm ? .069*muscle : .11*(king?1:.69), leather);
       const tip = ring(end, arm ? .135 : .21, 0, 0, arm ? skin : 0x37241a);
-      const toe = ring(end, arm ? .084 : .113, arm ? .061 : .084, arm ? .05 : .08, arm ? skin : 0x48311f);
+      const toe = ring(end, arm ? .084 : .113, arm ? .061*muscle : .084*thigh, arm ? .05*muscle : .08*thigh, arm ? skin : 0x48311f);
       strip(0, 4, top, bend, ankle, toe, tip);
       strip(1, 4, top, bend, ankle, tip);
       strip(2, 4, joint, bend, tip);
@@ -85,11 +89,11 @@ export function appendFormation(root: THREE.Object3D, role: string, stream: Stre
   const skirt = ring("Hips", hem, .306, .24, cloth, .52, 0, 0, 8);
   const waist = ring("Hips", .114, .21, .175, leather, -.51, 0, 0, 8);
   const coat = scout ? 0xad926b : priest ? 0xe5cc9c : sling ? 0x786557 : king ? 0xaf7050 : worker ? cloth : skin;
-  const shoulders = ring("Chest", .145, .321, worker ? .323 : .214, coat, worker ? .91 : king ? .51 : .69, 0, worker ? -.053 : 0, 8);
+  const shoulders = ring("Chest", .145, king?.321:club?.282:woman?.243:.262, worker ? .284 : king?.214:.177, coat, worker ? .91 : king ? .51 : .69, 0, worker ? -.053 : 0, 8);
   const neck = ring("Chest", .247, 0, 0, skin);
   const jaw = ring("Head", -.095, 0, 0, leather, 0, 0, .068);
-  const face = ring("Head", .059, king?.103:.148, king?.121:.155, skin, 0, 0, .027, 8);
-  const crown = ring("Head", .192, king?.104:.152, king?.119:.159, hair, 0, 0, 0, 8);
+  const face = ring("Head", .059, king?.103:club?.11:.098, king?.121:.113, skin, 0, 0, .027, 8);
+  const crown = ring("Head", .192, king?.104:woman?.096:.114, king?.119:.128, hair, 0, 0, 0, 8);
   const apex = ring("Head", king ? .394 : woman || priest ? .341 : .239, 0, 0, hair);
   for (const tier of [0, 1, 2]) {
     const sides = tier ? 4 : 8;

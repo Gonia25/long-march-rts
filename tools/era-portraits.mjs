@@ -44,7 +44,7 @@ function framing({id,model}) {
   if(model==="horse" && id.startsWith("hero_")) {
     // Frame the rider and the horse's crest together. The crown and the
     // bicorne have different heights even on the same saddle.
-    if(id==="hero_a8")return [-26,4,[0,1.491,.057,1.24]];
+    if(id==="hero_a8")return [-26,4,[0,1.521,.057,1.24]];
     const height=id==="hero_a6"?1.624:1.518;
     return [-31,10,[0,height,.057,1.294]];
   }
@@ -163,6 +163,18 @@ function presentCarriages(g,Motion) {
 function portrait(dst,offset,look,g,texture,Surface) {
   const isBuilding=look.model==="building";
   const [yaw,pitch,crop]=framing(look);
+  // The fitted adult head takes up less of the old frame. Allow the
+  // headband to clear the rim and give the eyes room in a 64px cell.
+  if(crop && walking.has(look.model) && look.model!=="scout"){
+    const stem=["legionary","halberdier","storm_caller","temple_oracle","alloy_phalanx",
+      "assault_grenadier","copper_axeman","composite_bow"].includes(look.id);
+    const scale=look.id.startsWith("hero_") ? .943 : stem?.924:look.model==="bow"?.842:.823;
+    crop[1]+=(1-scale)*crop[3]*.262;
+    crop[3]*=scale;
+    if(look.id==="field_medic")crop[1]+=.126;
+    if(look.id==="matchlock_gunner")crop[1]+=.109;
+    if(look.id==="shortbowman")crop[0]=.078;
+  }
   const {position,normal,color,teamMask,uv,finish}=g.attributes,ix=g.index.array;
   const view=raster(ix,project(position,S,yaw,pitch,crop));
   const shadow=raster(ix,project(position,384,yaw-47,43),true);
@@ -211,8 +223,10 @@ function portrait(dst,offset,look,g,texture,Surface) {
     const plate=!isBuilding && (teamMask.array[a]&3)>1;
     const emissive=tag===-78 || tag===-115 || tag===-119 || tag===-118;
     const thread=isBuilding ? 0 : sample(texture,u,v);
-    const grain=isBuilding ? 1 : .048+2.21*thread*thread;
-    const sun=1.56*direct*key,gloss=((plate?.38:.119)*spec*key+.19*rim*rim);
+    const crest=!isBuilding && v>=.875;
+    const grain=isBuilding ? 1 : .048+2.21*square(crest?.519+.325*thread:thread);
+    const sun=1.56*direct*key,gloss=skin?.028*spec*key+.035*rim*rim:
+      (plate?.38:.119)*spec*key+.19*rim*rim;
     for(let ch=0;ch<3;ch++) {
       let paint=value(color,ch);
       if(!isBuilding) {
@@ -223,10 +237,10 @@ function portrait(dst,offset,look,g,texture,Surface) {
         const pigment=sample(texture,u,1-v,ch);
         paint=paint*square(pigment)*(1-ink)+ink*team[ch]*(.49+pigment);
       }
-      const fill=(.244+.042*ch)*(1+.31*ny)+(skin?.33:0);
+      const fill=(.244+.042*ch)*(1+.31*ny)+(skin?.429-.057*ch:0);
       let rgb=((fill+sun*(1-.115*ch))*paint+gloss*(1-.196*ch))*ao;
       if(emissive)rgb+=paint*.86+.086;
-      if(thread>.915)rgb+=[.43,.235,.061][ch]*clamp((thread-.915)*14);
+      if(crest)rgb+=[.424,.224,.061][ch]*clamp((thread-.467)*8)*(1.28-.45*thread);
       if(tile===Surface.Light || tile===Surface.Shield || tile===Surface.Furnace)rgb=paint*1.48;
       if(tile===Surface.Orb)rgb=[.18,.135,.92][ch]+rim*.53;
       if(tile===Surface.Forge)rgb=[1,.217,.039][ch];
@@ -252,7 +266,7 @@ try {
   if(eraPortraitIds.length>COLUMNS*ROWS || new Set(eraPortraitIds).size!==eraPortraitIds.length) {
     throw Error("Bad or duplicate portrait index");
   }
-  const {buildEraUnitKit}=await load("render/eraUnits/index");
+  const {buildEraUnitKit,buildHeroPortrait}=await load("render/eraUnits/index");
   const {lookFor}=await load("render/eraUnits/wardrobe");
   const {swatches}=await load("render/eraUnits/surfaces");
   const {buildEraBuilding}=await load("render/era2/architecture");
@@ -267,7 +281,8 @@ try {
     const building=buildings.get(id);
     const look=building ? {id,model:"building"} : lookFor(id);
     const [w,d]=building ? building.footprint.split("x").map(Number) : [];
-    const kit=building ? buildEraBuilding(id,w,d,"Hearth-Timber") : buildEraUnitKit(id);
+    const kit=building ? buildEraBuilding(id,w,d,"Hearth-Timber") :
+      id.startsWith("hero_a") ? {close:buildHeroPortrait(id)} : buildEraUnitKit(id);
     const offset=3*S*((k%COLUMNS)+W*Math.floor(k/COLUMNS));
     if(building)presentCarriages(kit.close,Motion);
     portrait(output,offset,look,kit.close,building ? masonry : cloth,surface);

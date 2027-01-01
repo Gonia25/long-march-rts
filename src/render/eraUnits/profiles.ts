@@ -1,26 +1,75 @@
+import { portrait as courtFace } from "./countenance";
+import { BREATHE } from "./form";
+import type { Cut } from "./anatomy";
 import { Form, OPEN, SIDES, dye, tint, type Point } from "./form";
 import { Surface } from "./surfaces";
 import type { Look } from "./wardrobe";
 
 const HAIR=0x291e1c, JET=0x211920, COPPER=0x995125, HONEY=0xe6b670, INDIGO=0x243454;
 
-// Jaw, cheek, beard and profile proportions in the same local space as
-// the neck. These are stylised miniature heads, independent of portraits.
-const jaws=[0,0,.076,.106,.066,.094,.116,.099,.099,.127,.072,.126,.118,.069,.081,.101,.084,.093,.069];
-const cheeks=[0,0,.118,.147,.125,.129,.143,.143,.156,.146,.119,.149,.158,.121,.121,.132,.123,.14,.125];
-const nose=[0,0,.264,.282,.271,.289,.269,.298,.271,.273,.282,.278,.279,.259,.26,.267,.277,.286,.255];
-export function profile(f:Form,l:Look,skin:number):void {
-  const p=l.period, high=p===2 || p===4 || p===10;
-  const chin=p===7?1.267:high?1.279:p===11?1.27:1.291;
-  const z=p===9?.086:p===4?.052:.066;
-  const jaw=jaws[p]!, cheek=cheeks[p]!;
-  f.loft("y",[
-    [0,chin,z+.048,jaw,high?.103:.111,tint(skin,.77)],
-    [0,1.368,z+.033,cheek,.144,skin],
-    [0,1.512,z+.007,high?.141:.152,.164,tint(skin,1.087)],
-  ],6,OPEN,Surface.Face);
-  f.surface=Surface.Grain;
-  f.shaft([0,1.451,z+.134],[0,p===7?1.358:1.379,nose[p]!],high?.038:.043,tint(skin,.872),0,tint(skin,1.173),4,OPEN);
+// Local points in millimetres from the exposed Scorpion portrait.
+// Three retained rows of the distance cut in scorpion-face.mjs. A
+// continuous nose ridge, cheek plane and underslung jaw keep the face
+// readable between headwear and the moving collar.
+const portrait:readonly (readonly Point[])[]=[
+  [[0,4,109],[48,16,91],[73,35,52],[59,18,-57],[0,9,-81]],
+  [[0,51,136],[31,55,107],[85,68,28],[63,62,-76],[0,64,-111]],
+  [[0,103,116],[52,105,101],[88,105,20],[65,137,-73],[0,137,-109]],
+];
+export function profile(f:Form,l:Look,c:Cut,z:number):void {
+  if(f.inspection)return courtFace(f,l,c,z);
+  const p=l.period, id=l.id;
+  const jaw=c.soft?.836:c.broad?1.115:c.crouch?.884:c.royal?p===4?.841:p===10?.923:1.033:.989;
+  const chin=p===9 || p===7 || p===3?-.017:id==="hero_a13"?.011:0;
+  const bridge=c.soft?.876:id==="hero_a5" || id==="hero_a7"?1.12:p===2?.937:1;
+  const hair=c.hair;
+  const root=f.mark;
+  f.surface=Surface.Face;
+  const low=f.vertex(0,1.205,z-.028,tint(c.skin,.76),.821,BREATHE,.5,.04,Surface.Face,1);
+  const row=root+1;
+  // A short nape can end under a hood or helmet. Preserve full depth
+  // below exposed curls and behind the temples of an uncovered head.
+  const covered=!c.royal && (c.crouch || c.civil || id==="heavy_crossbow" || id==="flint_spearman");
+  const n=covered?6:c.royal && (p===4 || p>=13) || id==="shortbowman" || id==="scout_rider" ? 8:7;
+  for(let j=0;j<portrait.length;j++){
+    const section=portrait[j]!;
+    for(let k=0;k<n;k++) {
+      const side=2*k>n?-1:1;
+      const t=covered && k===3?4:side<0?n-k:k;
+      const [x,y,d]=section[t]!;
+      const cropped=t>=3;
+      const nostril=j===1 && t===0;
+      const deep=nostril?110+(d-110)*bridge*.846:d;
+      const plane=j===0?jaw:j===1?c.soft?.964:1:1;
+      const X=x*side*plane*.001493*(cropped && n===7?.912:1);
+      const Y=1.308+(y+.054*(d-94))*.00157+(j===0?chin:0);
+      const Z=z+(deep-.054*(y-60)-(cropped && n===7?11:0))*.001498;
+      const ink=cropped?j===0?tint(c.skin,.812):hair:c.skin;
+      const light=cropped?.859:j===0?.932:t===2?.838:j===1 && t===1?1.114:1.06;
+      f.vertex(X,Y,Z,ink,light,BREATHE,t>=2?(side>0?.974:.026):.5+x*side/178,
+        cropped?.017:(y+16)/151);
+    }
+    if(!j){
+      for(let k=0;k<n;k++)f.triangle(row+(k+1)%n,row+k,low);
+    } else {
+      const mark=row+n*(j-1);
+      for(let k=0;k<n;k++) {
+        const a=mark+k,b=mark+(k+1)%n;
+        f.triangle(a,b,a+n);f.triangle(b,b+n,a+n);
+      }
+    }
+  }
+}
+
+/** Fit the skull, hairstyle and headwear as one fitted piece. The
+ * pivot, plume and gaze bindings are inherited directly from March. */
+export function seatHead(f:Form,l:Look,c:Cut,start:number):void {
+  const width=(c.exo?.778:c.soft?.731:c.broad?.751:.739)*c.neck;
+  const lift=(c.crouch?-.023:c.soft?.014:c.royal?.01:0)+(f.inspection?.047:f.close?.044:.009);
+  const out=c.look-.047;
+  const pitch=l.id==="shortbowman" || l.id==="composite_bow"?-.031:0;
+  f.fit(start,.854,0,.218+lift,.009+out+pitch,width,.734);
+  f.glance(start,0,.062+out+pitch);
 }
 
 /** A continuous arched moustache: wing, philtrum, opposite wing.
@@ -33,6 +82,7 @@ function whiskers(f:Form,ink:number,z:number,fall:number,rise:number):void {
 }
 
 function brows(f:Form,ink:number,z:number,slant:number):void {
+  if(f.inspection)return;
   f.surface=Surface.Pelt;
   for(const s of SIDES) {
     f.panel([[s*.013,1.432,z-.002],[s*.079,1.434+slant,z-.048],
@@ -61,9 +111,9 @@ export function coiffure(f:Form,l:Look):void {
       for(const s of SIDES) {
         const x=s*.15;
         const ink=dye(0x14697b,3);
-        f.loft("y",[[x*1.287,1.18,.114,.066,.065,l.trim],
-          [x,1.341,.052,.044,.083,ink],
-          [x*.827,1.539,.047,.061,.125,dye(INDIGO,4)]],4,OPEN);
+        f.loft("y",[[x*1.191,1.217,.103,.049,.067,l.trim],
+          [x,1.341,.052,.048,.081,ink],
+          [x*.827,1.539,.047,.061,.125,dye(INDIGO,4)]],f.inspection?7:4,OPEN);
       }
       f.surface=Surface.Pelt;
       f.loft("y",[[0,1.194,.229,.024,.021,0xb8893b],[0,1.319,.2,.04,.031,JET]],4,OPEN);
@@ -73,7 +123,7 @@ export function coiffure(f:Form,l:Look):void {
       // Rows of bronze rings between blocks of dark curls.
       f.loft("y",[[0,1.064,.304,.075,.062,0xbc8455],
         [0,1.104,.287,.101,.075,HAIR],[0,1.286,.202,.139,.111,JET],
-        [0,1.362,.147,.146,.122,HAIR]],6,OPEN,Surface.Pelt);
+        [0,1.362,.147,.146,.122,HAIR]],f.inspection?11:6,OPEN,Surface.Pelt);
       f.surface=Surface.Check;
       for(const y of [1.124,1.22]) {
         const x=y<1.17?.093:.108, z=y<1.17?.363:.327;
@@ -93,13 +143,10 @@ export function coiffure(f:Form,l:Look):void {
       }
       brows(f,0x6a462e,.231,.006);
       break;
-    case 5:
-      brows(f,0x35252a,.248,.017);
-      break;
     case 6:
       // Open visor, a steel nasal above a russet beard.
       f.loft("y",[[0,1.156,.264,0,0,COPPER],[0,1.301,.197,.133,.107,0x803618],
-        [0,1.35,.162,.126,.104,COPPER]],4,OPEN,Surface.Pelt);
+        [0,1.35,.162,.126,.104,COPPER]],f.inspection?8:4,OPEN,Surface.Pelt);
       f.surface=Surface.Helmet;
       f.ribbon([[[-.023,1.367,.278],[.023,1.367,.278],l.trim,l.trim],
         [[-.024,1.492,.261],[.024,1.492,.261],l.trim,l.trim],
@@ -107,7 +154,7 @@ export function coiffure(f:Form,l:Look):void {
       break;
     case 7:
       f.loft("y",[[.027,1.126,.31,0,0,0x302020],[.01,1.258,.223,.118,.105,JET],
-        [0,1.339,.143,.13,.121,0x352326]],6,OPEN,Surface.Pelt);
+        [0,1.339,.143,.13,.121,0x352326]],f.inspection?10:6,OPEN,Surface.Pelt);
       for(const s of SIDES) {
         f.shaft([s*.122,1.439,.104],[s*.08,1.287,.218],.042,JET,.047,HAIR,3,OPEN);
       }
@@ -121,7 +168,7 @@ export function coiffure(f:Form,l:Look):void {
       break;
     case 9:
       f.loft("y",[[0,1.226,.229,.072,.061,0x67544b],[0,1.295,.177,.154,.132,0x49332b],
-        [0,1.348,.145,.153,.143,HAIR]],6,OPEN,Surface.Pelt);
+        [0,1.348,.145,.153,.143,HAIR]],f.inspection?10:6,OPEN,Surface.Pelt);
       for(const s of SIDES)f.shaft([s*.132,1.465,.083],[s*.111,1.279,.207],.046,HAIR,.063,0x68544d,4,OPEN);
       whiskers(f,0x543829,.31,.033,.039);
       brows(f,HAIR,.264,.008);

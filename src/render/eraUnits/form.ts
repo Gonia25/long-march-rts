@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { contactRelief, surfaceNormals } from "./relief";
 import { localPositions, triangleIndices } from "../modelBuffers";
 import { Surface, swatchU, swatchV } from "./surfaces";
 import { TEAM_COLOR_COVERAGE_MAX, TEAM_COLOR_COVERAGE_MIN, TEAM_COLOR_COVERAGE_TARGET } from "../teamColors";
@@ -76,10 +77,19 @@ export class Form {
   private readonly uv:number[]=[];
   pose:Motion=REST;
   surface=Surface.Grain;
-  constructor(readonly close:boolean) {}
+  constructor(readonly close:boolean,readonly inspection=false) {}
 
-  private vertex(x:number,y:number,z:number,ink:number,light=1,pose=this.pose,
-    u=.5,v=.5,tile=this.surface):number {
+  /** Shared points for irregular contours, with the same packed attributes as a loft. */
+  triangle(a:number,b:number,c:number):void {
+    this.indices.push(a,b,c);
+  }
+
+  patch(indices:readonly number[]):void {
+    for(const i of indices)this.indices.push(i);
+  }
+
+  vertex(x:number,y:number,z:number,ink:number,light=1,pose=this.pose,
+    u=.5,v=.5,tile=this.surface,finishOverride?:0|1|2|3):number {
     this.uv.push(swatchU(tile,u),swatchV(tile,v));
     this.xyz.push(x,y,z);
     this.pigment.push(channel(((ink>>16)&255)*light),channel(((ink>>8)&255)*light),channel((ink&255)*light));
@@ -88,9 +98,9 @@ export class Form {
     // the reflectance of each point, without another vertex buffer.
     const finish=tile===Surface.Face ? 1 :
       tile===Surface.Alloy || tile===Surface.Ceramic || tile===Surface.Rivet || tile===Surface.Rib ||
-      tile===Surface.Scale || tile===Surface.Helmet ? 2 :
+      tile===Surface.Casing || tile===Surface.Scale || tile===Surface.Helmet || tile===Surface.Skin || tile===Surface.Port ? 2 :
       tile===Surface.Grain && light>0 && ((ink>>16)&255)>184 && ((ink>>8)&255)>134 ? 3 : 0;
-    return this.priority.push(((ink>>>24)<<2)|finish)-1;
+    return this.priority.push(((ink>>>24)<<2)|(finishOverride??finish))-1;
   }
 
   private cap(start:number,count:number,back=false):void {
@@ -436,7 +446,8 @@ export class Form {
    * tinting skin, windows or bare wood to reach the target. */
   private masks():Uint8Array {
     const n=this.priority.length;
-    const mask=Uint8Array.from(this.priority,value=>value&3);
+    const mask=new Uint8Array(n);
+    for(let i=0;i<n;i++)mask[i]=this.priority[i]!&3;
     const target=Math.round(n*TEAM_COLOR_COVERAGE_TARGET);
     let painted=0;
     for(let level=5;level>=1;level--) {
@@ -457,10 +468,11 @@ export class Form {
     const g=new THREE.BufferGeometry();
     g.setIndex(triangleIndices(this.indices,this.mark));
     g.setAttribute("position",localPositions(this.xyz));
-    g.computeVertexNormals();
-    const normals=g.getAttribute("normal").array;
-    g.setAttribute("normal",new THREE.BufferAttribute(Int8Array.from(normals,x=>Math.round(x*127)),3,true));
-    g.setAttribute("color",new THREE.BufferAttribute(Uint8Array.from(this.pigment),3,true));
+    const normals=surfaceNormals(this.xyz,this.indices);
+    const packed=new Int8Array(normals.length);
+    for(let i=0;i<normals.length;i++)packed[i]=Math.round(normals[i]!*127);
+    g.setAttribute("normal",new THREE.BufferAttribute(packed,3,true));
+    g.setAttribute("color",new THREE.BufferAttribute(contactRelief(this.xyz,this.indices,normals,this.pigment,this.close),3,true));
     g.setAttribute("teamMask",new THREE.BufferAttribute(this.masks(),1,true));
     g.setAttribute("marchMotion",new THREE.BufferAttribute(Int8Array.from(this.motion),3));
     g.setAttribute("uv",new THREE.BufferAttribute(Uint8Array.from(this.uv),2,true));

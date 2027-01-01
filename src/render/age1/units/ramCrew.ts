@@ -15,7 +15,7 @@ export function rigCrew(root: THREE.Group, clips: THREE.AnimationClip[]): void {
     crew.name = name;
     crew.position.x = side * .435;
     root.add(crew);
-    const skin = 0xbf7853, hair = 0x30211f;
+    const skin = side<0?0xa46041:0xb8754e, hair = side<0?0x261915:0x40281e;
     const hide = side < 0 ? 0x72462d : 0x583928;
     function shape(parent: THREE.Group, geometry: THREE.BufferGeometry, color: number) {
       const paint = new THREE.MeshBasicMaterial({ color, vertexColors:geometry.hasAttribute("color") });
@@ -44,6 +44,7 @@ export function rigCrew(root: THREE.Group, clips: THREE.AnimationClip[]): void {
       // duplicating the same poles for all eight facets.
       const grip = new THREE.OctahedronGeometry(.069).deleteAttribute("normal").deleteAttribute("uv");
       const palm = mergeVertices(grip);
+      palm.scale(.903,.918,.913);
       palm.computeVertexNormals();
       const hand = shape(crew,palm,skin);
       return {

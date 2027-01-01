@@ -11,9 +11,14 @@ upgrade, order, target or combat outcome from the owner's age.
 
 The Ages 02–06, 07–12 and 13–18 production boards and asset mappings in the
 Long March handoff informed these original shapes. All geometry, pigments and
-surface patterns are authored in this directory. No reference sheet is loaded
+surface patterns use local recipes. The two figure renderers share the
+face study in `../characterRelief.ts`. No reference sheet is loaded
 by the game. Commander models use period dress and symbolic equipment.
 
+- The Hearth arm, leg and face contours inform the section measurements
+  in `anatomy.ts`, `countenance.ts` and `court.ts`. Sleeves and hands are fitted
+  in the March bind pose. `stock.ts` supplies the mounts and hound,
+  `carapace.ts` the articulated synthetic shells.
 - Figures share sockets for the hands, bowstring, weapons and medical kit.
   Riders reuse the grips but have a seated body, saddle and alternating
   diagonal hoof pairs. Wagons, throwers, tracked hulls and walkers each have their own
@@ -27,28 +32,40 @@ by the game. Commander models use period dress and symbolic equipment.
   vertices and six beyond that. The mask reserves two low bits for the
   finish. Painted parts have priority over borders when assigning team dye.
 - The shared swatch sheet is a 256 × 256 single-channel texture generated
-  locally, with 25 padded samples. Small areas of helmet, gaiter and pelt
-  share their cells with nine woven heraldic devices.
+  locally with 29 padded samples. Twelve full panels, eight small insets
+  and nine woven heraldic devices share the same sheet. The last strip
+  stores distances to gilded threads. `relief.ts` combines corner-weighted
+  normals and short-range surface occlusion at kit creation time. The
+  colour channels carry the resulting shadows without a new draw pass.
   Opaque and concealed draws share it. The first visible material creates it,
   and the last releases it. The full mip chain uses 87,381 bytes.
 - Close, combat and strategic geometry use the existing 30- and 55-tile
-  boundaries. Across the roster, the mean is about 268, 103 and 16 triangles
-  per actor, respectively. All 161 kits together occupy 1,212,270 bytes
-  of vertex and index arrays (1,533,480 on Float32), down from 1,693,962.
+  boundaries. Across the roster, the mean is about 289, 102 and 16 triangles
+  per actor, respectively. All 161 kits together occupy 1,266,930 bytes
+  of vertex and index arrays (1,601,340 on Float32), up from 1,212,270
+  and 1,533,480 respectively.
 
 These totals count one copy of each later ID across all tiers. The baseline
-is 3048c03. The counts exclude instance buffers, the separate Hearth cast,
-shadows, textures and driver overhead. Actual frame costs depend on the
+is 258dffb (the merged Scorpion II finish). The counts exclude instance buffers, the separate Hearth cast,
+optional inspection geometry, shadows, textures and driver overhead. Actual frame costs depend on the
 visible roster, resolution, fill, culling and enabled shadow passes.
 
 | Tier | Before triangles | Current triangles | Before vertices | Current vertices |
 |---|---:|---:|---:|---:|
-| Close | 46,051 | 43,210 | 37,474 | 37,212 |
-| Combat | 17,614 | 16,510 | 13,942 | 13,672 |
-| Strategic | 2,726 | 2,655 | 2,568 | 2,651 |
+| Close | 43,210 | 46,481 | 37,212 | 39,103 |
+| Combat | 16,510 | 16,351 | 13,672 | 13,825 |
+| Strategic | 2,655 | 2,534 | 2,651 | 2,807 |
 
-At strategic zoom, the torso and split-leg silhouette share eight vertices.
-The two feet retain separate phases. Mounted figures keep the rider's
+For the 17 later commanders, `buildHeroPortrait` can supply an extra
+inspection mesh. At the normal camera's closest zoom the cap is three
+visible commanders. The limit rises to twelve at 12 tiles or closer.
+The renderer stays on the compact kit above 19 tiles, on Low, or below
+34 render pixels per tile. Each inspection mesh is built on demand, uses
+the existing motion and team streams, and is released with the archetype.
+`portrait.test.ts` checks the 4,800-triangle and 128 KiB limits per mesh,
+including on the floating-point fallback.
+
+At strategic zoom the two feet retain separate phases. Mounted figures keep the rider's
 equipment and a simplified pair of hooves. Vehicles carry exposed wheel
 faces, and fishing tackle retains its pivot through the zoom change.
 
@@ -118,7 +135,8 @@ catalogue.
 ## Portraits and maintenance
 
 The command and selection icons share one WebP sheet. The offline baker
-rasterizes the actual close geometry with its normals, colours and UVs,
+rasterizes the actual close geometry or commander inspection cut with
+its normals, colours and UVs,
 a directional shadow map and fourfold linear supersampling. It uses a
 representative blue livery and the Hearth-Timber architectural tradition
 for the 38 later structures. These are static portraits. Regional variants,
@@ -136,3 +154,23 @@ The baker uses the existing Vite and Sharp development dependencies.
 `src/ui/hud/eraPortraits.ts` lists the source IDs in atlas order. Append a new
 ID there, supply its model and rebuild the sheet together. The atlas holds
 16 × 13 cells of 64 × 64 pixels. The nine free cells leave room for additions.
+
+## Hearth figures
+
+Use Node 22.18 or newer to refit the six skinned bodies from the checked-in
+masters. Run the portrait capture with Playwright Chromium installed or with
+`CHROMIUM_PATH` set to the local browser executable.
+
+```sh
+node tools/hearth-figures.mjs tools/hearth-masters public/assets/age1/units civilian civilian_f clubman slinger scout shaman
+node tools/hearth-portraits.mjs
+```
+
+`tools/hearth-anatomy.mjs` reuses the original limb and portrait sections.
+The garments, hair, tools and dyes remain role specific. The shipped files
+retain the 19-joint rigs, clip times and socket tracks. The six fitted poses
+use the fourth half-float position lane for normal Z and an RG8 texture
+for normal XY. The existing filter blends both samples in the same frame.
+The ram operators are part of their vehicle. Scorpion II keeps his original
+field and court files. Keep the exact GLB version queries synchronized in
+`gltfKits.ts` and the production precache in `vite.config.ts`.

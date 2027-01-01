@@ -1,5 +1,5 @@
 /**
- * Regenerate the Hearth building, deposit and cart portraits from the game
+ * Regenerate the Hearth building, deposit and animal portraits from the game
  * meshes. Run with node tools/hearth-cards.mjs after installing Playwright's
  * Chromium. CHROMIUM_PATH may point to a local Chromium executable.
  */
@@ -25,7 +25,6 @@ try {
     const T = await import(root+"node_modules/three/build/three.module.js");
     const { buildAge1BuildingKit, createAge1BuildingMaterial, loadAge1BuildingAtlas } =
       await import(root+"src/render/age1/index.ts");
-    const { cartAssembly } = await import(root+"src/render/age1/units/ramCart.ts");
     const { supplyKit,timberKit } = await import(root+"src/render/age1/supplies.ts");
     const renderer = new T.WebGLRenderer({ alpha:true, antialias:true, preserveDrawingBuffer:true });
     renderer.setSize(256,256);

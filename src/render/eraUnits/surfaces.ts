@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { faceRelief } from "../characterRelief";
+import { machineSwatch } from "./machineSwatches";
+import { vesselSwatch } from "./vesselSwatches";
 
 // Every swatch shares one 256-square R8 sampler. A whole mip chain
 // occupies 87,381 bytes, including the replicated gutters.
@@ -8,100 +11,92 @@ export const enum Surface {
   Grain, Tunic, Scale, Webbing, Face, Helmet, Gaiter, Mantle,
   Rivet, Tread, Timber, Wheel, Ceramic, Rib, Alloy, Pelt,
   Sun, Palmette, Laurel, Check, Rosette, Star, Orbit, Knot, Wings,
+  Canvas, Skin, Port, Casing,
 }
-// Three small-area materials share their cells with the woven motifs.
-// The whole coat, mail, face and the other original swatches retain their
-// full tiles. Coordinates are resolved once when the kit is built.
-const cuts=[Surface.Helmet, Surface.Gaiter, Surface.Pelt];
-const atlas=Array.from({length:Surface.Wings+1},(_,tile)=>{
-  const badge=tile>=Surface.Sun;
-  const cell=badge ? cuts[Math.floor((tile-Surface.Sun)/3)]! : tile;
-  const small=badge || cuts.includes(cell);
-  const quadrant=badge ? (tile-Surface.Sun)%3+1 : 0;
-  const size=small?32:64, pad=small?2:4;
-  return {x:(cell%4)*64+(quadrant%2)*32, y:(cell>>2)*64+(quadrant>>1)*32,
-    size,pad,span:size-2*pad-1};
+// Two rows of smaller cuts sit below twelve full panels. The last
+// 32 lines describe distance to embroidered thread. They can project
+// onto a shield or a saddlecloth without growing the shared sampler.
+const compact=[Surface.Grain,Surface.Helmet,Surface.Gaiter,Surface.Pelt,Surface.Canvas,Surface.Skin,Surface.Port,Surface.Casing];
+let full=0;
+const atlas=Array.from({length:Surface.Casing+1},(_,tile)=>{
+  if(tile>=Surface.Sun && tile<=Surface.Wings)
+    return {x:(tile-Surface.Sun)*28,y:224,width:28,height:32,pad:2};
+  const index=compact.indexOf(tile);
+  if(index>=0)return {x:index*32,y:192,width:32,height:32,pad:2};
+  const i=full++;
+  return {x:(i%4)*64,y:(i>>2)*64,width:64,height:64,pad:4};
 });
 function clamp(n:number):number { return Math.min(1,Math.max(0,n)); }
 export function swatchU(tile:Surface,u:number):number {
   const box=atlas[tile]!;
-  return box.x+box.pad+Math.round(box.span*clamp(u));
+  return box.x+box.pad+Math.round((box.width-2*box.pad-1)*clamp(u));
 }
 export function swatchV(tile:Surface,v:number):number {
   const box=atlas[tile]!;
-  return box.y+box.pad+Math.round(box.span*clamp(v));
+  return box.y+box.pad+Math.round((box.height-2*box.pad-1)*clamp(v));
 }
 
-/** Jacquard fields. Light warp, darker weft and a second thin keyline
- * keep the emblem legible as a small shield, cuff, or coat of arms. */
+/** Relief print of a single crest, in the same coordinates as the other
+ * fabrics. A positive distance is inside the thread. The narrow fade in
+ * March resolves a clean edge even on an extremely foreshortened shield. */
 function tapestry(tile:Surface,x:number,y:number):number {
-  const a=Math.abs(x), b=Math.abs(y);
-  const r=Math.hypot(a,b), angle=Math.atan2(y,a);
+  const a=Math.abs(x),b=Math.abs(y),r=Math.hypot(a,b);
+  const fan=Math.atan2(y,a);
   const border=Math.max(a,b);
-  // The woven crests have a stitched, scalloped border. The base
-  // colour carries through to the corners of the garment.
-  if(border>25) return 149+Math.cos((a+b)*.59)*12;
-  const scallop=tile===Surface.Check || tile===Surface.Knot ? 0 : Math.cos(.55*(a+b))*1.56;
-  if(border+scallop>21.5) return 254;
-  if(border+scallop>20) return 87;
-  let thread=false, edge=false;
+  const diamond=(u:number,v:number,w:number,h:number)=>
+    Math.min(w,h)*(1-Math.abs(u)/w-Math.abs(v)/h);
+  let d=-16;
   switch(tile){
     case Surface.Sun: {
-      const spoke=Math.cos(12*angle);
-      thread=r<5 || r>8 && r<11 || r>12 && r<20 && spoke>.13;
-      edge=r<13 || spoke>-.35;
+      const ray=5.6*Math.cos(8*fan);
+      d=Math.max(5.3-r,Math.min(14.4+ray-r,r-8.3));
       break;
     }
     case Surface.Palmette: {
-      // Splayed reeds bound at the waist of a shield.
-      thread=a<2 || a+y*.51<3 && y>0 || a>3 && y>a*.82-17 && y<19-a*.22
-        && Math.cos((y-.94*a)*.69)>.03;
-      edge=a<5 || y>a*.82-19 && y<19;
+      // Reed leaves gathered around the spine, open at the foot.
+      const leaf=(offset:number)=>diamond(a-11,y-.54*a-offset,10.5,4.5);
+      d=Math.max(leaf(-11.8),leaf(.2),diamond(x,y-8,4.4,14.5),diamond(x,y+11,6,6.8));
       break;
     }
     case Surface.Laurel: {
-      const stem=Math.abs(a-15+y*y*.041);
-      thread=stem<1.9 || stem<6.9 && Math.cos(y*.68-a*.91)>-.12 || a+b<7;
-      edge=stem<7 || a+b<8;
+      // Tied laurel. Let the stems narrow at the apex. Leaves angle
+      // back from the stem in pairs, leaving room for a real boss.
+      const k=a+.026*y*y;
+      d=Math.min(2.3-Math.abs(k-12.4),16-b);
+      for(let j=-1;j<=1;j++){
+        const off=y+9.4*j;
+        d=Math.max(d,diamond(a-13.4,off-.58*(a-14),6.7,4.1));
+      }
+      d=Math.max(d,diamond(x,y+15,8.4,4.6),diamond(x,y-13,5.2,6.4));
       break;
     }
     case Surface.Check: {
-      const d=Math.floor((x+y+60)/10)+Math.floor((x-y+60)/10);
-      thread=!!(d%2);
-      edge=true;
+      const u=(x+67.5)%15-7.5, v=(y+67.5)%15-7.5;
+      d=6.58-Math.abs(u)-Math.abs(v);
       break;
     }
     case Surface.Rosette: {
-      const petal=Math.abs(r-12-5*Math.cos(8*angle));
-      thread=petal<2.74 || r<6;
-      edge=petal<4 || r<7;
+      d=Math.max(4.78-r,Math.min(r-8.3,14.7+5.5*Math.cos(6*fan)-r));
       break;
     }
-    case Surface.Star: {
-      const ray=Math.min(a,b)*2.65+Math.max(a,b);
-      thread=ray<21 || Math.abs(a-b)<2.68 && r<18;
-      edge=ray<25 || Math.abs(a-b)<3.7;
+    case Surface.Star:
+      d=Math.max(diamond(x,y,5.9,21.8),diamond(x,y,21.8,5.9),
+        Math.min(2.5-Math.abs(a-b),16.3-r));
       break;
-    }
-    case Surface.Orbit: {
-      const knot=Math.hypot(a-11,y-3);
-      thread=knot<3.8 || Math.abs(a-11)<1.2 && y<4 || Math.abs(a+b-14)<2 && y>=-3 || a+b<5;
-      edge=knot<6 || Math.abs(a+b-14)<4;
+    case Surface.Orbit:
+      d=Math.max(4.63-r,2.25-Math.abs(r-12.7),Math.min(19-a,2.9-Math.abs(b-.434*a)));
       break;
-    }
-    case Surface.Knot: {
-      const ring=Math.abs(Math.abs(a-8)+b-10);
-      thread=ring<2.56 || a<2.52 && b<17;
-      edge=ring<4 || a<5;
+    case Surface.Knot:
+      d=Math.max(3.32-Math.abs(Math.abs(a-8.2)+b-10.4),diamond(x,y,3.6,17.7));
       break;
-    }
     case Surface.Wings: {
-      thread=a+b<6 || y>-.54*a-2 && y<16 && Math.cos((y-a*.55)*.76)>.12;
-      edge=a+b<8 || y>-.54*a-4;
+      const feather=(offset:number)=>diamond(a-11,y-.6*a-offset,11.4,4.3);
+      d=Math.max(feather(-11.5),feather(.35),diamond(x,y+6,5.6,13.3));
       break;
     }
   }
-  return (thread?250:edge?95:154)+Math.sin(.72*x+.21*y)*9;
+  const line=Math.max(1.91-Math.abs(border-23.37),Math.min(d,20.6-border));
+  return Math.round(Math.max(13,Math.min(255,134+57*line)));
 }
 
 // Local pattern coordinates span 56 pixels. The same drawing can serve a
@@ -110,7 +105,7 @@ function tapestry(tile:Surface,x:number,y:number):number {
 // material can share these height and value changes.
 function sample(tile:Surface,x:number,y:number):number {
   const x0=x-27.5,y0=y-27.5;
-  if(tile>=Surface.Sun) return tapestry(tile,x0,y0);
+  if(tile>=Surface.Sun && tile<=Surface.Wings) return tapestry(tile,x0,y0);
   const u=Math.abs(x0),v=Math.abs(y0);
   const edge=27.5-Math.max(u,v);
   const hash=Math.imul((x+y*97+981) ^ (x*3467+y*8134),0x781be5bd)>>>0;
@@ -122,126 +117,121 @@ function sample(tile:Surface,x:number,y:number):number {
       break;
     }
     case Surface.Tunic: {
-      const seam=Math.abs(x0+(y-33)*.78);
-      base+=Math.cos(x*.985+Math.sin(y*.32))*14+speckle*32;
-      if(y>43 && u<(y-43)*.951) base=77;
-      if(y<39) base+=Math.sin(u*.693+y*.142)*24;
-      if(y<26 && (x%9===0 || x%9===1)) base-=29;
-      if(seam<3.7) base=seam>2.48 ? 67 : 112;
-      if(seam<1.5 && y%5<2) base+=29;
-      if(y===29 || y===35) base=51;
-      if(y>29 && y<35) base=u<5?215:91;
-      if(y<4) base=y<2?201:59;
+      // Draped linen. Pin the vertical folds beneath a separate
+      // diagonal load-bearing strap and a turned, stitched belt.
+      const pin=x0*(.95+.003*y)+Math.sin(y*.19+.38*x)*.56;
+      const seam=Math.abs(x0+(y-34)*.768);
+      const cord=Math.abs(Math.cos(pin*.348-.82));
+      const warp=Math.sin(2.41*x+y*.29);
+      const fold=14*Math.cos(pin*.649+.17)-22*cord**8;
+      const weave=speckle*14+warp*4+Math.cos(y*1.781-.3*x)*3;
+      base=173+fold+weave;
+      if(y>42) {
+        const neck=u-.94*(y-44);
+        base=neck<0 ? 82 : neck<1.2?211:neck<2.8?107:base;
+      }
+      if(y<27)base+=Math.sin(x*.234+y*.099)*13;
+      if(seam<3.46) base=seam>2.73?72:seam>1.78?185:117+weave;
+      if(seam<1.1 && y%5<2)base+=34;
+      if(y===29 || y===35) base=76;
+      if(y>29 && y<35)base=u<5.4 ? u<2.5 && y===32?106:221 : 124+weave;
+      if(y<5)base=y<1?98:y===1?214:y===3&&x%4<2?198:139;
       break;
     }
     case Surface.Scale: {
-      const row=Math.floor(y/8), dx=(x+row%2*4)%9-4;
-      const lip=y%8-dx*dx*.153;
-      base=lip<.8?53:lip<2.1?223:178-lip*5;
-      if(u<2 || u>24) base=u>26 ? 55 : 218;
-      if(y<4 || y>=52) base=y===3 || y===52 ? 56 : 214;
-      base+=speckle*21;
+      // Overlapping lamellae with a dark undercut, turned edge,
+      // rounded face and an offset pin. Every other row is staggered.
+      const j=Math.floor(y/9), dx=(x+5*(j%2))%10-4.5;
+      const lip=(y%9)-dx*dx*.122;
+      const bevel=1-Math.abs(dx)/4.5;
+      const pin=Math.hypot(Math.abs(dx)-2.5,y%9-6.5);
+      base=lip<-.35 ? 94 : lip<1.07 ? 213 : 146+bevel*46-4*lip;
+      if(Math.abs(dx)>4.1 && lip>0)base=89;
+      if(pin<=1)base=y%9>6.5?208:118;
+      if(u>24)base=u>26?84:207;
+      if(y<4 || y>=52)base=y===3 || y===52 ? 77 : y%2?212:174;
+      base+=speckle*17;
       break;
     }
     case Surface.Webbing: {
+      // Gusseted pouches and flat webbing, with the flap held by the
+      // same post as the clasp. Break up the pockets with a bent edge.
       const strap=Math.abs(u-15-y*.058);
-      base=148+speckle*46+19*Math.sin(x*.64+y*.198);
-      if(y>=45 && u<.82*(y-45)+3) base=47;
-      if(strap<5) base=strap<3.25?172:62;
-      if(strap<1.5 && (y===38 || y===43)) base=237;
-      if(y>17 && y<35 && u<23) {
-        const a=u%11;
-        base=a<1.4 || y===18 || y===34 ? 47 : y>29 ? 196 : y===29 ? 67 : 137+speckle*27;
-        if(Math.abs(a-5.3)<.9 && y>24 && y<32) base=98;
+      base=153+speckle*23+12*Math.sin(x*.64+y*.198);
+      if(y>=45 && u<.82*(y-45)+3) base=71;
+      if(strap<5)base=strap<3.25?154+19*Math.cos(x*1.74):89;
+      if(strap<1.5 && (y===38 || y===43))base=220;
+      if(y>17 && y<35 && u<23){
+        const a=Math.abs(u%11-5.5), lip=y-a*.38;
+        base=160-8*a+speckle*14;
+        if(a>4.5 || y===18 || y===34)base=69;
+        else if(lip>26)base=lip<27.2 ? 203 : 182-4.5*a;
+        else if(lip>24)base=83;
+        if(a<1.7 && y>=25 && y<=30)base=y===26?206:111;
       }
-      if(y>10 && y<16) base=u<5?221:86;
-      if(y===16 || y===9 || u<.8) base=48;
+      if(y>10 && y<16)base=u<5?210:116;
+      if(y===16 || y===9 || u<.8)base=64;
       break;
     }
-    case Surface.Face: {
-      y*=.697;
-      const temple=clamp((u-14)*.062);
-      base=198-42*temple+speckle*12;
-      // Warm cheek planes, a darker hairline and a sharply lit bridge.
-      if(y>11 && y<18 && u>6 && u<17)base+=14;
-      if(u>2 && u<5 && y>13 && y<21)base-=24;
-      if(y>30) base-=24;
-      if(y<6+u*.23) base-=26;
-      if(y<2 || u>25) base=83;
-      const socket=Math.hypot((u-9)*.74,(y-22)*1.261);
-      if(socket<7) base-=75*(1-socket/7);
-      const lid=y-21.87-.061*u;
-      if(Math.abs(lid)<1.46 && u>=5 && u<=14) base=228;
-      if(Math.abs(lid)<1.41 && Math.abs(u-8.5)<1.988) base=35;
-      if(Math.abs(lid-1.62)<.84 && u>=4 && u<=14) base=46;
-      if(Math.abs(y-26-.091*u)<1.15 && u>3 && u<16) base=63;
-      if(y<21 && y>13 && u<3.1) base=212;
-      if(Math.abs(y-13)<.81 && u>1.25 && u<4.251 || Math.abs(y-9)<.68 && u<6.31) base=91;
-      if(Math.abs(y-7)<.68 && u<4.111) base=211;
+    case Surface.Face:
+      base=faceRelief(x,y)+speckle*5;
       break;
-    }
     case Surface.Helmet: {
-      const cross=Math.abs(u-18+y*.067);
-      base=170+speckle*26+Math.sin(x*.152+y*.161)*12;
-      if(y<19) base-=33;
-      if(y>17 && y<24) base=y<21 ? 47 : 205;
-      if(cross<1.5) base=cross<.786?94:206;
-      if(y>45 && u>20) base-=39;
-      if(y>13 && y<19 && u>3 && u<22) base=u>17?117:44;
+      // The lower rim doubles as the visor. One crest seam changes
+      // direction over the brow instead of striping the entire skull.
+      const rim=y-.11*u;
+      const dome=9*Math.cos(x*.195+y*.083)+6*Math.sin(y*.426);
+      base=168+speckle*11+dome;
+      if(rim<19)base-=31;
+      if(rim>17 && rim<24)base=rim<20?79:207;
+      if(u<2.5 && y>24)base=u<1.5?202:122;
+      if(y>45 && u>20)base-=29;
+      if(rim>10 && rim<18 && u>3 && u<22)base=u>18?89:42;
+      if(Math.hypot(u-13,y-26)<2.7)base=y>26?213:97;
       break;
     }
     case Surface.Gaiter: {
-      base=139+speckle*29+17*Math.cos(x*.321+y*.07);
-      if(y<29) base+=Math.sin(y*1.427+u*.19)*31;
-      if(y===26 || y===31 || y===42 || y===5) base=51;
-      if(y===27 || y===32 || y===43 || y===6) base=207;
-      if(u<2.5 && y<27) base=72;
-      if(u<6 && y%6<2 && y<26) base=193;
+      const boot=146+speckle*15+12*Math.cos(x*.193+y*.07);
+      const wrap=(y+.324*u+7)%9;
+      const cord=(y-.429*u+17)%16;
+      base=boot;
+      if(y<28){
+        base=wrap<1.77?103:wrap<3.47?186:boot;
+        if(cord<4)base=cord<1.88?203:81;
+      }
+      if(y===26 || y===31 || y===42 || y===5)base=83;
+      if(y===27 || y===32 || y===43 || y===6)base=198;
+      if(u<2.5 && y<27)base=88;
+      if(u<6 && y%6<2 && y<26)base=198;
       break;
     }
     case Surface.Mantle: {
-      base=171+Math.sin(x*.568+Math.cos(y*.14))*29+speckle*33;
-      if(u>21 || y<6) base=214;
-      if(u>25 || y<2 || (y===7 || y===9)) base=82;
-      if(y>35) base+=17*Math.cos((u+Math.abs(y-32))*.217);
-      if(y<6 && (x+y)%7<2) base=88;
-      break;
-    }
-    case Surface.Rivet: {
-      base=163+speckle*31+12*Math.sin((x+y)*.226);
-      if(u<17 && v<17) base=143+speckle*21;
-      if(u<17 && v<13) {
-        base=(y%5)<2 ? 51 : y%5===2 ? 209 : 133;
+      // Pinched velvet under a raised double braid. Leave the highest
+      // values to the crests, using the garment colour on the hem.
+      const tuck=x0*(1+.0027*y)+.715*Math.sin(.095*y+.203*x);
+      const bend=Math.cos(tuck*.572-.82);
+      const lustre=1-Math.abs(Math.sin(tuck*.572-.17));
+      const satin=149+29*bend+22*lustre*lustre+speckle*17;
+      const pick=Math.cos(x*2.31+y*.45);
+      const trim=Math.min(27.5-u,y*.6875);
+      const run=(trim===27.5-u ? y : x);
+      if(trim<.65)return 97;
+      if(trim<1.6)return 229;
+      if(trim<2.3)return 84;
+      if(trim<4.44) {
+        const knot=Math.abs((run+3)%7-3);
+        return knot+Math.abs(trim-3.4)<2.18?232:124;
       }
-      if(Math.max(u,v)===17.5 || edge<2) base=58;
-      if(Math.max(u,v)===18.5 || edge===3) base=211;
-      const r=Math.hypot(u-21,v-21);
-      if(r<2.73) base=r<1.89 ? 224 : 58;
+      if(trim<5.32)return 232;
+      if(trim<6.6)return 94;
+      base=satin+7*pick+Math.sin((x*.37+y)*1.66)*4;
       break;
     }
-    case Surface.Tread: {
-      const beat=(x+Math.trunc(v*.391))%8;
-      base=beat<2 ? 51 : beat<4 ? 192 : 123+speckle*32;
-      if(v>21) base=v>24?76:192;
-      if(u<3) base-=26;
-      break;
-    }
-    case Surface.Timber: {
-      const row=(y+Math.trunc(Math.sin(x*.15)))%12;
-      base=157+Math.sin(x*.113+y*2.841)*23+speckle*38;
-      if(row<2) base=49;
-      if(row===2) base=204;
-      if(u>19 && u<24) base=u<21?68:116;
-      if(u>=21 && u<23 && row>5 && row<9) base=235;
-      break;
-    }
-    case Surface.Wheel: {
-      const radius=Math.hypot(x0,y0);
-      const spoke=Math.abs(Math.cos(Math.atan2(y0,x0)*5));
-      base=radius>24 ? 82+speckle*48 : radius>21 ? 207 :
-        radius>19 ? 38 : radius<5 ? 208 : spoke<.4 ? 173 : 62;
-      break;
-    }
+    case Surface.Rivet: case Surface.Wheel: case Surface.Tread:
+    case Surface.Rib: case Surface.Timber: case Surface.Casing:
+      return machineSwatch(tile,x,y);
+    case Surface.Canvas: case Surface.Skin: case Surface.Port:
+      return vesselSwatch(tile,x,y);
     case Surface.Ceramic: {
       const inset=u*.719+v;
       const band=Math.abs(v+.196*x0-18);
@@ -254,27 +244,25 @@ function sample(tile:Surface,x:number,y:number):number {
       if(u>17 && v<9) base=x%5<3?53:184;
       break;
     }
-    case Surface.Rib: {
-      base=155+speckle*25+18*Math.sin(x*.38);
-      if(y<5 || v<1 || y>47) base=66;
-      if(y===6 || y===30 || y===48) base=231;
-      if(y>38 && y<47) base=x%7<4?52:163;
-      if(u>25) base*=.74;
-      break;
-    }
     case Surface.Alloy: {
-      base=165+speckle*19+12*Math.sin(x*.246+y*.269);
-      const diagonal=(x+(y>>1))%26;
-      if(y%19<2 || diagonal===0 || edge<1.46) base=87;
-      if(y%19===2 || diagonal===1 || edge===2) base=206;
-      if(y%19===4 && x%7<2) base=84;
-      if(u>9 && u<17 && v<6) base=y%4<2?65:165;
+      // Rolled edge and double-headed fasteners on a brushed plate.
+      // Broad, uninterrupted flat faces need little marking in the centre.
+      const groove=Math.abs(u-20.5);
+      const stud=Math.hypot(u-23.5,y%11-5);
+      const sweep=.51*x+y;
+      base=165+speckle*13+7*Math.sin(sweep*.17)+3*Math.cos(2.76*y+.08*x);
+      if(edge<2.6)base=edge<1.1?88:207;
+      else if(stud<2.1)base=stud<1.25?209-(y%11-5)*27:67;
+      else if(groove<1.11)base=u>20.5?186:100;
+      else if(v>21 && u<18)base=v>22?157:121;
+      else if(u<18)base+=6*Math.sin(y*.09);
       break;
     }
     case Surface.Pelt: {
-      const stripe=x+Math.sin(y*.124)*1.463;
-      base=146+speckle*38+Math.sin(stripe*.864+y*.13)*21+Math.sin(stripe*1.883-y*.047)*22;
-      if(y>48) base-=31;
+      const stripe=x+Math.sin(y*.133+x*.17)*1.863;
+      const tuft=Math.cos(stripe*.516+y*.413);
+      base=162+speckle*24+Math.sin(stripe*.864+y*.166)*10+tuft*8;
+      if(y>48)base-=16;
       break;
     }
   }
@@ -285,13 +273,15 @@ function sample(tile:Surface,x:number,y:number):number {
 export function swatches():THREE.DataTexture {
   const pixels=new Uint8Array(SIZE*SIZE);
   for(let t=0;t<atlas.length;t++) {
-    const {x,y,size,pad,span}=atlas[t]!;
+    const {x,y,width,height,pad}=atlas[t]!;
+    const spanX=width-2*pad-1,spanY=height-2*pad-1;
+    const crest=t>=Surface.Sun && t<=Surface.Wings;
     const start=x+y*SIZE;
-    for(let j=0;j<size;j++) {
-      const v=Math.round(55*clamp((j-pad)/span));
-      for(let i=0;i<size;i++) {
-        const u=Math.round(55*clamp((i-pad)/span));
-        pixels[start+j*SIZE+i]=sample(t,u,v);
+    for(let j=0;j<height;j++) {
+      const v=55*clamp((j-pad)/spanY);
+      for(let i=0;i<width;i++) {
+        const u=55*clamp((i-pad)/spanX);
+        pixels[start+j*SIZE+i]=crest ? sample(t,u,v) : sample(t,Math.round(u),Math.round(v));
       }
     }
   }

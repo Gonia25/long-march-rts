@@ -1,3 +1,7 @@
+import { rig } from "./rigging";
+import { compass, endplate, seam } from "./vesselForm";
+import { carrier, flower } from "./flightDeck";
+import { hull } from "./hulls";
 import { Surface } from "./surfaces";
 import { FOAM, NET_RIM, VENT, petalPose } from "./ornamentMotion";
 import { barrel } from "./chassis";
@@ -19,21 +23,37 @@ function raft(f:Form,l:Look):void {
   const ferry=l.id==="log_ferry", length=ferry?.927:.811;
   if(f.close) {
     for(let i=-2;i<=2;i++) {
-      const x=i*.189;
-      f.shaft([x,.11,-length],[x,.11,length+.029*i],.096,i%2?DARK:OAK,.09,0xc0905e,4);
+      const x=i*.185, raised=i%2?.014:0, wood=i%2?0x724126:0xac743f;
+      const end=length+Math.sin(i*4)*.061;
+      const first=f.mark;
+      // Adjoining split logs share the shadow in the trough. Expose
+      // the end grain and leave the water-covered underside open.
+      for(const z of [-end,length+.029*i]){
+        const u=z<0?.071:.929;
+        f.vertex(x+.094,.046,z,wood,.412,f.pose,u,.039);
+        f.vertex(x+.046,.192+raised,z-.014,dye(wood,1),1.22,f.pose,u,.356);
+        f.vertex(x-.035,.197+raised,z-.027,wood,1.087,f.pose,u,.662);
+        f.vertex(x-.093,.046,z-.026,wood,.513,f.pose,u,.966);
+      }
+      seam(f,first,first+4,4);
+      endplate(f,first,4,true);
+      endplate(f,first+4,4,false);
     }
   } else f.block(0,.091,0,.961,.188,length*2,OAK);
   for(const s of SIDES) {
-    const z=s*length*.654;
-    enamel(f,"y",[[-.51,.224,z-.059],[.51,.224,z-.059],[.51,.224,z+.059],[-.51,.224,z+.059]],
-      dye(s<0?0xf9cf71:0x9e5433,4),Surface.Knot);
+    const z=s*length*(ferry?.823:.693);
+    enamel(f,"y",[[-.47,.217,z-.033],[.47,.217,z-.047],[.47,.217,z+.056],[-.47,.217,z+.078]],
+      dye(s<0?0xd69b4b:0x723c1f,4),Surface.Knot);
+    if(f.close)enamel(f,"y",[[-.47,.219,z+.031],[.47,.221,z-.053],[.47,.221,z-.022],
+      [-.47,.219,z+.059]],dye(s<0?0x4d2c1c:0xffcf79,1));
   }
   if(ferry) {
-    f.block(0,.232,0,.877,.084,length*1.536,0xc49159,1,TOP,Surface.Timber);
+    f.block(0,.232,0,.877,.084,length*1.536,0xd79d5a,1,TOP,Surface.Timber);
     for(const s of SIDES) {
-      f.shaft([s*.406,.267,.687],[s*.414,.428,-.711],.047,dye(DARK,2),.052,l.trim,3,OPEN);
+      f.shaft([s*.406,.267,.687],[s*.414,.394,-.711],.043,dye(0x442513,2),.052,l.trim,3,OPEN);
+      if(f.close)inlay(f,"x",[s*.428,.387,.483],.126,.131,.275,0x432417,0xe9a354,4);
       const oar=f.mark;
-      f.shaft([s*.433,.394,-.376],[s*.837,.059,-.835],.037,OAK,.071,DARK);
+      f.shaft([s*.424,.369,-.376],[s*.877,.059,-.891],.028,OAK,.069,0x4b2317,3,TOP);
       f.rigMotion(oar,.394,-.376,91);
     }
     const post:Point=[-.293,1.126,-.446];
@@ -44,30 +64,34 @@ function raft(f:Form,l:Look):void {
     // remains visible even when the owner colour covers the lower reeds.
     f.ribbon([
       [[-.359,.954,-.446],[-.227,.954,-.446],OAK,OAK],
-      [[-.701,1.254,-.418],[.112,1.254,-.418],dye(0xecc373,4),dye(0xecc373,4)],
-      [[-.519,1.386,-.411],[-.071,1.386,-.411],0xfed675,0xfed675],
+      [[-.68,1.293,-.391],[.112,1.293,-.391],dye(0x9e4c2c,4),dye(0x9e4c2c,4)],
+      [[-.51,1.472,-.32],[-.077,1.472,-.32],0xffcb62,0xffcb62],
     ]);
     f.drape(fan,.994,-.365,"plume");
     if(f.close) {
-      f.surface=Surface.Mantle;
+      f.surface=Surface.Canvas;
       const roof=f.mark;
-      f.fabric([[-.303,.872,-.633],[.352,.797,-.628],[.368,.566,.018],[-.294,.763,.088]],0xc76e41);
-      f.drape(roof,.871,.329);
+      f.ribbon([
+        [[-.323,.838,-.633],[.367,.811,-.628],0xbf551f,0x9e4021],
+        [[-.337,.756,-.244],[.398,.699,-.303],0xf7c278,0xffc565],
+        [[-.329,.637,.136],[.369,.522,.091],0x904520,0xbb421c],
+      ]);
+      f.drape(roof,.839,.329);
       f.shaft([.351,.176,-.63],[.351,.797,-.63],.037,OAK,.019,DARK,3,OPEN);
     }
   } else {
     f.loft("y",[
-      [-.194,.164,-.308,.143,.163,DARK],[-.194,.314,-.308,.212,.211,dye(OAK,3)],
-      [-.194,.531,-.309,.149,.153,l.trim],
+      [-.177,.164,-.317,.131,.156,DARK],[-.177,.432,-.317,.219,.205,dye(0xcd7a3d,3)],
+      [-.177,.496,-.317,.181,.155,0xf2ba62],
     ],f.close?6:4,TOP,Surface.Check,Surface.Rosette);
     for(const s of SIDES)f.shaft([s*.369,.16,.51],[s*.307,.742,.229],.043,DARK,.032,OAK,3,OPEN);
     f.shaft([-.407,.742,.229],[.407,.742,.229],.026,OAK,.021,DARK,3,OPEN);
     const net=f.mark;
     f.surface=Surface.Check;
     f.ribbon([
-      [[-.197,.286,.536],[.197,.286,.536],0xd88a4e,0xffdb95],
-      [[-.361,.587,.386],[.361,.587,.386],dye(0xd49853,1),dye(0xa57441,1)],
-      [[-.222,.739,.236],[.222,.739,.236],dye(0xe5b866,3),dye(0xe5b866,3)],
+      [[-.199,.265,.623],[.199,.265,.623],0x996533,0xe7a458],
+      [[-.36,.556,.421],[.36,.556,.421],dye(0x9c6629,1),dye(0xa6693b,1)],
+      [[-.211,.74,.236],[.211,.74,.236],dye(0xf8c974,3),dye(0xf8c974,3)],
     ]);
     const pivotY=.742,pivotZ=.229;
     f.rigMotion(net,pivotY,pivotZ,94);
@@ -76,12 +100,12 @@ function raft(f:Form,l:Look):void {
       f.pose=[pivotY,pivotZ,NET_RIM/256];
       // The ochre binding leans forward with the hanging mesh. A cork
       // sits at each diagonal, clear of the folds in the woven centre.
-      const binding:Strip=[],corks=[0xff4a29,0xffc239,0x24b698,0xff8e47];
+      const binding:Strip=[],corks=[0xe83e1a,0xf8bd27,0x1ab392,0xd5371d];
       f.surface=Surface.Grain;
       for(let i=0;i<=8;i++) {
         const angle=i*Math.PI*.25, c=Math.cos(angle), s=Math.sin(angle);
-        const z=.477-.164*s;
-        binding.push([[.319*c,.52+.202*s,z],[.388*c,.52+.263*s,z],
+        const z=.493-.153*s;
+        binding.push([[.328*c,.52+.201*s,z],[.391*c,.52+.256*s,z],
           i%2?0xa64d24:0xb26b31,0xffcb76]);
         if(i%2) {
           const x=.356*c,y=.52+.229*s;
@@ -95,147 +119,67 @@ function raft(f:Form,l:Look):void {
   }
 }
 
-/** The sail's belly shares its vertices across both folds. The independent
- * halliard fixes the head while the dyed foot of the sail catches wind. */
-function cloth(f:Form,l:Look,z:number,base:number,w:number,h:number,upper=false):void {
-  const {id}=l;
-  const heavy=id==="heavy_quadrireme", white=id==="frigate", escort=id==="war_trireme";
-  const dyed=heavy||escort||id==="troop_galley";
-  const copper=id==="river_galley", troop=id==="troop_galley", great=id==="war_galleon";
-  const trim=heavy?0xba3726:escort?0x285493:white?0x718ca7:great?0x972d19:copper?0xb75c2f:0xc79552;
-  const badge=heavy?Surface.Sun:white?Surface.Star:escort?Surface.Laurel:
-    great||troop?Surface.Wings:copper?Surface.Palmette:Surface.Knot;
-  const foot=dyed?dye(trim,3):dye(tint(SAIL,.811),1);
-  const height=base+h;
-  const fabric=f.mark;
-  const clothTint=white?0xfff4ce:heavy?0xe8c39a:escort?0xd4e7e6:great?0xffe6a8:SAIL;
-  f.surface=!f.close&&!upper?badge:Surface.Mantle;
-  const footWidth=(troop?.992:copper?.718:.827)*w;
-  const headWidth=(troop?.648:copper?1.091:.946)*w;
-  const rows:Strip=[
-    [[-footWidth,base,z],[footWidth,base,z],foot,foot],
-    [[-headWidth,height,z],[headWidth,height,z],clothTint,clothTint],
-  ];
-  if(f.close)rows.splice(1,0,[[-w,base+h*.456,z+h*.211],[w,base+h*.456,z+h*.211],clothTint,clothTint]);
-  f.ribbon(rows);
-  if(!upper&&f.close) {
-    // Readable heraldry without extruding an emblem from every thread.
-    f.surface=badge;
-    const half=w*(heavy?.588:escort?.379:great?.474:.407);
-    const field=white?0x517495:troop?0x877449:trim;
-    f.ribbon([
-      [[-half,base+.048*h,z+.039*h],[half,base+.048*h,z+.039*h],field,field],
-      [[-half*1.092,base+.456*h,z+.226*h],[half*1.092,base+.456*h,z+.226*h],field,field],
-      [[-half,height-.033*h,z+.028*h],[half,height-.033*h,z+.028*h],field,field],
-    ],false);
-  }
-  f.drape(fabric,height,h);
-  f.surface=Surface.Timber;
-  if(f.close)f.shaft([-headWidth*1.082,height,z],[headWidth*1.082,height,z],.025,OAK,.023,DARK,3,OPEN);
-}
-
-function rig(f:Form,l:Look,z:number,h:number,w:number):void {
-  const double=l.period>=7, swift=l.id==="frigate";
-  f.shaft([0,.239,z],[0,h+.191,z],.044,DARK,.023,OAK,3,TOP);
-  if(double) {
-    cloth(f,l,z,.561,w,(h-.558)*.569);
-    cloth(f,l,z,h-(h-.551)*.391,w*.726,(h-.551)*.391,true);
-  }else if(l.id==="fishing_boat"){
-    // A single dipping yard and a patched triangular sail. The net
-    // arch is visible behind this sparsely rigged coastal fishing boat.
-    f.shaft([-.435,.547,z],[.163,h+.058,z],.031,DARK,.019,OAK,3,OPEN);
-    f.surface=Surface.Mantle;
-    const sail=f.mark;
-    f.fabric([[-.409,.583,z],[.476,.665,z+.117],[.143,h,z]],dye(SAIL,2));
-    f.fabric([[-.409,.583,z],[-.348,.698,z+.021],[.476,.665,z+.117]],0xe5843f);
-    f.drape(sail,h,h-.583);
-  }else cloth(f,l,z,.648,w,h-.648);
-  const flag=f.mark;
-  f.surface=Surface.Mantle;
-  f.fabric([[0,h+.171,z],[0,h-.038,z],[.061,h+.078,z-(swift?.672:.478)]],dye(l.cloth,5));
-  if(f.close&&swift)f.fabric([[0,h+.073,z],[0,h-.066,z],[.118,h-.114,z-.71]],0xfaf0dc);
-  f.drape(flag,z,swift?.71:.478,"flag");
-  f.surface=Surface.Timber;
-  if(f.close)for(const s of SIDES)f.shaft([s*w*.611,.34,z-.426],[0,h,z],.021,DARK,0,DARK,3,OPEN);
-}
-
-/** Shared waterline, with a different deck and sheer stripe in each
- * family. The stripe follows both the tapered bow and the rising stern. */
-function hull(f:Form,l:Look,w:number,z:number,height:number,ink:number):void {
-  const h=height*.5;
-  const rows:Section[]=[
-    [0,h*1.112,-z,w*.633,h*.912,tint(ink,.633)],
-    [0,h,-z*.519,w,h,dye(ink,1)],
-    [0,h,z*.579,w*.934,h,dye(ink,1)],
-    [0,h*1.536,z,w*.127,h*.673,l.period<=8?l.trim:tint(ink,1.264)],
-  ];
-  // Merge the end cap into the prow where it narrows to a point at
-  // field distance. Keep the raised sheer on both versions.
-  if(!f.close)rows[3]=[0,h*2.176,z,0,0,l.period<=8?l.trim:tint(ink,1.264)];
-  f.loft("z",rows,4,BOTH);
-  if(!f.close)return;
-  const wood=l.period<=8, bronze=l.period<7;
-  const deck=wood?0xbd9564:tint(l.metal,.771);
-  enamel(f,"y",[[-w*.908,height+.008,-z*.514],[-w*.858,height+.008,z*.572],
-    [w*.858,height+.008,z*.572],[w*.908,height+.008,-z*.514]],deck,wood?Surface.Timber:Surface.Alloy);
-  const band=l.id==="war_trireme"?0x285486:l.id==="heavy_quadrireme"?0xc24c3c:
-    l.id==="river_galley"?0xcc702a:l.id==="ironclad"?0xc37949:
-    l.id==="railgun_cruiser"?0x3ec2db:wood?l.trim:0xcdccc4;
-  for(const s of SIDES) {
-    const paint=f.mark;
-    const stripe:Strip=[];
-    for(const row of rows) {
-      const x=s*(row[3]+.009),y=row[1]+row[4];
-      stripe.push([[x,y-(bronze?.109:.073),row[2]],[x,y+.012,row[2]],band,wood?dye(SAIL,2):l.metal]);
-    }
-    f.surface=Surface.Grain;
-    f.ribbon(s<0?stripe.reverse():stripe,false);
-    if(l.id==="railgun_cruiser")f.ornament(paint,"radiance");
-  }
-  f.surface=wood?Surface.Timber:Surface.Alloy;
-}
-
-function galleon(f:Form,l:Look,x:number,z:number):void {
+function galleon(f:Form,l:Look,z:number):void {
   const swift=l.id==="frigate";
-  rig(f,l,-.285,swift?1.976:2.289,swift?.503:.69);
-  rig(f,l,.568,swift?1.724:1.923,swift?.432:.562);
+  rig(f,l,-.301,swift?2.093:2.432,swift?.531:.72);
+  rig(f,l,.589,swift?1.713:1.847,swift?.43:.542);
+  // The stern gallery follows the slope of the hull. The pearl-white
+  // frigate gets a short garden deck. The flagship overhangs in tiers.
+  const gallery:Section[]=[
+    [0,.409,-1.029,.339,.384,0x341d13],
+    [0,swift?.687:.944,-1.088,swift?.288:.366,.373,dye(swift?0x9c6e3d:0xa56329,1)],
+  ];
+  if(f.close&&!swift)gallery.splice(1,0,[0,.821,-1.098,.319,.331,0x513022]);
+  f.loft("y",gallery,4,TOP,Surface.Port,Surface.Timber);
   if(!swift) {
-    f.loft("y",[[0,.584,-z*.724,x*.766,.276,DARK],
-      [0,.876,-z*.726,x*.751,.312,dye(OAK,3)],[0,.971,-z*.724,x*.821,.322,l.trim]],
-      4,TOP,Surface.Laurel,Surface.Timber);
-    if(f.close) {
+    if(f.close){
       const lanterns=f.mark;
-      for(const i of [-1,0,1]) {
-        f.loft("y",[[i*.271,.914,-1.426,0,0,0x985e29],[i*.271,1.092,-1.426,.083,.086,0xffcb58],
-          [i*.271,1.194,-1.426,0,0,0x784517]],4,OPEN,Surface.Grain);
+      for(const i of [-1,0,1]){
+        f.loft("y",[[i*.272,.826,-1.411,0,0,0x56290f],
+          [i*.272,1.027,-1.411,.093,.092,0xffc961],
+          [i*.272,1.136,-1.411,0,0,0x702c11]],3,OPEN,Surface.Grain);
       }
       f.ornament(lanterns,"wave");
     }
-    // A forked, gilded figurehead curls up on each side of the jib.
-    f.loft("y",[[0,.452,1.431,.094,.095,OAK],
-      [0,.747,1.672,.113,.126,l.trim],[0,.908,1.821,0,0,SAIL]],4);
-    if(f.close)for(const s of SIDES)f.shaft([0,.71,1.633],[s*.159,.878,1.396],.091,
-      0xc07d2e,0,0xffdc86,3,OPEN);
+    // A gilded, forked sea dragon with a high neck above the sprit.
+    f.surface=Surface.Grain;
+    f.bend([[[0,.441,1.367],.119,0x6f361a],[[0,.582,1.693],.124,0xbd6a28],
+      [[0,.865,1.742],.103,l.trim],[[0,.786,1.976],.023,0xe0b15c]],3,1);
+    if(f.close)for(const s of SIDES)f.shaft([0,.791,1.691],[s*.151,.949,1.49],
+      .088,0xc77b2e,0,0xfbdd79,3,OPEN);
   }else if(f.close) {
-    f.shaft([0,.617,-1.097],[0,1.554,-1.203],.033,OAK,.017,DARK);
+    f.shaft([0,.558,-1.067],[0,1.624,-1.22],.037,OAK,.019,DARK,3,OPEN);
+    f.surface=Surface.Canvas;
     const aft=f.mark;
-    f.fabric([[0,.743,-1.112],[0,1.497,-1.203],[0,.853,-1.749]],SAIL);
-    f.drape(aft,1.493,.71);
+    f.fabric([[0,.743,-1.109],[0,1.577,-1.214],[.097,.869,-1.735]],0xf7e6ba);
+    f.drape(aft,1.574,.85);
   }
-  f.block(0,.537,-z*.738,x*1.531,.199,.629,dye(OAK,3),1,TOP,Surface.Knot);
-  f.shaft([0,.381,z*.728],[0,.841,z*1.329],.049,OAK,.028,0xd3ac69,3,OPEN);
+  f.surface=Surface.Timber;
+  f.shaft([0,.411,z*.701],[0,.891,z*1.349],.046,OAK,0,0xd3ac69,3,OPEN);
   if(!f.close)return;
-  f.surface=Surface.Mantle;
+  f.surface=Surface.Canvas;
   const jib=f.mark;
-  f.fabric([[0,.701,z*.939],[0,1.59,.611],[0,.841,z*1.298]],SAIL);
-  f.drape(jib,1.59,.824);
-  // The repeated openings are already painted in the shared Rib tile.
-  // Align each long panel with the sloping hull, avoiding ten little boxes.
-  for(const s of SIDES) {
-    const stern=s*(x+.009), bow=s*(x*.934+.009);
-    enamel(f,"x",[[stern,.117,-z*.519],[bow,.117,z*.579],
-      [bow,.371,z*.579],[stern,.371,-z*.519]],swift?0x855527:0x9c5e28,Surface.Rib);
+  f.fabric([[0,.702,z*.961],[0,1.527,.644],[.054,.869,z*1.307]],swift?0xeddab2:0xd5ad73);
+  f.drape(jib,1.527,.824);
+}
+
+function paddle(f:Form,s:number,seat:number,x:number,large:boolean,end:number):void {
+  // Five vertices make a ridged paddle, including the underside
+  // visible as the blade lifts. Bank both faces around the same axis.
+  const mark=f.mark, reach=x+(large?.611:.521);
+  const v=(u:number,y:number,d:number,c:number,light:number)=>
+    f.vertex(s*u,y,seat+d,c,light,f.pose,.5,.5,Surface.Grain);
+  const a=v(x*.541,.339,.079,dye(0xa05926,1),1);
+  const b=v(reach-.022,.047,-.411,end,.885);
+  const c=v(reach+.055,.033,-.318,end,1.101);
+  const crest=v(reach-.209,.204,-.219,0x9c632f,.972);
+  const turn=(i:number,j:number,k:number)=>s<0?f.triangle(i,k,j):f.triangle(i,j,k);
+  turn(a,c,crest);turn(c,b,crest);turn(b,a,crest);
+  if(f.close){
+    const keel=v(reach-.171,.071,-.243,dye(0x55301d,1),.727);
+    turn(c,a,keel);turn(b,c,keel);turn(a,b,keel);
   }
+  f.rigMotion(mark,.266,seat,91);
 }
 
 function galley(f:Form,l:Look,x:number,z:number):void {
@@ -246,65 +190,88 @@ function galley(f:Form,l:Look,x:number,z:number):void {
     small?1.467:troop?1.376:copper?1.553:big?1.945:1.817,
     small?.457:big?.848:troop?.491:copper?.614:.697);
   for(const s of SIDES) {
-    f.shaft([0,.179,s*z*.848],[0,.621,s*z*1.031],.091,DARK,.062,l.trim,3,OPEN);
+    f.shaft([0,.179,s*z*.848],[0,.621,s*z*1.031],f.close?.091:.117,DARK,f.close?.062:0,l.trim,3,OPEN);
     if(!small) {
+      // Leave the centre aisle clear. The contrasting outboard
+      // benches make the oar rhythm legible from directly above.
+      if(f.close)enamel(f,"y",[[s*x*.672,.337,-.619],[s*x*.933,.337,-.619],
+        [s*x*.857,.337,.591],[s*x*.631,.337,.591]],0x824927,Surface.Rib);
       const extent=f.close?2:1;
       for(let k=-extent;k<=extent;k++) {
         const seat=k*(f.close?.271:.454);
-        const oar=f.mark;
-        // Broaden the painted blade and keep the narrow pivot inside
-        // the hull. The oarlock phase still comes from its own seat.
-        const end=big?0xc94c2e:copper?0xe58739:troop?0x8c4e26:0x37658a;
-        const paddle:Section[]=[
-          [s*x*.609,.346,seat+.044,0,0,OAK],
-          [s*(x+(big?.596:.493)),.029,seat-.352,.047,.093,k%2?SAIL:end],
-        ];
-        if(s<0)paddle.reverse();
-        f.loft("x",paddle,3,s<0?2:TOP,Surface.Timber);
-        f.rigMotion(oar,.266,seat,91);
+        const end=big?0xcb4429:copper?0xc5702a:troop?0x94532c:0x2a5b89;
+        paddle(f,s,seat,x,big,k%2?SAIL:end);
       }
     }
   }
-  if(big||troop)f.block(0,.433,-z*.694,.573,.259,.524,dye(OAK,3));
+  if(big||troop)f.loft("y",[[0,.312,-z*.691,.274,.273,0x622c17],
+    [0,.534,-z*.697,.219,.243,dye(0xbd6634,3)]],4,TOP,Surface.Rib,Surface.Timber);
   if(big) {
     f.shaft([0,.306,-.843],[0,1.388,-.912],.042,DARK,.021,l.trim,3,OPEN);
+    f.surface=Surface.Canvas;
     const after=f.mark;
-    f.fabric([[-.492,.667,-.811],[.492,.667,-.811],[.441,1.274,-.918],[-.441,1.274,-.918]],SAIL);
+    f.fabric([[-.456,.679,-.799],[.456,.679,-.799],[.391,1.274,-.918],[-.391,1.274,-.918]],0xf7dfa2);
     f.drape(after,1.274,.596);
     f.shaft([0,.243,z*.877],[0,.123,z*1.267],.101,OAK,0,l.trim,4);
-    if(f.close)arch(f,"x",[.017,.571,-1.528],.291,.307,.056,OAK,l.trim,6,.217,.85);
+    f.surface=Surface.Grain;
+    if(f.close)f.bend([[[0,.371,-1.382],.105,OAK],[[0,.572,-1.776],.091,0xa64e20],
+      [[0,.93,-1.788],.079,0xe7a441],[[0,1.055,-1.553],.071,l.trim],
+      [[0,.868,-1.407],.019,0xcc7c2b]],3,OPEN);
   }else if(small) {
     if(f.close) {
       f.loft("y",[[.038,.266,-.524,.176,.153,DARK],[.038,.471,-.514,.212,.188,l.trim]],6,TOP,Surface.Check);
       arch(f,"z",[0,.401,-.493],.246,.356,.049,OAK,l.trim,5);
       pennant(f,[0,.777,-.493],.419,.153,0xdb5634,0xffcc79);
+      const line=f.mark;
+      for(const s of SIDES)for(let i=-1;i<=1;i++){
+        const x=s*(.306-.011*i), z=i*.178;
+        const cork=i<0?0xe44225:i?0x259479:0xf8c156;
+        f.loft("y",[[x,.266,z,.072,.073,cork],[x,.412,z,0,0,0xffeca4]],3,2,Surface.Grain);
+      }
+      f.ornament(line,"wave");
     }
     const rod=f.mark;
     f.shaft([.094,.304,-.531],[.43,.628,-.664],.026,OAK);
     f.rigMotion(rod,.304,-.531,94);
   }else if(copper||troop) {
-    f.surface=troop?Surface.Wings:Surface.Palmette;
+    f.surface=Surface.Canvas;
     const awning=f.mark;
     const bow=troop?.138:-.331;
-    const color=troop?0x2b758b:0xc5673b;
+    const color=troop?0x246478:0x994423;
     f.ribbon([
-      [[-.412,.576,bow],[.412,.576,bow],l.trim,l.trim],
+      [[-.412,.576,bow],[.412,.576,bow],color,color],
       [[-.451,.828,-.53],[.451,.828,-.53],dye(color,3),dye(color,3)],
-      [[-.343,.638,-1.056],[.343,.638,-1.056],SAIL,SAIL],
+      [[-.343,.638,-1.056],[.343,.638,-1.056],color,color],
     ]);
-    if(troop&&f.close)chevron(f,[0,.584,.127],.343,.493,.111,0xffe6a1,.193);
+    if(f.close){
+      const fold=(u:number,v:number):Point=>[u,.592+.252*v,bow-(.53+bow)*v];
+      for(const s of SIDES){
+        for(const h of troop?[.028,.385]:[.109]){
+          enamel(f,"y",[fold(0,h),fold(s*.346,h+.368),fold(s*.331,h+.507),
+            fold(0,h+.144)],troop?0xffdf93:0xf3bd66);
+        }
+      }
+    }
     f.ornament(awning,"wave");
     f.surface=Surface.Timber;
     if(f.close) {
       for(const s of SIDES)f.shaft([s*.299,.286,-.548],[s*.333,.819,-.531],.027,DARK,.018,l.trim,3,OPEN);
-      if(copper)arch(f,"x",[.021,.648,z*1.037],.251,.275,.093,0x9c4822,0xffb965,8,-.223,.635);
+      f.surface=Surface.Grain;
+      if(copper)f.bend([[[0,.321,1.112],.114,0x723920],[[0,.442,1.474],.122,0xa14a23],
+        [[0,.755,1.583],.097,0xe7974b],[[0,.934,1.327],.096,0xffbc62],
+        [[0,.799,1.174],.078,0xc26528],[[0,.701,1.299],.024,0xeb954c]],3,1);
       else for(const s of SIDES)f.shaft([0,.576,z*1.004],[s*.236,.82,z*.89],.083,OAK,0,l.trim,3,OPEN);
     }
   }else {
     for(const s of SIDES) {
-      f.shaft([0,.439,-z*.981],[s*.17,.896,-z*.819],.11,OAK,0,l.trim,4,OPEN);
-      if(f.close)enamel(f,"x",[[s*.354,.189,.707],[s*.237,.168,.984],
-        [s*.222,.327,1.016],[s*.351,.326,.729]],SAIL,Surface.Sun);
+      f.surface=Surface.Grain;
+      f.shaft([0,.453,-z*.984],[s*.193,.959,-z*.881],.113,OAK,0,l.trim,4,OPEN);
+      if(f.close){
+        const eye=(u:number,h:number,r=0):Point=>[s*(.357-.111*u+r),.243+.037*u+h,.759+.183*u];
+        enamel(f,"x",[eye(0,0),eye(.343,.085),eye(1.224,.052),eye(.377,-.087)],SAIL);
+        enamel(f,"x",[eye(.181,0,.008),eye(.419,.058,.008),
+          eye(.752,.021,.008),eye(.447,-.051,.008)],0x143553);
+      }
     }
   }
 }
@@ -315,40 +282,55 @@ function galleys(f:Form,l:Look):void {
   const z=small?.931:big?1.679:frigate?1.524:1.325;
   const x=small?.302:big?.483:frigate?.438:id==="troop_galley"?.406:.354;
   hull(f,l,x,z,frigate?.451:.329,frigate?0x453123:DARK);
-  if(frigate)galleon(f,l,x,z);
+  if(frigate)galleon(f,l,z);
   else galley(f,l,x,z);
 }
 
 /** A folded bridge in daylight and an inset glass belt. The disposition
  * of the bridge, funnel and flags distinguishes each silhouette in plan. */
 function bridge(f:Form,l:Look,x:number,y:number,z:number,w:number):void {
-  const high=l.id==="dreadnought_bb", orbital=l.period>=14, angled=l.id==="missile_destroyer";
-  const carrier=l.model==="carrier", modern=l.id==="supercarrier";
-  const h=high?.376:angled?.478:orbital?.245:carrier?.347:.296;
-  const rake=angled?.239:orbital?.182:.044;
-  const walls=angled?0x72889f:high?0x65594f:orbital?0x332c4d:l.shell;
+  const {id}=l;
+  const high=id==="dreadnought_bb", angled=id==="missile_destroyer";
+  const carrier=l.model==="carrier", modern=id==="supercarrier", flat=id==="fleet_carrier";
+  const orbital=id==="orbital_corvette", drift=id==="drone_carrier", future=orbital||drift||id==="railgun_cruiser";
+  const h=high?.398:angled?.491:future?.237:carrier?.392:.271;
+  const rake=angled?.203:future?.186:modern?.114:flat?-.082:.052;
+  const walls=angled?0x5a7189:high?0x7b6b57:future?0x3f335c:flat?0x53697b:0x788189;
+  const roof=high?0xd3ad7b:drift?0x9e6dca:future?0x688399:flat?0xcb985f:0xb5bfba;
+  const lip=angled?.59:future?.697:modern?.846:1.088;
   const rows:Section[]=[
-    [x,y,z,w,angled?.458:.357,dye(tint(walls,.622),2)],
-    [x,y+h,z-rake,w*(angled?.543:.724),.214,dye(walls,3)],
-    [x,y+h+.147,z-rake,w*(angled?.484:.936),.247,orbital?0x9ca5c3:high?0xe0c797:l.metal],
+    [x,y-.051,z,w,angled?.482:orbital?.45:.344,dye(tint(walls,.54),1)],
+    [x,y+h,z-rake,w*(angled?.472:future?.537:.747),.221,dye(walls,3)],
+    [x,y+h+.149,z-rake,w*lip,future?.177:.278,roof],
   ];
-  if(f.close)rows.splice(2,0,[x,y+h+.096,z-rake,w*(angled?.653:.952),.256,orbital?0x176c74:0x142531]);
-  f.loft("y",rows,4,TOP,orbital?Surface.Ceramic:Surface.Alloy,
-    carrier?Surface.Wings:orbital?Surface.Orbit:angled?Surface.Star:Surface.Rivet);
+  if(f.close)rows.splice(2,0,[x,y+h+.099,z-rake,w*(lip+.041),future?.187:.29,
+    future?0x20536e:0x273849]);
+  const tile=future?Surface.Skin:Surface.Port;
+  const facets=f.close&&(future||high)?6:!f.close&&drift?3:4;
+  f.loft("y",rows,facets,TOP,tile,flat?Surface.Wings:future?Surface.Skin:Surface.Rivet);
   const a=z-rake;
-  f.shaft([x,y+h+.128,a],[x,y+h+.593,a-.039],.067,l.metal,0,IRON,3,OPEN);
+  f.surface=Surface.Skin;
+  if(future){
+    // A thin dorsal crescent hangs from an inclined crystalline crown.
+    f.loft("y",[[x,y+h+.117,a,w*.66,.163,dye(0x40314b,3)],
+      [x+(drift?.142:0),y+h+.469,a-.142,0,0,l.trim]],4,OPEN,Surface.Ceramic);
+    if(f.close){
+      const lamp=f.mark;
+      const r=drift?.159:.201;
+      inlay(f,"y",[x,y+h+.424,a-.117],r,r,.201,l.glass,0xf3d88d,7,.099,.901);
+      f.ornament(lamp,"orbit",x,a-.117);
+    }
+    return;
+  }
+  f.shaft([x,y+h+.119,a],[x,y+h+.621,a-.057],.058,l.metal,0,IRON,3,OPEN);
   if(!f.close)return;
   if(modern) {
-    f.loft("y",[[x,y+h+.253,a,.071,.071,BRIDGE],[x,y+h+.432,a,.168,.168,SAIL],
-      [x,y+h+.594,a,0,0,0xffffff]],6,OPEN,Surface.Ceramic);
-  }else if(orbital) {
-    const lamp=f.mark;
-    inlay(f,"y",[x,y+h+.464,a-.026],.187,.187,.263,l.glass,l.trim,6);
-    f.ornament(lamp,"orbit",x,a-.026);
-  }else {
-    f.shaft([x-.253,y+h+.346,a-.024],[x+.253,y+h+.346,a-.024],.024,IRON,.024,l.metal,3,OPEN);
-    pennant(f,[x,y+h+.591,a-.039],.547,.174,dye(l.cloth,5),l.trim);
-    if(high || angled)pennant(f,[x-.221,y+h+.334,a-.021],.436,.168,
+    f.loft("y",[[x,y+h+.203,a-.073,.073,.085,BRIDGE],[x,y+h+.416,a-.043,.169,.161,SAIL],
+      [x,y+h+.604,a-.057,0,0,0xf6f8ff]],6,OPEN,Surface.Ceramic);
+  }else{
+    f.shaft([x-.243,y+h+.348,a-.03],[x+.243,y+h+.348,a-.03],.022,IRON,.02,l.metal,3,OPEN);
+    pennant(f,[x,y+h+.606,a-.054],.551,.176,dye(l.cloth,5),l.trim);
+    if(high||angled)pennant(f,[x-.221,y+h+.334,a-.021],.433,.164,
       angled?0x528cc4:0xb8372e,0xffe6c6);
   }
 }
@@ -357,21 +339,30 @@ function bridge(f:Form,l:Look,x:number,y:number,z:number,w:number):void {
  * dissipation are vertex motion, including in the shadow pass. */
 function funnel(f:Form,l:Look,z:number,y:number):void {
   const copper=l.id==="ironclad", black=l.id==="gunboat_destroyer";
-  const lift=y+.626;
+  const ferry=l.id==="steam_transport";
+  const lift=y+(ferry?.754:copper?.692:black?.628:.578);
+  const glaze=black?0xbe3023:ferry?0x477c74:copper?0xc0532e:0xb26d29;
   const rows:Section[]=[
-    [0,y,z,.139,.139,IRON],
-    [0,lift-.136,z,.103,.106,dye(black?0xce3427:0xba674f,3)],
-    [0,lift,z,.126,.126,black?0x191a21:IRON],
+    [0,y,z+.087,.139,.153,copper?0x472917:0x20292c],
+    [0,lift-.15,z+.019,.102,.103,dye(glaze,3)],
+    [0,lift,z,.132,.133,0x14181f],
   ];
-  if(f.close)rows.splice(1,0,[0,lift-.252,z,.111,.111,copper?SAIL:black?0xec583b:0xc57949]);
-  f.loft("y",rows,f.close?6:4,TOP,copper?Surface.Check:Surface.Alloy,Surface.Rivet);
+  if(f.close)rows.splice(1,0,[0,lift-.258,z+.032,.109,.108,copper||ferry?SAIL:glaze]);
+  f.loft("y",rows,f.close?5:4,TOP,copper?Surface.Check:Surface.Alloy,Surface.Grain);
   const old=f.pose;
-  for(let i=0;i<(f.close?3:2);i++) {
+  for(let i=0;i<(f.close?3:2);i++){
+    // Taper the three overlapping wisps at different angles. The point
+    // at each end of the vent cycle still collapses into the same mouth.
     f.pose=[z,lift,(VENT-i)/256];
-    // A soft-sided column catches the light along one edge. Adjacent
-    // wisps overlap as they rise, drifting further aft while steaming.
-    f.loft("y",[[0,lift-.186,z,0,0,0x45464c],[0,lift,z,.132,.136,0x787777],
-      [0,lift+.196,z,0,0,0xc6c0b9]],f.close?5:3,OPEN,Surface.Grain);
+    const gust=i%2?-.071:.053;
+    const w=f.close?.094+i*.012:.111;
+    const plume:Section[]=[
+      [0,lift-.193,z+.094,0,0,0x323739],
+      [gust,lift+(i===0?.081:.029),z-.043,w,.098,0x757679],
+      [gust*.606,lift+.188,z-.135,0,0,0x999ea1],
+    ];
+    if(f.close&&!i)plume.splice(1,0,[gust*.413,lift-.084,z+.041,w*.82,.087,0x505155]);
+    f.loft("y",plume,3,OPEN,Surface.Grain);
   }
   f.pose=old;
 }
@@ -379,62 +370,83 @@ function funnel(f:Form,l:Look,z:number,y:number):void {
 function steam(f:Form,l:Look):void {
   const armored=l.id==="ironclad", transport=l.id==="steam_transport";
   const z=armored?1.493:transport?1.311:.956;
-  hull(f,l,armored?.448:.353,z,.314,IRON);
-  if(armored) {
-    f.block(0,.492,0,.849,.383,z*1.443,dye(l.shell,2),.675,TOP,Surface.Rivet);
-    for(const s of SIDES) {
-      f.loft("y",[[0,.621,s*.776,.287,.287,0x4c3a2c],[0,.801,s*.776,.262,.256,0xa56f47]],
-        f.close?7:4,TOP,Surface.Rivet,Surface.Alloy);
+  hull(f,l,armored?.448:.353,z,.314,armored?0x283238:transport?0x3b3b40:0x276375);
+  if(armored){
+    // A sloping plated citadel and round bonnets over a low copper
+    // boot line. Keep the two original independent release channels.
+    f.loft("y",[
+      [0,.297,0,.419,1.044,dye(0x273039,2)],
+      [0,.561,0,.266,.872,0x53606b],
+    ],4,TOP,Surface.Rib,Surface.Rivet);
+    for(const s of SIDES){
+      f.loft("y",[[0,.515,s*.748,.293,.293,dye(0x713c25,1)],
+        [0,.789,s*.748,.226,.217,0xc4824c]],f.close?6:4,TOP,Surface.Rivet,Surface.Alloy);
       const old=f.pose;
       f.pose=[0,-.031,-s*.164];
       f.shaft([0,.716,s*.833],[0,.726,s*1.197],.087,IRON,.059,0x241d19,3,TOP);
       f.pose=old;
     }
-    if(f.close) {
-      pennant(f,[0,1.138,-.262],.517,.194,dye(0xa4392e,5),SAIL);
-      enamel(f,"y",[[-.177,.366,1.112],[.177,.366,1.112],[.083,.372,1.39],[-.083,.372,1.39]],
-        0xd88739,Surface.Wings);
+    if(f.close){
+      pennant(f,[0,1.143,-.296],.517,.194,dye(0xa4392e,5),SAIL);
+      for(const s of SIDES)enamel(f,"y",[[0,.339,1.01],[s*.186,.332,1.155],[s*.079,.349,1.17],
+        [0,.377,1.461]],0xdd9c54);
+      f.loft("y",[[0,.55,.189,.166,.169,0x483727],
+        [0,.813,.214,.131,.128,0xd3aa6e]],5,TOP,Surface.Port,Surface.Rivet);
     }
-  }else{
-    f.block(0,.469,0,.559,.314,z*1.312,dye(0xc7bda8,2),.877,TOP,Surface.Alloy);
-    if(!transport) {
-      const tackle=f.mark;
-      f.shaft([0,.448,.624],[0,1.247,.51],.037,OAK,.023,DARK,3);
-      f.shaft([0,.992,.517],[.153,.644,.953],.026,DARK,.019,OAK,3,OPEN);
-      f.rigMotion(tackle,.448,.624,94);
-      const bell=f.mark;
-      f.loft("y",[[.214,.728,.556,.142,.135,0xfab449],[.214,.963,.556,.048,.052,0xb57433]],
-        f.close?6:3,BOTH,Surface.Grain);
-      f.ornament(bell,"wave");
-      if(f.close) {
-        f.shaft([0,.969,.549],[.234,.958,.549],.023,IRON,.023,IRON,3,OPEN);
-        for(const s of SIDES) {
-          const x=s*.291;
-          enamel(f,"x",[[x,.47,-.217],[x,.577,-.006],[x,.47,.334],[x,.361,-.006]],0x73c7d7,Surface.Rib);
-          enamel(f,"x",[[x,.37,-.323],[x,.572,-.323],[x,.47,-.143]],0xe49949);
-        }
-      }
-    }
+    funnel(f,l,-.241,.51);
+    return;
   }
-  funnel(f,l,-.206,.59);
-  if(f.close)f.block(0,.689,.249,.394,.174,.315,transport?SAIL:0x978471,1,TOP,Surface.Rivet);
-  if(!transport)return;
-  for(const s of SIDES) {
+
+  const house:Section[]=[
+    [0,.298,0,.298,z*.63,dye(0x8b5835,2)],
+    [0,.636,-.027,.253,z*.553,dye(transport?0xf6e2ac:0xe0c7a0,1)],
+  ];
+  if(f.close)house.splice(1,0,[0,.519,0,.261,z*.529,transport?0xe7dbbe:0xbc8652]);
+  f.loft("y",house,4,TOP,Surface.Port,Surface.Timber);
+  funnel(f,l,transport?-.311:-.237,.603);
+  if(!transport){
+    const tackle=f.mark;
+    f.shaft([0,.448,.624],[0,1.247,.51],.037,OAK,.023,DARK,3,OPEN);
+    f.shaft([0,.992,.517],[.153,.644,.953],.026,DARK,.019,OAK,3,OPEN);
+    f.rigMotion(tackle,.448,.624,94);
+    const bell=f.mark;
+    f.loft("y",[[.214,.701,.556,.151,.139,0xf7b24a],
+      [.214,.941,.556,.047,.051,0xbe722a]],f.close?6:3,BOTH,Surface.Grain);
+    f.ornament(bell,"wave");
+    if(f.close){
+      f.shaft([0,.969,.549],[.234,.945,.549],.023,IRON,.023,IRON,3,OPEN);
+      f.loft("y",[[0,.606,.246,.211,.204,0x593623],
+        [0,.817,.286,.174,.162,0xefcc81]],4,TOP,Surface.Port,Surface.Timber);
+      for(const s of SIDES){
+        const x=s*.294;
+        enamel(f,"x",[[x,.474,-.181],[x,.581,.027],[x,.471,.371],[x,.363,.029]],0x75bfca,Surface.Rib);
+        enamel(f,"x",[[x,.377,-.293],[x,.563,-.294],[x,.467,-.112]],0xdc8733);
+      }
+      inlay(f,"y",[0,.361,-.783],.149,.12,.399,0x91511f,0xeab26c,6);
+    }
+    return;
+  }
+  // Passenger packet. Its paddle wheels retain their actual axle,
+  // rotation and separate rhythm from the striped canvas above them.
+  for(const s of SIDES){
     const paddle=f.mark;
     f.loft("x",[
-      [Math.min(.318*s,.473*s),.361,-.219,.36,.36,dye(0x9e4b37,2)],
-      [Math.max(.318*s,.473*s),.361,-.219,.36,.36,dye(0x9e4b37,2)],
+      [Math.min(.283*s,.477*s),.361,-.219,.363,.363,s>0?dye(0x853726,2):0xba6735],
+      [Math.max(.283*s,.477*s),.361,-.219,.363,.363,s>0?0xba6735:dye(0x853726,2)],
     ],f.close?8:6,s>0?TOP:2,Surface.Timber,Surface.Wheel);
     f.wheel(paddle,.361,-.219);
-    if(f.close)enamel(f,"x",[[s*.34,.319,.209],[s*.34,.319,.727],
-      [s*.266,.571,.695],[s*.266,.571,.211]],SAIL,Surface.Laurel);
+    if(f.close){
+      inlay(f,"x",[s*.303,.479,.429],.113,.213,.37,0x9d4f21,0xf9cd73,6);
+      enamel(f,"x",[[s*.306,.423,.32],[s*.306,.542,.32],
+        [s*.306,.542,.552],[s*.306,.423,.552]],SAIL,Surface.Wings);
+    }
   }
   const cover=f.mark;
-  f.surface=Surface.Mantle;
+  f.surface=Surface.Canvas;
   f.ribbon([
-    [[-.324,.664,.061],[.324,.664,.061],0xf1c985,0xf1c985],
-    [[-.324,.837,.332],[.324,.837,.332],dye(SAIL,3),dye(SAIL,3)],
-    [[-.324,.716,.701],[.324,.716,.701],0xf1c985,0xf1c985],
+    [[-.324,.636,.047],[.324,.636,.047],0xdfa043,0xdfa043],
+    [[-.364,.873,.349],[.364,.873,.349],dye(0xefdca7,3),dye(0xefdca7,3)],
+    [[-.319,.646,.701],[.319,.646,.701],0xda9b42,0xda9b42],
   ]);
   f.ornament(cover,"wave");
 }
@@ -460,172 +472,190 @@ function foam(f:Form,z:number,deep:boolean):void {
   f.surface=surface;
 }
 
+/** Rounded, wet backs fade down to the waterline. The narrow 1910s
+ * boat, long dark whaleback and low, wide future ray use different
+ * station profiles and a single upper skin with no buried panels. */
 function submarine(f:Form,l:Look):void {
   const drone=l.id==="drone_sub", nuke=l.id==="nuclear_sub";
   const z=drone?1.016:nuke?1.388:1.188;
   if(f.close)foam(f,z,drone||nuke);
-  f.loft("z",[
-    [0,.144,-z,f.close?.061:0,f.close?.064:0,drone?l.glass:IRON],
-    [0,.152,-z*.592,.237,.199,dye(IRON,2)],
-    [0,.167,z*.669,.266,.237,drone?0x4c475b:nuke?0x243b51:0x485156],
-    [0,.151,z,0,0,l.metal],
-  ],f.close?7:5,BOTH,drone?Surface.Ceramic:Surface.Alloy);
-  f.loft("y",[[0,.326,.153,.104,.299,dye(l.metal,3)],[0,.583,.094,.069,.178,dye(IRON,4)]],
-    4,TOP,Surface.Wings,Surface.Alloy);
-  // The nearly level flukes sit just above the waterline. The camera
-  // stays above their upper face throughout native swell and roll.
-  for(const s of SIDES)enamel(f,"y",[[0,.168,-z*.931],[.43*s,.164,-z*.869],[0,.155,-z*.58]],IRON);
-  if(drone) {
-    for(const s of SIDES)f.loft("z",[[s*.41,.218,-.855,.111,.112,l.glass],
-      [s*.279,.201,.177,.131,.118,dye(l.shell,3)],[s*.214,.112,.607,0,0,l.metal]],f.close?4:3,2);
-    const arc=f.mark;
-    inlay(f,"y",[0,.397,-.264],.357,.211,.357,0x21818d,0x94f8ed,f.close?8:4,.042,.458);
-    f.ornament(arc,"radiance");
-  }else{
-    if(nuke) {
-      f.block(0,.336,-.422,.291,.143,.777,dye(IRON,2),.885);
-      if(f.close)for(const s of SIDES)enamel(f,"y",[[0,.224,.49],[s*.453,.197,.119],[0,.188,.097]],l.metal);
-    }
-    const y=nuke?.419:.39;
-    inlay(f,"y",[0,y,-.382],.165,.212,.29,nuke?0xf9bd54:0xe75e35,SAIL,f.close?9:5,nuke?.046:0,nuke?.691:1);
-    if(f.close) {
-      f.shaft([0,.539,.18],[0,.723,.18],.021,IRON,.021,IRON,3,OPEN);
-      f.shaft([0,.539,.03],[0,.655,.03],.017,l.metal,.017,l.metal,3,OPEN);
-      enamel(f,"y",[[-.143,.406,.448],[-.116,.419,.736],[.116,.419,.736],[.143,.406,.448]],
-        0xd4e1d8,nuke?Surface.Star:Surface.Wings);
-    }
-  }
-}
-
-/** Raised petal patterns frame the deck; only the centre tray follows
- * launch or collection. No parked aircraft or deck crew are spawned. */
-function flower(f:Form,x:number,y:number,z:number,r:number,light:number):void {
-  const count=f.close?6:5;
-  for(let i=0;i<count;i++) {
-    const t=i*Math.PI*2/count;
-    const c=Math.cos(t)*r,s=Math.sin(t)*r;
-    // Swept leaves alternate with smaller hammered silver vanes.
-    const tip=i%2?1:.734;
-    enamel(f,"y",[[x+.051*c,y,z+.051*s],[x+.422*c+.258*s,y+.016,z+.422*s-.258*c],
-      [x+tip*c+.128*s,y+.115,z+tip*s-.128*c],[x+.469*c-.146*s,y+.079,z+.469*s+.146*c]],
-      i%2?light:0xe9f9e3);
-  }
-}
-
-/** The folded silhouettes are part of the carrier's indexed deck mesh.
- * Only the foremost one moves with the pre-existing launch tray. */
-function deckPlane(f:Form,y:number,z:number,modern:boolean):void {
-  const x=-.136,wing=modern?.285:.316,skin=modern?0xc2d5e0:0xc2c5ad;
-  const edge=(s:number):Strip[number]=>[
-    [x+s*wing*.96,y+.017,z-.154],[x+s*wing,y+.017,z-.076],skin,SAIL,
+  const deck=drone?0x2c2a3e:nuke?0x172d3c:0x46525a;
+  const trim=drone?0x3b9fa6:nuke?0x56778d:0x879ea8;
+  const n=f.close?7:5;
+  const shape:[number,number,number][]=[
+    [-1,0,.113],
+    [drone?-.519:-.626,drone?.298:nuke?.222:.197,drone?.291:.352],
+    [drone?.214:nuke?.515:.468,drone?.378:nuke?.301:.251,drone?.339:nuke?.391:.372],
+    [1,0,.119],
   ];
-  f.surface=Surface.Grain;
-  f.ribbon([edge(-1),[[x,y,z-.112],[x,y,z+.156],skin,skin],edge(1)],false);
-  if(f.close)for(const s of SIDES) {
-    f.loft("y",[[x+s*.021,y,z-.168,.031,.087,0x4e2f2c],
-      [x+s*.084,y+.127,z-.225,0,0,0xd94728]],3,OPEN);
+  if(f.close)shape.splice(3,0,[drone?.722:nuke?.844:.831,drone?.172:nuke?.229:.149,drone?.239:nuke?.325:.246]);
+  let prior=0;
+  for(let j=0;j<shape.length;j++){
+    const [v,width,height]=shape[j]!, here=f.mark;
+    if(!width)f.vertex(0,height,z*v,deck,.79,f.pose,.5,v*.423+.5,Surface.Grain,2);
+    else for(let k=0;k<n;k++){
+      const t=k/(n-1), angle=t*Math.PI;
+      const x=Math.cos(angle)*width;
+      const y=k===0||k===n-1?-.006:height*Math.sin(angle);
+      const colour=k===0||k===n-1?trim:k===1||k===n-2?dye(deck,2):deck;
+      f.vertex(x,y,z*v,colour,k===(n>>1)?1.14:.913,f.pose,.113+.773*t,v*.422+.49,Surface.Grain,2);
+    }
+    if(j===1)for(let k=0;k<n-1;k++)f.triangle(prior,here+k+1,here+k);
+    else if(j===shape.length-1)for(let k=0;k<n-1;k++)f.triangle(prior+k,prior+k+1,here);
+    else if(j)seam(f,prior,here,n);
+    prior=here;
   }
-  f.loft("z",[[x,y,z-.24,.034,.039,0x273440],[x,y+.037,z+.14,.059,.073,BRIDGE],
-    [x,y+.023,z+.309,0,0,SAIL]],3,OPEN,Surface.Ceramic);
-}
-
-function carrier(f:Form,l:Look,z:number,top:number):void {
-  const drone=l.id==="drone_carrier", modern=l.id==="supercarrier";
-  const deck=drone?0x4b465a:modern?0x485261:0x626963;
-  f.block(0,top+.041,0,1.181,.119,z*2.007,dye(deck,1),1.077,TOP,Surface.Alloy);
-  if(modern)enamel(f,"y",[[-.611,top+.113,-1.547],[-.654,top+.113,1.068],
-    [.109,top+.113,1.064],[.289,top+.113,-1.547]],0x818795,Surface.Rib);
-  bridge(f,l,.413,top+.081,-.317,.164);
-  for(const s of SIDES) {
-    const edge=f.mark;
-    const x=s*.533;
-    enamel(f,"y",[[x-.051,top+.126,-1.766],[x-.051,top+.126,1.744],
-      [x+.051,top+.126,1.744],[x+.051,top+.126,-1.766]],dye(drone?l.glass:modern?0x83ddff:SAIL,4),
-      modern||drone?Surface.Grain:Surface.Check);
-    if(modern||drone)f.ornament(edge,"radiance");
-    if(drone) {
-      f.loft("z",[[s*.716,top+.329,-1.588,0,0,l.trim],
-        [s*.614,top+.058,-.641,.194,.218,dye(l.shell,3)],
-        [s*.442,top+.071,1.682,0,0,l.glass]],f.close?5:3,OPEN,Surface.Ceramic);
+  f.surface=Surface.Skin;
+  for(const s of SIDES)enamel(f,"y",[[0,.158,-z*.948],[.415*s,.129,-z*.869],[0,.166,-z*.607]],deck);
+  if(drone){
+    // A crescent rides the swept shoulders. The fine spiral on its
+    // brow remains visible at rest.
+    for(const s of SIDES){
+      f.loft("z",[[s*.524,.213,-.948,0,0,0x8dfff1],
+        [s*.352,.152,-.154,.138,.122,dye(0x46375a,3)],
+        [s*.167,.111,.678,0,0,trim]],f.close?5:4,OPEN,Surface.Ceramic);
+    }
+    const arc=f.mark;
+    inlay(f,"y",[0,.345,-.242],.352,.212,.294,0x277789,0xa9fff1,f.close?9:4,.018,.482);
+    if(f.close)inlay(f,"y",[0,.307,.463],.109,.107,.413,0x35b2b6,0x94fce2,7,.17,.991);
+    f.ornament(arc,"radiance");
+    return;
+  }
+  const fin:Section[]=[
+    [0,.296,nuke?.337:.123,nuke?.145:.123,nuke?.304:.286,dye(deck,2)],
+    [0,nuke?.678:.557,nuke?.274:.084,nuke?.083:.091,nuke?.161:.208,dye(0x445767,4)],
+  ];
+  f.loft("y",fin,f.close?6:4,TOP,Surface.Port,Surface.Skin);
+  if(nuke&&f.close)for(const s of SIDES){
+    enamel(f,"y",[[0,.442,.497],[s*.468,.456,.179],[0,.443,.173]],trim);
+  }
+  const level=nuke?.383:.368;
+  inlay(f,"y",[0,level,-.364],.163,.191,.304,nuke?0xecaa43:0xbc5025,
+    nuke?0xffdf91:SAIL,f.close?9:5,nuke?.045:0,nuke?.713:1);
+  if(f.close){
+    const crown=nuke?.62:.506;
+    f.shaft([0,crown,nuke?.381:.161],[0,crown+.231,nuke?.381:.161],.024,IRON,.017,trim,3,OPEN);
+    f.shaft([0,crown,nuke?.257:.034],[0,crown+.134,nuke?.257:.034],.019,deck,.015,trim,3,OPEN);
+    const y=nuke?.404:.383,d=nuke?.855:.642;
+    if(nuke)compass(f,[0,y-.009,d],.166,-.144);
+    else for(const s of SIDES){
+      enamel(f,"y",[[0,y-.037,d+.154],[s*.124,y-.034,d+.104],
+        [s*.172,y+.007,d-.114],[0,y,d+.012]],0xe1e7d9);
     }
   }
-  if(modern) {
-    const h=top+.131;
-    enamel(f,"y",[[-.502,h,-.384],[.243,h,-.384],[.243,h,.369],[-.502,h,.369]],0xece7cc,Surface.Star);
-    if(f.close) {
-      f.surface=Surface.Wings;
-      f.panel([[-.467,top+.004,-1.909],[.467,top+.004,-1.909],
-        [.467,top+.103,-1.909],[-.467,top+.103,-1.909]],l.trim,true);
-      f.surface=Surface.Alloy;
-    }
-  }
-  if(!drone&&!modern)chevron(f,[0,top+.129,1.665],.472,.497,.176,0xffefcf);
-  const old=f.pose;
-  for(let i=f.close?-1:1;i<2;i++) {
-    const zz=i*(drone?.916:.812);
-    const h=top+.143;
-    if(drone){
-      // The leading group travels with the original launch tray. The
-      // surrounding petals flare in place, independently of the halo.
-      f.pose=i===1?[0,-.031,.212]:petalPose(-.047,zz);
-      flower(f,-.047,h,zz,.442,0x9d50ee);
-      f.pose=old;
-      if(i===0) {
-        const halo=f.mark;
-        inlay(f,"y",[-.047,h,.024],.481,.481,.106,0x763add,0xe29cff,6);
-        f.ornament(halo,"orbit",-.047,.024);
-      }
-    }else if(!modern||i!==0){
-      if(i===1)f.pose=[0,-.031,.212];
-      deckPlane(f,h,zz,modern);
-    }
-  }
-  f.pose=old;
 }
 
 function trawler(f:Form,l:Look):void {
-  f.loft("y",[[0,.393,-.226,.338,.313,0x315846],[0,.684,-.209,.276,.261,dye(l.shell,3)],
-    [0,.807,-.301,.182,.171,0x98f1b3]],f.close?6:4,TOP,Surface.Ceramic,Surface.Rosette);
-  for(const s of SIDES) {
+  // Separate the harvester's jade shell from the sharp naval profiles.
+  // Two clam-like leaves fold around a glazed, pearl-tipped lantern.
+  f.loft("y",[[0,.384,-.262,.291,.358,0x193d37],
+    [0,.679,-.214,.268,.271,dye(0x4f8c68,3)],
+    [0,.831,-.349,.113,.124,0xc2f4be]],f.close?6:4,TOP,Surface.Skin,Surface.Rosette);
+  for(const s of SIDES){
     const crane=f.mark;
-    f.shaft([s*.299,.396,-.641],[s*.581,1.038,-.747],.061,l.metal,.035,l.trim,3,OPEN);
-    f.shaft([s*.577,1.024,-.741],[s*.728,.729,-.699],.072,l.shell,0,0x95f6a3,3,OPEN);
+    const crook:[Point,number,number][]=[
+      [[s*.299,.396,-.641],.068,0x244944],
+      [[s*(f.close?.483:.56),.896,-.818],.052,l.trim],
+      [[s*.733,.632,-.881],.014,0x92e7bd],
+    ];
+    if(f.close)crook.splice(2,0,[[s*.663,.778,-.934],.073,0xf3fff0]);
+    f.bend(crook,3,OPEN);
     f.rigMotion(crane,.396,-.641,94);
-    f.loft("z",[[s*.489,.476,-.529,0,0,l.trim],[s*.337,.476,.384,.142,.156,dye(0x447f6e,4)],
-      [s*.164,.42,1.069,0,0,0xb6f79c]],f.close?5:3,OPEN,Surface.Grain);
+    const leaf:Section[]=[
+      [s*.542,.675,-.926,0,0,0xe2c477],
+      [s*.364,.525,.259,.142,.134,dye(0x32805f,3)],
+      [s*.083,.467,1.114,0,0,0xffedaf],
+    ];
+    if(f.close)leaf.splice(1,0,[s*.418,.521,-.314,.123,.127,0x4a9881]);
+    f.loft("z",leaf,f.close?5:3,OPEN,Surface.Ceramic);
   }
   const prior=f.pose;
   f.pose=petalPose(0,.449);
-  flower(f,0,.532,.449,.345,0x44c792);
+  flower(f,0,.537,.449,.386,0x36ae70);
   f.pose=prior;
 }
 
 function lighthouse(f:Form,l:Look,top:number):void {
-  f.loft("y",[
-    [0,top-.097,0,.547,.494,dye(l.lining,3)],
-    [0,top+.193,0,.431,.41,dye(l.shell,3)],
-    [0,top+.531,0,.206,.203,IRON],
-    [0,top+.641,0,.299,.297,l.trim],
-  ],f.close?7:4,TOP,Surface.Ceramic);
+  // A helical lantern in a basalt drum. The faceted glass and its
+  // openwork gilded ribs use the original ornamental orbit together.
+  const tower:Section[]=[
+    [0,top-.056,0,.493,.462,dye(0x24212d,1)],
+    [0,top+.548,0,.218,.215,dye(0x352e38,2)],
+    [0,top+.637,0,.343,.341,0xe5b566],
+  ];
+  if(f.close)tower.splice(1,0,[0,top+.318,0,.33,.293,dye(0x454862,3)]);
+  f.loft("y",tower,f.close?6:4,TOP,Surface.Port,Surface.Skin);
   const core=f.mark;
-  f.loft("y",[[0,top+.663,0,0,0,0xd18c45],[0,top+.981,0,.222,.222,l.glass],
-    [0,top+1.566,0,0,0,0xf5dfb7]],5,OPEN,Surface.Grain);
-  if(f.close) {
-    for(const s of SIDES)f.loft("y",[[s*.339,top+.861,0,.058,.081,l.trim],
-      [s*.339,top+1.212,0,0,0,l.glass]],4,2,Surface.Grain);
+  const lens:Section[]=[
+    [0,top+.602,0,0,0,0xe48a38],
+    [0,top+.923,0,.205,.205,l.glass],
+    [0,top+1.66,0,0,0,0xffe4b9],
+  ];
+  if(f.close)lens.splice(2,0,[0,top+1.267,0,.128,.149,0x80edff]);
+  f.loft("y",lens,f.close?6:4,OPEN,Surface.Grain);
+  f.surface=Surface.Grain;
+  if(f.close)for(const s of SIDES){
+    const twist:[Point,number,number][]=[];
+    for(let i=0;i<=4;i++){
+      const t=i*.25, a=t*3.372;
+      const r=.291+.19*Math.sin(t*Math.PI)-.179*t;
+      const x=s*r*Math.cos(a), z=s*r*Math.sin(a), y=top+.592+t*1.136;
+      twist.push([[x,y,z],i===4?.012:i===1?.081:.062,i<2?0x91461b:0xf7b64d]);
+    }
+    f.bend(twist,3,OPEN);
   }
   f.ornament(core,"orbit");
   for(const s of SIDES) {
-    f.loft("z",[[s*.519,top-.049,-1.379,0,0,l.trim],[s*.597,top+.023,.098,.207,.351,dye(l.shell,4)],
-      [s*.323,top-.094,1.646,0,0,0xecc88b]],f.close?5:3,OPEN,Surface.Ceramic);
-    if(f.close) {
-      const curve=f.mark;
-      arch(f,"x",[s*.743,top-.136,.036],.398,.975,.091,0xd78d29,0xffdf96,6,-.242,.242);
-      f.ornament(curve,"radiance");
-      for(const k of SIDES)f.shaft([s*.749,top-.099,k*.936],[s*.334,top-.11,k*.941],
-        .077,0xedc662,0,0x534263,3,OPEN);
+    f.loft("z",[[s*.57,top+.201,-1.596,0,0,l.trim],
+      [s*.597,top+.137,-.071,.207,.352,dye(0x443c67,4)],
+      [s*.338,top+.036,1.646,0,0,0xecc88b]],f.close?5:3,OPEN,Surface.Ceramic);
+    const curve=f.mark;
+    const crescent:[Point,number,number][]=[], edge:Strip=[];
+    const n=f.close?5:4;
+    for(let i=0;i<=n;i++){
+      const a=(i/n-.5)*2.791;
+      const z=1.389*Math.sin(a), y=top-.221+.858*Math.cos(a);
+      const x=s*(.581+.301*Math.cos(a));
+      const end=i===0||i===n;
+      const brass=end?0x703111:i===1||i===n-1?0xb26426:0xe5a94f;
+      if(f.close)crescent.push([[x,y,z],end?.049:.081,brass]);
+      else edge.push([[x+s*.065,y,z],[x-s*.068,y+.041,z],brass,0xffdb7e]);
     }
+    f.surface=Surface.Grain;
+    if(f.close)f.bend(crescent,3,OPEN);
+    else f.ribbon(s<0?edge.reverse():edge,false);
+    f.ornament(curve,"radiance");
+    if(f.close)for(const k of SIDES)f.shaft([s*.644,top-.151,k*1.278],[s*.334,top-.111,k*1.222],
+      .085,0xe7ae5a,0,0x534263,3,OPEN);
   }
+}
+
+/** A swept armoured hood with a folded prow. Rise, flange and material
+ * vary by silhouette. Existing launch poses are applied independently
+ * to the original attachment points by the caller. */
+function housing(f:Form,l:Look,s:number,y:number,z:number,w:number):void {
+  const high=l.id==="dreadnought_bb", ray=l.id==="railgun_cruiser";
+  const sun=l.id==="plasma_sea_fortress";
+  const sleek=l.period>=13, lean=l.id==="missile_destroyer";
+  const back=high?.21:sleek?.184:.167;
+  const front=sleek?.261:.198;
+  const metal=high?0x695f4c:ray?0x28505a:sun?0x423d51:lean?0x48596d:0x42485a;
+  const trim=high?0xc5b189:ray?0x6fc1cb:sun?0xe1bc71:0xafbcc3;
+  const roof=y+(high?.113:sleek?.082:.095);
+  const p=f.mark;
+  const at=(x:number,h:number,d:number,c:number,light:number)=>{
+    f.vertex(s*w*x,h,s*d+z,c,light,f.pose,.5+.323*x,.5+1.47*d,Surface.Alloy);
+  };
+  at(.932,y-.119,-back,dye(metal,2),.621);
+  at(-.932,y-.119,-back,dye(metal,2),.617);
+  at(-1,y-.121,.066,dye(metal,3),.851);
+  at(0,y-.096,front,trim,.931);
+  at(1,y-.121,.066,dye(metal,3),.841);
+  at(.747,roof,-back*.759,trim,1.108);
+  at(-.747,roof,-back*.759,trim,1.059);
+  at(0,roof-(sleek?.04:.019),front*.698,metal,1.087);
+  f.patch([p,p+1,p+5,p+1,p+6,p+5,p+1,p+2,p+6,p+2,p+7,p+6,p+2,p+3,p+7,
+    p+3,p+4,p+7,p+4,p+5,p+7,p+4,p,p+5,p+5,p+6,p+7]);
 }
 
 function steelFleet(f:Form,l:Look):void {
@@ -636,8 +666,12 @@ function steelFleet(f:Form,l:Look):void {
   const z=flat?1.891:capital?1.679:harvest?1.081:1.358;
   const w=flat?.52:fortress?.646:capital?.454:harvest?.413:.343;
   const top=fortress?.694:.433;
-  hull(f,l,w,z,top,harvest?0x3d8866:l.period>13?l.metal:0x59626a);
-  if(flat)return carrier(f,l,z,top);
+  if(!flat||f.close)hull(f,l,w,z,top,harvest?0x3d8866:neural?0x334755:orbital?0x332742:fortress?0x393243:0x59626a);
+  if(flat){
+    carrier(f,l,z,top);
+    bridge(f,l,.429,top+.097,-.349,.158);
+    return;
+  }
   if(harvest)return trawler(f,l);
   if(fortress)lighthouse(f,l,top);
   else bridge(f,l,0,top,-.074,w*.693);
@@ -645,32 +679,34 @@ function steelFleet(f:Form,l:Look):void {
     const count=capital&&f.close?2:1;
     for(let i=0;i<count;i++) {
       const zz=s*z*(.641-i*.23), y=top+.086+i*.132;
-      const plate=neural?0x395b61:orbital?0x53677c:l.shell;
-      f.loft("y",[[0,y-.103,zz,w*.532,.178,dye(plate,4)],[0,y+.104,zz,w*.393,.143,l.metal]],
-        f.close&&battleship?6:4,TOP,Surface.Rivet,Surface.Alloy);
+      housing(f,l,s,y,zz,w*(battleship?.542:fortress?.474:.493));
       barrel(f,l,0,y+.049,zz,f.close?.054:.069,.573*s,.083);
     }
   }
   if(id==="gunboat_destroyer") {
     funnel(f,l,-.487,.451);
     if(f.close) {
-      chevron(f,[0,.481,1.313],.177,.332,.116,SAIL);
+      chevron(f,[0,.526,1.267],.153,.273,.095,SAIL,-.028);
       for(const s of SIDES) {
-        const x=s*.348;
-        enamel(f,"x",[[x,.348,-.637],[x,.191,.133],[x,.33,.693]],0xe3e6dc);
+        const x=s*.351;
+        enamel(f,"x",[[x,.354,-.777],[x,.243,.069],[x,.349,.563],[x,.277,.039]],0xe3e6dc);
+        enamel(f,"x",[[x,.234,-.241],[x,.119,.071],[x,.261,.053]],0xe3e6dc);
       }
     }
   }else if(battleship) {
     // Broad white quarterdeck stripe and stepped stern silhouette.
-    f.loft("y",[[0,.412,-.462,.148,.157,IRON],[0,1.008,-.524,.083,.086,0x946432]],
+    f.loft("y",[[0,.412,-.492,.171,.175,IRON],[0,1.057,-.53,.121,.108,0x9c6232]],
       f.close?6:4,TOP,Surface.Rib,Surface.Grain);
     if(f.close) {
-      enamel(f,"y",[[-.279,.471,-1.563],[.279,.471,-1.563],[.318,.474,-1.339],[-.318,.474,-1.339]],SAIL);
-      enamel(f,"y",[[-.171,.492,1.292],[.171,.492,1.292],[.071,.501,1.596],[-.071,.501,1.596]],l.trim,Surface.Laurel);
+      enamel(f,"y",[[-.329,.475,-1.561],[.329,.475,-1.561],[.388,.47,-1.327],[-.388,.47,-1.327]],0xfff2d3);
+      for(const s of SIDES)enamel(f,"x",[[s*.329,.475,-1.561],[s*.388,.47,-1.327],
+        [s*.377,.165,-1.327],[s*.304,.159,-1.561]],0xe1ddc9);
+      enamel(f,"y",[[-.171,.489,1.262],[.171,.489,1.262],[.057,.505,1.574],[-.057,.505,1.574]],0x9d582d,Surface.Laurel);
     }
   }else if(id==="missile_destroyer") {
     for(const s of SIDES) {
-      f.block(s*.171,top+.174,-.487,.238,.289,.292,BRIDGE,.783);
+      f.loft("y",[[s*.184,top-.014,-.49,.126,.167,0x364857],
+        [s*.173,top+.258,-.538,.081,.116,0x688698]],4,TOP,Surface.Rib,Surface.Skin);
       if(f.close) {
         const x=s*.359;
         enamel(f,"x",[[x,.323,-.734],[x,.173,-.194],[x,.227,-.157],[x,.36,-.573]],SAIL);
@@ -680,24 +716,33 @@ function steelFleet(f:Form,l:Look):void {
     if(f.close)enamel(f,"z",[[-.119,.574,.337],[.119,.574,.337],
       [.079,.816,.011],[-.079,.816,.011]],0xe0d4b8,Surface.Wings);
   }else if(orbital) {
-    const arch:Point=[0,1.266,-.817];
-    for(const s of SIDES)f.shaft([s*.314,.449,-.747],arch,.089,0x38354b,.043,l.trim,3,OPEN);
+    // The dark rear triangle stands clear of a smaller, pearl-tipped
+    // inner frame. A split violet comet follows the foredeck instead.
+    for(const s of SIDES){
+      f.loft("y",[[s*.314,.38,-.688,.104,.286,dye(0x39254a,2)],
+        [0,1.363,-1.041,.068,.053,0x46325d]],3,OPEN,Surface.Skin);
+      if(f.close)f.shaft([s*.207,.533,-.754],[0,1.273,-1.012],.046,l.trim,.021,0xb27ad2,3,OPEN);
+    }
     const comet=f.mark;
-    chevron(f,[0,.519,1.288],.216,.719,.202,0x947dff,.033);
+    for(const s of SIDES){
+      enamel(f,"y",[[0,.59,1.297],[s*.221,.558,.561],
+        [s*.073,.59,.799],[0,.591,1.044]],0x9e74ec);
+    }
     f.ornament(comet,"radiance");
   }else if(neural){
     const sail=f.mark;
-    for(const s of SIDES)f.loft("y",[[s*.282,.427,-.185,.127,.387,dye(0x274551,4)],
-      [s*.386,1.201,-.524,0,0,0x67ece7]],4,OPEN);
+    for(const s of SIDES)f.loft("y",[[s*.266,.396,-.124,.144,.396,dye(0x1c3b47,4)],
+      [s*.364,.831,-.241,.107,.279,0x235665],
+      [s*.492,1.256,-.779,0,0,0x85ffed]],3,OPEN,Surface.Skin);
     f.ornament(sail,"flex");
     if(f.close) {
       const stream=f.mark;
       for(const s of SIDES) {
         const line:Strip=[
-          [[s*.242,.273,1.366],[s*.232,.319,1.366],0x277487,l.glass],
-          [[s*.44,.164,.997],[s*.44,.231,.997],0x287a8a,l.glass],
-          [[s*.458,.301,.097],[s*.458,.369,.097],0x287a8a,l.glass],
-          [[s*.462,.165,-.861],[s*.462,.241,-.861],0x277487,l.glass],
+          [[s*.261,.315,1.266],[s*.253,.369,1.266],0x1a6177,l.glass],
+          [[s*.449,.199,.887],[s*.449,.264,.887],0x267891,l.glass],
+          [[s*.536,.342,-.114],[s*.528,.431,-.114],0x287a8a,l.glass],
+          [[s*.481,.227,-1.023],[s*.479,.307,-1.023],0x2b6391,l.glass],
         ];
         f.ribbon(s>0?line.reverse():line,false);
       }

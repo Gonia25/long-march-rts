@@ -39,7 +39,8 @@ varying vec3 vSun;
 varying vec2 vDetail;
 ${MARCH_HELPERS}
 void main(){
-  vDetail=uv;
+  // The packed coordinate names a texel, not its lower-left edge.
+  vDetail=(uv*255.+.5)/256.;
   vec3 transformed = position;
   vec3 posedNormal = normal;
   ${MARCH_VERTEX}
@@ -65,23 +66,29 @@ void main(){
   // A soft key on the camera side of the face keeps the eyes legible
   // under a brim. Cool satin on plate and a warm, narrower polished edge
   // help distinguish a lapel from a pauldron at ordinary camera distance.
-  float ao = .51+.49*smoothstep(.01,.56,transformed.y);
+  float ao = .58+.42*smoothstep(.01,.48,transformed.y);
   float polished = step(1.5,finish);
   float face = float(finish==1.);
   float brass = step(2.5,finish);
   float front = clamp(dot(n,viewDir),0.,1.);
   float rim = 1.-front;
-  vec3 sky = mix(vec3(.20,.149,.108),vec3(.47,.537,.664),n.y*.5+.5);
-  sky += (.14+.31*face)*front*vec3(1.14,1.,.91);
+  vec3 sky = mix(vec3(.204,.148,.105),vec3(.48,.531,.657),n.y*.5+.5);
+  sky += (.14+.332*face)*front*vec3(1.116,1.,.947);
   float spec = max(0.,dot(n,normalize(uSunDir+viewDir)));
   spec *= spec; spec *= spec; spec *= spec;
   float light = max(0.,.135+.865*dot(n,uSunDir));
-  vec3 edge=mix(vec3(.039,.045,.066),vec3(.135,.16,.198),polished);
-  edge+=vec3(.113,.029,-.094)*brass;
-  vSky = (base*sky+edge*rim*rim)*ao;
+  // The polished surfaces carry the cool sky above a low band of
+  // reflected earth, like the Hearth regalia. Orthographic view gives
+  // one common horizon, evaluated only on the existing vertex rings.
+  float height = 2.*front*n.y-viewDir.y;
+  float line = max(0.,1.-abs(3.8*height-.41));
+  vec3 metal = mix(vec3(.152,.186,.245),vec3(.345,.174,.057),brass);
+  vec3 edge = mix(vec3(.038,.044,.067),metal,polished);
+  float shine = rim*rim+polished*line*line;
+  vSky = (base*sky+edge*shine)*ao;
   float highlight=spec*spec;
   highlight=mix(highlight,highlight*highlight,brass);
-  vSun = (base*light + (.018+value*.09+polished*.28+brass*.16)*highlight)*vec3(1.29,1.116,.864)*ao;
+  vSun = (base*light + (.014+value*.056+polished*.25+brass*.147)*highlight)*vec3(1.29,1.116,.884)*ao;
   if (marchMotion.z==-78.) vSky+=base*(.89+.44*max(0.,instanceMarch.z))+vec3(.132,.088,.054);
   ${ORNAMENT_LIGHT}
 }
@@ -101,12 +108,17 @@ varying vec2 vDetail;
 void main() {
   float shade = getShadowMask();
   float grain = texture2D(uSurface,vDetail).r;
+  // In the bottom strip the same channel stores distance to a gold
+  // thread. The filtered distance gives a smoother line than binary
+  // strokes and leaves broad folds in the tinted fabric between them.
+  float crest=step(.875,vDetail.y);
+  // Let the raised selvage catch a fine glint. The gold inside
+  // each device recedes with the cloth in the shadow of the rider.
+  float gilt=crest*clamp((grain-.467)*8.,0.,1.)*(1.28-.45*grain)*(.59+.41*shade);
+  grain=mix(grain,.519+.325*grain,crest);
   float value = .048 + 2.21*grain*grain;
-  // The top of the single-channel swatch is reserved for metal thread.
-  // Its specular return stays distinct from ordinary ivory stripes.
-  float gilt = clamp((grain-.915)*14.,0.,1.);
   vec3 lit = (vSky*(.82+.18*shade)+vSun*shade)*value;
-  gl_FragColor = vec4(lit+vec3(.43,.235,.061)*gilt+uShadowLift, uOpacity);
+  gl_FragColor = vec4(lit+vec3(.424,.224,.061)*gilt+.82*uShadowLift, uOpacity);
   #include <colorspace_fragment>
 }
 `;

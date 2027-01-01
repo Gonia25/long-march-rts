@@ -4,6 +4,13 @@ import { INITIAL_INSTANCES, instanceData, reserveInstance } from "./instanceBuff
 
 const inks = Array.from({length: TEAM_COLOR_COUNT}, (_,owner) => teamColorRgb(owner));
 
+// Local distance to each boot axis. Four-footed walkers use the widest
+// two stances. Tripods and hovercraft keep their continuous footprint.
+export const walkerStance:Readonly<Record<string,number>>={
+  combat_walker:.34, stellar_siege_titan:.45, singularity_colossus:.48,
+  swarm_titan:.43, siege_walker:.73, laser_aa_walker:.71, aa_mech:.25,
+};
+
 // One pair of triangles per actor supplies a contact shadow and a team ring.
 // Sharing this pass avoids drawing every animated vertex into a second,
 // unanimated shadow silhouette. Transparent outer edges survive zooming.
@@ -54,13 +61,30 @@ export class GroundContacts {
             // pointed west or south. Include the cast capsule and its
             // soft edge only when the shadow map is off.
             vec2 lo=vec2(-1.27), hi=vec2(1.27);
-            if(vPose.w<1.15){
+            if(vPose.w>1.3 && vPose.z>.6) {
+              // At oblique angles the four pads can extend beyond the
+              // regular chassis. Fit their projected footprint and the
+              // stationary contact, keeping the ring at the old centre.
+              vec2 shift=vec2(viewMatrix[0].z,viewMatrix[2].z)*(.091/max(.4,viewMatrix[1].z));
+              vec2 radius=.347+.796*abs(vPose.xy)+vPose.z*abs(vPose.yx);
+              lo=min(vec2(-1.09),shift-radius);
+              hi=max(vec2(1.09),shift+radius);
+            } else if(vPose.w<1.15){
               vec2 sun=.41*vec2(1.18,-.606);
               vec2 reach=.709+.69*abs(vPose.xy);
               lo=min(lo,sun-reach);
               hi=max(hi,sun+reach);
             }
             p.xz=mix(lo,hi,step(vec2(0.),p.xz));
+          }
+          // The ring floats above the terrain to prevent z-fighting.
+          // Keep the occlusion under the sole (or the running gear) at
+          // low camera inclinations. A shadowed actor does not need
+          // a stride component in this pass.
+          if(vPose.w>.3 && vPose.w<.5) {
+            vPose.z=(.105-vPose.z)/max(.4,viewMatrix[1].z);
+            vec2 shift=vec2(.06,-.017)+vPose.z*vec2(viewMatrix[0].z,viewMatrix[2].z);
+            p.xz+=clamp(shift,vec2(-.165),vec2(.165));
           }
           vPoint = p.xz;
           // Linear dyed pigment, with indigo held below the sky highlights.
@@ -109,11 +133,38 @@ export class GroundContacts {
           float band=abs(r-.416);
           float ring=1.-smoothstep(.015,.015+aa,band);
           ring*=uShowTeam;
-          float d=length((vPoint-vec2(.06,-.017))*vec2(.92,1.14));
+          bool grounded=fract(vPose.w)>.32;
+          vec2 centre=vec2(.06,-.017);
+          if(grounded && !ram) {
+            centre+=vPose.z*vec2(viewMatrix[0].z,viewMatrix[2].z);
+          }
+          float d=length((vPoint-centre)*vec2(.92,1.14));
           float shade=.70*(1.-smoothstep(.03,ram?.94:.56,d));
           if(ram) {
-            vec2 bed=vec2(dot(vPoint,forward)*.79,dot(vPoint,side)*1.64);
-            shade=max(shade,.68*(1.-smoothstep(.24,.97,length(bed))));
+            vec2 p=grounded?vPoint-centre:vPoint;
+            vec2 bed=vec2(dot(p,forward)*.79,dot(p,side)*1.64);
+            if(grounded && vPose.z!=0.) {
+              // One soft pad under each boot, or four under a crawler.
+              // The real animated silhouette supplies moving toe detail.
+              // The stance and the team ring share one plane, .105
+              // above ground. Project from the bottom of the boot to
+              // that plane so the pad meets it at shallow view angles.
+              float rise=vPose.z<0.?.037:.091;
+              p=vPoint-vec2(viewMatrix[0].z,viewMatrix[2].z)*(rise/max(.4,viewMatrix[1].z));
+              float lateral=dot(p,side);
+              float along=dot(p,forward)-.111;
+              if(vPose.z>.6) along=abs(along)-.512;
+              else if(vPose.z>0.) along+=.079*sign(lateral);
+              float across=abs(lateral)-abs(vPose.z);
+              // A crawler has short pads. Longer sabatons need
+              // contact at the front corners as well as the heel.
+              float run=vPose.z<0.?.079:vPose.z>.6?.172:.376;
+              float gap=length(vec2(max(0.,abs(along)-run),across));
+              float edge=vPose.z<0.?.231:.346;
+              shade=max(.37*shade,.78*(1.-smoothstep(.075,edge,gap)));
+            } else {
+              shade=max(shade, (grounded?.53:.68)*(1.-smoothstep(grounded?.37:.24,.97,length(bed))));
+            }
           }
           // The projected silhouette follows the ground-plane component of the
           // sun. The lower legs respond to the same phase as the walk cycle.
@@ -136,7 +187,8 @@ export class GroundContacts {
           float glint=smoothstep(.11,.42,facing);
           vec3 team=vTeam*(.79+.33*glint) + vec3(.123,.083,.037)*glint*glint;
           float lip=(1.-smoothstep(.016,.031+aa,band))*uShowTeam;
-          gl_FragColor = vec4(mix(vec3(.005,.004,.003), team, ring)+uFoot, max(shade,.32*lip+.6*ring));
+          float bounce=grounded ? uFoot*(1.-(ram?.88:1.19)*shade*(1.-ring)) : uFoot;
+          gl_FragColor = vec4(mix(vec3(.005,.004,.003), team, ring)+bounce, max(shade,.32*lip+.6*ring));
           #include <colorspace_fragment>
         }`,
       transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
@@ -175,11 +227,11 @@ export class GroundContacts {
     this.pose.setXYZW(i,x,y,stride,mode);
     this.poseChanged=true;
   }
-  add(x: number, z: number, owner: number, facing=0, stride=0, cart=false, animal=false, projected=false): void {
-    this.addAligned(x,z,owner,Math.cos(facing),Math.sin(facing),stride,cart,animal,projected);
+  add(x: number, z: number, owner: number, facing=0, stride=0, cart=false, animal=false, projected=false, fitted=false): void {
+    this.addAligned(x,z,owner,Math.cos(facing),Math.sin(facing),stride,cart,animal,projected,fitted);
   }
   /** Later kits already have this exact body direction in the yaw matrix. */
-  addAligned(x:number,z:number,owner:number,c:number,s:number,stride:number,cart:boolean,animal:boolean,projected:boolean):void {
+  addAligned(x:number,z:number,owner:number,c:number,s:number,stride:number,cart:boolean,animal:boolean,projected:boolean,fitted=false,soleOffset?:number):void {
     const i = this.mesh.count;
     if (!this.reserve()) return;
     this.place(i, x, .105, z);
@@ -192,7 +244,12 @@ export class GroundContacts {
     // Fractional flag keeps both kinds of shadow in the same batch.
     // Footfalls already travel in the depth pass on shadowed actors.
     // Only an elongated contact needs the facing in that case.
-    if(projected && !animal)this.shape(i,cart?c:0,cart?s:0,0,cart?1.25:.25);
+    if(projected && !animal){
+      // With a projected shadow the stride slot is free. A narrow
+      // contact stores sole height, a broad one stores half-stance.
+      const sole=cart?soleOffset??0:soleOffset===undefined?.006:.068;
+      this.shape(i,cart?c:0,cart?s:0,fitted?sole:0,(cart?1:0)+(fitted?.375:.25));
+    }
     else this.shape(i,c,s,stride,(animal?-1:cart?1:0)+(projected ? .25 : 0));
     this.mesh.count++;
   }

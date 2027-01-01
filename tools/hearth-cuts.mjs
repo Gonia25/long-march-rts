@@ -7,11 +7,8 @@
 import { MeshoptSimplifier } from "meshoptimizer/simplifier";
 
 const cuts = {
-  arm:    [[6,0,2,4,6,8,10,12,13,14], [5,0,2,5,8,10,12,14], [4,1,5,8,10,13,14]],
-  thumb:  [null,null,null],
   inlay:  [[3,0,2,3], [3,0,3], [2,0,3]],
   panel:  [[4,0,1,2,3], [3,0,2,3], null],
-  leg:    [[6,0,2,3,6,8,9,11], [5,0,2,4,6,8,11], [4,0,2,6,8,11]],
   torso:  [[10,0,2,4,5,7,9], [8,0,3,5,7,9], [6,0,4,6,9]],
   // The fur collar already covers the two shoulder rings of the torso.
   // Keep the entire chest up to the shoulder and the moving neck above it.
@@ -19,7 +16,6 @@ const cuts = {
   hem:    [[12,1,2,3,5], [10,2,3,5], [8,2,3,5]],
   belt:   [[8,1,3], [8,1,3], [6,1,3]],
   mantle: [[16,0,1,2,3], [12,0,2,3], [8,0,2,3]],
-  band:   [[7,0,2], [5,0,2], null],
   pouch:  [[5,0,2,4,5], [4,0,2,5], null],
   strap:  [[3,0,2,4,5,6,7,9,11,12], [3,0,3,5,6,7,9,12], [2,0,3,5,6,7,9,12]],
 };
@@ -28,6 +24,7 @@ function garment(sections,level) {
   const elements=[];
   const covered=sections.some(([part])=>part==="mantle");
   for(const [name,start,width] of sections) {
+    if(name==="trim")continue; // Small protruding piping resolves only at close range.
     if(name==="charm") {
       // The stone or bead is set into the garment. Keep the four facets
       // facing the camera at field distance, without a second hidden rim.
@@ -55,8 +52,13 @@ function garment(sections,level) {
 function rigid(prim,head,level) {
   const pos=prim.getAttribute("POSITION");
   const indices=prim.getIndices()?.getArray() ?? Uint32Array.from({length:pos.getCount()},(_,i)=>i);
-  const keep=head ? [.56,.37,.214][level] : [.66,.42,.25][level];
-  const target=Math.max(8,Math.round(keep*indices.length/3));
+  // Allocate the same silhouette budget as the previous distance heads,
+  // plus the rings rescued from inside sleeves. Extra locks, brow and
+  // ear details are part of the close projection, never a global levy.
+  const keep=head ? [.432,.296,.183][level] : [.66,.42,.25][level];
+  // Reserve the lip and nose break for close range. The lower
+  // cuts trade those two 12-sided courses back to the silhouette.
+  const target=Math.max(8,Math.round(keep*(indices.length/3-(head?48:0))));
   if(indices.length<=target*3) return indices;
   const locked=new Uint8Array(pos.getCount());
   const cost=new Float32Array(pos.getCount()*3);
@@ -81,7 +83,7 @@ function rigid(prim,head,level) {
     cost,3,[.043,.063,.05],locked,target*3,.34,["Permissive","RegularizeLight"])[0];
 }
 
-export async function bakeCuts(root,sections) {
+export async function bakeCuts(root,sections,limbCuts) {
   await MeshoptSimplifier.ready;
   const totals=[0,0,0];
   for(const node of root.listNodes()) {
@@ -90,7 +92,7 @@ export async function bakeCuts(root,sections) {
     if(primitives.length!==1)throw Error("Expected one primitive per kit part");
     const prim=primitives[0],count=prim.getAttribute("POSITION").getCount();
     const lists=[0,1,2].map(level=>{
-      const ids=node.getName()==="Fitted" ? garment(sections,level) : rigid(prim,node.getName()==="Portrait",level);
+      const ids=node.getName()==="Fitted" ? garment(sections,level).concat(limbCuts[level]) : rigid(prim,node.getName()==="Portrait",level);
       if(!ids.length || ids.length%3 || ids.some(i=>i>=count || !Number.isInteger(i))) throw Error("Invalid distance kit "+node.getName());
       totals[level]+=ids.length/3;
       // Little-endian unsigned shorts, local to this mesh. Node extras

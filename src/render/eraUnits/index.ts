@@ -13,8 +13,8 @@ import { lookFor, type Look } from "./wardrobe";
 
 export { hasEraUnit } from "./wardrobe";
 
-function compose(l:Look,close:boolean):Form {
-  const f=new Form(close);
+function compose(l:Look,close:boolean,inspection=false):Form {
+  const f=new Form(close,inspection);
   f.surface=l.period<9 ? Surface.Timber : l.period<13 ? Surface.Alloy : Surface.Ceramic;
   switch(l.model) {
     case "jet": case "prop": case "rotor": case "balloon": case "drone":
@@ -46,4 +46,12 @@ export function buildEraUnitKit(id:string):MeshKit {
     combat:compose(look,false).geometry(),
     strategic:strategic(look).geometry(),
   };
+}
+
+/** The close-up cut is lazy, reserved for visible commanders at portrait
+ * distance. It uses the same packed poses, colours, shadow and material. */
+export function buildHeroPortrait(id:string) {
+  const look=lookFor(id);
+  if(!id.startsWith("hero_a"))throw Error("No commander portrait for "+id);
+  return compose(look,true,true).geometry();
 }

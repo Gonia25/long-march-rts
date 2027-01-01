@@ -713,3 +713,7 @@ export function grip(level) {
   clenched(s);
   return s.geometry();
 }
+
+// Share the bind-space courses with the other Hearth tailors at bake time.
+// The recipient chooses its own tissue volume, cuffs, shoes and grip.
+export { Sculpture, arm, leg, boot, clenched, pair };
