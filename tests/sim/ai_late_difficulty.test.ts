@@ -15,13 +15,13 @@ const registry = DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(
   name.slice(0, -5), JSON.parse(readFileSync("data/" + name, "utf8")),
 ])) as unknown as DataBundleInput);
 
-function town() {
+function town(age=7, unitId="matchlock_gunner") {
   const match=createHeadlessMatch(registry,15);
   const {world,runtime}=match;
   const lobby=defaultSkirmishLobbyConfig(registry,15);
-  lobby.startAge=7; lobby.endAge=18;
+  lobby.startAge=age; lobby.endAge=18;
   bindLobbyMatch(world,lobby);
-  world.players.age[0]=7;
+  world.players.age[0]=age;
   const home=perceiveWorld(world,0).ownBuildings.find(i=>registry.buildings[world.buildings.typeIndex[i]!]!.id==="home_base")!;
   const hx=world.buildings.tileX[home]!, hy=world.buildings.tileY[home]!;
   const camp=completeBuildingNearHome(match,"war_camp",hx+5,hy);
@@ -29,7 +29,7 @@ function town() {
   const perception=perceiveWorld(world,0);
   perception.scoutedEnemies=[];perception.visibleEnemyBuildings=[];
   perception.military=perception.military.slice(0,4);
-  const cost=registry.unitsById.get("matchlock_gunner")!.cost;
+  const cost=registry.unitsById.get(unitId)!.cost;
   const amounts=[cost.food,cost.water,cost.wood,cost.stone,cost.gold,cost.copper];
   for(let i=0;i<6;i++)setPlayerStock(world,0,i,amounts[i]!);
   const command=(difficulty:AIDifficulty,raid=false)=>{
@@ -61,4 +61,25 @@ describe("Late Brutal opponents budget real resources, never bonus stock",()=>{
     expect(enqueueTrain(match.dawn.economy,0,camp,cmd.unitId).ok).toBe(true);
     expect(Array.from({length:6},(_,i)=>getPlayerStock(match.world,0,i))).toEqual(amounts.map(()=>0));
   });
+});
+
+
+describe("Antiquity Brutal opponents use scoped fair-resource planning",()=>{
+ it("keeps Age 6 counter behavior outside the measured extension",()=>{
+  const {command}=town(6,"bastion_swordsman");
+  expect(command("brutal")).toEqual(command("hard"));
+ });
+ for(const [age,unitId] of [[4,"alloy_phalanx"],[5,"legionary"]] as const){
+  it(`Age ${age} saves worker budget in peace and spends real resources under raid`,()=>{
+   const {command,amounts,match,camp}=town(age,unitId);
+   expect(command("hard")).toMatchObject({type:"train",unitId});
+   expect(command("brutal")).toBeUndefined();
+   expect(Array.from({length:6},(_,i)=>getPlayerStock(match.world,0,i))).toEqual(amounts);
+   const cmd=command("brutal",true);
+   expect(cmd).toMatchObject({type:"train",unitId,buildingSlot:camp});
+   if(cmd?.type!=="train")throw Error("missing counter");
+   expect(enqueueTrain(match.dawn.economy,0,camp,cmd.unitId).ok).toBe(true);
+   expect(Array.from({length:6},(_,i)=>getPlayerStock(match.world,0,i))).toEqual(amounts.map(()=>0));
+  });
+ }
 });

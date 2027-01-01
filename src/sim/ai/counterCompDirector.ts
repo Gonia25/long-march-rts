@@ -154,7 +154,8 @@ export function runCounterCompDirector(ctx: DirectorContext): void {
   }
   // Hard and Brutal used to make identical late-game choices. Brutal is
   // now a stronger fair-resource planner once its economy can support it.
-  const advancedBrutal = ctx.difficulty === "brutal" && !!getLobbyMatch(ctx.world) && ctx.perception.age >= 7;
+  // Native mirrored tests support Ages 4–5 and 7+, not Age 6.
+  const advancedBrutal = ctx.difficulty === "brutal" && !!getLobbyMatch(ctx.world) && (ctx.perception.age >= 7 || (ctx.perception.age >= 4 && ctx.perception.age <= 5));
   const remainingPop = (ctx.world.players.popCap[ctx.playerId] ?? 0) - (ctx.world.players.pop[ctx.playerId] ?? 0);
   // Four defenders are enough to bank the next civilian when the town
   // is safe, but a visible local threat takes priority over that reserve.
