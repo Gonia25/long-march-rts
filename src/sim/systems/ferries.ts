@@ -1,4 +1,7 @@
 import { recordBuildingDeposit } from "../world/buildingActivity";
+import {MachineLogisticsKind,recordMachineLogistics} from "../world/visibleMachineLogistics";
+const LOGISTICS_RECEIPT_TRANSPORTS=new Set(["log_ferry","troop_galley","steam_transport","hover_carrier"]);
+const LOGISTICS_RECEIPT_HARVESTERS=new Set(["fishing_raft","fishing_boat","steam_trawler","auto_harvester_ship"]);
 /**
  * Naval logistics uses the existing orders, fixed-point cargo fields and
  * real map. Both ends of a crossing must be reachable. A passenger keeps
@@ -371,6 +374,7 @@ function tryBoard(session: EconomySession, id: number): void {
   e.orderType[id] = NavalOrder.Embarked;
   e.stateFlags[id] = EntityFlag.Garrisoned | (e.stateFlags[id]! & EntityFlag.Stealthed);
   e.alive[id] = 0;
+  if(LOGISTICS_RECEIPT_TRANSPORTS.has(unitDefAtSlot(session,ship)?.id??""))recordMachineLogistics(world,ship,MachineLogisticsKind.Board,-1,e.posX[ship]!,e.posY[ship]!);
   const a = tryGetAntiquity(world);
   if (a) a.lastAlive[id] = 0;
 }
@@ -405,6 +409,7 @@ function unload(session: EconomySession, ship: number): void {
       e.alive[id] = 1;
       e.stateFlags[id] = EntityFlag.Alive | (e.stateFlags[id]! & EntityFlag.Stealthed);
       stop(world, id);
+      if(LOGISTICS_RECEIPT_TRANSPORTS.has(unitDefAtSlot(session,ship)?.id??""))recordMachineLogistics(world,ship,MachineLogisticsKind.Unload,-1,e.posX[id]!,e.posY[id]!);
     }
     for (const [dx, dy] of sides) {
       const tx = x + dx, ty = y + dy;
@@ -523,6 +528,7 @@ function fish(session: EconomySession, slot: number, routes: () => NavGrid): voi
       const load = computeDeliveredLoad(session, dock, tileOf(m.lastSiteX[slot]!), tileOf(m.lastSiteY[slot]!), amount);
       addStock(session, owner, food, load, dock);
       recordBuildingDeposit(world,dock,food,load);
+      if(LOGISTICS_RECEIPT_HARVESTERS.has(unit.id)&&load>0)recordMachineLogistics(world,slot,MachineLogisticsKind.Deposit,dock,e.posX[slot]!,e.posY[slot]!);
       m.carryAmount[slot] = 0;
       m.carryResource[slot] = -1;
     }
@@ -543,6 +549,7 @@ function fish(session: EconomySession, slot: number, routes: () => NavGrid): voi
     m.gatherProgressFx[slot] = progress - fxFromInt(whole);
     m.carryResource[slot] = food;
     m.carryAmount[slot] = m.carryAmount[slot]! + whole;
+    if(LOGISTICS_RECEIPT_HARVESTERS.has(unit.id)&&whole>0)recordMachineLogistics(world,slot,MachineLogisticsKind.Harvest,-1,e.posX[slot]!,e.posY[slot]!);
   }
   if (m.carryAmount[slot]! >= load) returnToDock(session, slot, routes());
 }

@@ -357,11 +357,22 @@ function satellite(f:Form,l:Look,y:number):void {
     // Meridian Bookmark: a tall silver-blue reflection in the observer case.
     const mark=f.mark;
     enamel(f,"z",[[-.032,y-.095,.335],[.028,y-.095,.335],[.028,y+.094,.335],[-.032,y+.094,.335]],0xb4e3ff);
-    enamel(f,"z",[[-.012,y+.053,.339],[.009,y+.053,.339],[0,y+.132,.336]],ivory);
     f.ornament(mark,"radiance");
+    const bookmark=f.mark;
+    enamel(f,"z",[[-.012,y+.053,.339],[.009,y+.053,.339],[0,y+.132,.336]],ivory);
+    f.ornament(bookmark,"meridianBookmark");
   }
-  else enamel(f,"y",[[-.122,y+.217,-.116],[.12,y+.217,-.116],
-    [.107,y+.173,.168],[-.109,y+.173,.168]],ivory,Surface.Star);
+  else {
+    // The combat-detail case retains its existing top enamel, plus a single
+    // narrow fitted bookmark triangle at its forward face.
+    const panel=f.mark;
+    enamel(f,"y",[[-.122,y+.217,-.116],[.12,y+.217,-.116],
+      [.107,y+.173,.168],[-.109,y+.173,.168]],ivory,Surface.Star);
+    f.ornament(panel,"radiance");
+    const bookmark=f.mark;
+    enamel(f,"z",[[-.025,y-.061,.323],[.025,y-.061,.323],[0,y+.105,.324]],0xc9f0ff);
+    f.ornament(bookmark,"meridianBookmark");
+  }
 
   for(const s of SIDES){
     const blade=f.mark;
@@ -464,12 +475,22 @@ function drone(f:Form,l:Look):void {
     f.fabric([[0,y+.074,-.109],[0,y+.346,-.467],[0,y+.029,-.466]],dye(l.cloth,4));
     const iris=f.mark;
     inlay(f,"z",[0,y-.032,.377],.199,.198,.203,0x254488,lamp,f.close?10:5,0,.938);
-    if(f.close){
-      // Surveyor's eyelid: a single silver-blue crescent cut into the eye.
-      enamel(f,"z",[[-.094,y+.012,.396],[0,y+.065,.396],[.094,y+.012,.396],[0,y+.026,.403]],0xceeaf4);
-      enamel(f,"z",[[-.061,y-.050,.396],[.062,y-.050,.396],[0,y-.078,.403]],0x8dbde6);
-    }
     f.ornament(iris,"halo",0,y-.032);
+    if(f.close){
+      // Silver-blue crescent follows the actual observed body bank, not
+      // the continuous decorative rim and not a sensing/observation event.
+      const eyelid=f.mark;
+      enamel(f,"z",[[-.094,y+.012,.396],[0,y+.065,.396],[.094,y+.012,.396],[0,y+.026,.403]],0xceeaf4);
+      f.ornament(eyelid,"silverEyelid");
+      const lower=f.mark;
+      enamel(f,"z",[[-.061,y-.050,.396],[.062,y-.050,.396],[0,y-.078,.403]],0x8dbde6);
+      f.ornament(lower,"halo",0,y-.032);
+    }else{
+      // A low-cost fitted crescent shard in the actual combat LOD.
+      const eyelid=f.mark;
+      enamel(f,"z",[[-.094,y+.012,.396],[0,y+.065,.396],[.094,y+.012,.396]],0xceeaf4);
+      f.ornament(eyelid,"silverEyelid");
+    }
     if(f.close){
       const dots=f.mark;
       for(let i=0;i<3;i++){

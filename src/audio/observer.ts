@@ -1,3 +1,4 @@
+import {confirmedStatusReceipt} from "../render/signatures/confirmedStatusReceipt";
 /** Read only fog-filtered snapshots. A disappearing unit is not necessarily a death. */
 
 import { buildingProfile, buildingSurface, confirmedProfile, unitArt, type ContactProfile, type Surface } from "../render/combatArt";
@@ -17,7 +18,7 @@ import type { PlayerCommand } from "../sim/types";
 import type { RenderSnapshot, SlingRelease, SnapshotBuilding, SnapshotEntity, SnapshotResource } from "../render/types";
 import { gatherSfxForResource, pick, voiceClassForUnit, type SfxId, type VoiceAction, type VoiceClass, type VoiceKind } from "./catalog";
 
-export type CueGroup = "step" | "work" | "build" | "impact" | "hit" | "fall" | "deposit" | "heal" | "trained" | "complete" | "wildlife" | "tree" | "cart" | "charge" | "windup" | "care" | "cast";
+export type CueGroup = "step" | "work" | "build" | "impact" | "hit" | "fall" | "deposit" | "heal" | "trained" | "complete" | "wildlife" | "tree" | "cart" | "charge" | "windup" | "care" | "cast" | "status";
 
 export interface Point { x: number; y: number }
 export interface AudioCue {
@@ -25,6 +26,16 @@ export interface AudioCue {
   /** Visible native unit identity; never inferred from an unobserved event. */
   unitId?: string;
   sourceUnitId?: string | undefined;
+  /** Exact single visible native source, signed recipient preserved separately.
+   * Used solely to match an already-admitted display contact; never an aim. */
+  /** Selected genuinely attested visible source; unlike display timing,
+   * this remains known for one chosen source in an aggregated receiver cue. */
+  soundSourceSlot?: number | undefined;
+  soundSourceOwner?: number | undefined;
+  soundRecipientType?: number | undefined;
+  displaySourceSlot?: number | undefined;
+  displaySourceOwner?: number | undefined;
+  displayRecipientOwner?: number | undefined;
   /** Visible native worker/building identity for the quiet activity bed.
    * Separate from the effort/voice slot so an opening gesture does not
    * become a heavy-load vocal event. */
@@ -33,6 +44,8 @@ export interface AudioCue {
    * confirms this actor loss. Old/source-less disappearances do not
    * activate the new individually authored death sound. */
   confirmedLoss?:boolean;
+  /** One actual owner-only native fictional status application, not HP. */
+  confirmedStatus?:boolean;
   model?: Model | undefined;
   field?: ImpactEvent["kind"];
   workAge?: number;
@@ -292,10 +305,14 @@ function indexContacts(pairs: Int32Array, units: readonly (SnapshotEntity | unde
   buildings: ReadonlyMap<number,SnapshotBuilding>, catalog: ObserverCatalog, current: ReadonlyMap<number,SnapshotEntity>) {
   const targets = new Map<number,ContactProfile>();
   const sourceUnitIds = new Map<number,string>();
+  const sourceSlots = new Map<number,number>();
+  const sourceOwners = new Map<number,number>();
+  const counts = new Map<number,number>();
   let towers: Set<number> | undefined;
   for (let i=0; i+1<pairs.length; i+=2) {
     const source = pairs[i]!, target = pairs[i+1]!;
     if (source === target) continue;
+    counts.set(target,(counts.get(target)??0)+1);
     let profile: ContactProfile;
     let sourceId: string | undefined;
     if (source < 0) {
@@ -312,12 +329,18 @@ function indexContacts(pairs: Int32Array, units: readonly (SnapshotEntity | unde
       profile = confirmedProfile(catalog.unitIdByTypeIndex[actor.typeIndex] ?? "");
     }
     const previous = targets.get(target);
-    if (weight[profile] > (previous ? weight[previous] : 0)) {
+    // Utility presentation roles (worker/scout) sometimes have an actual
+    // native direct attack pair. Keep that confirmed source at a low rank;
+    // utility visuals and unconfirmed work/role events remain non-attacks.
+    const rank=weight[profile]||(sourceId&&profile==="utility"?.5:0);
+    const priorRank=previous?(weight[previous]||(previous==="utility"&&sourceUnitIds.has(target)?.5:0)):0;
+    if (rank > priorRank) {
       targets.set(target,profile);
-      if(sourceId)sourceUnitIds.set(target,sourceId);else sourceUnitIds.delete(target);
+      if(sourceId){sourceUnitIds.set(target,sourceId);sourceSlots.set(target,source);sourceOwners.set(target,units[source]!.owner);}
+      else {sourceUnitIds.delete(target);sourceSlots.delete(target);sourceOwners.delete(target);}
     }
   }
-  return {targets,towers,sourceUnitIds};
+  return {targets,towers,sourceUnitIds,sourceSlots,sourceOwners,counts};
 }
 
 // Primal structures have no training-age entry. A later owner can still
@@ -394,9 +417,9 @@ export function cuesFromSnapshots(
       const timber = era?.machine && era.age < 9 && surface !== "armor";
       const material = type === "spiked_ram_cart" || timber ? "timber" : type === "clubman" || type === "hero_a1" ? "hide" : "body";
       const contact = contacts?.targets.get(unit.slot);
-      if (era?.machine && !timber) cues.push({at:position(unit),slot:unit.slot,group:"hit",unitId:type,sourceUnitId:contacts?.sourceUnitIds.get(unit.slot),combat:local(unit),era,
+      if (era?.machine && !timber) cues.push({at:position(unit),slot:unit.slot,group:"hit",unitId:type,sourceUnitId:contacts?.sourceUnitIds.get(unit.slot),soundSourceSlot:contacts?.sourceSlots.get(unit.slot),soundSourceOwner:contacts?.sourceOwners.get(unit.slot),soundRecipientType:unit.typeIndex,displaySourceSlot:contacts?.counts.get(unit.slot)===1?contacts.sourceSlots.get(unit.slot):undefined,displaySourceOwner:contacts?.counts.get(unit.slot)===1?contacts.sourceOwners.get(unit.slot):undefined,displayRecipientOwner:unit.owner,combat:local(unit),era,
         surface,contact,damageFraction:(old.hp-unit.hp)/Math.max(1,unit.hpMax)});
-      else cues.push({ at: position(unit), slot: unit.slot, group: "hit", unitId:type,sourceUnitId:contacts?.sourceUnitIds.get(unit.slot), material, surface, contact, combat: local(unit),
+      else cues.push({ at: position(unit), slot: unit.slot, group: "hit", unitId:type,sourceUnitId:contacts?.sourceUnitIds.get(unit.slot),soundSourceSlot:contacts?.sourceSlots.get(unit.slot),soundSourceOwner:contacts?.sourceOwners.get(unit.slot),soundRecipientType:unit.typeIndex,displaySourceSlot:contacts?.counts.get(unit.slot)===1?contacts.sourceSlots.get(unit.slot):undefined,displaySourceOwner:contacts?.counts.get(unit.slot)===1?contacts.sourceOwners.get(unit.slot):undefined,displayRecipientOwner:unit.owner, material, surface, contact, combat: local(unit),
         sfx: material === "timber" ? "hammer_3" : "spear_impact", voiceClass: voiceClassForUnit(type) });
     } else if (unit.hp > old.hp && old.hpMax === unit.hpMax) {
       if (local(unit)) healed = unit;
@@ -490,6 +513,23 @@ export function cuesFromSnapshots(
     } else if (old.orderType === OrderKind.Dropoff && (old.carryAmount ?? 0) > 0 && unit.carryAmount === 0) {
       const resource = catalog.resourceIdByIndex[old.carryResource ?? -1];
       cues.push({ sfx: "deposit", unitId:type, activitySlot:unit.slot,owner:unit.owner, group: "deposit", workAge, at: position(unit), slot: unit.slot, ...(resource ? { resource } : {}) });
+    }
+  }
+  // Actual owner-only status applications use the same verified native
+  // visibility/identity predicate as renderer art. No HP change or later
+  // aggregate status tick can manufacture this receipt.
+  if(curr.statusPairs?.length&&curr.tick===prev.tick+1){
+    const oldUnits=indexBySlot(prev.entities),currentUnits=indexBySlot(curr.entities),observed=new Set<string>();
+    for(let i=0;i+1<curr.statusPairs.length;i+=2){
+      const from=curr.statusPairs[i]!,to=curr.statusPairs[i+1]!;
+      if(from<0||to<0)continue;
+      const source=currentUnits.get(from),recipient=currentUnits.get(to);
+      if(!confirmedStatusReceipt(oldUnits.get(from),source,oldUnits.get(to),recipient,prev.tick,curr.tick,localPlayer)||!source||!recipient)continue;
+      const id=typeName(source);
+      if(id!=="merc_apothecary_hitman"&&id!=="merc_venom_hitman")continue;
+      const key=`${from}/${to}`;if(observed.has(key))continue;observed.add(key);
+      cues.push({group:"status",confirmedStatus:true,unitId:id,sourceUnitId:id,slot:to,soundSourceSlot:from,soundSourceOwner:source.owner,
+        displayRecipientOwner:recipient.owner,soundRecipientType:recipient.typeIndex,at:position(recipient)});
     }
   }
   // New native packets may carry explicit successful treatment pairs.
@@ -593,7 +633,7 @@ export function cuesFromSnapshots(
     const surface = buildingSurface(id, b.ownerAge);
     const era = catalog.eraProfiles?.get(id);
     const cue: AudioCue = { at: center(b), group, surface, damageFraction, slot: b.slot, structure: true,
-      combat: b.owner===localPlayer, sourceUnitId:contacts?.sourceUnitIds.get(~b.slot),contact: contacts?.targets.get(~b.slot) };
+      combat: b.owner===localPlayer, sourceUnitId:contacts?.sourceUnitIds.get(~b.slot),soundSourceSlot:contacts?.sourceSlots.get(~b.slot),soundSourceOwner:contacts?.sourceOwners.get(~b.slot),soundRecipientType:b.typeIndex,displaySourceSlot:contacts?.counts.get(~b.slot)===1?contacts.sourceSlots.get(~b.slot):undefined,displaySourceOwner:contacts?.counts.get(~b.slot)===1?contacts.sourceOwners.get(~b.slot):undefined,displayRecipientOwner:b.owner,contact: contacts?.targets.get(~b.slot) };
     if (catalog.eraProfiles && surface!=="wood" && surface!=="earth") cue.era = era ?? legacySite;
     else {
       cue.material = "timber";

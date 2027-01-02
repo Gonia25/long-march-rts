@@ -47,7 +47,9 @@ describe("cosmetic receiving-surface anchors",()=>{
     try{
       vfx.ingest(frame(1,[a,b]),false);vfx.update(16,lens);
       const f=frame(2,[a,{...b,hp:70}],[1,2]);vfx.ingest(f,false);vfx.ingest(f,true);vfx.update(16,lens);
-      expect(paint).toHaveBeenCalledTimes(1);expect(launch).toHaveBeenCalledTimes(1);
+      expect(paint).not.toHaveBeenCalled();expect(launch).toHaveBeenCalledTimes(1);
+      for(let tick=3;tick<=12;tick++){const next=frame(tick,[a,{...b,hp:70}]);vfx.ingest(next,false);vfx.ingest(next,true);vfx.update(16,lens);}
+      expect(paint).toHaveBeenCalledTimes(1);
       const p=paint.mock.calls[0]!,l=launch.mock.calls[0]!;
       expect(p[2]).toBe("trebuchet");expect(p[4]).toBeLessThan(8);expect(p[4]).toBeGreaterThan(7.5);
       expect([p[4],p[5],p[6]]).toEqual([l[8],l[9],l[10]]);
@@ -55,23 +57,58 @@ describe("cosmetic receiving-surface anchors",()=>{
     }finally{paint.mockRestore();launch.mockRestore();vfx.dispose();}
   });
 });
+const twoLowMarks=new Set<string>(["merc_veiled_blade","hero_a3","hero_a4","hero_a2","scout_rider","river_galley","torsion_catapult","flint_spearman","alloy_phalanx","cataphract","bastion_knight","copper_war_cart","heavy_crossbow","copper_axeman","battering_ram","trebuchet","legionary","bastion_swordsman","halberdier","merc_silenced_hitman","sharpshooter","matchlock_gunner","shortbowman","composite_bow","horse_archer","stealth_fighter","stealth_gunship","rail_sniper","phase_sniper"]);
 describe("exact-ID contact signature first wave",()=>{
-  it.each([false,true])("sixteen distinct local mark compositions, two unique titles per actor, bounded existing pool (low=%s)",low=>{
+  it.each([false,true])("ninety-six distinct local mark compositions, two unique titles per actor, bounded existing pool (low=%s)",low=>{
     const pool=new ParticlePool(128),ribbon=vi.spyOn(pool,"ribbon"),scatter=vi.spyOn(pool,"scatter");
     const traces:string[]=[];
     try{
       for(const id of Object.keys(art.INDIVIDUAL_CONTACT_SIGNATURES) as art.IndividualContactId[]){
         const r=interactionRecipe(id,"guard")!;
         art.paintIndividualContact(pool,low,id,r,3,1,6,1,0,.7,"survives",41);
-        expect(ribbon.mock.calls.length).toBeGreaterThan(0);
-        expect(scatter.mock.calls).toHaveLength(3);
+        if(id!=="stealth_bomber"||!low)expect(ribbon.mock.calls.length).toBeGreaterThan(0);
+        expect(scatter.mock.calls).toHaveLength(id==="stealth_bomber"?(low?1:2):low&&twoLowMarks.has(id)?2:3);
         expect(pool.liveCount()).toBeLessThanOrEqual(low?4:8);
         expect(scatter.mock.calls.map(c=>String(c[0]))).not.toContain("blood");
         traces.push(JSON.stringify({r:ribbon.mock.calls,s:scatter.mock.calls}));
         ribbon.mockClear();scatter.mockClear();pool.step(2);
       }
-      expect(new Set(traces).size).toBe(16);
-      expect(new Set(Object.values(art.INDIVIDUAL_CONTACT_SIGNATURES).flat()).size).toBe(32);
+      expect(new Set(traces).size).toBe(96);
+      expect(new Set(Object.values(art.INDIVIDUAL_CONTACT_SIGNATURES).flat()).size).toBe(192);
+    }finally{ribbon.mockRestore();scatter.mockRestore();pool.dispose();}
+  });
+});
+
+describe("readable paired receiving silhouettes under the unchanged low-detail budget",()=>{
+  it.each(["cloth","guard","armor","wood","stone","water","air","energy","earth"] as const)("each supported %s recipe carries both independent low-detail marks",surface=>{
+    const pool=new ParticlePool(128),ribbon=vi.spyOn(pool,"ribbon"),scatter=vi.spyOn(pool,"scatter");
+    const ordered=Array.from(twoLowMarks) as art.IndividualContactId[];
+    try{
+      const silhouettes=new Set<string>();
+      for(const id of ordered){
+        const r=interactionRecipe(id,surface);if(!r)continue;
+        for(const low of [true,false])for(const outcome of ["survives","removed"] as const){
+          for(const [nx,nz] of [[1,0],[0,-1]] as const){
+            art.paintIndividualContact(pool,low,id,r,3,1,6,nx,nz,.7,outcome,41);
+            expect(pool.liveCount(),id).toBeLessThanOrEqual(low?4:8);
+            expect(ribbon.mock.calls.length,id).toBeGreaterThanOrEqual(2);
+            expect(scatter.mock.calls).toHaveLength(low?2:3);
+            expect(scatter.mock.calls.map(c=>String(c[0]))).not.toContain("blood");
+            const first=ribbon.mock.calls[0]!,second=ribbon.mock.calls[1]!;
+            const len=(c:typeof first)=>Math.hypot(c[4]-c[1],c[5]-c[2],c[6]-c[3]);
+            expect(len(first)).toBeGreaterThan(.03);
+            expect(len(second)).toBeGreaterThan(.025);
+            const midpoint=(c:typeof first)=>[(c[1]+c[4])/2,(c[2]+c[5])/2,(c[3]+c[6])/2];
+            const a=midpoint(first),b=midpoint(second);expect(Math.hypot(a[0]!-b[0]!,a[1]!-b[1]!,a[2]!-b[2]!)).toBeGreaterThan(.025);
+            // Every mark remains on the cosmetic local receiving envelope.
+            for(const c of ribbon.mock.calls)for(const j of [1,4])expect(Math.hypot(Number(c[j])-3,Number(c[j+2])-6)).toBeLessThan(.75);
+            if(low&&outcome==="survives"&&nx===1){const shape=([k,x,y,z,X,Y,Z]:typeof first)=>[k,Math.round((X-x)*30),Math.round((Y-y)*30),Math.round((Z-z)*30)];const key=JSON.stringify([shape(first),shape(second)]);expect(silhouettes.has(key),id).toBe(false);silhouettes.add(key);}
+            pool.step(3);ribbon.mockClear();scatter.mockClear();
+          }
+        }
+        art.paintIndividualContact(pool,true,id,r,3,1,6,1,0,0,"survives",41);
+        expect(pool.liveCount()).toBe(0);expect(ribbon).not.toHaveBeenCalled();expect(scatter).not.toHaveBeenCalled();
+      }
     }finally{ribbon.mockRestore();scatter.mockRestore();pool.dispose();}
   });
 });

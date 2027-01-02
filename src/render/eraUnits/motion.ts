@@ -1,3 +1,4 @@
+import {ADDITIONAL_DEATH_MOTION,DEATH_TABLE_HELPERS} from "./deathAdditionalMotion";
 import { AVATAR_ARTICULATION } from "./avatarRhythm";
 import { ORNAMENT_MOTION } from "./ornamentMotion";
 import { WALKER_STEP } from "./walkerProfiles";
@@ -6,6 +7,7 @@ import { WALKER_STEP } from "./walkerProfiles";
 export const MARCH_LIFT=.068;
 
 export const MARCH_HELPERS = /* glsl */ `
+${DEATH_TABLE_HELPERS}
 mat2 marchTurn(float a) {
   float s=sin(a), c=cos(a);
   return mat2(c,s,-s,c);
@@ -21,7 +23,12 @@ mat2 marchTurn(float a) {
 export const MARCH_VERTEX = /* glsl */ `
 {
   bool falling = instanceMarch.w<0.;
-  float state = falling ? -1.-instanceMarch.w : instanceMarch.w;
+  float terminalSide=falling?floor((-1.-instanceMarch.w)/16384.):0.;
+  float packedDeath=falling?mod(-1.-instanceMarch.w,16384.):0.;
+  float deathLod=falling?floor(packedDeath/4096.):0.;
+  float deathState=falling?packedDeath-4096.*deathLod:0.;
+  float deathCode=falling?floor(deathState/16.):0.;
+  float state = falling ? deathState-16.*deathCode : instanceMarch.w;
   #ifdef MARCH_FOOT
     // Entire opaque batches share a chassis. Fold out wheel, hull and
     // flight branches on the most common rig, including its depth pass.
@@ -40,6 +47,9 @@ export const MARCH_VERTEX = /* glsl */ `
   float stride = legs ? gaitX-4.*variant : 0.;
   float clearance = legs ? instanceMarch.y-4.*rest : 0.;
   float breath = rest>0. ? (rest-513.)/512. : 0.;
+  // A native removal is not a new running step. Release the last planted
+  // gait into the authored terminal fold instead of freezing a raised leg.
+  if(deathCode>0. && legs){float relax=1.-smoothstep(.015,.31,progress);stride*=relax;clearance*=relax;breath*=relax;}
   float rise = .32*breath + abs(clearance);
   float wheel = legs ? 0. : instanceMarch.y-2048.*variant;
   float phase = floor(wheel*.5);
@@ -188,6 +198,7 @@ export const MARCH_VERTEX = /* glsl */ `
     float run=min(1.,abs(stride)+abs(clearance));
     float clothTime=uMarchTime*(tag==-77.?5.1:tag==-76.?4.4:3.1);
     float billow=sin(clothTime-2.63*w+position.x*2.7+.61*breath);
+    if(deathCode>0.)billow*=1.-smoothstep(.18,.58,progress);
     if (tag==-78.) {
       // The hovering pieces of a crown close back into alignment at rest.
       transformed.xy+=vec2(.031*billow+position.x*.14*action,.054*billow+.092*action);
@@ -301,10 +312,108 @@ export const MARCH_VERTEX = /* glsl */ `
     transformed.y+=level;
   }
 
+  #ifdef MARCH_PRESENCE
+  // Four exact packed float32 integers, three signed quantized coefficient
+  // bytes each. Vertex highp decoding avoids three separate attribute slots.
+  #ifdef MARCH_PRESENCE_UNIFORM
+  vec4 presenceIdle=uPresenceIdle,presenceGait=uPresenceGait,presenceAction=uPresenceAction;
+  #else
+  vec4 presenceIdle=(mod(instancePresence,256.)-128.)*.002;
+  vec4 presenceGait=(mod(floor(instancePresence/256.),256.)-128.)*.002;
+  vec4 presenceAction=(floor(instancePresence/65536.)-128.)*.002;
+  #endif
+  // Individually authored human/rider secondary presence. Static per-mesh
+  // coefficients, native stride/breath and existing signed preparation only.
+  // Never run on retained fallen, machines, contact or received hit frames.
+  if(!falling && (kind==0. || kind==1.) && hit==0.) {
+    float gait=min(1.,abs(stride)+abs(clearance));
+    float quiet=1.-smoothstep(.025,.25,abs(gesture));
+    float rested=(1.-gait)*quiet, travel=gait*quiet;
+    float prepU=clamp(prep,0.,1.);
+    float ready=gesture<0.?4.*prepU*(1.-prepU):0.;
+    float recoveryU=clamp(action/.62,0.,1.);
+    // Native confirmed direct contact is .9; this secondary return is
+    // exactly zero above .62, at contact and at idle/recovery endpoints.
+    float returning=action>0. && action<.62?4.*recoveryU*(1.-recoveryU):0.;
+    float breathCurve=breath*breath*breath;
+    float pitch=rested*presenceIdle.x*(.62+.38*breath)+travel*presenceGait.x+ready*presenceAction.x;
+    float yaw=rested*presenceIdle.y*breathCurve+quiet*presenceGait.y*stride+ready*presenceAction.y;
+    float roll=rested*presenceIdle.z*breath+quiet*presenceGait.z*clearance+returning*presenceAction.z;
+    float dip=rested*presenceIdle.w*(.5+.5*breath)+quiet*presenceGait.w*abs(clearance)+returning*presenceAction.w;
+    // Planted feet and the mount's actual gait are untouched. For riders,
+    // exclude the distinct horse neck/head and weight the rider's seat;
+    // held objects share their existing hand tag through the whole pose.
+    float upper=arm?1.:(kind==1.?smoothstep(.84,1.36,position.y)*(1.-smoothstep(.31,.60,abs(position.z))):smoothstep(.27,1.08,position.y));
+    float pivot=kind==1.?.98:.64;
+    float a=upper*pitch,b=upper*yaw,c=upper*roll;
+    // Bounded small angles: inexpensive second-order rotation, same
+    // calculation in the directional depth pass, no extra render pass.
+    mat2 pmat=mat2(1.-.5*a*a,a,-a,1.-.5*a*a);
+    mat2 ymat=mat2(1.-.5*b*b,b,-b,1.-.5*b*b);
+    mat2 rmat=mat2(1.-.5*c*c,c,-c,1.-.5*c*c);
+    transformed.yz=pmat*(transformed.yz-vec2(pivot,0.))+vec2(pivot,0.);
+    transformed.xz=ymat*transformed.xz;
+    transformed.xy=rmat*(transformed.xy-vec2(0.,pivot))+vec2(0.,pivot);
+    transformed.y-=upper*dip;
+    posedNormal.yz=pmat*posedNormal.yz;posedNormal.xz=ymat*posedNormal.xz;posedNormal.xy=rmat*posedNormal.xy;
+  }
+  // Conventional chassis/sea/air profiles use their own actual authored
+  // body pivot. Local suspension or buoyancy only: existing wheel/oar/rotor
+  // motion, native heading, travel and visible altitude remain untouched.
+  else if(!falling && (kind==3.||kind==4.||kind==5.) && hit==0.){
+    float quiet=1.-smoothstep(.025,.25,abs(gesture));
+    float atRest=(1.-drive)*quiet,moving=drive*quiet;
+    float phaseT=kind==4.?mod(phase,16.)*.66:phase;
+    float gentle=sin(uMarchTime*(kind==3.?.86:kind==4.?1.52:2.1)+phaseT);
+    float nativeWave=kind==3.?sin(instanceMarch.x*2.):gentle;
+    float preU=clamp(prep,0.,1.);float ready=gesture<0.?4.*preU*(1.-preU):0.;
+    float returnU=clamp(action/.62,0.,1.);float returning=action>0.&&action<.62?4.*returnU*(1.-returnU):0.;
+    float pitch=atRest*gentle*presenceIdle.x+moving*nativeWave*presenceGait.x+ready*presenceAction.x;
+    float roll=atRest*gentle*presenceIdle.z+moving*nativeWave*presenceGait.z+ready*presenceAction.y+returning*presenceAction.z;
+    float dip=atRest*gentle*presenceIdle.w+moving*abs(nativeWave)*presenceGait.w+returning*presenceAction.w;
+    float pivot=kind==3.?.42:kind==4.?.20:(variant==0.?3.23:variant==1.?2.95:variant==2.?2.65:variant==3.?2.5:3.17);
+    // Ground-contact axle/tread vertices and sea foam retain their native
+    // plane; only the visible upper chassis or hull has secondary weight.
+    float body=kind==3.?((tag==92.||tag==93.)?0.:smoothstep(.24,.62,position.y)):kind==4.&&tag==-126.?0.:1.;
+    float a=body*pitch,c=body*roll;
+    mat2 pmat=mat2(1.-.5*a*a,a,-a,1.-.5*a*a),rmat=mat2(1.-.5*c*c,c,-c,1.-.5*c*c);
+    transformed.yz=pmat*(transformed.yz-vec2(pivot,0.))+vec2(pivot,0.);transformed.xy=rmat*(transformed.xy-vec2(0.,pivot))+vec2(0.,pivot);transformed.y-=body*dip;
+    posedNormal.yz=pmat*posedNormal.yz;posedNormal.xy=rmat*posedNormal.xy;
+  }
+  #endif
+
   if (falling) {
     float drop=smoothstep(.045,.59,progress);
-    float sink=smoothstep(.68,1.,progress);
-    if (kind==0.) {
+    float sink=deathCode>0.?smoothstep(.84,1.,progress):smoothstep(.68,1.,progress);
+    if(deathCode==1. && kind==0.) {
+      // Bastion: heavy plate sinks onto the knees, then rolls onto one
+      // shoulder; the blade and gauntlets remain one painted rig.
+      float knees=smoothstep(.04,.31,progress);
+      float side=smoothstep(.25,.68,progress);
+      float finish=smoothstep(.62,.84,progress);
+      float leg=1.-smoothstep(.20,.76,position.y);
+      transformed.z+=.25*knees*leg;
+      transformed.y-=.20*knees*smoothstep(.18,.93,position.y);
+      if(arm){
+        mat2 sag=marchTurn(-.36*knees+.12*finish);
+        transformed.yz+=sag*travel-travel;
+        posedNormal.yz=sag*posedNormal.yz;
+      }
+      mat2 lean=marchTurn(-1.43*side);
+      transformed.xy=lean*transformed.xy;
+      posedNormal.xy=lean*posedNormal.xy;
+      transformed.y+=.21*side;
+      transformed.x+=.12*side;
+    } else if(deathCode==2. && kind==3.) {
+      // Copper axle cart: suspension rocks once into a shallow final
+      // list; the cart stays inside its prior silhouette footprint.
+      float settle=smoothstep(.02,.58,progress);
+      float rebound=sin(9.424778*progress)*exp(-6.*progress)*settle;
+      mat2 tip=marchTurn(.17*settle+.10*rebound);
+      transformed.xy=tip*transformed.xy;
+      posedNormal.xy=tip*posedNormal.xy;
+      transformed.y-=.045*settle;
+    } else ${ADDITIONAL_DEATH_MOTION} else if (kind==0.) {
       // The legs give way before the shoulders land. Keep the final
       // weapon and grip together through the fall.
       float bend=drop*(1.-drop);

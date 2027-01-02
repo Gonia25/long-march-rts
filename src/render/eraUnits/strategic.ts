@@ -1,3 +1,8 @@
+import { atlasEarlyTrim } from "./originalAtlasEarlyTrim";
+import { atlasFamiliarBody,atlasFamiliarHead,atlasFamiliarEquipment,legionaryShieldFar } from "./originalAtlasFamiliarTrim";
+import { atlasHeroCape, atlasHeroFrontFar, atlasHeroCrownFar, atlasMountedHeroFar } from "./originalAtlasHeroTrim";
+import { atlasPlatformTrim } from "./originalAtlasPlatformTrim";
+import { atlasTrim } from "./originalAtlasTrim";
 import { BALLOON_LIFT, flightLevel } from "./air";
 import { cut } from "./anatomy";
 import { wheelFace } from "./chassis";
@@ -88,6 +93,7 @@ function equipment(f:Form,l:Look,role:Costume,mounted=false):void {
   }
   f.articulate(grip,kind,mounted?1.225:1.232,mounted?.043:.042);
   if(mounted) f.fit(grip,.797,0,.489,-.103);
+  else {atlasFamiliarEquipment(f,l.id,grip,f.mark,true);if(l.id==="legionary")legionaryShieldFar(f);}
 }
 
 function flight(f:Form,l:Look,team:number):void {
@@ -276,7 +282,7 @@ function machine(f:Form,l:Look,shadow:number):void {
  * crown and one boot passing the other. Split a triangular coat into
  * two leg fans. The free vertex behind the waist makes the coat hang
  * clear of the feet. Eight facets leave a short ridge for the helm. */
-function silhouette(f:Form,l:Look,shadow:number,team:number):void {
+function silhouette(f:Form,l:Look,shadow:number,team:number) {
   if(l.model==="horse" || l.model==="walker")return;
   const role=l.model as Costume;
   const c=cut(l,role);
@@ -288,6 +294,7 @@ function silhouette(f:Form,l:Look,shadow:number,team:number):void {
   const dark=tint(l.lining,.681);
   const collar=c.mail?l.metal:c.exo?l.shell:cloak?l.trim:l.cloth;
   f.surface=c.machine?Surface.Alloy:Surface.Tunic;
+  const torsoStart=f.mark;
   const a=f.vertex(width,height,-.128,dye(team,5),.88,f.pose,.845,.74);
   const b=f.vertex(-width,height-.018,-.128,dye(team,5),1.09,f.pose,.136,.74);
   const chest=f.vertex(0,height+.025,forward,collar,.976,f.pose,.517,.892);
@@ -297,6 +304,9 @@ function silhouette(f:Form,l:Look,shadow:number,team:number):void {
   const right=f.vertex(step,.005,.154,shadow,.75,[.25,.131,0],.864,.15);
   f.patch([a,b,chest,b,a,hem, chest,b,left,b,hem,left,chest,left,hem,
     a,chest,right,a,right,hem,chest,hem,right]);
+  atlasTrim(f,l.id,torsoStart,f.mark,true);
+  atlasHeroFrontFar(f,l.id,torsoStart,f.mark);
+  atlasFamiliarBody(f,l.id,torsoStart,f.mark,true);
   const ridge=f.mark;
   const crest=c.royal||role==="oracle"||l.id==="legionary"||l.id==="alloy_phalanx"||
     l.id==="assault_grenadier"||l.id==="halberdier";
@@ -312,6 +322,9 @@ function silhouette(f:Form,l:Look,shadow:number,team:number):void {
   const crown=f.vertex(0,height+(crest?.547:c.crouch?.36:.431),neck+.029,peak,1.136);
   f.patch([x,y,crown, y,z,crown, z,x,crown]);
   f.glance(ridge,0,neck);
+  atlasHeroCrownFar(f,l.id,ridge,f.mark);
+  atlasFamiliarHead(f,l.id,ridge,f.mark,true);
+  return {body:[torsoStart,ridge] as [number,number],head:[ridge,f.mark] as [number,number]};
 }
 
 /** The saddle and arch of the neck share an edge. A separate small
@@ -337,7 +350,9 @@ function destrier(f:Form,l:Look,team:number,shadow:number):void {
   f.patch([right,left,poll, left,nose,poll, nose,right,poll, right,nose,left]);
   const rider=command?2.088:1.818;
   f.surface=Surface.Grain;
+  const riderStart=f.mark;
   f.loft("y",[[0,.918,-.07,.365,.431,dye(team,5)],[0,rider,-.01,0,0,command?l.trim:l.metal]],3,OPEN);
+  atlasMountedHeroFar(f,l.id,riderStart,f.mark);
 }
 
 /** At 55+ tiles, preserve the silhouette and movement within 20 triangles.
@@ -397,13 +412,16 @@ export function strategic(l:Look):Form {
       const leader=l.model==="leader", hood=l.model==="assassin" || l.model==="marksman";
       const crown=leader?l.trim:hood?l.lining:l.period>=13?l.shell:l.trim;
       const height=leader?1.951:hood?1.586:l.model==="oracle"?1.864:1.731;
+      let atlasRange:ReturnType<typeof silhouette>=undefined;
       if(floating) f.loft("y",[[0,.097,-.172,0,0,shadow],[0,1.222,.019,.391,.215,team],[0,height,.076,0,0,crown]],4);
-      else silhouette(f,l,shadow,team);
+      else atlasRange=silhouette(f,l,shadow,team);
       equipment(f,l,l.model);
+      if(atlasRange)atlasEarlyTrim(f,l.id,atlasRange,true);
       if(leader) {
         const tail=f.mark;
         f.fabric([[-.312,1.31,-.142],[.326,1.31,-.142],[l.period>=13?.562:.346,.36,-.781]],tint(l.cloth,1.21));
         f.drape(tail,1.31,.95);
+        atlasHeroCape(f,l.id,tail,f.mark,true);
       }
       if(floating) {
         f.fit(0,1,0,.235);
@@ -412,6 +430,7 @@ export function strategic(l:Look):Form {
       break;
     }
   }
+  atlasPlatformTrim(f,l.id,true);
   transportTravel(f,l.id,true);
   f.pose=REST;return f;
 }

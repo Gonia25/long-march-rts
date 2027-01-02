@@ -8,6 +8,7 @@ import { workPanel } from "./workwear";
 import { appendFormation } from "./formation";
 import { drawPins, fastenPin } from "./costume";
 import { watchfulGuard } from "./bearing";
+import {signatureDeathClip} from "./signatureDeathClip";
 import {primalSignatureClips} from "./primalSignatures";
 import { GripTrack } from "./grip";
 import { readCuts, type Cuts } from "./distancePaint";
@@ -30,6 +31,7 @@ export interface HearthFrames {
   grip?: GripTrack;
   alternateStrike?: number;
   alternateGuard?: number;
+  confirmedDeath?: number;
   clips: readonly MotionRange[];
 }
 
@@ -257,7 +259,7 @@ export function secondStrike(source: THREE.AnimationClip, role: string): THREE.A
 }
 
 const half = THREE.DataUtils.toHalfFloat;
-export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationClip[], targetHeight: number, role?: string) {
+export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationClip[], targetHeight: number, role?: string, deathRole=role) {
   if (role) fastenPin(root, role);
   animations=primalSignatureClips(animations,role);
   const parts: Surface[] = [];
@@ -282,6 +284,10 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
     unique.set(watchfulGuard(idle,role),{start:rows,frames});
     rows += frames;
   }
+  let confirmedDeath:number|undefined;
+  const originalDeath=animations.find(a=>a.name==="death");
+  const signature=originalDeath&&deathRole?signatureDeathClip(originalDeath,deathRole):undefined;
+  if(signature&&originalDeath){confirmedDeath=rows;const frames=unique.get(originalDeath)!.frames;unique.set(signature,{start:rows,frames});rows+=frames;}
   const { atlas, maps, white } = makeAtlas(parts,role);
   const { geo, samples, formation, trimmings } = assemble(parts, maps, white, root, role);
   const layers = Math.ceil(samples.length / 4096);
@@ -338,13 +344,13 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
           normals[k] = byte(normal.x); normals[k + 1] = byte(normal.y); normals[k + 2] = byte(normal.z); normals[k + 3] = 255;
         }
       }
-      bakeTrim(trimmings,source.name,frame/(range.frames-1),scale,pos,heights,base);
+      bakeTrim(trimmings,source===signature?"death":source.name,frame/(range.frames-1),scale,pos,heights,base);
       // A runner can have both feet off the ground in the flight phase.
       if (range.stride && source.name === "run" && minY > 0) minY = Math.max(0, minY - .093);
       grip?.bake(range.start + frame, left!, right!, tool!, scale, Number.isFinite(minY) ? minY : 0);
       // Plant the lower foot throughout the stride. Rigid tool tips must not
       // raise the actor during a strike. The grounded death clip is authored.
-      const ground = Number.isFinite(minY) && !/death/i.test(source.name) ? minY : 0;
+      const ground = Number.isFinite(minY) ? source===signature ? minY*THREE.MathUtils.smoothstep(frame/(range.frames-1),.16,.65) : !/death/i.test(source.name) ? minY : 0 : 0;
       court?.bake(range.start+frame,scale,ground);
       for (let v = 0; v < samples.length; v++) pos[base + v * 4 + 1] = half(heights[v]! - ground);
     }
@@ -359,6 +365,7 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
   if (court) vat.hearth!.court=court.texture;
   if (hasSecondStrike) vat.hearth!.alternateStrike = baseRows;
   if (alternateGuard!==undefined) vat.hearth!.alternateGuard=alternateGuard;
+  if (confirmedDeath!==undefined) vat.hearth!.confirmedDeath=confirmedDeath;
   if (grip) vat.hearth!.grip = grip;
   return { geo, vat, formation, cuts:role ? readCuts(parts) : undefined };
 }

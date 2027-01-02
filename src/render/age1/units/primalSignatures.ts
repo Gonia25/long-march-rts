@@ -6,6 +6,7 @@ import type {LocalPoseRecipe} from "../../signatures/signatureRecipe";
 import type {SnapshotEntity} from "../../types";
 import {observedSignatureContinuity} from "../../signatures/observedSignals";
 import {ORDER_GATHER,ORDER_DROPOFF} from "./selectAnim";
+import type {TransferReceipt} from "../../vfx/peacefulContactArt";
 
 /** Existing fitted Primal GLB clips only. The local upper-body variation
  * adds no animation row, model, stride or native event. All lower body and
@@ -62,12 +63,17 @@ export function primalRamCompression(phase:number):number{
 
 /** Source-only observed worker transfer. No animation loop, guessed job or
  * HP change can create a resource decoration. */
-export function observedPrimalResourceTransfer(before:SnapshotEntity,current:SnapshotEntity,previousTick:number,tick:number):number|undefined {
+function transferReceipt(before:SnapshotEntity,current:SnapshotEntity,previousTick:number,tick:number):TransferReceipt|undefined {
   if(!observedSignatureContinuity(before,current,previousTick,tick))return undefined;
   const a=before.carryAmount,b=current.carryAmount,r=current.carryResource,old=before.carryResource;
   if(!Number.isInteger(a)||!Number.isInteger(b)||a===undefined||b===undefined||a<0||b<0)return undefined;
   const valid=(v:number|undefined):v is number=>v!==undefined&&Number.isInteger(v)&&v>=0&&v<6;
-  if(b>a&&(before.orderType===ORDER_GATHER||current.orderType===ORDER_GATHER)&&(current.orderType===ORDER_GATHER||current.orderType===ORDER_DROPOFF)&&valid(r)&&(a===0||old===r))return r;
-  if(a>0&&b===0&&before.orderType===ORDER_DROPOFF&&valid(old))return old;
+  if(b>a&&(before.orderType===ORDER_GATHER||current.orderType===ORDER_GATHER)&&(current.orderType===ORDER_GATHER||current.orderType===ORDER_DROPOFF)&&valid(r)&&(a===0||old===r))return {resource:r,phase:"gather"};
+  if(a>0&&b===0&&before.orderType===ORDER_DROPOFF&&valid(old))return {resource:old,phase:"deposit"};
   return undefined;
 }
+
+export function observedPrimalTransferReceipt(before:SnapshotEntity,current:SnapshotEntity,previousTick:number,tick:number):TransferReceipt|undefined{
+  return tick===previousTick+1?transferReceipt(before,current,previousTick,tick):undefined;
+}
+export function observedPrimalResourceTransfer(before:SnapshotEntity,current:SnapshotEntity,previousTick:number,tick:number):number|undefined{return transferReceipt(before,current,previousTick,tick)?.resource;}

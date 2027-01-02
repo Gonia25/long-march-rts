@@ -767,14 +767,16 @@ function steelFleet(f:Form,l:Look):void {
         f.ribbon(s>0?line.reverse():line,false);
       }
       f.ornament(stream,"radiance");
-      // Sapphire Quay: three stepped sapphire enamel facets on its own bow.
-      const steps=f.mark;
-      for(let i=0;i<3;i++){
-        const y=.519+i*.012,z=1.36-i*.15,w=.07+i*.035;
-        enamel(f,"y",[[-w,y,z],[w,y,z],[w*.93,y-.01,z-.06],[-w*.93,y-.01,z-.06]],i===1?0xc6f3ff:0x67a9de);
-      }
-      f.ornament(steps,"radiance");
     }
+    // Sapphire Quay: three tiny fitted blue bow facets, now independently
+    // responding to the existing rendered action and return-to-rest.
+    const steps=f.mark;
+    for(let i=0;i<3;i++){
+      const y=.519+i*.012,z=1.36-i*.15,w=.07+i*.035;
+      const points:[Point,Point,Point,Point]=[[-w,y,z],[w,y,z],[w*.93,y-.01,z-.06],[-w*.93,y-.01,z-.06]];
+      enamel(f,"y",f.close?points:[points[0],points[1],points[2]],i===1?0xc6f3ff:0x67a9de);
+    }
+    f.ornament(steps,"sapphireQuay",0,1.36);
   }
 }
 

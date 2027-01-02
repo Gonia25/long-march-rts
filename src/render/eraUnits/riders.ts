@@ -1,3 +1,4 @@
+import { atlasHeroCape } from "./originalAtlasHeroTrim";
 import { portraitCoat } from "./court";
 import { coiffure, profile, seatHead } from "./profiles";
 import { cut, sleeve } from "./anatomy";
@@ -398,8 +399,8 @@ export function cavalry(f:Form,l:Look):void {
     if(f.close)seat(f,l,s,armored);
   }
   if(hero){
-    mantle(f,l,"leader",true);
-    regalia(f,l);
+    const cape=f.mark;mantle(f,l,"leader",true);
+    atlasHeroCape(f,l.id,cape,f.mark);regalia(f,l);
   } else if(armored) {
     plume(f,id==="cuirassier"?0xf8e2c6:cloth,1.574,id==="cataphract"?.37:.25,id==="cuirassier"?.648:.416);
     if(id==="cuirassier")streamer(f,[.195,1.253,-.146],.649,.153,0xf0e3c2,l.trim);

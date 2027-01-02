@@ -5,7 +5,7 @@ import type {AccentArt} from "./unitSonicProfiles";
  * A confirmed death is one native removal, not a series of hits. */
 export type DeathContour="soft"|"single"|"slide"|"fold"|"split"|"rattle"|"cut"|"descending"|"collapse"|"slow"|"drift"|"glide"|"crest"|"quiet"|"hush"|"echo"|"weight"|"flutter";
 export type DeathArt=readonly [name:string,description:string,primary:AccentArt,secondary:AccentArt,contour:DeathContour,duration:number,settleFraction:number,humanBreath:boolean];
-export const UNIT_DEATH_ART={
+export const UNIT_DEATH_ART_V2={
   civilian:["Fallen Basket","A light wicker scrape breaks into a few grain-like ticks, soft cloth and earth settle, and a short quiet exhale disappears.","grain","cloth","soft",0.45,0.32,true],
   clubman:["Last Log","One dense wooden clunk rolls into a soft hide brush and low grounded body settle, then stops cleanly.","wood","hide","single",0.56,0.24,false],
   copper_axeman:["Copper Edge Down","A brief dull copper edge ring bends downward, leather loosens with a distinct rustle, and a firm earth thump closes the sound.","ring","strap","slide",0.58,0.39,false],
@@ -175,4 +175,24 @@ export const UNIT_DEATH_ART={
   merc_rogue_exo:["Rogue Frame Shutdown","A compact powered-kit chatter descends under a dull armored frame clunk and fine electronic grain fading away.","clack","spark","descending",0.72,0.4,false],
   merc_void_corsair:["Corsair Drift Silence","A swift clean orbital-feeling swish folds inward into a modest hollow shell resonance and a near-silent crystalline tail.","swish","crystal","glide",0.8,0.53,false],
 } as const satisfies Record<string,DeathArt>;
-export function unitDeathArt(id:string|undefined):DeathArt|undefined {return id&&Object.hasOwn(UNIT_DEATH_ART,id)?UNIT_DEATH_ART[id as keyof typeof UNIT_DEATH_ART]:undefined;}
+/** Ten separately authored refinements after complete-roster acoustic
+ * similarity review. Immutable v2 definitions remain available to reproduce
+ * the old published bank exactly; clients using this newer code use the new
+ * authored identity and small selectively loaded replacement bank. */
+export const UNIT_DEATH_POLISH_ART={
+  hero_a11:["Olive Hull Silence","An early distinct harness/plate slack accent sits above one rounded heroic hull settlement and lower mechanical murmur, never a new report.","strap","hollow","weight",.88,.27,false],
+  psi_splicer:["Neural Chime Unfolds Away","A paired clear synthetic chime separates into a quiet soft cloth and kit settlement, one local fade, not conversion or treatment.","chime","cloth","echo",.60,.28,false],
+  de_aa_squad:["Bright Kit Extinction","Fine crystalline/static extinction narrows into one compact restrained padded metal-kit settlement; no repeated discharge.","crystal","clack","cut",.68,.25,false],
+  trebuchet:["Giant Timber Silence","A long hollow load-bearing timber groan becomes a late low wooden weight settling, with dry structure texture fading, never another rock or strike.","hollow","wood","split",1.04,.68,false],
+  grav_skimmer:["Gravity Ripple Dim","Smooth glass-shimmer drift contracts into a late compact hovering chassis weight and a softly airlike fade.","glass","shimmer","glide",.69,.67,false],
+  orbital_corvette:["Corvette Light Extinction","A smooth fictional naval ripple wash gives way to a restrained metallic hull ring and low weight; a separate airy gunship texture is avoided.","surf","ring","drift",.90,.58,false],
+  merc_venom_hitman:["Shadow Kit Still","One early compact quiet dry kit contact and soft fabric-like hush stop cleanly; no graphic sound or additional action.","hush","clack","cut",.40,.18,false],
+  merc_contract_marksman:["Contract Kit Still","A small strap slack and muted wooden kit impulse lead into a low restrained padded landing, without any report.","strap","wood","split",.52,.27,false],
+  autocannon_squad:["Compact Metal Rest","A compact uneven equipment rattle and short cloth brush resolve into one padded settling sound, not an artillery-scale impact or report.","rattle","cloth","split",.70,.29,false],
+  drone_sub:["Submerged Signal Dim","A low muted underwater-feeling synthetic hum cuts into a brief damped ripple and quiet shell settlement, never an explosion.","hum","ripple","cut",.70,.47,false],
+} as const satisfies Record<string,DeathArt>;
+export const UNIT_DEATH_ART={...UNIT_DEATH_ART_V2,...UNIT_DEATH_POLISH_ART} as const satisfies Record<string,DeathArt>;
+export function unitDeathArt(id:string|undefined,version?:"v2"):DeathArt|undefined {
+  const table=version==="v2"?UNIT_DEATH_ART_V2:UNIT_DEATH_ART;
+  return id&&Object.hasOwn(table,id)?table[id as keyof typeof table]:undefined;
+}

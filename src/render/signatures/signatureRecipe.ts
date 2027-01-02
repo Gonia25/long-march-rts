@@ -14,11 +14,23 @@ export interface MotifElement {
   offset:readonly [number,number];scale:readonly [number,number];
   rotation:number;start:number;span:number;width:number;opacity:number;palette:MotifPalette;
 }
+export type ReceiptMotionMode="fold"|"peel"|"stitch"|"shear"|"curl"|"pinch"|"fan"|"drop"|"ripple"|"rosette"|"shiver"|"veil";
+export interface ReceiptChoreography {
+  readonly mode:ReceiptMotionMode;
+  /** Local decorative effect time and per-element stagger, neither gameplay timing nor a new event. */
+  readonly life:number;readonly stagger:number;readonly spread:number;readonly twist:number;readonly lift:number;readonly pulse:number;
+}
 export interface VisualMotifRecipe {
   name:string;description:string;shapeId:string;anchor:"source"|"receiver"|"both";
   elements:readonly MotifElement[];particle?:MotifParticle;
   /** Optional normalized visual fade character (not native event duration). */
   fadeFraction?:number;
+  /** Optional local decorative material style; previous flat motifs unchanged. */
+  receiptMaterial?:"facet"|"glass"|"wet"|"hologram";
+  receiptDelay?:number;
+  /** Only the explicitly authored premium machine surfaces use broken local material grain. */
+  receiptMicrograin?:boolean;
+  receiptChoreography?:ReceiptChoreography;
 }
 export interface LocalPoseRecipe {
   name:string;description:string;gestureId:string;bodyFamily:SignatureBody;

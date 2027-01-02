@@ -1,4 +1,4 @@
-import { recordTreatment } from "../world/visibleTreatments";
+import { recordTreatment,recordConversion } from "../world/visibleTreatments";
 /**
  * Age 1–6 Warrior Heroes, Hearth Sanctuary priests, Calamity Seers,
  * 15 civilizations, and the 100-point Custom Civ Builder.
@@ -643,6 +643,7 @@ function stepPriests(world: SimWorld, session: CombatPathingSession): void {
     const need = antiquityTicks(needFx);
     if ((runtime.convertTicks[slot] ?? 0) >= need && need > 0) {
       convert(session, target, owner);
+      if(targetOwner!==owner&&e.owner[target]===owner)recordConversion(world,slot,target);
       runtime.convertTarget[slot] = -1;
       runtime.convertTicks[slot] = 0;
       standDown(world, slot);

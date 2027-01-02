@@ -1,0 +1,14 @@
+import {MachineLogisticsKind,type MachineLogisticsKindValue} from "../../sim/world/visibleMachineLogistics";
+import type {MotifElement,VisualMotifRecipe} from "../signatures/signatureRecipe";
+import type {MotifEffects} from "../signatures/motifEffects";
+const e=(kind:MotifElement["kind"],x:number,y:number,w:number,h:number,rotation:number,palette:MotifElement["palette"],opacity:number,start=0,span=1):MotifElement=>({kind,offset:[x,y],scale:[w,h],rotation,palette,opacity,start,span,width:.075});
+const board:VisualMotifRecipe={name:"Hover Latch Tile",description:"On actual native owner-visible embark, three fitted translucent deck latch facets close; no passenger ID or occupancy marker.",shapeId:"hover_latch_tile",anchor:"receiver",fadeFraction:.93,receiptMaterial:"glass",elements:[e("facet",-.20,.06,.33,.23,-.52,"cyan",.83),e("bar",.01,.22,.38,.15,.04,"cloth",.76),e("facet",.21,.08,.28,.19,.56,"steel",.82)]};
+const unload:VisualMotifRecipe={name:"Grounding Fragments",description:"At an already-confirmed native owner-visible landing point, three subdued glass fragments close into the existing surface; no new actor, path or movement.",shapeId:"hover_grounding_fragments",anchor:"receiver",fadeFraction:.87,receiptMaterial:"facet",elements:[e("facet",-.22,.08,.23,.17,-.55,"warmMetal",.71),e("facet",.06,.17,.19,.23,.1,"cloth",.75),e("facet",.24,.05,.22,.14,.71,"cyan",.76)]};
+const harvest:VisualMotifRecipe={name:"Biofilm Window",description:"Genuine positive cargo gain creates two compact transparent waterlike folds near the existing visible harvesting assembly, never extra cargo.",shapeId:"harvester_biofilm_window",anchor:"receiver",fadeFraction:.86,receiptMaterial:"wet",elements:[e("arc",-.13,.11,.44,.27,-.63,"cyan",.85,.26,2.4),e("facet",.14,.20,.27,.25,.31,"cloth",.72),e("facet",.23,-.02,.16,.13,-.32,"steel",.68)]};
+const deposit:VisualMotifRecipe={name:"Luminescent Intake Receipt",description:"On actual positive deposit, offset aqua material folds contract near the genuine visible dock edge, no added resource.",shapeId:"harvester_luminescent_intake_receipt",anchor:"receiver",fadeFraction:.95,receiptMaterial:"glass",elements:[e("facet",-.25,.12,.32,.19,-.64,"cyan",.86),e("facet",-.025,.25,.23,.32,.08,"cloth",.76),e("facet",.23,.14,.31,.21,.65,"cyan",.84)]};
+export function machineLogisticsArtFor(id:string,kind:MachineLogisticsKindValue):VisualMotifRecipe|undefined {
+ if(id==="hover_carrier")return kind===MachineLogisticsKind.Board?board:kind===MachineLogisticsKind.Unload?unload:undefined;
+ if(id==="auto_harvester_ship")return kind===MachineLogisticsKind.Harvest?harvest:kind===MachineLogisticsKind.Deposit?deposit:undefined;
+ return undefined;
+}
+export function paintMachineLogistics(recipe:VisualMotifRecipe,x:number,y:number,z:number,motifs:MotifEffects):boolean{return motifs.emit(recipe,x,y,z,1.35);}

@@ -1,4 +1,5 @@
-import {visibleTreatments} from "../sim/world/visibleTreatments";
+import {visibleTreatments,visibleConversions} from "../sim/world/visibleTreatments";
+import {visibleMachineLogistics} from "../sim/world/visibleMachineLogistics";
 import { fordCheckpoint } from "./riverBattle";
 import type { LocalMatch } from "./singlePlayer";
 import { hearthUnitStats } from "../sim/data/hearthBonuses";
@@ -6,7 +7,7 @@ import { IsometricRenderer, catalogFromRegistry } from "../render/index";
 import { resetAge1Spread, tickAge1Spread } from "../render/age1/units/spread";
 import { emblemIcon } from "../render/age1/emblems";
 import { decodeRenderSnapshot } from "../render/snapshot";
-import { visibleContacts } from "../sim/world/visibleContacts";
+import { visibleContacts,visibleStatusContacts } from "../sim/world/visibleContacts";
 import { visibleBuildingActivity } from "../sim/world/buildingActivity";
 import { getModernSim } from "../sim/systems/powerGrid";
 import { friendlySupportMasks } from "../sim/world/friendlySupport";
@@ -91,6 +92,7 @@ export async function watchDuel(root:HTMLElement,registry:DataRegistry,tape:Duel
     let width=w(),height=h();
     const r=renderer=new IsometricRenderer({canvas,registry,catalog,quality,width,height,hearthOnly:true,
       mapWidthTiles:game.mapWidth,mapHeightTiles:game.mapHeight});
+    audio.connectDisplayContactRenderer(r);
     applyGraphicsDisplaySettings(r);
     r.setTerrainTheme(resolveTerrainTheme(lobby.terrainTheme,lobby.startAge));
     const camera=r.cameraController;
@@ -111,7 +113,10 @@ export async function watchDuel(root:HTMLElement,registry:DataRegistry,tape:Duel
         registry.buildings.findIndex(b=>b.id==="power_plant"),getModernSim(game.world)?.powerGenerated[0]??0);
       frame.slingReleases=game.slingReleases;
       frame.contacts=visibleContacts(game.world,0,revealed);
+      frame.statusPairs=visibleStatusContacts(game.world,0,revealed);
       frame.treatmentPairs=visibleTreatments(game.world,0,revealed);
+      frame.machineLogistics=visibleMachineLogistics(game.world,0,revealed);
+      frame.conversionPairs=visibleConversions(game.world,0,revealed);
       return applyFogToSnapshot(frame,revealed,game.mapWidth,0,old);
     };
     let previous:RenderSnapshot|undefined,current=decode();
@@ -323,7 +328,6 @@ export async function watchDuel(root:HTMLElement,registry:DataRegistry,tape:Duel
             current=decode(previous);
             // A frame may span several ticks. Observe each visible release
             // and HP change once, even if a slower renderer skips its pose.
-            audio.observeSnapshot(current,0);
             const incident=lens.inspect(current,previous);
             if(incident&&following){
               const centre=camera.getTarget();
@@ -332,6 +336,7 @@ export async function watchDuel(root:HTMLElement,registry:DataRegistry,tape:Duel
             }
             if(current.tick%4===0)r.updateTiles(observed.changes(game.world.match,revealed));
             r.observeTick(current,revealed);
+            audio.observeSnapshot(current,0);
             if(performance.now()>until)break;
           }
           carry=Math.min(25,carry);
@@ -364,8 +369,8 @@ export async function watchDuel(root:HTMLElement,registry:DataRegistry,tape:Duel
     await Promise.race([r.prepareOpening(),new Promise(resolve=>window.setTimeout(resolve,3800))]);
     if(!alive)return;
     resetSound();resetAge1Spread();
-    audio.observeSnapshot(current,0);
     r.observeTick(current,revealed);
+    audio.observeSnapshot(current,0);
     running=!document.hidden;
     play(running);nowTime();message.textContent="";
     if(running)renderSound();

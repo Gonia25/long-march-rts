@@ -1,4 +1,5 @@
 import { FrontSide, MeshDepthMaterial, type ShaderMaterial } from "three";
+import { BUILDING_SETTLE } from "../buildingWear";
 import { Motion, S } from "./masonry";
 
 /** The pivot for revolving ornaments is the building's central axis.
@@ -36,29 +37,33 @@ export const mechanicalMotion = /* glsl */ `
   }
 `;
 
-const depths=new WeakMap<ShaderMaterial,MeshDepthMaterial>();
+const depths=new WeakMap<ShaderMaterial,Map<boolean,MeshDepthMaterial>>();
 
-/** One depth program for the entire moving subset. Static buildings keep
- * Three's stock fast depth path. No second colour pass or animated meshes. */
-export function eraDepth(masonry:ShaderMaterial):MeshDepthMaterial {
-  const found=depths.get(masonry);
-  if(found)return found;
+/** Two shared depth programs: static shell and authored moving ornaments.
+ * Both match the health-driven colour silhouette exactly. No extra draws. */
+export function eraDepth(masonry:ShaderMaterial,moving=true):MeshDepthMaterial {
+  let variants=depths.get(masonry);
+  if(!variants){variants=new Map();depths.set(masonry,variants);}
+  const found=variants.get(moving);if(found)return found;
   const depth=new MeshDepthMaterial({side:FrontSide,colorWrite:false});
   depth.onBeforeCompile=shader=>{
     shader.uniforms.uTime=masonry.uniforms.uTime!;
-    shader.vertexShader="uniform float uTime; attribute vec2 finish;\n"+shader.vertexShader
+    shader.vertexShader="uniform float uTime; attribute vec2 finish; attribute vec4 instanceTeamColor;\n"+shader.vertexShader
       .replace("#include <begin_vertex>",`
         #include <begin_vertex>
         float tile=finish.x;
         vec3 N=normal;
         vec4 local=vec4(position,1.);
-        ${mechanicalMotion}
+        ${moving?mechanicalMotion:""}
+        ${BUILDING_SETTLE}
         transformed=local.xyz;
       `);
   };
-  depths.set(masonry,depth);
+  depth.customProgramCacheKey=()=>moving?"era-settle-motion-v1":"era-settle-static-v1";
+  variants.set(moving,depth);
   masonry.addEventListener("dispose",()=>{
-    depths.delete(masonry);
+    variants.delete(moving);
+    if(!variants.size)depths.delete(masonry);
     depth.dispose();
   });
   return depth;

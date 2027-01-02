@@ -1,3 +1,4 @@
+import {DEATH_TABLE_BYTES} from "./deathAdditionalMotion";
 import { BufferAttribute, ShaderMaterial, Vector3 } from "three";
 import { describe, expect, it, vi } from "vitest";
 import units from "../../../data/units.json";
@@ -86,11 +87,11 @@ describe("later-age models used by the renderer", () => {
   it("shares a single lazy R8 sheet across solid and concealed batches, then disposes it", () => {
     const hearth=new ShaderMaterial({uniforms:{uSunDir:{value:new Vector3()},uShadowLift:{value:0}}});
     const solid=marchMaterial(hearth,false), concealed=marchMaterial(hearth,true);
-    expect(marchSheetBytes(solid)).toBe(0);
-    expect(marchSheetBytes(concealed)).toBe(0);
+    expect(marchSheetBytes(solid)).toBe(DEATH_TABLE_BYTES);
+    expect(marchSheetBytes(concealed)).toBe(DEATH_TABLE_BYTES);
     // Three invokes this on first visible draw, not on catalogue creation.
     (solid.onBeforeRender as ()=>void)();
-    expect(marchSheetBytes(concealed)).toBe(SWATCH_BYTES);
+    expect(marchSheetBytes(concealed)).toBe(SWATCH_BYTES+DEATH_TABLE_BYTES);
     const map=solid.uniforms.uSurface!.value;
     const dispose=vi.spyOn(map,"dispose");
     (concealed.onBeforeRender as ()=>void)();

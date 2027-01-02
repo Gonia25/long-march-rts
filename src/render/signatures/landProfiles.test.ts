@@ -39,6 +39,7 @@ import { MarchPoses } from "../marchPoses";
 import { marchRig } from "../marchRig";
 import { VfxLayer } from "../vfx/vfxLayer";
 import type { EraEffects } from "../vfx/eraEffects";
+import { machineContactRecipe } from "../vfx/machineContactArt";
 import type { SnapshotEntity,RenderSnapshot } from "../types";
 const data=DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(name=>[name.slice(0,-5),JSON.parse(readFileSync("data/"+name,"utf8"))])) as unknown as DataBundleInput);
 const catalog=catalogFromRegistry(data),camera=new OrthographicCamera(-12,12,12,-12,.1,80);camera.position.set(6,5,8);camera.lookAt(3,0,1);camera.updateMatrixWorld();
@@ -54,7 +55,11 @@ it.each(ids)("%s uses its own observed pose/location motif, no repeat or unconfi
   try{
     display(snapshot(0,[a,b]));expect(era.motifLayer).toBeUndefined();
     const event=snapshot(1,[released,{...b,hp:81}],[1,2]);display(event);
-    const expected=profile.visual.anchor==="both"?2:1;expect(era.motifLayer?.activeCount).toBe(expected);
+    // Independently authored contact-only pair is in addition to the earlier
+    // source/receiver attack motif, on this actual confirmed paired receipt.
+    const contact=machineContactRecipe(id,false);
+    const expected=(profile.visual.anchor==="both"?2:1)+(contact?(contact.first?2:1):0);
+    expect(era.motifLayer?.activeCount).toBe(expected);
     display(event);expect(era.motifLayer?.activeCount).toBe(expected);
     layer.resetPlayback();expect(era.motifLayer?.activeCount).toBe(0);
     display(snapshot(0,[a,b]));display(snapshot(1,[released,b],[1,2]));expect(era.motifLayer?.activeCount).toBe(profile.visual.anchor==="receiver"?0:1);

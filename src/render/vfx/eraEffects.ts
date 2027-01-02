@@ -1,3 +1,5 @@
+import {isHistoricalField,paintHistoricalField,paintEclipseClosure} from "./historicalFieldArt";
+import type {SpectacleEvent} from "./spectacle";
 import { Frustum, Matrix4, Sphere, type Box3, type Group, type Camera, type BufferGeometry } from "three";
 import { SCALE } from "../../sim/math/fixed";
 import { EntityFlag } from "../../sim/worldState";
@@ -7,19 +9,30 @@ import type { DustEvent, Swing } from "./detect";
 import type { ParticlePool } from "./particles";
 import type { BuildingDebris, DebrisMaterial } from "./debris";
 
-import { buildingSurface,unitArt,type StructureSurface } from "../combatArt";
+import { buildingSurface,unitArt,type StructureSurface,type Surface } from "../combatArt";
 import { rubbleFor } from "./contactArt";
 import { FlightBatch } from "./flightBatch";
 import type { SpectacleLayer } from "./spectacle";
+import type { DisplayContactNotice } from "./displayContact";
 import { DirectContacts } from "./directContacts";
 import { motionSignature,OBSERVED_SIGNATURE_RECIPES,type VisualSignatureProfile } from "../motionSignatures";
 import type {LocalSignatureRecipe} from "../signatures/signatureRecipe";
 import {observedSignatureContinuity,observedSignatureSignal} from "../signatures/observedSignals";
 import { AvatarEchoEffects } from "./avatarEchoEffects";
 import { SignatureEffects } from "./signatureEffects";
-import { MotifEffects } from "../signatures/motifEffects";
+import { MotifEffects,type MotifSurfaceNormal } from "../signatures/motifEffects";
 import {VisualContactSurface,type DisplaySurfacePoint} from "./visualContactSurface";
 import { paintMachineTreatment } from "./machineTreatmentArt";
+import {HISTORICAL_SUPPORT_ART,isHistoricalSupport} from "./historicalSupportContactArt";
+import {COVERT_STATUS_RECEIPTS,isCovertStatus} from "./covertStatusReceiptArt";
+import {unitSurfaceAnchor} from "./interactionAnchor";
+import {age1IdleSpread} from "../age1/units/spread";
+import { machineContactRecipe,emitMachineContact } from "./machineContactArt";
+import {weatherContactArt} from "./weatherContactArt";
+import {MachineLogisticsKind,MACHINE_LOGISTICS_ROW,type MachineLogisticsKindValue} from "../../sim/world/visibleMachineLogistics";
+import {machineLogisticsArtFor,paintMachineLogistics} from "./machineLogisticsArt";
+import {historicalLogisticsArtFor} from "./historicalLogisticsArt";
+import type {ImpactEvent} from "../../sim/world/fieldEvents";
 import { ANIM_BIT_ATTACKING } from "../../sim/world/siteDisplay";
 
 interface Envelope extends EraProfile {
@@ -49,6 +62,7 @@ export class EraEffects {
   private readonly buildings: (EraProfile|undefined)[];
   private readonly contactMeshes=new Map<number,{geometry:BufferGeometry;surface?:VisualContactSurface}>();
   displayHeading?: (slot:number)=>number|undefined;
+  terminalDisplayHeading?: (actor:SnapshotEntity)=>number|undefined;
   readonly clinic:number;
   readonly clinicRadius:number;
   private readonly fired=new Set<number>();
@@ -57,6 +71,7 @@ export class EraEffects {
   signatureLayer?:SignatureEffects;
   avatarEchoes?:AvatarEchoEffects;
   motifLayer?:MotifEffects;
+  private readonly logisticsCues=new Map<number,number>();
   private readonly observedRoles:(LocalSignatureRecipe|undefined)[];
   private readonly sourceHistory=new Map<number,{row:SnapshotEntity;tick:number;lastGain:number}>();
   private sourceTick=-1;
@@ -76,6 +91,7 @@ export class EraEffects {
     private readonly low:boolean,
     private readonly group?:Group,
     readonly spectacle?:SpectacleLayer,
+    readonly displayContactNotice?:(notice:DisplayContactNotice)=>void,
   ) {
     this.flights=new FlightBatch(particles,debris,low,group);
     this.direct=new DirectContacts(catalog,this,particles,debris,low);
@@ -108,11 +124,11 @@ export class EraEffects {
   /** Existing visible decorative contact, sampled against the rendered
    * close kit, never a gameplay collision test or targeting decision. Only
    * initialized on demand by the Colossus's already-confirmed event. */
-  contactDisplaySurface(recipient:SnapshotEntity,sx:number,sy:number,sz:number):DisplaySurfacePoint|undefined {
+  contactDisplaySurface(recipient:SnapshotEntity,sx:number,sy:number,sz:number,headingOverride?:number):DisplaySurfacePoint|undefined {
     const fit=this.contactMeshes.get(recipient.typeIndex),body=this.units[recipient.typeIndex];
     if(!fit||!body)return undefined;
     fit.surface??=new VisualContactSurface(fit.geometry);
-    return fit.surface.sample(recipient,sx,sy,sz,body.body,this.displayHeading?.(recipient.slot)??recipient.facing/SCALE);
+    return fit.surface.sample(recipient,sx,sy,sz,body.body,headingOverride??this.displayHeading?.(recipient.slot)??recipient.facing/SCALE);
   }
 
   /** Include panning while paused. The projection alone misses yaw and
@@ -139,7 +155,7 @@ export class EraEffects {
     this.ready=false;
     this.flights.reset();
     this.signatureLayer?.reset();this.avatarEchoes?.reset();
-    this.motifLayer?.reset();this.sourceHistory.clear();this.sourceTick=-1;
+    this.motifLayer?.reset();this.logisticsCues.clear();this.sourceHistory.clear();this.sourceTick=-1;
     this.beginTick();
   }
 
@@ -211,10 +227,53 @@ export class EraEffects {
   machineTreatment(source:SnapshotEntity,recipient:SnapshotEntity,tick:number):boolean {
     const kind=this.catalog.unitIdByTypeIndex[source.typeIndex],a=this.units[source.typeIndex],b=this.units[recipient.typeIndex];
     if(!a||!this.nearby(source.posX/SCALE,source.posY/SCALE)||!this.nearby(recipient.posX/SCALE,recipient.posY/SCALE))return false;
-    if(kind!=="nano_medic"&&kind!=="bio_restorer"&&kind!=="singularity_harmonizer")return false;
-    if(!this.reserve(kind==="nano_medic"?11:7))return false;
+    const established=kind==="nano_medic"||kind==="bio_restorer"||kind==="singularity_harmonizer";
+    if(!kind||!machineContactRecipe(kind,true))return false;
+    let rendered=false;
+    if(established&&this.reserve(kind==="nano_medic"?11:7)){
+      this.motifLayer??=new MotifEffects(this.group,this.low);
+      paintMachineTreatment(kind,source,recipient,a.body,b?.body??1.1,tick,this.particles,this.motifLayer);rendered=true;
+    }
+    return this.machineRecipient(kind,recipient.posX/SCALE,b?.body??1.1,recipient.posY/SCALE,true,undefined,unitArt(this.catalog.unitIdByTypeIndex[recipient.typeIndex]??"").surface)||rendered;
+  }
+
+  /** Exact native successful historical care or allegiance receipt, actual
+   * visible source-facing display surface only; never a source aura. */
+  historicalTreatment(source:SnapshotEntity,recipient:SnapshotEntity):boolean{
+    const id=this.catalog.unitIdByTypeIndex[source.typeIndex];if(!isHistoricalSupport(id))return false;
+    const sourceShift=age1IdleSpread(id,source.slot,source.orderType??0,source.animBits??0);
+    const recipientId=this.catalog.unitIdByTypeIndex[recipient.typeIndex]??"",shift=age1IdleSpread(recipientId,recipient.slot,recipient.orderType??0,recipient.animBits??0);
+    const a=this.units[source.typeIndex],b=this.units[recipient.typeIndex],sx=source.posX/SCALE+sourceShift.dx,sz=source.posY/SCALE+sourceShift.dz;
+    const c={x:recipient.posX/SCALE+shift.dx,y:b?.body??.88,z:recipient.posY/SCALE+shift.dz};
+    if(!this.nearby(sx,sz)||!this.nearby(c.x,c.z))return false;
+    const anchor=this.contactDisplaySurface(recipient,sx,a?.body??.88,sz)??
+      unitSurfaceAnchor({x:sx,z:sz},c,recipient.facing/SCALE,b?b.girth*1.17:.24,b?b.depth:.24);
+    if(!anchor)return false;
+    const [first,second]=HISTORICAL_SUPPORT_ART[id],count=first.elements.length+second.elements.length;
+    if(!this.reserve(count))return false;
     this.motifLayer??=new MotifEffects(this.group,this.low);
-    paintMachineTreatment(kind,source,recipient,a.body,b?.body??1.1,tick,this.particles,this.motifLayer);
+    const scale=Math.max(.70,Math.min(1.13,anchor.y));
+    this.motifLayer.emit(first,anchor.x,anchor.y,anchor.z,scale);
+    this.motifLayer.emit(second,anchor.x,anchor.y,anchor.z,scale);
+    return true;
+  }
+
+  /** Exact owner-only observed native fictional application, never later HP
+   * loss, duration, source marker, or new status. */
+  covertStatusReceipt(source:SnapshotEntity,recipient:SnapshotEntity):boolean{
+    const id=this.catalog.unitIdByTypeIndex[source.typeIndex];if(!isCovertStatus(id))return false;
+    const a=this.units[source.typeIndex],b=this.units[recipient.typeIndex],sx=source.posX/SCALE,sz=source.posY/SCALE;
+    const center={x:recipient.posX/SCALE,y:b?.body??.88,z:recipient.posY/SCALE};
+    if(!this.nearby(sx,sz)||!this.nearby(center.x,center.z))return false;
+    const anchor=this.contactDisplaySurface(recipient,sx,a?.body??.88,sz)??
+      unitSurfaceAnchor({x:sx,z:sz},center,recipient.facing/SCALE,b?b.girth*1.17:.24,b?b.depth:.24);
+    if(!anchor)return false;
+    const [first,second]=COVERT_STATUS_RECEIPTS[id];
+    if(!this.reserve(first.elements.length+second.elements.length))return false;
+    this.motifLayer??=new MotifEffects(this.group,this.low);
+    const scale=Math.max(.65,Math.min(.95,anchor.y));
+    this.motifLayer.emit(first,anchor.x,anchor.y,anchor.z,scale);
+    this.motifLayer.emit(second,anchor.x,anchor.y,anchor.z,scale);
     return true;
   }
 
@@ -295,6 +354,55 @@ export class EraEffects {
       else this.sourceHistory.set(actor.slot,{row:actor,tick,lastGain});
     }
     for(const [slot,state] of this.sourceHistory)if(state.tick!==tick)this.sourceHistory.delete(slot);
+  }
+
+  /** Control-neutral observer using only optional exact owner-visible native
+   * logistics receipts. Legacy packet absence is a no-op; no guessed cargo. */
+  observeLogistics(snapshot:RenderSnapshot,prior:ReadonlyMap<number,SnapshotEntity>,current:ReadonlyMap<number,SnapshotEntity>,sites:ReadonlyMap<number,SnapshotBuilding>):void {
+    const rows=snapshot.machineLogistics;if(!rows?.length)return;
+    if(this.logisticsCues.size>512)for(const [key,tick] of this.logisticsCues)if(snapshot.tick-tick>80)this.logisticsCues.delete(key);
+    let budget=8;
+    for(let i=0;i+MACHINE_LOGISTICS_ROW-1<rows.length&&budget>0;i+=MACHINE_LOGISTICS_ROW){
+      const slot=rows[i]!,kind=rows[i+1]! as MachineLogisticsKindValue,dock=rows[i+2]!,actor=current.get(slot),previous=prior.get(slot);
+      if(!actor||!observedSignatureContinuity(previous,actor,snapshot.tick-1,snapshot.tick))continue;
+      const id=this.catalog.unitIdByTypeIndex[actor.typeIndex];if(!id)continue;
+      const key=slot*5+kind,last=this.logisticsCues.get(key);if(last!==undefined&&snapshot.tick-last<8)continue;
+      let x=rows[i+3]!/SCALE,z=rows[i+4]!/SCALE,y=.24;
+      if(kind===MachineLogisticsKind.Board)y=this.units[actor.typeIndex]?.body??.8;
+      else if(kind===MachineLogisticsKind.Deposit){const site=sites.get(dock);if(!site||site.owner!==actor.owner)continue;const def=this.catalog.buildings[site.typeIndex];if(!def||def.id!=="dockyard")continue;x=Math.max(site.tileX,Math.min(x,site.tileX+def.footprintW));z=Math.max(site.tileY,Math.min(z,site.tileY+def.footprintH));y=.38;}
+      if(!this.nearby(x,z))continue;
+      if(this.paintLogisticsReceipt(id,kind,x,y,z)){this.logisticsCues.set(key,snapshot.tick);budget--;}
+    }
+  }
+  /** Separate exact identity cosmetic consumer, no gameplay or resource work. */
+  paintLogisticsReceipt(id:string,kind:MachineLogisticsKindValue,x:number,y:number,z:number):boolean {
+    const recipe=machineLogisticsArtFor(id,kind)??historicalLogisticsArtFor(id,kind);if(!recipe||!this.reserve(recipe.elements.length))return false;
+    this.motifLayer??=new MotifEffects(this.group,this.low);return paintMachineLogistics(recipe,x,y,z,this.motifLayer);
+  }
+
+  historicalFieldReceipt(event:ImpactEvent):boolean {
+    if(!isHistoricalField(event.kind)||!this.nearby(event.x,event.y)||!this.reserve(6))return false;
+    this.motifLayer??=new MotifEffects(this.group,this.low);return paintHistoricalField(event,this.motifLayer);
+  }
+  historicalEclipseClosure(event:SpectacleEvent):boolean {
+    if(!this.nearby(event.x,event.z)||!this.reserve(3))return false;
+    this.motifLayer??=new MotifEffects(this.group,this.low);return paintEclipseClosure(event,this.motifLayer);
+  }
+
+  weatherReceipt(event:ImpactEvent):boolean {
+    if((event.kind!=="ion"&&event.kind!=="seismic")||!this.nearby(event.x,event.y)||!this.reserve(6))return false;
+    this.motifLayer??=new MotifEffects(this.group,this.low);
+    return weatherContactArt(event,this.motifLayer);
+  }
+
+  /** Additional identity-specific local artwork, only for an already confirmed
+   * native visible receipt. This does not emit a release or change a game event. */
+  machineRecipient(id:string,x:number,y:number,z:number,support=false,normal?:MotifSurfaceNormal,surface?:Surface):boolean {
+    const recipe=machineContactRecipe(id,support);
+    if(!recipe||!this.nearby(x,z)||!this.reserve((recipe.first?.elements.length??0)+recipe.second.elements.length))return false;
+    this.motifLayer??=new MotifEffects(this.group,this.low);
+    emitMachineContact(recipe,x,y,z,Math.max(.83,Math.min(1.38,y)),this.motifLayer,normal,surface);
+    return true;
   }
 
   /** Invoked only for an existing paired, visible, HP-confirmed recipient. */
