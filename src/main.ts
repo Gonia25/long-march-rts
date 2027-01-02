@@ -1,3 +1,4 @@
+import {queueScenarioEditorReturn,consumeScenarioEditorReturn} from "./ui/scenarioDesigns";
 import { DEFAULT_MAP_LAYOUT_VERSION } from "./sim/world/maps/types";
 import { presentation } from "./sim/data/presentation";
 import { HEARTH_PROLOGUE, prologueLobby } from "./sim/world/hearthPrologue";
@@ -97,6 +98,8 @@ interface GameApi {
     stats:ReturnType<IsometricRenderer["getPerfStats"]>;
     display:ReturnType<IsometricRenderer["getDisplaySettings"]>;
     terrainTheme:ReturnType<IsometricRenderer["getTerrainTheme"]>;
+    paving:ReturnType<IsometricRenderer["getCivicPavingStats"]>;
+    decorations:number;
   };
   audioLoaded: boolean;
   lastAudioCue: string;
@@ -495,6 +498,7 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: Dat
     }
     return { ...optionsFromLobby(queued.lobby), ...(queued.lesson ? {training:newTraining(queued.lesson)}:{}) };
   }
+  let returningDraft:string|undefined;try{returningDraft=consumeScenarioEditorReturn(window.sessionStorage);}catch{/* ordinary menu remains available */}
   const data = await loadUiData(import.meta.env.BASE_URL);
   return new Promise((resolve) => {
     let menu: MainMenuScreen | undefined;
@@ -603,7 +607,7 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: Dat
       campaign.mount(root);
     };
 
-    const showEditor = (): void => {
+    const showEditor = (draft?:string): void => {
       clearScreens();
       editor = new ScenarioEditorScreen(data, registry, {
         onBack() {
@@ -615,6 +619,7 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: Dat
           resolve({ ...optionsFromLobby(launch.lobby), scenarioJson:launch.scenarioJson });
         },
       });
+      if(draft!==undefined)try{editor.restoreDraft(importScenarioJson(draft));}catch{/* safe default editor */}
       editor.mount(root);
     };
 
@@ -637,7 +642,7 @@ async function showFrontEnd(root: HTMLElement, audio: AudioEngine, registry: Dat
       options.mount(root);
     };
 
-    showMenuScreen();
+    if(returningDraft!==undefined)showEditor(returningDraft);else showMenuScreen();
   });
 }
 
@@ -1105,6 +1110,8 @@ async function boot(): Promise<void> {
           tiles,
           elevation: elevation ?? new Uint8Array(mapWidth * mapHeight),
           occupied,
+          ...(authored?.paving===undefined?{}:{authoredPaving:authored.paving,authoredAge:options.lobby.startAge}),
+          ...(authored?.decorations===undefined?{}:{authoredDecorations:authored.decorations}),
         });
       }
       renderer.resize(
@@ -1221,7 +1228,7 @@ async function boot(): Promise<void> {
         const fp=registry.buildingsById.get(b.typeId)?.footprint.split("x");
         return {...pick.project(b.tileX+Number(fp?.[0]??1)/2,b.tileY+Number(fp?.[1]??1)/2),slot:b.slot,type:b.typeId,owner:b.owner};
       }),
-      report:world.report,stocks:world.stocks,paused:clockPaused,stats:renderer.getPerfStats(),display:renderer.getDisplaySettings(),terrainTheme:renderer.getTerrainTheme(),
+      report:world.report,stocks:world.stocks,paused:clockPaused,stats:renderer.getPerfStats(),display:renderer.getDisplaySettings(),terrainTheme:renderer.getTerrainTheme(),paving:renderer.getCivicPavingStats(),decorations:renderer.getAuthoredDecorationCount(),
     };
   };
   api.spawnArmy = (count = 40) => {
@@ -1476,6 +1483,10 @@ async function boot(): Promise<void> {
           if(writing){saveStatus("Finishing your save…");return;}
           worker.postMessage({type:"surrender"});
         },
+        ...(options.scenarioJson===undefined?{}:{onReturnEditor(){
+          if(writing){saveStatus("Finishing your save…");return;}
+          try{queueScenarioEditorReturn(window.sessionStorage,options.scenarioJson!);window.location.reload();}catch{saveStatus("Could not restore the editor draft. Your saved designs are still in the Scenario Editor.");}
+        }}),
         onQuit() {
           if(writing){saveStatus("Finishing your save…");return;}
           if(failedExitTick===hud?.tick){window.location.reload();return;}

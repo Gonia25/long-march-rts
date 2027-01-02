@@ -83,6 +83,7 @@ export function validateBuildingPlacement(
   buildingId: string,
   tileX: number,
   tileY: number,
+  authoredInitial=false,
 ): PlacementResult {
   if (session.world.players.defeated[playerId]) return {ok:false,reason:"defeated"};
   const def = session.registry.buildingsById.get(buildingId);
@@ -120,7 +121,7 @@ export function validateBuildingPlacement(
   if (buildings.count>=buildings.capacity && freeBuildingSlot(session.world)<0) return {ok:false,reason:"world full"};
   if ((buildingId==="farm_plot"||buildingId==="water_well") &&
       freeResourceSiteSlot(session.world)<0) return {ok:false,reason:"resource sites full"};
-  if (!canAfford(session, playerId, def.cost)) {
+  if (!authoredInitial && !canAfford(session, playerId, def.cost)) {
     return { ok: false, reason: "cannot afford" };
   }
   return { ok: true };
@@ -132,8 +133,9 @@ export function placeBuildingFoundation(
   buildingId: string,
   tileX: number,
   tileY: number,
+  authoredInitial=false,
 ): PlacementResult & { slot?: number } {
-  const check = validateBuildingPlacement(session, playerId, buildingId, tileX, tileY);
+  const check = validateBuildingPlacement(session, playerId, buildingId, tileX, tileY,authoredInitial);
   if (!check.ok) return check;
   const def = session.registry.buildingsById.get(buildingId);
   if (def === undefined) return { ok: false, reason: "unknown building" };
@@ -146,7 +148,7 @@ export function placeBuildingFoundation(
       Math.round(def.hp*buildingHealthPct(session.registry,session.researched[playerId],def)/100),
   });
   if (slot < 0) return { ok: false, reason: "world full" };
-  deductCost(session, playerId, def.cost);
+  if(!authoredInitial)deductCost(session, playerId, def.cost);
   session.world.buildings.hp[slot] = 1;
   session.world.buildings.buildProgress[slot] = 0;
   session.buildingComplete[slot] = 0;

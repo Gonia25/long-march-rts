@@ -3,6 +3,10 @@
  * Terrain, resources, starts, and visual triggers live in shareable files.
  */
 
+import {readScenarioDecorations,type ScenarioDecoration} from "../../scenarioDecorations";
+import {readScenarioActors,type ScenarioActor} from "../../scenarioActors";
+import {isTerrainThemeChoice,type TerrainThemeChoice} from "../../terrainThemes";
+import {readScenarioPaving,type ScenarioPaving} from "../../scenarioPaving";
 import type { DataRegistry } from "../data/registry";
 import { generateMap, type GeneratedMap } from "../world/maps/index";
 import { Terrain, createEmptyTileMap, setTerrain, tileIndex } from "../world/tileMap";
@@ -47,6 +51,15 @@ export interface ScenarioFile {
   starts: Array<{ playerId: number; tileX: number; tileY: number }>;
   sites: Array<{ resourceId: string; tileX: number; tileY: number; remaining: number; kind: string }>;
   triggers: ScenarioTrigger[];
+  /** Optional visual authoring layer; deliberately absent from the native tile map. */
+  paving?: ScenarioPaving;
+  /** Optional explicit initial age. Absent scenarios retain v1 defaults. */
+  startAge?:number;
+  /** Optional per-map landscape art; never changes terrain simulation. */
+  terrainTheme?:TerrainThemeChoice;
+  /** Optional native starting actors placed in the Scenario Editor. */
+  actors?:ScenarioActor[];
+  decorations?:ScenarioDecoration[];
 }
 
 export function scenarioFromGenerated(name: string, generated: GeneratedMap, triggers: ScenarioTrigger[] = []): ScenarioFile {
@@ -90,6 +103,12 @@ export function importScenarioJson(text: string): ScenarioFile {
   if ((raw.starts!==undefined && !Array.isArray(raw.starts)) ||
       (raw.sites!==undefined && !Array.isArray(raw.sites)) ||
       (raw.triggers!==undefined && !Array.isArray(raw.triggers))) throw new Error("Invalid scenario contents");
+  const paving=readScenarioPaving(raw.paving,raw.width!,raw.height!);
+  const actors=readScenarioActors(raw.actors,raw.width!,raw.height!);
+  const decorations=readScenarioDecorations(raw.decorations,raw.width!,raw.height!);
+  if(raw.terrainTheme!==undefined&&!isTerrainThemeChoice(raw.terrainTheme))throw new Error("Unknown scenario landscape style");
+  if(raw.startAge!==undefined&&(!Number.isInteger(raw.startAge)||raw.startAge<1||raw.startAge>18))
+    throw new Error("Scenario starting age must be a whole number from 1 to 18");
   return {
     format: SCENARIO_FORMAT,
     version: SCENARIO_VERSION,
@@ -104,6 +123,11 @@ export function importScenarioJson(text: string): ScenarioFile {
     starts: raw.starts ?? [],
     sites: raw.sites ?? [],
     triggers: raw.triggers ?? [],
+    ...(paving===undefined?{}:{paving}),
+    ...(raw.startAge===undefined?{}:{startAge:raw.startAge}),
+    ...(raw.terrainTheme===undefined?{}:{terrainTheme:raw.terrainTheme}),
+    ...(actors===undefined?{}:{actors}),
+    ...(decorations===undefined?{}:{decorations}),
   };
 }
 

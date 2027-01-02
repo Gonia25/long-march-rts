@@ -2,12 +2,17 @@
 import type { DataRegistry } from "../sim/data/registry";
 import { defaultSkirmishLobbyConfig,type SkirmishLobbyConfig } from "../sim/serialization/lobbySettings";
 import { exportScenarioJson,generatedFromScenario,importScenarioJson,type ScenarioFile } from "../sim/serialization/scenario";
+import {validateScenarioActors} from "../scenarioActors";
+import {applyScenarioActors,reserveScenarioActors} from "../sim/serialization/scenarioSetup";
+import {createEconomySession,applyStandardStart} from "../sim/world/session";
+import {applyLobbyMatchSetup} from "../sim/serialization/matchRules";
 import { openingWorkers } from "../sim/world/maps/approaches";
 import { parseFootprint,startingCivilianCount } from "../sim/world/dataAccess";
 import { Terrain,markOccupiedRect } from "../sim/world/tileMap";
 
 export function readEditorScenario(registry:DataRegistry,text:string):ScenarioFile {
   const scenario=importScenarioJson(text);
+  if(scenario.startAge!==undefined&&!registry.agesById.has(scenario.startAge))throw new Error("Unknown scenario starting age.");
   // Limit allocations and catch unplayable metadata even when an older
   // import parser accepted an empty or malformed file.
   const limit=Math.max(...registry.maps.sizes.map(s=>Math.max(s.width_tiles,s.height_tiles)));
@@ -62,9 +67,14 @@ export function prepareScenarioLaunch(registry:DataRegistry,text:string,restart?
       throw new Error("Player "+(start.playerId+1)+" needs accessible space around the Home Base for starting workers.");
   }
   const normalized={...scenario,starts};
+  if(normalized.actors?.length)validateScenarioActors(registry,normalized);
   const lobby=defaultSkirmishLobbyConfig(registry,scenario.seed);
   lobby.crowdNavigationVersion=3;
-  lobby.terrainTheme="auto_age";
+  lobby.terrainTheme=scenario.terrainTheme??"auto_age";
+  if(scenario.startAge!==undefined){
+    lobby.startAge=scenario.startAge;
+    lobby.endAge=Math.max(lobby.endAge,lobby.startAge);
+  }
   // A queued restart reconstructs authored geometry but retains every
   // compatibility marker, including absence, across default activation
   // and rollback. A new editor launch still uses fresh-game defaults.
@@ -76,13 +86,22 @@ export function prepareScenarioLaunch(registry:DataRegistry,text:string,restart?
     }
     if(restart.homeOrdersVersion===undefined)delete lobby.homeOrdersVersion;
     else lobby.homeOrdersVersion=restart.homeOrdersVersion;
-    if(restart.terrainTheme===undefined)delete lobby.terrainTheme;
-    else lobby.terrainTheme=restart.terrainTheme;
+    if(scenario.terrainTheme===undefined){
+      if(restart.terrainTheme===undefined)delete lobby.terrainTheme;
+      else lobby.terrainTheme=restart.terrainTheme;
+    }
     if(restart.crowdNavigationVersion===undefined)delete lobby.crowdNavigationVersion;
     else lobby.crowdNavigationVersion=restart.crowdNavigationVersion;
   }
   lobby.mapTypeId=scenario.typeId;
   lobby.mapSizeId=scenario.sizeId;
   lobby.slots=lobby.slots.map((slot,i)=>({...slot,occupied:i<starts.length,kind:i===0?"human":i<starts.length?"ai":"closed",team:i+1}));
+  if(normalized.actors?.length){
+    // Same native setup as the worker, on Play only: reject an illegal
+    // special building or overlapping opening before leaving the editor.
+    const generated=generatedFromScenario(normalized,registry);
+    const session=createEconomySession({seed:lobby.seed,playerCount:starts.length,populationCap:lobby.populationCap,registry,generated,generateMap:false,applyStandardStart:false});
+    const release=reserveScenarioActors(session,normalized);applyStandardStart(session,generated);applyLobbyMatchSetup(session,lobby);release.releaseBuildings();applyScenarioActors(session,normalized,release.releaseUnits);
+  }
   return {lobby,scenarioJson:exportScenarioJson(normalized)};
 }

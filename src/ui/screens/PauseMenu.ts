@@ -43,6 +43,7 @@ export class PauseMenuScreen implements ScreenMount {
       { label: "Surrender", testId: "pause-surrender", run: () => this.events.onSurrender(), danger: true },
       { label: "Save & quit to menu", testId: "pause-quit", run: () => this.events.onQuit() },
     ];
+    if(this.events.onReturnEditor){items.splice(4,0,{label:"Return to scenario design",testId:"pause-return-editor",run:this.events.onReturnEditor});}
     if (this.events.onRestart) {
       items.splice(4,0,{label:"Restart Match",testId:"pause-restart",run:this.events.onRestart});
     }
@@ -69,9 +70,9 @@ export class PauseMenuScreen implements ScreenMount {
       btn.addEventListener("click",()=>{
         const wasArmed=pending===btn;
         disarm();
-        if(!wasArmed && (item.testId==="pause-restart" || item.testId==="pause-surrender")){
+        if(!wasArmed && (item.testId==="pause-restart" || item.testId==="pause-surrender" || item.testId==="pause-return-editor")){
           pending=btn;
-          btn.textContent=item.testId==="pause-restart"?"Confirm restart":"Confirm surrender";
+          btn.textContent=item.testId==="pause-restart"?"Confirm restart":item.testId==="pause-return-editor"?"Return to original design (confirm)":"Confirm surrender";
           reset=window.setTimeout(disarm,4200);
           return;
         }
