@@ -6,6 +6,8 @@ import { resetAge1Spread, tickAge1Spread } from "../render/age1/units/spread";
 import { emblemIcon } from "../render/age1/emblems";
 import { decodeRenderSnapshot } from "../render/snapshot";
 import { visibleContacts } from "../sim/world/visibleContacts";
+import { visibleBuildingActivity } from "../sim/world/buildingActivity";
+import { getModernSim } from "../sim/systems/powerGrid";
 import { friendlySupportMasks } from "../sim/world/friendlySupport";
 import { interpolateSnapshots, applyFogToSnapshot } from "../render/visibleSnapshot";
 import type { GraphicsQualityPreset, RenderSnapshot } from "../render/types";
@@ -104,6 +106,8 @@ export async function watchDuel(root:HTMLElement,registry:DataRegistry,tape:Duel
     const decode=(old?:RenderSnapshot)=>{
       const frame=decodeRenderSnapshot(encodeLmr1Snapshot(game.world));
       frame.friendlySupportMasks=friendlySupportMasks(game.world);
+      frame.buildingActivity=visibleBuildingActivity(game.world,0,revealed,
+        registry.buildings.findIndex(b=>b.id==="power_plant"),getModernSim(game.world)?.powerGenerated[0]??0);
       frame.slingReleases=game.slingReleases;
       frame.contacts=visibleContacts(game.world,0,revealed);
       return applyFogToSnapshot(frame,revealed,game.mapWidth,0,old);

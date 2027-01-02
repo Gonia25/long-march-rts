@@ -45,7 +45,7 @@ import {
   isStealthed,
   type CombatPathingSession,
 } from "./session";
-import {usesCorrectedGameplayRules,usesCrowdNavigationRules,usesStableCrowdNavigationRules} from "../serialization/matchRules";
+import {usesCorrectedGameplayRules,usesCrowdNavigationRules,usesStableCrowdNavigationRules,usesCrowdRecoveryRules} from "../serialization/matchRules";
 import { friendlySupportMask } from "../world/friendlySupport";
 import { heroSpeedFactorFx } from "../systems/heroes";
 import { mercenarySpeedFactorFx } from "../systems/mercenaries";
@@ -282,6 +282,7 @@ export function stepPathing(world: SimWorld, terrainReady = false): void {
   const corrected=usesCorrectedGameplayRules(world);
   const crowdNavigation=usesCrowdNavigationRules(world);
   const stableNavigation=usesStableCrowdNavigationRules(world);
+  const recoveryNavigation=usesCrowdRecoveryRules(world);
   const crowdStride=Math.max(3,Math.ceil(e.count/48));
   const historicalRiver=isHistoricalRiverViewer(world);
 
@@ -364,12 +365,12 @@ export function stepPathing(world: SimWorld, terrainReady = false): void {
       const nx=px+sx,ny=py+sy;
       return clearRoute(grid,owner,px,py,nx,ny) && clearRoute(grid,owner,nx,ny,waypoint.x,waypoint.y);
     }:undefined;
-    let avoided = applyLocalAvoidance(world, slot, vx, vy, nearby, stats.rangeFx, heading,undefined,collisionBody,stableNavigation);
+    let avoided = applyLocalAvoidance(world, slot, vx, vy, nearby, stats.rangeFx, heading,undefined,collisionBody,stableNavigation,recoveryNavigation);
     const initialAvoided=avoided;
     const initialRouteOK=!routeSafe||routeSafe(avoided.x,avoided.y);
-    if(!initialRouteOK)avoided=applyLocalAvoidance(world,slot,vx,vy,nearby,stats.rangeFx,heading,routeSafe,collisionBody,stableNavigation);
+    if(!initialRouteOK)avoided=applyLocalAvoidance(world,slot,vx,vy,nearby,stats.rangeFx,heading,routeSafe,collisionBody,stableNavigation,recoveryNavigation);
     if(allowStep && (!allowStep(avoided.x,avoided.y)||avoided.x*vx+avoided.y*vy < (vx*vx+vy*vy)/3)){
-      avoided=applyLocalAvoidance(world,slot,vx,vy,nearby,stats.rangeFx,undefined,allowStep,collisionBody,stableNavigation);
+      avoided=applyLocalAvoidance(world,slot,vx,vy,nearby,stats.rangeFx,undefined,allowStep,collisionBody,stableNavigation,recoveryNavigation);
       if(avoided.x*vx+avoided.y*vy < (vx*vx+vy*vy)/3){
         // Local recovery uses the same waypoint as ordinary walking.
         const localGoal=stableNavigation?waypoint:goal;
@@ -382,12 +383,20 @@ export function stepPathing(world: SimWorld, terrainReady = false): void {
     // In small scenes the established steering is already adequate. Only
     // admit the extra search in larger crowds, and stagger it by slot/tick
     // to cap its CPU cost without changing the existing small-scene motion.
-    if(crowdNavigation && e.count>=96 && len>step*2 && (slot+world.tick)%crowdStride===0 &&
-      (avoided.x*avoided.x+avoided.y*avoided.y) < step*step/100){
-      const recovery=cornerDetour(world,slot,step,waypoint.x,waypoint.y,(x,y,nx,ny)=>clearRoute(grid,owner,x,y,nx,ny),nearby,collisionBody,true);
-      if(recovery)avoided=recovery;
+    if(recoveryNavigation&&routeSafe&&(!initialRouteOK||avoided!==initialAvoided)&&!routeSafe(avoided.x,avoided.y)){
+      avoided={x:0,y:0};
     }
-    if(routeSafe&&(!initialRouteOK||avoided!==initialAvoided)&&!routeSafe(avoided.x,avoided.y))avoided={x:0,y:0};
+    let provenAlternate=false;
+    if(crowdNavigation && (e.count>=96||recoveryNavigation) && len>step*2 && (slot+world.tick)%crowdStride===0 &&
+      (avoided.x*avoided.x+avoided.y*avoided.y) < step*step/100){
+      const recovery=cornerDetour(world,slot,step,waypoint.x,waypoint.y,(x,y,nx,ny)=>clearRoute(grid,owner,x,y,nx,ny),nearby,collisionBody,true,recoveryNavigation?routeSafe:undefined);
+      if(recovery)avoided=recovery;
+      else if(recoveryNavigation&&!moved&&(slot+world.tick)%(crowdStride*3)===0){
+        const wider=cornerDetour(world,slot,step,waypoint.x,waypoint.y,(x,y,nx,ny)=>clearRoute(grid,owner,x,y,nx,ny),nearby,collisionBody,true,undefined,11,routeSafe?(x,y)=>clearRoute(grid,owner,x,y,waypoint.x,waypoint.y):undefined);
+        if(wider){avoided=wider;provenAlternate=true;}
+      }
+    }
+    if(routeSafe&&!provenAlternate&&(!initialRouteOK||avoided!==initialAvoided)&&!routeSafe(avoided.x,avoided.y)){avoided={x:0,y:0};}
     const clamped = clampToSpeed(avoided.x, avoided.y, step);
     const nextX = clampWorld(fxAdd(px, clamped.x), session.grid.width);
     const nextY = clampWorld(fxAdd(py, clamped.y), session.grid.height);

@@ -1,3 +1,4 @@
+import { BuildingActivity } from "../sim/world/buildingActivity";
 import { ANIM_BIT_DELAY } from "../sim/world/siteDisplay";
 import { SCALE } from "../sim/math/fixed";
 import { fxToTiles, type DecodedSnapshot } from "./snapshot";
@@ -147,7 +148,7 @@ export function applyFogToSnapshot(
   localPlayer: number,
   previousVisible?: RenderSnapshot,
 ): RenderSnapshot {
-  if (fog === undefined && !snapshot.concealedSlots) return snapshot;
+  if (fog === undefined && !snapshot.concealedSlots && !snapshot.buildingActivity?.length) return snapshot;
   // A slot that was visible can die or simply leave sight. Subtract every
   // living slot before filtering. Only deaths of previously visible units
   // cross this boundary, never hidden positions or a list of hidden units.
@@ -179,6 +180,29 @@ export function applyFogToSnapshot(
     resources: snapshot.resources.filter((site) => fogAt(fog, mapWidth, site.tileX, site.tileY) === FOG_VISIBLE),
   };
   if (visible.concealedSlots) delete visible.concealedSlots;
+  // The worker already culls private activity; also validate the local row
+  // membership and strip any non-public bits from a non-owned building.
+  if(snapshot.buildingActivity?.length){
+    const sorted=ascending(visible.buildings);
+    const rows=sorted ? undefined : new Map(visible.buildings.map(b=>[b.slot,b]));
+    const out:number[]=[];
+    const lookup=(slot:number)=>{
+      if(rows)return rows.get(slot);
+      let lo=0,hi=visible.buildings.length-1;
+      while(lo<=hi){const mid=(lo+hi)>>>1,b=visible.buildings[mid]!;
+        if(b.slot===slot)return b;
+        if(b.slot<slot)lo=mid+1;else hi=mid-1;
+      }
+    };
+    for(let i=0;i+2<snapshot.buildingActivity.length;i+=3){
+      const slot=snapshot.buildingActivity[i]!, b=lookup(slot);
+      if(!b)continue;
+      const own=b.owner===localPlayer;
+      const flags=snapshot.buildingActivity[i+1]! & (own?127:BuildingActivity.GateOpen);
+      if(flags)out.push(slot,flags,(own && flags&BuildingActivity.Deposit)?snapshot.buildingActivity[i+2]!&63:0);
+    }
+    visible.buildingActivity=Int32Array.from(out);
+  }
   if(snapshot.contacts?.length)visible.contacts=filterContacts(snapshot.contacts,visible,previousVisible);
   if(snapshot.slingReleases?.length){
     // A few projectiles in a full lobby should not need two complete

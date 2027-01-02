@@ -2,6 +2,7 @@
  * Gathering, drop-off bonuses, site caps, populate, and Persistent Gather Orders.
  */
 
+import { recordBuildingDeposit,recordFarmWork } from "../world/buildingActivity";
 import { enterHomeResident } from "./homeResidents";
 import { usesHomeOrdersRules, usesCorrectedGameplayRules } from "../serialization/matchRules";
 import { fortOrder, enterFort } from "./forts";
@@ -645,7 +646,9 @@ function unload(session: EconomySession, slot: number): void {
   if (!moveToward(session, slot, point.x, point.y)) return;
   const x = fxFloorToInt(session.lastSiteX[slot]!);
   const y = fxFloorToInt(session.lastSiteY[slot]!);
-  addStock(session, e.owner[slot]!, resource, computeDeliveredLoad(session, drop, x, y, carried), drop);
+  const delivered=computeDeliveredLoad(session, drop, x, y, carried);
+  addStock(session, e.owner[slot]!, resource, delivered, drop);
+  recordBuildingDeposit(session.world,drop,resource,delivered);
   session.carryAmount[slot] = 0;
   session.carryResource[slot] = -1;
   session.dropoffSlot[slot] = -1;
@@ -781,6 +784,7 @@ export function stepGather(session: EconomySession, deferredCommands?:ReadonlySe
       session.gatherProgressFx[i] = session.gatherProgressFx[i]! - FX_ONE;
       session.carryResource[i] = resource;
       session.carryAmount[i] = session.carryAmount[i]! + 1;
+      if(session.siteKind[site]===SiteKind.Farm)recordFarmWork(session.world,session.siteOwnerFarm[site]!);
       takeOne(session, site);
       if (!sites.alive[site]) { finishSite(session, i); break; }
       if (session.carryAmount[i]! >= carryCapacity(session, owner, resource)) {
