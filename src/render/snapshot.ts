@@ -124,6 +124,50 @@ export function encodeDecodedSnapshot(snapshot: DecodedSnapshot): ArrayBuffer {
   return buffer;
 }
 
+const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0]===1;
+
+/** All LMR1 body rows are word-aligned, regardless of the civic byte tail.
+ * Native signed values come directly from the word view; packed unsigned
+ * fields still use the same bit masks. Validation remains the scalar
+ * DataView header gate before this path is entered. */
+function decodeWordRows(buf:ArrayBuffer, tick:number, entityCount:number, buildingCount:number,
+    resourceCount:number,bodyBytes:number):DecodedSnapshot {
+  const words=new Int32Array(buf,0,bodyBytes>>>2);
+  let o=HEADER_BYTES>>>2;
+  const entities=new Array<SnapshotEntity>(entityCount);
+  let concealedSlots:Set<number>|undefined;
+  let live=0;
+  for(let i=0;i<entityCount;i++,o+=ENTITY_BYTES>>>2){
+    const header=words[o]!,slot=header&0xffff,owner=(header>>>16)&0xff;
+    if(owner===NO_OWNER){(concealedSlots??=new Set()).add(slot);continue;}
+    const typeFlags=words[o+1]!,packed=words[o+7]!,carry=(packed>>>8)&0xff;
+    entities[live++]={slot,owner,cooldownTicks:header>>>24,typeIndex:typeFlags&0xffff,flags:typeFlags>>>16,
+      posX:words[o+2]!,posY:words[o+3]!,facing:words[o+4]!,hp:words[o+5]!,hpMax:words[o+6]!,
+      orderType:packed&0xff,carryResource:carry===255?-1:carry,carryAmount:(packed>>>16)&0xff,animBits:packed>>>24};
+  }
+  if(concealedSlots)entities.length=live;
+  const buildings=new Array<SnapshotBuilding>(buildingCount);
+  for(let i=0;i<buildingCount;i++,o+=BUILDING_BYTES>>>2){
+    const header=words[o]!,slot=header&0xffff,owner=(header>>>16)&0xff,ownerAge=header>>>24;
+    const typeFlags=words[o+1]!,typeIndex=typeFlags&0xffff,flags=typeFlags>>>16;
+    const tileX=words[o+2]!,tileY=words[o+3]!,hp=words[o+4]!,hpMax=words[o+5]!,buildProgress=words[o+6]!;
+    // Keep both original property orders and legacy absence of ownerAge.
+    buildings[i]=ownerAge>1?{slot,owner,ownerAge,typeIndex,flags,tileX,tileY,hp,hpMax,buildProgress}:
+      {slot,owner,typeIndex,flags,tileX,tileY,hp,hpMax,buildProgress};
+  }
+  const resources=new Array<SnapshotResource>(resourceCount);
+  for(let i=0;i<resourceCount;i++,o+=RESOURCE_BYTES>>>2){
+    const header=words[o]!;
+    resources[i]={slot:header&0xffff,resourceIndex:(header>>>16)&0xff,siteKind:header>>>24,
+      workers:words[o+4]!,tileX:words[o+1]!,tileY:words[o+2]!,remaining:words[o+3]!};
+  }
+  const tail=new Uint8Array(buf,bodyBytes),playerCivIndex:number[]=[];
+  for(let i=0;i<tail.length;i++)playerCivIndex.push(tail[i]!);
+  const frame:DecodedSnapshot={tick,entities,buildings,resources,playerCivIndex};
+  if(concealedSlots)frame.concealedSlots=concealedSlots;
+  return frame;
+}
+
 export function decodeRenderSnapshot(buf: ArrayBuffer): DecodedSnapshot {
   if (buf.byteLength < HEADER_BYTES) {
     throw new Error("Render snapshot is truncated");
@@ -150,6 +194,8 @@ export function decodeRenderSnapshot(buf: ArrayBuffer): DecodedSnapshot {
   if (bodyBytes > buf.byteLength || buf.byteLength - bodyBytes > MAX_PLAYERS) {
     throw new Error("Invalid render snapshot length");
   }
+  if(LITTLE_ENDIAN && entityCount+buildingCount+resourceCount>=1024)
+    return decodeWordRows(buf,tick,entityCount,buildingCount,resourceCount,bodyBytes);
   let o = HEADER_BYTES;
   // Keep the hot path monomorphic. Object spread on the four packed
   // fields created extra shapes and allocations at the full lobby cap.

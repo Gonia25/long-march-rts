@@ -1472,3 +1472,12 @@ describe("production building double-tap batch",()=>{
     expect(h.controller.getState().selectedBuildings).toEqual([0,1]);
   });
 });
+
+it("civilian Stop uses the existing selected-unit command without disturbing other workers",()=>{
+  const h=makeHarness(baseWorld([unit(0,"civilian",20,20,0,false),unit(1,"civilian",23,20,0,false)]));
+  h.tap(20,20,100);
+  expect(h.controller.getState().selectedUnits).toEqual([0]);
+  h.controller.hudAction({type:"stop"});
+  expect(h.controller.drainCommands()).toEqual([{type:"stop",tick:4,playerId:0,entityIds:[0]}]);
+  expect(h.controller.getState().selectedUnits).toEqual([0]);
+});

@@ -1,3 +1,4 @@
+import {SOURCE_POLISH4_ART,sourcePolish4Enabled} from "./sourcePolish4Art";
 import {SOURCE_POLISH3_ART,sourcePolish3Enabled} from "./sourcePolish3Art";
 import {SOURCE_POLISH2_ART,sourcePolish2Enabled} from "./sourcePolish2Art";
 import type { AudioCue } from "./observer";
@@ -17,7 +18,7 @@ export interface SonicRecipe {
   /** Historical bank generation only; runtime uses current authored loss. */
   deathVersion?:"v2";
   /** Original bank generation or explicit canonical polished source pack only. */
-  sourceVersion?:"v2"|"polish1"|"polish2"|"polish3";
+  sourceVersion?:"v2"|"polish1"|"polish2"|"polish3"|"polish4";
 }
 const SR=22050;
 const TAU=Math.PI*2;
@@ -279,7 +280,7 @@ function roleSound(r:SonicRecipe,s:SampleState):number {
 /** Ten source-only aesthetic signatures; one existing native presentation event. */
 function polishedSourceColor(r:SonicRecipe,s:SampleState):number {
   const b=broad(s),m=r.stage==="release"?1:.75;
-  if(!sourcePolishEnabled(r)&&!sourcePolish2Enabled(r)&&!sourcePolish3Enabled(r))return 0;
+  if(!sourcePolishEnabled(r)&&!sourcePolish2Enabled(r)&&!sourcePolish3Enabled(r)&&!sourcePolish4Enabled(r))return 0;
   switch(r.id){
     case "siege_breacher_wagon":return m*(.58*shiftedAccent("wood",s,.025)+.37*accent("hollow",s)*b+.28*accent("grain",s)*b);
     case "biplane_bomber":return m*(.55*accent("flutter",s)*b+.35*accent("swish",s)+.24*s.high*b);
@@ -311,6 +312,16 @@ function polishedSourceColor(r:SonicRecipe,s:SampleState):number {
     case "cataphract":return m*(.68*accent("hide",s)+.40*shiftedAccent("strap",s,.036)+.31*accent("clack",s)*b);
     case "rail_lance_inf":return m*(.61*accent("shimmer",s)*b+.4*accent("crystal",s)*b+.20*accent("grain",s));
     case "stellar_siege_titan":return m*(.71*accent("void",s)*b+.49*accent("swell",s)*b+.23*accent("silk",s));
+    case "armored_car":return m*(.70*accent("clack",s)+.39*accent("grain",s)*b+.19*shiftedAccent("ring",s,.025));
+    case "dreadnought_bb":return m*(.70*accent("surf",s)*b+.53*accent("hollow",s)*b+.22*shiftedAccent("ring",s,.047));
+    case "frigate":return m*(.73*accent("wood",s)*b+.39*accent("flutter",s)*b+.30*accent("surf",s));
+    case "merc_privateer_sapper":return m*(.73*accent("hide",s)+.48*accent("grain",s)*b+.26*shiftedAccent("strap",s,.023));
+    case "landship_tank":return m*(.68*accent("rattle",s)*b+.46*accent("hush",s)+.28*accent("hollow",s)*b);
+    case "heavy_howitzer":return m*(.72*accent("hollow",s)*b+.52*accent("grain",s)*b+.23*accent("hush",s));
+    case "hero_a2":return r.stage==="release"?1.05*accent("bone",s)*b+.65*shiftedAccent("silk",s,.035)+.31*accent("grain",s):m*(.70*accent("wood",s)+.43*accent("silk",s)*b+.24*shiftedAccent("bone",s,.018));
+    case "war_galleon":return m*(.75*accent("flutter",s)*b+.45*accent("surf",s)*b+.25*shiftedAccent("wood",s,.045));
+    case "hero_a7":return r.stage==="release"?.82*accent("hush",s)*b+.58*accent("ring",s)*b+.30*accent("cloth",s):m*(.68*accent("hide",s)+.51*accent("strap",s)*b+.24*accent("cloth",s));
+    case "railgun_cruiser":return m*(.70*accent("shimmer",s)*b+.46*accent("surf",s)*b+.22*accent("crystal",s));
     default:return 0;
   }
 }
@@ -357,12 +368,13 @@ export function renderSonicClip(r:SonicRecipe):Float32Array {
     out[i]=v;peak=Math.max(peak,Math.abs(v));
   }
   const target=r.stage==="death"?.53+.25*body:r.stage==="travel"?.71:r.stage==="role"?.76:r.stage==="status"?.60:.84;
-  const art=sourcePolishEnabled(r)?SOURCE_POLISH_ART[r.id]:sourcePolish2Enabled(r)?SOURCE_POLISH2_ART[r.id]:sourcePolish3Enabled(r)?SOURCE_POLISH3_ART[r.id]:undefined;
+  const art=sourcePolishEnabled(r)?SOURCE_POLISH_ART[r.id]:sourcePolish2Enabled(r)?SOURCE_POLISH2_ART[r.id]:sourcePolish3Enabled(r)?SOURCE_POLISH3_ART[r.id]:sourcePolish4Enabled(r)?SOURCE_POLISH4_ART[r.id]:undefined;
   // Source-local artistic mix still respects the material of the observed
   // receiver: the very dense Titan bloom has a smaller stone layer and
   // a slightly stronger machine layer to avoid drowning the native sound.
   const contextual=r.id==="stellar_siege_titan"&&r.stage==="contact"&&sourcePolish3Enabled(r)?r.surface==="stone"?-1.9:r.surface==="machine"?.9:0:0;
-  const trim=art?10**(((r.stage==="release"?art[1]:art[2])+contextual)/20):1;
+  const canonicalTrim=sourcePolish4Enabled(r)&&r.stage==="contact"&&!r.source?(r.id==="war_galleon"?-.9:r.id==="railgun_cruiser"?-.3:0):0;
+  const trim=art?10**(((r.stage==="release"?art[1]:art[2])+contextual+canonicalTrim)/20):1;
   const gain=(peak>1e-6?Math.min(3.0,target/peak):1)*trim;
   for(let i=0;i<length;i++)out[i]!*=gain;
   return out;

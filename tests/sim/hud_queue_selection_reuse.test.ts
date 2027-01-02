@@ -36,3 +36,12 @@ it('renders exact already reconciled group and single paid tails without a secon
  f.sync([2]);expect(f.children).toHaveLength(1);expect(f.children[0]!.className).toBe('lm-refund-placeholder');
  expect(f.getState).not.toHaveBeenCalled();expect(f.actions).toHaveBeenCalledTimes(2);
 });
+
+it('worker footer Stop exposes the existing selected-unit action with an explicit accessible name',()=>{
+ const actions=vi.fn(),node={type:'',dataset:{} as Record<string,string>,className:'',textContent:'',title:'',onclick:()=>{},setAttribute:vi.fn()};
+ const hud=new GameHUD({registry,controller:{hudAction:actions} as unknown as InputController,getWorld:()=>emptyWorldView(),document:{createElement:()=>node} as unknown as Document});
+ const stop=(hud as unknown as {createWorkerStop():HTMLButtonElement}).createWorkerStop();
+ expect(stop).toBe(node);expect(node.dataset.testid).toBe('cmd-stop');expect(node.textContent).toBe('Stop');expect(node.className).toBe('lm-worker-stop');
+ expect(node.setAttribute).toHaveBeenCalledWith('aria-label',"Stop the selected workers' current orders");
+ expect(actions).not.toHaveBeenCalled();node.onclick();expect(actions).toHaveBeenCalledExactlyOnceWith({type:'stop'});
+});

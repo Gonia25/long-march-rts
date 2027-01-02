@@ -1222,21 +1222,40 @@ export class GameHUD {
     if(world.homeOrdersAvailable&&slot!==undefined){panel.append(this.createHomeOrdersRow());this.syncHomeOrdersRow(panel,world,state);}
     const entries=[...grid.querySelectorAll<HTMLButtonElement>("[data-content-age]")];
     const latest=Math.max(0,...entries.map(b=>Number(b.dataset.contentAge)));
-    if(latest>1&&entries.length>(grid.dataset.mode==="build"?12:8)){
+    const workerOnly=civilians.length>0&&!mixed;
+    const hasLatest=latest>1&&entries.length>(grid.dataset.mode==="build"?12:8);
+    if(workerOnly||hasLatest){
       const footer=this.doc.createElement("div");
       footer.className="lm-command-footer";
-      const jump=this.doc.createElement("button");
-      jump.type="button";jump.dataset.testid="command-latest";jump.textContent="Latest";
-      jump.title="Scroll to newest available age (no order issued)";
-      jump.setAttribute("aria-label",jump.title);
-      jump.addEventListener("click",()=>{
-        const target=entries.find(button=>Number(button.dataset.contentAge)===latest);
-        if(!target)return;
-        // Scroll this command grid only; leave camera, selection and hotkeys unchanged.
-        grid.scrollTop+=target.getBoundingClientRect().top-grid.getBoundingClientRect().top;
-      });
-      footer.append(status,jump);panel.append(footer);
+      footer.append(status);
+      if(workerOnly)footer.append(this.createWorkerStop());
+      if(hasLatest){
+        const jump=this.doc.createElement("button");
+        jump.type="button";jump.dataset.testid="command-latest";jump.textContent="Latest";
+        jump.title="Scroll to newest available age (no order issued)";
+        jump.setAttribute("aria-label",jump.title);
+        jump.addEventListener("click",()=>{
+          const target=entries.find(button=>Number(button.dataset.contentAge)===latest);
+          if(!target)return;
+          // Scroll this command grid only; leave camera, selection and hotkeys unchanged.
+          grid.scrollTop+=target.getBoundingClientRect().top-grid.getBoundingClientRect().top;
+        });
+        footer.append(jump);
+      }
+      panel.append(footer);
     }else panel.append(status);
+  }
+
+  private createWorkerStop():HTMLButtonElement {
+    const stop=this.doc.createElement("button");
+    stop.type="button";
+    stop.dataset.testid="cmd-stop";
+    stop.className="lm-worker-stop";
+    stop.textContent="Stop";
+    stop.title="Stop the selected workers' current orders";
+    stop.setAttribute("aria-label",stop.title);
+    stop.onclick=()=>this.controller.hudAction({type:"stop"});
+    return stop;
   }
 
   private createHomeOrdersRow():HTMLElement {

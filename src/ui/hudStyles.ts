@@ -376,6 +376,7 @@ export const HUD_CSS = `
 .lm-hud .lm-command-footer { display:flex;gap:4px;align-items:stretch; }
 .lm-hud .lm-command-footer .lm-activity { flex:1; min-width:0; }
 .lm-hud .lm-command-footer button { flex:none; color:inherit; background:#34250f; border:1px solid #a68b60; border-radius:3px; padding:2px 6px; min-width:44px; font:600 12px system-ui; }
+.lm-hud .lm-command-footer .lm-worker-stop { min-height:44px; touch-action:manipulation; cursor:pointer; }
 .lm-hud .lm-multi-portraits svg { width:40px; height:40px; }
 .lm-hud .lm-multi-portraits[data-single="true"] { grid-template-columns:1fr; }
 .lm-hud .lm-multi-portraits[data-single="true"] svg { width:74px; height:74px; }
