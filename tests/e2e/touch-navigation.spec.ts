@@ -58,22 +58,28 @@ test('native touch terrain pan, minimap drag and pinch preserve selection and ne
     await expect.poll(async()=>Math.abs((await read()).camera.y-world.height*.65)).toBeLessThan(2);
     expect(await messages.jsonValue()).toEqual([{type:'move',ids}]);
     await button('hud-age').tap();await expect.poll(async()=>Math.hypot((await read()).buildings.find(b=>b.owner===0&&b.type==='home_base')!.x-512,(await read()).buildings.find(b=>b.owner===0&&b.type==='home_base')!.y-370)).toBeLessThan(80);
-    // Real touch group selection now uses the intentional Lasso control.
-    // Survey the current rendered starting workers rather than injecting
-    // selected IDs or relying on pre-pan coordinates.
-    const group=await page.evaluate(()=>{
-      const actors=window.__LONG_MARCH__!.friendlyScreens.filter(u=>u.x>285&&u.x<innerWidth-45&&u.y>95&&u.y<innerHeight-170);
+    // Home selects a building and opens its real production controls. The
+    // previous move can carry our first worker beneath that dock at different
+    // times on different renderers. Dismiss the dock via the public control,
+    // then survey the stationary starting group in the current camera frame.
+    await expect(button('cancel-deselect')).toBeVisible();
+    await button('cancel-deselect').tap();
+    await expect(button('cancel-deselect')).toBeHidden();
+    await button('lasso-toggle').tap();await expect(button('lasso-toggle')).toHaveAttribute('aria-pressed','true');
+    const group=await page.evaluate(movingIds=>{
+      const all=window.__LONG_MARCH__!.friendlyScreens;
+      const actors=all.filter(u=>!movingIds.includes(u.slot)&&u.x>285&&u.x<innerWidth-45&&u.y>95&&u.y<innerHeight-170);
       if(actors.length<2)return undefined;
       const x0=Math.min(...actors.map(u=>u.x))-30,x1=Math.max(...actors.map(u=>u.x))+30;
       const y0=Math.min(...actors.map(u=>u.y))-30,y1=Math.max(...actors.map(u=>u.y))+30;
       const points=[{x:x0,y:y0},{x:x1,y:y0},{x:x1,y:y1},{x:x0,y:y1},{x:x0,y:y0}];
       if(!points.every(p=>document.elementFromPoint(p.x,p.y)?.getAttribute('data-testid')==='game-canvas'))return undefined;
-      return {points,ids:actors.map(u=>u.slot)};
-    });expect(group).toBeTruthy();
-    await button('lasso-toggle').tap();await expect(button('lasso-toggle')).toHaveAttribute('aria-pressed','true');
+      return {points,stationaryIds:actors.map(u=>u.slot),ids:all.filter(u=>u.x>=x0&&u.x<=x1&&u.y>=y0&&u.y<=y1).map(u=>u.slot)};
+    },ids);expect(group).toBeTruthy();
     await gesture(group!.points.map(p=>[p]));
     await expect.poll(()=>page.evaluate(()=>window.__LONG_MARCH__!.selectedIds.length)).toBeGreaterThan(1);
     const groupIds=await page.evaluate(()=>window.__LONG_MARCH__!.selectedIds);
+    expect(groupIds).toEqual(expect.arrayContaining(group!.stationaryIds));
     expect(groupIds.every(id=>group!.ids.includes(id))).toBe(true);
     await button('lasso-toggle').tap();
     const home=()=>read().then(v=>v.buildings.find(b=>b.owner===0&&b.type==='home_base')!);
