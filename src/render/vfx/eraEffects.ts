@@ -252,12 +252,19 @@ export class EraEffects {
     const anchor=this.contactDisplaySurface(recipient,sx,a?.body??.88,sz)??
       unitSurfaceAnchor({x:sx,z:sz},c,recipient.facing/SCALE,b?b.girth*1.17:.24,b?b.depth:.24);
     if(!anchor)return false;
-    const [first,second]=HISTORICAL_SUPPORT_ART[id],count=first.elements.length+second.elements.length;
+    const [first,second]=HISTORICAL_SUPPORT_ART[id],blessing=id==="hearth_shaman",count=first.elements.length+second.elements.length+(blessing?2:0);
     if(!this.reserve(count))return false;
     this.motifLayer??=new MotifEffects(this.group,this.low);
     const scale=Math.max(.70,Math.min(1.13,anchor.y));
-    this.motifLayer.emit(first,anchor.x,anchor.y,anchor.z,scale);
-    this.motifLayer.emit(second,anchor.x,anchor.y,anchor.z,scale);
+    const firstShown=this.motifLayer.emit(first,anchor.x,anchor.y,anchor.z,scale);
+    const secondShown=this.motifLayer.emit(second,anchor.x,anchor.y,anchor.z,scale);
+    if(blessing){
+      // Same existing receiving anchor. These local stylized glints cannot
+      // claim a new recipient, body part, buff or additional treatment.
+      const nx=anchor.x-c.x,nz=anchor.z-c.z,seed=recipient.slot*71+source.slot*113;
+      if(firstShown)this.particles.scatter("hearthBlessingSilk",anchor.x,anchor.y+.12,anchor.z,nx,nz,1,seed,.50);
+      if(secondShown)this.particles.scatter("hearthBlessingThread",anchor.x,anchor.y+.20,anchor.z,nx,nz,1,seed+7,.48);
+    }
     return true;
   }
 

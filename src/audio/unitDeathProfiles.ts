@@ -349,7 +349,57 @@ export const UNIT_DEATH_POLISH13_ART={
  fast_hover_skimmer:["Hover Slip Ends","A quick soft synthetic hum splits into a single compact shell clack and quiet hover rest.","hum","clack","split",0.53,0.35,false],
  sharpshooter:["Quiet Kit Rest","A muted wooden kit knock separates into soft cloth and quiet grounded rest, no report.","wood","cloth","split",0.48,0.33,false],
 } as const satisfies Record<string,DeathArt>;
-export const UNIT_DEATH_ART={...UNIT_DEATH_ART_V2,...UNIT_DEATH_POLISH_ART,...UNIT_DEATH_POLISH2_ART,...UNIT_DEATH_POLISH3_ART,...UNIT_DEATH_POLISH4_ART,...UNIT_DEATH_POLISH5_ART,...UNIT_DEATH_POLISH6_ART,...UNIT_DEATH_POLISH7_ART,...UNIT_DEATH_POLISH8_ART,...UNIT_DEATH_POLISH9_ART,...UNIT_DEATH_POLISH10_ART,...UNIT_DEATH_POLISH11_ART,...UNIT_DEATH_POLISH12_ART,...UNIT_DEATH_POLISH13_ART} as const satisfies Record<string,DeathArt>;
+/** Fourteenth measured original individual defeat Foley group. */
+export const UNIT_DEATH_POLISH14_ART={
+ bazooka_squad:["Long Gear at Rest","A hollow carried kit settles with a small webbing rattle and one soft grounded rest, no launch.","hollow","strap","rattle",0.64,0.52,false],
+ main_battle_tank:["Heavy Chassis Quiet","A broad hollow hull resonance splits into subdued metallic settling, one heavy ground rest.","hollow","ring","split",0.94,0.6,false],
+ atgm_squad:["Compact Gear Shutdown","A hollow equipment-shell touch separates into faint retiring electronic texture, no launch or additional event.","hollow","spark","split",0.65,0.55,false],
+ orbital_pd_skimmer:["Crystal Levitation Fade","Fine synthetic shimmering texture ends in a tiny crystalline resting contact and clean silence.","shimmer","crystal","single",0.72,0.51,false],
+ merc_shock_flamer:["Air and Cloth Quiet","Coarse padded fabric settles into one muted equipment ring and subdued receding quiet, no flame or discharge.","cloth","ring","echo",0.73,0.53,false],
+ hearth_shaman:["Ember Satchel Rest","A little warm wooden ornament touch and hollow chime end with a soft grounded rest and quiet restrained breath.","wood","chime","single",0.54,0.39,true],
+ river_galley:["River Boards Rest","A dry wooden hull creak falls slowly into a low wave wash and one muted resting resonance.","wood","surf","descending",0.8,0.58,false],
+ bastion_swordsman:["Fallen Greatblade","A broad dull armor resonance separates into a low plate clack and quiet resting weight, no swing.","ring","clack","split",0.81,0.49,false],
+ rail_lance_inf:["Lance Light Fades","Dull armor resonance separates into a fine crystalline electronic extinction, no discharge.","ring","crystal","split",0.8,0.52,false],
+ hero_a14:["Okada’s Tempered Rest","A muted tempered plate resonance echoes into retiring synthetic shimmer and single grounded frame rest.","ring","shimmer","echo",0.85,0.56,false],
+} as const satisfies Record<string,DeathArt>;
+/** Fifteenth measured original individual defeat Foley group. */
+export const UNIT_DEATH_POLISH15_ART={
+ assault_grenadier:["Coat and Kit","A close worn padded kit brush yields one subdued equipment clack and quiet body rest with restrained breath.","hide","clack","quiet",0.61,0.49,true],
+ singularity_harbinger:["Black Opal Extinction","Dark fictional harmonic resonance cuts into a brief crystalline extinction and restrained grounded rest, no field effect.","void","crystal","cut",1.04,0.46,false],
+ singularity_colossus:["Colossus Crown Darkens","One immense low hollow body resonance echoes through a brief crystalline crown-like extinction, no beam or extra contact.","hollow","crystal","echo",1.2,0.7,false],
+ hero_a12:["Marshal’s Kit Quiet","Precise muted webbing brush cuts into small restrained kit resonance and quiet rest.","strap","ring","cut",0.66,0.31,false],
+ clubman:["Last Log","A short dense wooden clunk separates from a tiny bone-like ornament tick and quiet earth rest, no new strike.","wood","bone","split",0.47,0.31,false],
+ hero_a16:["Haddad’s Moonstone Rest","A clear glasslike orbital ripple separates into one graceful armored body settlement and quiet filament decay.","glass","ripple","split",0.91,0.54,false],
+ temple_oracle:["Laurel at Rest","A delicate ceremonial chime separates into a fine silk brush and composed grounded rest, no restoration.","chime","silk","split",0.63,0.5,false],
+ merc_void_saboteur:["Airless Veil Extinction","A fine fictional shimmer ends in a single muted airy hush and restrained resting weight, no additional contact.","shimmer","hush","single",0.64,0.46,false],
+ cuirassier:["Cuirass Settle","Worn saddle-hide movement yields one muted curved armor ring and compact ground rest, no separate mount loss.","hide","ring","single",0.77,0.55,false],
+ legionary:["Shield at Rest","A compact broad shield-like resonance cuts softly into cloth and a restrained armored body weight.","ring","cloth","cut",0.58,0.28,false],
+} as const satisfies Record<string,DeathArt>;
+/** Sixteenth measured original individual defeat Foley group. */
+export const UNIT_DEATH_POLISH16_ART={
+ hero_a13:["Voss’s Circuit Dim","A composed muted armor resonance echoes into a retiring electronic glint and restrained frame rest.","ring","spark","echo",0.78,0.52,false],
+ alloy_phalanx:["Shield Strap Slacken","A small glasslike alloy ornament resonance splits into a dull shield ring and compact grounded rest.","crystal","ring","split",0.61,0.45,false],
+ combat_walker:["Articulated Plate Rest","One articulated plate clack cuts into a brief fading mechanical hum and heavy resting weight.","clack","hum","cut",0.94,0.39,false],
+ merc_singularity_saboteur:["Dark Filament Rest","Fine synthetic shimmering texture separates into soft cloth-like brush and quiet harmonic extinction.","shimmer","cloth","split",0.6,0.46,false],
+ merc_apothecary_hitman:["Glass Pouch Rest","A muted ornament-like tick precedes a small glass kit resonance and single quiet padded rest, no chemical sound.","bone","glass","single",0.48,0.34,false],
+ swarm_titan:["Swarm Frame Extinction","A fine fictional synthetic shimmer settles under one huge low hollow frame weight and fading quiet, no separate actors.","shimmer","hollow","weight",1.1,0.77,false],
+ railgun_cruiser:["Cruiser Current Extinction","A subdued mechanical hull hum recedes downward into a soft water wash and one restrained resting contact, no electrical discharge.","hum","surf","descending",1.04,0.73,false],
+ hero_a17:["Abyss Regent Rest","A massive low fictional harmonic swell separates into a dark dying resonance and composed frame rest.","swell","void","split",1.12,0.69,false],
+ heavy_he_tank:["Heavy Hull Silence","One broad low hollow hull rest echoes through muted metallic resonance into quiet, no firing.","hollow","ring","echo",1.07,0.62,false],
+ singularity_avatar:["Twin Echo Silence","A brief two-tone glasslike harmonic echo fades through fine synthetic shimmer into one graceful resting contact, no attack pulses.","crystal","shimmer","echo",0.96,0.59,false],
+} as const satisfies Record<string,DeathArt>;
+/** Final eight measured original individual defeat Foley signatures. All 168 identities now have a refined profile. */
+export const UNIT_DEATH_POLISH17_ART={
+ exo_trooper:["Power Harness Rest","A compact powered-harness hum descends into one muted shoulder-like resonance and quiet body rest.","hum","ring","descending",0.58,0.27,false],
+ aa_mech:["Steady Light Shutdown","A muted plate resonance slowly descends through a retiring mechanical hum and firm resting frame, no discharge.","ring","hum","descending",0.91,0.65,false],
+ sensor_drone:["Scanner Dim","Two fine glasslike scanning tones separate into a subdued chime and light shell stillness, no detection effect.","glass","chime","split",0.6,0.43,false],
+ laser_aa_walker:["Needlelight Extinction","An articulated shell clack splits into a tiny glasslike electronic extinction and one grounded frame rest.","clack","glass","split",0.85,0.56,false],
+ hero_a18:["Apex Crown Extinction","A broad crystalline crown-like resonance fades into a monumental low hollow weight and composed quiet, no follow-up effect.","crystal","hollow","weight",1.22,0.84,false],
+ merc_bionanite_saboteur:["Nanite Whisper Ends","A tiny retiring synthetic electronic texture echoes into a subdued airy hush and compact kit rest, no status or attack application.","spark","hush","echo",0.55,0.43,false],
+ merc_phantom_saboteur:["Phantom Ripple Ends","A small fictional shimmer splits into a subtle rippling electronic fade and quiet resting shell, no concealment or attack.","shimmer","ripple","split",0.56,0.43,false],
+ bio_restorer:["Restoration Fade","Two gentle synthetic shimmering textures descend into a compact muted mechanical resting sound and quiet, no treatment effect.","shimmer","hum","descending",0.62,0.39,false],
+} as const satisfies Record<string,DeathArt>;
+export const UNIT_DEATH_ART={...UNIT_DEATH_ART_V2,...UNIT_DEATH_POLISH_ART,...UNIT_DEATH_POLISH2_ART,...UNIT_DEATH_POLISH3_ART,...UNIT_DEATH_POLISH4_ART,...UNIT_DEATH_POLISH5_ART,...UNIT_DEATH_POLISH6_ART,...UNIT_DEATH_POLISH7_ART,...UNIT_DEATH_POLISH8_ART,...UNIT_DEATH_POLISH9_ART,...UNIT_DEATH_POLISH10_ART,...UNIT_DEATH_POLISH11_ART,...UNIT_DEATH_POLISH12_ART,...UNIT_DEATH_POLISH13_ART,...UNIT_DEATH_POLISH14_ART,...UNIT_DEATH_POLISH15_ART,...UNIT_DEATH_POLISH16_ART,...UNIT_DEATH_POLISH17_ART} as const satisfies Record<string,DeathArt>;
 export function unitDeathArt(id:string|undefined,version?:"v2"):DeathArt|undefined {
   const table=version==="v2"?UNIT_DEATH_ART_V2:UNIT_DEATH_ART;
   return id&&Object.hasOwn(table,id)?table[id as keyof typeof table]:undefined;

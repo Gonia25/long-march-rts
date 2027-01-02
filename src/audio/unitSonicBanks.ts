@@ -1,3 +1,7 @@
+import {DEATH_POLISH17_BANK_NAME,DEATH_POLISH17_BANK_META,DEATH_POLISH17_SLICES} from "./deathPolish17BankIndex";
+import {DEATH_POLISH16_BANK_NAME,DEATH_POLISH16_BANK_META,DEATH_POLISH16_SLICES} from "./deathPolish16BankIndex";
+import {DEATH_POLISH15_BANK_NAME,DEATH_POLISH15_BANK_META,DEATH_POLISH15_SLICES} from "./deathPolish15BankIndex";
+import {DEATH_POLISH14_BANK_NAME,DEATH_POLISH14_BANK_META,DEATH_POLISH14_SLICES} from "./deathPolish14BankIndex";
 import {DEATH_POLISH13_BANK_NAME,DEATH_POLISH13_BANK_META,DEATH_POLISH13_SLICES} from "./deathPolish13BankIndex";
 import {DEATH_POLISH12_BANK_NAME,DEATH_POLISH12_BANK_META,DEATH_POLISH12_SLICES} from "./deathPolish12BankIndex";
 import {DEATH_POLISH11_BANK_NAME,DEATH_POLISH11_BANK_META,DEATH_POLISH11_SLICES} from "./deathPolish11BankIndex";
@@ -29,6 +33,10 @@ export function sonicBankSliceKey(r:SonicRecipe):string {
  if(sourcePolish3Enabled(r)&&SOURCE_POLISH3_SLICES[r.id+"|"+r.stage+"-polish"])return r.id+"|"+r.stage+"-polish";
  if(sourcePolish2Enabled(r)&&SOURCE_POLISH2_SLICES[r.id+"|"+r.stage+"-polish"])return r.id+"|"+r.stage+"-polish";
  if(sourcePolishEnabled(r)&&SOURCE_POLISH_SLICES[r.id+"|"+r.stage+"-polish"])return r.id+"|"+r.stage+"-polish";
+ if(r.stage==="death"&&r.deathVersion!=="v2"&&DEATH_POLISH17_SLICES[r.id+"|death-polish"])return r.id+"|death-polish";
+ if(r.stage==="death"&&r.deathVersion!=="v2"&&DEATH_POLISH16_SLICES[r.id+"|death-polish"])return r.id+"|death-polish";
+ if(r.stage==="death"&&r.deathVersion!=="v2"&&DEATH_POLISH15_SLICES[r.id+"|death-polish"])return r.id+"|death-polish";
+ if(r.stage==="death"&&r.deathVersion!=="v2"&&DEATH_POLISH14_SLICES[r.id+"|death-polish"])return r.id+"|death-polish";
  if(r.stage==="death"&&r.deathVersion!=="v2"&&DEATH_POLISH13_SLICES[r.id+"|death-polish"])return r.id+"|death-polish";
  if(r.stage==="death"&&r.deathVersion!=="v2"&&DEATH_POLISH12_SLICES[r.id+"|death-polish"])return r.id+"|death-polish";
  if(r.stage==="death"&&r.deathVersion!=="v2"&&DEATH_POLISH11_SLICES[r.id+"|death-polish"])return r.id+"|death-polish";
@@ -69,10 +77,10 @@ export class SonicBank {
   void this.load(ctx,name).finally(()=>{this.loading.delete(name);this.pump(ctx);});
  }
  private async load(ctx:AudioContext,name:string):Promise<void> {
-  const d=name===DEATH_POLISH13_BANK_NAME?DEATH_POLISH13_BANK_META:name===DEATH_POLISH12_BANK_NAME?DEATH_POLISH12_BANK_META:name===DEATH_POLISH11_BANK_NAME?DEATH_POLISH11_BANK_META:name===DEATH_POLISH10_BANK_NAME?DEATH_POLISH10_BANK_META:name===DEATH_POLISH9_BANK_NAME?DEATH_POLISH9_BANK_META:name===DEATH_POLISH8_BANK_NAME?DEATH_POLISH8_BANK_META:name===DEATH_POLISH7_BANK_NAME?DEATH_POLISH7_BANK_META:name===DEATH_POLISH6_BANK_NAME?DEATH_POLISH6_BANK_META:name===DEATH_POLISH5_BANK_NAME?DEATH_POLISH5_BANK_META:name===DEATH_POLISH4_BANK_NAME?DEATH_POLISH4_BANK_META:name===DEATH_POLISH3_BANK_NAME?DEATH_POLISH3_BANK_META:name===DEATH_POLISH2_BANK_NAME?DEATH_POLISH2_BANK_META:name===DEATH_POLISH_BANK_NAME?DEATH_POLISH_BANK_META:name===SOURCE_POLISH_BANK_NAME?SOURCE_POLISH_BANK_META:name===SOURCE_POLISH2_BANK_NAME?SOURCE_POLISH2_BANK_META:name===SOURCE_POLISH3_BANK_NAME?SOURCE_POLISH3_BANK_META:SONIC_BANK_META[name];if(!d)return;
+  const d=name===DEATH_POLISH17_BANK_NAME?DEATH_POLISH17_BANK_META:name===DEATH_POLISH16_BANK_NAME?DEATH_POLISH16_BANK_META:name===DEATH_POLISH15_BANK_NAME?DEATH_POLISH15_BANK_META:name===DEATH_POLISH14_BANK_NAME?DEATH_POLISH14_BANK_META:name===DEATH_POLISH13_BANK_NAME?DEATH_POLISH13_BANK_META:name===DEATH_POLISH12_BANK_NAME?DEATH_POLISH12_BANK_META:name===DEATH_POLISH11_BANK_NAME?DEATH_POLISH11_BANK_META:name===DEATH_POLISH10_BANK_NAME?DEATH_POLISH10_BANK_META:name===DEATH_POLISH9_BANK_NAME?DEATH_POLISH9_BANK_META:name===DEATH_POLISH8_BANK_NAME?DEATH_POLISH8_BANK_META:name===DEATH_POLISH7_BANK_NAME?DEATH_POLISH7_BANK_META:name===DEATH_POLISH6_BANK_NAME?DEATH_POLISH6_BANK_META:name===DEATH_POLISH5_BANK_NAME?DEATH_POLISH5_BANK_META:name===DEATH_POLISH4_BANK_NAME?DEATH_POLISH4_BANK_META:name===DEATH_POLISH3_BANK_NAME?DEATH_POLISH3_BANK_META:name===DEATH_POLISH2_BANK_NAME?DEATH_POLISH2_BANK_META:name===DEATH_POLISH_BANK_NAME?DEATH_POLISH_BANK_META:name===SOURCE_POLISH_BANK_NAME?SOURCE_POLISH_BANK_META:name===SOURCE_POLISH2_BANK_NAME?SOURCE_POLISH2_BANK_META:name===SOURCE_POLISH3_BANK_NAME?SOURCE_POLISH3_BANK_META:SONIC_BANK_META[name];if(!d)return;
   const abort=new AbortController();const timeout=setTimeout(()=>abort.abort(),15000);
   try{
-   const path=name===DEATH_POLISH13_BANK_NAME?"unit-sonic-death-polish-v13.mp3":name===DEATH_POLISH12_BANK_NAME?"unit-sonic-death-polish-v12.mp3":name===DEATH_POLISH11_BANK_NAME?"unit-sonic-death-polish-v11.mp3":name===DEATH_POLISH10_BANK_NAME?"unit-sonic-death-polish-v10.mp3":name===DEATH_POLISH9_BANK_NAME?"unit-sonic-death-polish-v9.mp3":name===DEATH_POLISH8_BANK_NAME?"unit-sonic-death-polish-v8.mp3":name===DEATH_POLISH7_BANK_NAME?"unit-sonic-death-polish-v7.mp3":name===DEATH_POLISH6_BANK_NAME?"unit-sonic-death-polish-v6.mp3":name===DEATH_POLISH5_BANK_NAME?"unit-sonic-death-polish-v5.mp3":name===DEATH_POLISH4_BANK_NAME?"unit-sonic-death-polish-v4.mp3":name===DEATH_POLISH3_BANK_NAME?"unit-sonic-death-polish-v3.mp3":name===DEATH_POLISH2_BANK_NAME?"unit-sonic-death-polish-v2.mp3":name===DEATH_POLISH_BANK_NAME?"unit-sonic-death-polish-v1.mp3":name===SOURCE_POLISH_BANK_NAME?"unit-sonic-source-polish-v1.mp3":name===SOURCE_POLISH2_BANK_NAME?"unit-sonic-source-polish-v2.mp3":name===SOURCE_POLISH3_BANK_NAME?"unit-sonic-source-polish-v3.mp3":`unit-sonic-v2-${name}.mp3`;
+   const path=name===DEATH_POLISH17_BANK_NAME?"unit-sonic-death-polish-v17.mp3":name===DEATH_POLISH16_BANK_NAME?"unit-sonic-death-polish-v16.mp3":name===DEATH_POLISH15_BANK_NAME?"unit-sonic-death-polish-v15.mp3":name===DEATH_POLISH14_BANK_NAME?"unit-sonic-death-polish-v14.mp3":name===DEATH_POLISH13_BANK_NAME?"unit-sonic-death-polish-v13.mp3":name===DEATH_POLISH12_BANK_NAME?"unit-sonic-death-polish-v12.mp3":name===DEATH_POLISH11_BANK_NAME?"unit-sonic-death-polish-v11.mp3":name===DEATH_POLISH10_BANK_NAME?"unit-sonic-death-polish-v10.mp3":name===DEATH_POLISH9_BANK_NAME?"unit-sonic-death-polish-v9.mp3":name===DEATH_POLISH8_BANK_NAME?"unit-sonic-death-polish-v8.mp3":name===DEATH_POLISH7_BANK_NAME?"unit-sonic-death-polish-v7.mp3":name===DEATH_POLISH6_BANK_NAME?"unit-sonic-death-polish-v6.mp3":name===DEATH_POLISH5_BANK_NAME?"unit-sonic-death-polish-v5.mp3":name===DEATH_POLISH4_BANK_NAME?"unit-sonic-death-polish-v4.mp3":name===DEATH_POLISH3_BANK_NAME?"unit-sonic-death-polish-v3.mp3":name===DEATH_POLISH2_BANK_NAME?"unit-sonic-death-polish-v2.mp3":name===DEATH_POLISH_BANK_NAME?"unit-sonic-death-polish-v1.mp3":name===SOURCE_POLISH_BANK_NAME?"unit-sonic-source-polish-v1.mp3":name===SOURCE_POLISH2_BANK_NAME?"unit-sonic-source-polish-v2.mp3":name===SOURCE_POLISH3_BANK_NAME?"unit-sonic-source-polish-v3.mp3":`unit-sonic-v2-${name}.mp3`;
    const response=await fetch(import.meta.env.BASE_URL+`assets/age1/audio/hearth/${path}`,{signal:abort.signal});
    if(!response.ok)throw Error("unit audio unavailable");
    const encoded=await response.arrayBuffer();
@@ -97,6 +105,10 @@ export class SonicBank {
   // actually become visible. Same asynchronous loader and 20MiB LRU, no
   // extra resident-cache budget. Existing v1/v2 assets remain immutable.
   if(ids.some(id=>DEATH_POLISH_SLICES[id+"|death-polish"]))this.request(ctx,DEATH_POLISH_BANK_NAME);
+  if(ids.some(id=>DEATH_POLISH17_SLICES[id+"|death-polish"]))this.request(ctx,DEATH_POLISH17_BANK_NAME);
+  if(ids.some(id=>DEATH_POLISH16_SLICES[id+"|death-polish"]))this.request(ctx,DEATH_POLISH16_BANK_NAME);
+  if(ids.some(id=>DEATH_POLISH15_SLICES[id+"|death-polish"]))this.request(ctx,DEATH_POLISH15_BANK_NAME);
+  if(ids.some(id=>DEATH_POLISH14_SLICES[id+"|death-polish"]))this.request(ctx,DEATH_POLISH14_BANK_NAME);
   if(ids.some(id=>DEATH_POLISH13_SLICES[id+"|death-polish"]))this.request(ctx,DEATH_POLISH13_BANK_NAME);
   if(ids.some(id=>DEATH_POLISH12_SLICES[id+"|death-polish"]))this.request(ctx,DEATH_POLISH12_BANK_NAME);
   if(ids.some(id=>DEATH_POLISH11_SLICES[id+"|death-polish"]))this.request(ctx,DEATH_POLISH11_BANK_NAME);
@@ -117,7 +129,7 @@ export class SonicBank {
  }
  private entry(r:SonicRecipe):Entry|undefined {
   const key=sonicBankSliceKey(r);
-  return SOURCE_POLISH3_SLICES[key]??SOURCE_POLISH2_SLICES[key]??SOURCE_POLISH_SLICES[key]??DEATH_POLISH13_SLICES[key]??DEATH_POLISH12_SLICES[key]??DEATH_POLISH11_SLICES[key]??DEATH_POLISH10_SLICES[key]??DEATH_POLISH9_SLICES[key]??DEATH_POLISH8_SLICES[key]??DEATH_POLISH7_SLICES[key]??DEATH_POLISH6_SLICES[key]??DEATH_POLISH5_SLICES[key]??DEATH_POLISH4_SLICES[key]??DEATH_POLISH3_SLICES[key]??DEATH_POLISH2_SLICES[key]??DEATH_POLISH_SLICES[key]??SONIC_BANK_SLICES[key]??SONIC_BANK_SLICES[r.id+"|"+r.stage]??((r.stage==="contact"||r.stage==="fall")&&r.surface?SONIC_BANK_SLICES["surface|"+r.surface+"|"+r.stage]:undefined);
+  return SOURCE_POLISH3_SLICES[key]??SOURCE_POLISH2_SLICES[key]??SOURCE_POLISH_SLICES[key]??DEATH_POLISH17_SLICES[key]??DEATH_POLISH16_SLICES[key]??DEATH_POLISH15_SLICES[key]??DEATH_POLISH14_SLICES[key]??DEATH_POLISH13_SLICES[key]??DEATH_POLISH12_SLICES[key]??DEATH_POLISH11_SLICES[key]??DEATH_POLISH10_SLICES[key]??DEATH_POLISH9_SLICES[key]??DEATH_POLISH8_SLICES[key]??DEATH_POLISH7_SLICES[key]??DEATH_POLISH6_SLICES[key]??DEATH_POLISH5_SLICES[key]??DEATH_POLISH4_SLICES[key]??DEATH_POLISH3_SLICES[key]??DEATH_POLISH2_SLICES[key]??DEATH_POLISH_SLICES[key]??SONIC_BANK_SLICES[key]??SONIC_BANK_SLICES[r.id+"|"+r.stage]??((r.stage==="contact"||r.stage==="fall")&&r.surface?SONIC_BANK_SLICES["surface|"+r.surface+"|"+r.stage]:undefined);
  }
  prepareRecipe(ctx:AudioContext,r:SonicRecipe):void {const e=this.entry(r);if(e)this.request(ctx,e[0]);}
  /** A release is not a delayed contact. While the optional new pack loads,

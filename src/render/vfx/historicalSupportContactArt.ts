@@ -9,11 +9,11 @@ const make=(id:string,label:string,description:string,index:number,raw:readonly 
 });
 export const HISTORICAL_SUPPORT_ART=Object.freeze({
   hearth_shaman:[
-    make("hearth_shaman","Hearth Ash Blessing","Three compact muted amber petals at the actual aided receiver.",1,[
-      ["facet",-.14,.13,.15,.23,-.52,"warmMetal",.82,.12,2.4],["facet",.03,.22,.16,.22,.12,"cloth",.77,.12,2.4],["facet",.18,.09,.13,.20,.63,"earth",.70,.12,2.4],
+    make("hearth_shaman","Hearth Ash Blessing","Soft amber silk-like light fold at the exact aided receiver.",1,[
+      ["arc",-.075,.10,.31,.43,-.65,"whiteGold",.38,.22,2.4],
     ]),
-    make("hearth_shaman","Kindled Thread","Descending warm curve and two fine inert beads close immediately.",2,[
-      ["arc",-.035,.095,.23,.38,.17,"warmMetal",.73,.27,2.4],["facet",-.06,.02,.065,.08,.2,"cloth",.74,.12,2.4],["facet",.08,-.035,.058,.07,-.2,"warmMetal",.68,.12,2.4],
+    make("hearth_shaman","Kindled Thread","A narrow receding warm light curl closes at the same existing local point.",2,[
+      ["arc",.06,.08,.23,.39,.45,"warmMetal",.35,.27,2.4],
     ]),
   ],
   temple_oracle:[

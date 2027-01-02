@@ -26,7 +26,7 @@ export function packDeathTable():Float32Array {
   row.local.forEach((c,i)=>{
    if(c.tags.length>2)throw new Error('Too many linked death tags');
    const mode=(c as {mode?:string}).mode;
-   write(row.code,4+i,[c.tags[0]??999,c.tags[1]??999,mode==="front"?1:mode==="pivot"?2:mode==="cloth"?3:0,0]);
+   write(row.code,4+i,[c.tags[0]??999,c.tags[1]??999,mode==="front"?1:mode==="pivot"?2:mode==="cloth"?3:mode==="petalFold"?4:0,0]);
    write(row.code,7+i,[c.amount,c.side,...c.window]);
   });
   const correction=DEATH_GROUND_SETTLE[id]??[0,0,0];
@@ -86,7 +86,20 @@ if(deathCode>=3. && deathCode<${DEATH_TABLE_HEIGHT}. && deathProgram(deathCode,0
       vec4 localPose=deathProgram(deathCode,7.+float(channel));
       if(localPose.y!=0. && sign(position.x)!=localPose.y)continue;
       float amount=localPose.x*smoothstep(localPose.z,localPose.w,progress);
-      if(tags.z==1.) {
+      if(tags.z==4.) {
+        // Exactly two large existing decorative deck rosettes on the
+        // carrier share packed XZ centres. The separate tray is excluded.
+        // This terminal-only local fold does not create or release an actor.
+        if(deathCode==142. && tag==-124.) {
+          float lag=travel.y<-.3?.13:0.;
+          float close=smoothstep(localPose.z+lag,localPose.w+lag,progress);
+          vec2 leaf=position.xz-travel;
+          float radial=cos(localPose.x*close);
+          transformed.xz+=leaf*(radial-1.);
+          transformed.y+=length(leaf)*.29*sin(3.14159265*close);
+          posedNormal.xz/=max(.4,radial);
+        }
+      } else if(tags.z==1.) {
         mat2 slack=marchTurn(amount);
         transformed.xy+=slack*travel-travel;
         posedNormal.xy=slack*posedNormal.xy;

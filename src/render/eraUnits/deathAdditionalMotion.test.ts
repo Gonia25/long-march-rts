@@ -18,7 +18,7 @@ describe('rendered extended confirmed loss program',()=>{
   for(const [id,p] of rows){expect(deathSignature(id)).toBe(p);expect(marchRig(id).kind).toBe(p.kind);
    expect(row(p.code,0)[0]).toBe(p.kind);for(let i=0;i<3;i++)expect(row(p.code,0)[i+1]).toBeCloseTo(p.body[i]!,5);
    expect(row(p.code,3)[3]).toBe(p.local.length);
-   p.local.forEach((c,i)=>{expect(row(p.code,4+i)[0]).toBe(c.tags[0]);expect(row(p.code,4+i)[1]).toBe(c.tags[1]??999);const mode=(c as {mode?:string}).mode;expect(row(p.code,4+i)[2]).toBe(mode==="front"?1:mode==="pivot"?2:mode==="cloth"?3:0);expect(row(p.code,7+i)[0]).toBeCloseTo(c.amount,5);});
+   p.local.forEach((c,i)=>{expect(row(p.code,4+i)[0]).toBe(c.tags[0]);expect(row(p.code,4+i)[1]).toBe(c.tags[1]??999);const mode=(c as {mode?:string}).mode;expect(row(p.code,4+i)[2]).toBe(mode==="front"?1:mode==="pivot"?2:mode==="cloth"?3:mode==="petalFold"?4:0);expect(row(p.code,7+i)[0]).toBeCloseTo(c.amount,5);});
    expect(-1-deathMarchState(p.kind,0,p.code)).toBe(p.code*16+2*p.kind);
    for(let lod=0;lod<3;lod++){const ground=DEATH_GROUND_SETTLE[id]?.[lod]??0;expect(row(p.code,4+lod)[3]).toBeCloseTo(ground,5);expect(ground).toBeGreaterThanOrEqual(-.60);expect(ground).toBeLessThanOrEqual(p.kind===2?1:.44);const state=deathMarchState(p.kind,.5,p.code,lod);expect(updateDeathLod(state,2)).toBe(deathMarchState(p.kind,.5,p.code,2));}
    expect(updateDeathLod(deathMarchState(0,.5,1),2)).toBe(deathMarchState(0,.5,1));

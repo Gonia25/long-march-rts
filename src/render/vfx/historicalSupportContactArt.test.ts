@@ -12,6 +12,7 @@ import {decodeRenderSnapshot} from "../snapshot";
 import {applyFogToSnapshot} from "../visibleSnapshot";
 import {VfxLayer} from "./vfxLayer";
 import {MotifEffects} from "../signatures/motifEffects";
+import {ParticlePool} from "./particles";
 import {catalogFromRegistry} from "../renderConfig";
 import {confirmedVisibleConversion} from "../signatures/confirmedConversion";
 import {visibleConversions} from "../../sim/world/visibleTreatments";
@@ -39,7 +40,7 @@ function witness(id:keyof typeof HISTORICAL_SUPPORT_ART,observe:boolean){
   }
   source=spawnCatalogUnit(rt.session,{owner:0,contentId:id,x:fx(28),y:fx(31),facing:0});
   if(conversion)expect(enqueueCommand(w,{type:"attack",tick:w.tick,playerId:0,entityIds:[source],targetId:patient,targetKind:"unit"}).ok).toBe(true);
-  const layer=observe?new VfxLayer(false):undefined,emit=observe?vi.spyOn(MotifEffects.prototype,"emit"):undefined;
+  const layer=observe?new VfxLayer(false):undefined,emit=observe?vi.spyOn(MotifEffects.prototype,"emit"):undefined,scatter=observe?vi.spyOn(ParticlePool.prototype,"scatter"):undefined;
   layer?.setCatalog(cat);layer?.setProfiles(profiles);layer?.setUnitRanges([...registry.units,...registry.mercenaries].map(u=>u.range_tiles));
   const camera=new OrthographicCamera(-12,12,12,-12,.1,80);camera.position.set(29,14,39);camera.lookAt(29,0,31);camera.updateMatrixWorld();
   const receipts:{tick:number;owner:number;hp:number;source:number;recipient:number;pair:boolean;forms:string[];x:number[];z:number[]}[]=[],nativeEvents:{tick:number;hpBefore:number;hpAfter:number;ownerBefore:number;ownerAfter:number}[]=[];
@@ -54,10 +55,14 @@ function witness(id:keyof typeof HISTORICAL_SUPPORT_ART,observe:boolean){
     const nowHP=e.hp[patient]!,nowOwner=e.owner[patient]!;
     if(conversion?nowOwner!==oldOwner:nowHP>oldHP){if(conversion&&!isBaseline)expect(visibleConversions(w,1,new Uint8Array(rt.mapWidth*rt.mapHeight))).toHaveLength(0);nativeEvents.push({tick:w.tick,hpBefore:oldHP,hpAfter:nowHP,ownerBefore:oldOwner,ownerAfter:nowOwner});done=true;}
     if(layer&&emit){
-      const start=emit.mock.calls.length;layer.ingest(view,false);layer.ingest(view,true);layer.update(50,camera);
+      const start=emit.mock.calls.length,parts=scatter?.mock.calls.length??0;layer.ingest(view,false);layer.ingest(view,true);layer.update(50,camera);
       const forms=emit.mock.calls.slice(start).filter(c=>c[0].shapeId.startsWith("historical_support_"+id));
       if(forms.length)receipts.push({tick:w.tick,owner:nowOwner,hp:nowHP,source,recipient:patient,pair:exact,
         forms:forms.map(c=>c[0].shapeId),x:forms.map(c=>c[1]),z:forms.map(c=>c[3])});
+      if(scatter){const blessing=scatter.mock.calls.slice(parts).filter(c=>c[0]==="hearthBlessingSilk"||c[0]==="hearthBlessingThread");
+        if(id==="hearth_shaman"&&forms.length){expect(exact).toBe(true);expect(blessing.map(c=>c[0])).toEqual(["hearthBlessingSilk","hearthBlessingThread"]);expect(blessing.every(c=>c[1]===forms[0]![1]&&c[3]===forms[0]![3]&&c[6]===1)).toBe(true);}
+        else expect(blessing).toHaveLength(0);
+      }
       // Exact native visibility/ownership pair itself is never inferred by this test.
       if(exact)expect(Array.from(pairs)).toEqual(expect.arrayContaining([source,patient]));
       const prior=emit.mock.calls.length;layer.ingest(view,true);layer.update(0,camera);expect(emit.mock.calls.length).toBe(prior);
@@ -65,7 +70,7 @@ function witness(id:keyof typeof HISTORICAL_SUPPORT_ART,observe:boolean){
     previous=view;oldHP=nowHP;oldOwner=nowOwner;
   };
   try{collect();for(let i=0;i<400;i++){stepDawnRuntime(rt,"none");record();collect();if(done)break;}}
-  finally{layer?.dispose();emit?.mockRestore();}
+  finally{layer?.dispose();emit?.mockRestore();scatter?.mockRestore();}
   return{nativeEvents,receipts,traces,finalHash:String(computeSimStateHash64(w)),owner:e.owner[patient],hp:e.hp[patient]};
 }
 describe("actual successful historical support and allegiance contact",()=>{
