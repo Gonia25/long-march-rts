@@ -71,6 +71,7 @@ import {
 } from "./serialization/index";
 import { compactLobby } from "./serialization/lobbySettings";
 import {usesHomeOrdersRules} from "./serialization/matchRules";
+import {planIdleGatherSites,type IdleWorkPreview} from "./systems/autoGather";
 import {isHomeOrder} from "./types";
 import { parseFootprint } from "./world/dataAccess";
 import { Terrain, terrainAt } from "./world/tileMap";
@@ -215,6 +216,7 @@ interface WorkerInbound {
   recovery?: boolean;
   practice?: boolean;
   waitForDisplay?: boolean;
+  requestId?:number;
 }
 
 export interface MatchSetupOptions {
@@ -996,6 +998,19 @@ export function startWorkerLoop(scope = globalThis as unknown as {
       finished=true;
       clock.setActive(false);
       scope.postMessage({type:"resigned",stats:finalReport(runtime,true),duel:finishDuel(runtime,true)});
+      return;
+    }
+    // Local read-only assistance, never a PlayerCommand, replay event or
+    // multiplayer message. Only the local human's own visible work is returned.
+    if(message.type==="idleWorkPreview"){
+      const requestId=message.requestId;
+      const config=runtime?getLobbyMatch(runtime.world)?.config:undefined;
+      if(runtime&&!finished&&usesHomeOrdersRules(runtime.world)&&config&&config.endAge>1&&
+         config.slots[0]?.kind==="human"&&
+         typeof requestId==="number"&&Number.isSafeInteger(requestId)&&requestId>=0){
+        const preview:IdleWorkPreview={requestId,tick:runtime.world.tick,jobs:planIdleGatherSites(runtime.economy,0)};
+        scope.postMessage({type:"idleWorkPreview",preview});
+      }
       return;
     }
     if(pendingPlacement&&message.type==="commands"&&message.commands){delayedOrders.push(message.commands);return;}

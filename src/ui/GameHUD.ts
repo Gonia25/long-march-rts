@@ -26,7 +26,7 @@ import { openFieldMap, type FieldMap } from "./fieldMap";
 import { ObjectiveRibbon } from "./objectiveRibbon";
 import { fieldIcon } from "./hud/fieldIcons";
 import { groupHealth, healthDetails, healthPct, type UnitHealth } from "./hud/selectionReadout";
-import { openVillage } from "./village";
+import { openVillage,type IdleWorkTransport } from "./village";
 import { applyTheme, setThemeEra, themeEraFromAge } from "./theme";
 const resourceCard=(id:string)=>import.meta.env.BASE_URL+"assets/age1/portraits/"+id+".webp";
 import { createAgeEmblem, createCommandIcon, createPopIcon, createPortrait } from "./hud/icons";
@@ -36,6 +36,7 @@ export type HudLayoutKind = "ipad_landscape" | "phone_landscape";
 
 export interface GameHUDOptions {
   onPlan?:()=>void;
+  idleWorkPreview?:IdleWorkTransport;
   registry: DataRegistry;
   controller: InputController;
   getWorld: () => InputWorldView;
@@ -45,6 +46,7 @@ export interface GameHUDOptions {
 export class GameHUD {
   private readonly registry: DataRegistry;
   private readonly onPlan:(()=>void)|undefined;
+  private readonly idleWorkPreview:IdleWorkTransport|undefined;
   private readonly controller: InputController;
   private readonly getWorld: () => InputWorldView;
   private readonly doc: Document;
@@ -109,6 +111,7 @@ export class GameHUD {
   constructor(options: GameHUDOptions) {
     this.registry = options.registry;
     this.onPlan=options.onPlan;
+    this.idleWorkPreview=options.idleWorkPreview;
     this.controller = options.controller;
     this.getWorld = options.getWorld;
     this.doc = options.document ?? document;
@@ -754,7 +757,7 @@ export class GameHUD {
     pop.dataset.full=String(world.pop>=world.popCap);
     pop.addEventListener("click",()=>{
       if(!root.querySelector(".lm-village-shade")){
-        this.village=openVillage(root,this.registry,this.controller,this.getWorld);
+        this.village=openVillage(root,this.registry,this.controller,this.getWorld,this.idleWorkPreview);
       }
     });
     pop.className = "lm-pop-chip";

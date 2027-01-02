@@ -2,6 +2,7 @@ import { idleCivilians } from "./classify";
 import type { InputWorldView } from "./types";
 import type { DataRegistry } from "../sim/data/registry";
 import { SiteKind } from "../sim/world/session";
+import {isHerdSite} from "../sim/world/siteDisplay";
 
 const tasks=[
   {resource:"food",weight:2,sites:[SiteKind.Forage]},
@@ -65,4 +66,29 @@ export function crewPreview(jobs:Job[]){
     const n=jobs.filter(j=>j.resource===resource).length;
     return n?[n+" "+resource]:[];
   }).join(" · ");
+}
+
+/** Native smart preview is local and read-only; the existing gather orders
+ * still need a present, idle, unloaded worker and a currently visible site. */
+export function idleWorkKey(jobs:readonly import("../sim/systems/autoGather").IdleWorkJob[]):string {
+ // A stationary resource allocator can recycle a dead site slot. Do not
+ // confirm an identical slot ID at a different location. Live herds are
+ // moving actors, so their current tile may legitimately change.
+ return JSON.stringify(jobs.map(j=>[j.workerSlot,j.siteId,j.resource,j.siteKind,...(isHerdSite(j.siteKind)?[]:[j.tileX,j.tileY])]));
+}
+export function validIdleWork(registry:DataRegistry,world:InputWorldView,jobs:readonly import("../sim/systems/autoGather").IdleWorkJob[]):boolean {
+ if(jobs.length>6||new Set(jobs.map(j=>j.workerSlot)).size!==jobs.length)return false;
+ const idle=new Set(idleCivilians(registry,world).filter(u=>!u.carryAmount&&(!u.orderType||u.orderType===0)).map(u=>u.slot));
+ const visible=new Map(world.resources.filter(r=>r.alive&&r.remaining>0).map(r=>[r.slot,r]));
+ return jobs.every(j=>{
+  const site=visible.get(j.siteId);
+  return idle.has(j.workerSlot)&&site?.resourceId===j.resource&&(site.siteKind??0)===j.siteKind&&
+    (isHerdSite(j.siteKind)||(site.tileX===j.tileX&&site.tileY===j.tileY));
+ });
+}
+export function smartCrewPreview(registry:DataRegistry,jobs:readonly import("../sim/systems/autoGather").IdleWorkJob[]):string {
+ return registry.resources.types.flatMap(({id})=>{
+  const n=jobs.filter(j=>j.resource===id).length;
+  return n?[n+" "+id]:[];
+ }).join(" · ");
 }
