@@ -10,6 +10,7 @@ import type { BuildingDebris, DebrisMaterial } from "./debris";
 import { buildingSurface,unitArt,type StructureSurface } from "../combatArt";
 import { rubbleFor } from "./contactArt";
 import { FlightBatch } from "./flightBatch";
+import type { SpectacleLayer } from "./spectacle";
 import { DirectContacts } from "./directContacts";
 import { motionSignature,OBSERVED_SIGNATURE_RECIPES,type VisualSignatureProfile } from "../motionSignatures";
 import type {LocalSignatureRecipe} from "../signatures/signatureRecipe";
@@ -70,6 +71,7 @@ export class EraEffects {
     private readonly debris:BuildingDebris,
     private readonly low:boolean,
     private readonly group?:Group,
+    readonly spectacle?:SpectacleLayer,
   ) {
     this.flights=new FlightBatch(particles,debris,low,group);
     this.direct=new DirectContacts(catalog,this,particles,debris,low);

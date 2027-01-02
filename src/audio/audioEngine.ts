@@ -1,3 +1,4 @@
+import { SpectacleFoley } from "./spectacleSonic";
 import { UnitSfx, SonicWindowBudget } from "./unitSonicAudio";
 import { PeriodFoley } from "./periodFoley";
 /**
@@ -38,6 +39,7 @@ export class AudioEngine {
   private combat = new CombatFoley();
   private period = new PeriodFoley();
   private unitSfx = new UnitSfx();
+  private spectacle = new SpectacleFoley();
   private sonicBudget = new SonicWindowBudget();
   private time = 0;
   private civ = 0;
@@ -83,6 +85,7 @@ export class AudioEngine {
     saveMixerLevels(this.levels);
     this.mix?.applyLevels(this.levels);
     if (!this.levels.voice || !this.levels.master) this.pending = undefined;
+    if(!this.levels.sfx||!this.levels.master)this.spectacle.clearPending();
   }
 
   setCatalog(catalog: ObserverCatalog): void {
@@ -92,12 +95,14 @@ export class AudioEngine {
   setPaused(paused: boolean): void {
     if (paused === this.paused || this.score.ended) return;
     this.paused = paused;
+    if(paused)this.spectacle.clearPending();
     this.mix?.setPaused(paused);
     if (!paused) this.sync();
   }
 
   endMatch(won: boolean | "draw"): void {
     this.pending = undefined;
+    this.spectacle.clearPending();
     this.score.finish(won, this.mix);
   }
 
@@ -130,6 +135,7 @@ export class AudioEngine {
     this.combat = new CombatFoley();
     this.period = new PeriodFoley();
     this.unitSfx.reset();
+    this.spectacle.reset();
     this.sonicBudget = new SonicWindowBudget();
   }
 
@@ -297,7 +303,7 @@ export class AudioEngine {
       const t=mix.ctx.currentTime;
       if(report)this.elder.observe(report,t);
     }
-    if(mix&&!previous&&this.levels.sfx&&this.levels.master)this.unitSfx.prepare(mix,snapshot.entities.map(e=>this.catalog.unitIdByTypeIndex[e.typeIndex]??""));
+    if(mix&&!previous&&this.levels.sfx&&this.levels.master){this.unitSfx.prepare(mix,snapshot.entities.map(e=>this.catalog.unitIdByTypeIndex[e.typeIndex]??""));this.spectacle.prepare(mix);}
     if (!mix || !previous || previous.tick === snapshot.tick) return;
     const cues = cuesFromSnapshots(previous, snapshot, this.catalog, localPlayer, this.strides, this.village, arrivals, this.camera);
     let contacts = 0;
@@ -323,13 +329,15 @@ export class AudioEngine {
     }
     const voice = this.levels.master > 0 && this.levels.voice > 0;
     const sfx = this.levels.master > 0 && this.levels.sfx > 0;
-    const owned=(c:AudioCue)=>this.unitSfx.canSound(c);
+    const spectacular=(c:AudioCue)=>this.spectacle.owns(c);
+    const owned=(c:AudioCue)=>spectacular(c)||this.unitSfx.canSound(c);
     const legacyContact = cues.some(c=>!owned(c)&&c.era&&(c.group==="impact"||c.group==="hit"||c.group==="fall"));
-    const unique = sfx && this.unitSfx.play(mix,cues,this.camera,this.sonicBudget,legacyContact);
+    const spectacle = sfx && this.spectacle.play(mix,cues,this.camera,this.sonicBudget);
+    const unique = sfx && this.unitSfx.play(mix,cues,this.camera,this.sonicBudget,legacyContact,spectacular);
     const village = sfx && this.village.play(mix, cues, this.camera, this.score.battle.inCombat(this.time), voice,owned);
     const combat = (sfx || voice) && this.combat.play(mix, cues, this.camera, snapshot.tick, sfx, voice,owned);
     const later=sfx && this.catalog.eraProfiles && this.period.play(mix,cues,this.camera,owned,this.sonicBudget);
-    this.lastCue = unique || combat || later || village || this.lastCue;
+    this.lastCue = spectacle || unique || combat || later || village || this.lastCue;
     for (const [group, { cue, gain, pan }] of nearest) {
       const volume = TIMING[group].gain * gain;
       if (group === "trained") {
@@ -434,7 +442,7 @@ export class AudioEngine {
         if (this.paused) this.mix.setPaused(true);
       }
       this.interacted = true;
-      if(this.levels.sfx&&this.levels.master)this.unitSfx.prepare(this.mix,this.lastSnapshot?.entities.map(e=>this.catalog.unitIdByTypeIndex[e.typeIndex]??"")??[]);
+      if(this.levels.sfx&&this.levels.master){this.unitSfx.prepare(this.mix,this.lastSnapshot?.entities.map(e=>this.catalog.unitIdByTypeIndex[e.typeIndex]??"")??[]);this.spectacle.prepare(this.mix);}
       const ctx = this.mix.ctx;
       // Safari requires resume AND a synchronous start inside the trusted
       // pointer/key callback. Awaiting resume before start loses that gesture.
