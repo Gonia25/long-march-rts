@@ -26,6 +26,13 @@ const homeCommands:PlayerCommand[]=[
  {type:"patrol",tick:3,playerId:0,entityIds:[0],x:1<<16,y:2<<16},
 ];
 describe("separate home orders compatibility reader",()=>{
+ it("activates only fresh solo default, not earlier saved v5 or legacy setup",()=>{
+  const fresh=defaultSkirmishLobbyConfig(registry,13579);
+  expect(fresh.gameplayRulesVersion).toBe(2);expect(fresh.homeOrdersVersion).toBe(1);
+  const old=setup(false);expect(lobbyConfigFromSetup(registry,old).homeOrdersVersion).toBeUndefined();
+  delete old.gameplayRulesVersion;const legacy=lobbyConfigFromSetup(registry,old);
+  expect(legacy.gameplayRulesVersion).toBeUndefined();expect(legacy.homeOrdersVersion).toBeUndefined();
+ });
  it("keeps earlier marked rules v5 and legacy bytes while v6 explicitly carries all new orders",()=>{
   const marked=setup(true),old=setup(false),header={seed:marked.seed,playerCount:2,mapTypeId:marked.mapTypeId,mapSizeId:marked.mapSizeId,popCap:marked.populationCap,durationTicks:5};
   const v5=encodeReplay({header:{...header,lobby:old},commands:[homeCommands[3]!]});

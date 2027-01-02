@@ -14,7 +14,7 @@ describe("gameplay rule compatibility lane",()=>{
  it("selects only explicit corrected marker and preserves it with saved lobby and replay",()=>{
   for(const marker of [undefined,1,2] as const){
    const lobby=defaultSkirmishLobbyConfig(registry,13579);
-   lobby.mapSizeId="tiny";lobby.endAge=1;
+   lobby.mapSizeId="tiny";lobby.endAge=1;delete lobby.homeOrdersVersion;
    if(marker===undefined)delete lobby.gameplayRulesVersion;else lobby.gameplayRulesVersion=marker;
    const source=createDawnRuntime(registry,lobby.seed,2,{lobby});
    expect(usesCorrectedGameplayRules(source.world)).toBe(marker===2);
@@ -40,7 +40,7 @@ describe("gameplay rule compatibility lane",()=>{
  it("activates only fresh defaults, not previously saved unmarked settings",()=>{
   const lobby=defaultSkirmishLobbyConfig(registry,13579);
   expect(lobby.gameplayRulesVersion).toBe(2);
-  delete lobby.gameplayRulesVersion;
+  delete lobby.gameplayRulesVersion;delete lobby.homeOrdersVersion;
   expect(lobbyConfigFromSetup(registry,lobby).gameplayRulesVersion).toBeUndefined();
  });
  it("rejects unknown markers instead of treating future rules as legacy",()=>{

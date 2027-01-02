@@ -17,7 +17,7 @@ function bank(corrected=true,bridge=false){
  const w=createSimWorld({registry,seed:901,playerCount:2});
  const session=attachCombatPathing(w,registry,{width:40,height:40,docs}),economy=wrapEconomySession(w,registry),e=w.entities,b=w.buildings;
  const lobby=defaultSkirmishLobbyConfig(registry,901);lobby.startAge=6;lobby.endAge=18;
- if(corrected)lobby.gameplayRulesVersion=2;else delete lobby.gameplayRulesVersion;bindLobbyMatch(w,lobby);
+ delete lobby.homeOrdersVersion;if(corrected)lobby.gameplayRulesVersion=2;else delete lobby.gameplayRulesVersion;bindLobbyMatch(w,lobby);
  w.players.age.fill(6);w.players.stock.fill(2000);w.players.popCap.fill(200);
  for(let y=0;y<40;y++)for(let x=20;x<22;x++)w.match.tiles[y*40+x]=bridge&&y>=35&&y<=37?Terrain.Ford:Terrain.Water;
  const unit=(id:string,x:number,y:number,owner=0)=>spawnCatalogUnit(session,{contentId:id,owner,x:fx(x),y:fx(y)});

@@ -3,15 +3,16 @@ import {fordCheckpoint,riverRecording} from "../../src/ui/riverBattle";
 import {readDuel} from "../../src/sim/serialization/duelTape";
 import {attachConsoleGuards,assertNoBrowserErrors} from "./helpers";
 
-// B is the default expectation; A can run this same fixture with
-// LM_EXPECT_LEGACY_FRESH=1 before fresh-game activation. Do not mask failures.
+// Stage C activation is the default expectation; old exact artifacts may be
+// tested explicitly with the prior-stage environment switches.
 const freshMarker=process.env.LM_EXPECT_LEGACY_FRESH==="1"?null:2;
+const freshHome=process.env.LM_EXPECT_LEGACY_FRESH==="1"||process.env.LM_EXPECT_NO_HOME_FRESH==="1"?null:1;
 const modes=[
  {name:"Easy",value:"Easy (0.75x)",id:"easy"},
  {name:"Normal",value:"Normal (1.0x Fair)",id:"normal"},
  {name:"Hard",value:"Hard (1.15x)",id:"hard"},
 ] as const;
-type InitWitness={difficulty:string;seatDifficulty:string;marker:number|null;age:number;saveTick:number|null};
+type InitWitness={difficulty:string;seatDifficulty:string;marker:number|null;home:number|null;age:number;saveTick:number|null};
 
 async function watchInit(page:Page){
  return page.evaluateHandle(()=>{
@@ -20,7 +21,7 @@ async function watchInit(page:Page){
    const m=args[0];
    if(m?.type==="init" && m.lobby)values.push({
     difficulty:m.difficulty,seatDifficulty:m.lobby.slots[1]?.aiDifficulty,
-    marker:m.lobby.gameplayRulesVersion??null,age:m.lobby.startAge,
+    marker:m.lobby.gameplayRulesVersion??null,home:m.lobby.homeOrdersVersion??null,age:m.lobby.startAge,
     saveTick:m.save instanceof ArrayBuffer?new DataView(m.save).getInt32(4,true):null,
    });
    return Reflect.apply(send,worker,args);
@@ -51,11 +52,20 @@ for(const mode of modes)test(`fresh actual ${mode.name} selection launches the i
  const sent=await watchInit(page);
  await page.getByTestId("lobby-start").click();
  await expect.poll(()=>sent.jsonValue()).toEqual([{
-  difficulty:mode.id,seatDifficulty:mode.value,marker:freshMarker,age:4,saveTick:null,
+  difficulty:mode.id,seatDifficulty:mode.value,marker:freshMarker,home:freshHome,age:4,saveTick:null,
  }]);
  await page.waitForFunction(()=>window.__LONG_MARCH__?.bootReady===true);
  await expect(page.getByTestId("game-canvas")).toBeVisible();
  await page.waitForFunction(()=>(window.__LONG_MARCH__?.snapshotTick??0)>0);
+ if(mode.id==="normal"){
+  const home=page.getByTestId("hud-age");
+  if(await page.evaluate(()=>navigator.maxTouchPoints>0))await home.tap();else await home.click();
+  if(freshHome===1){
+   await expect(page.getByTestId("home-auto-gather")).toHaveAttribute("aria-pressed","false");
+   await expect(page.getByTestId("home-auto-gather")).toContainText("Auto work OFF");
+   await expect(page.getByTestId("clear-rally")).toBeDisabled();
+  }else await expect(page.getByTestId("home-orders")).not.toBeVisible();
+ }
  assertNoBrowserErrors(errors);
 });
 
@@ -105,7 +115,7 @@ test("actual archived unmarked duel and checkpoint remain on the historical rule
  const oldDifficulty=saved.lobby.slots[1]!.aiDifficulty;
  await expect.poll(()=>sent.jsonValue()).toEqual([{
   difficulty:oldDifficulty.split(" ")[0]!.toLowerCase(),seatDifficulty:oldDifficulty,
-  marker:null,age:saved.lobby.startAge,saveTick:saved.tick,
+  marker:null,home:null,age:saved.lobby.startAge,saveTick:saved.tick,
  }]);
  await page.waitForFunction(()=>window.__LONG_MARCH__?.bootReady===true);
  await page.waitForFunction(tick=>(window.__LONG_MARCH__?.snapshotTick??0)>=tick,saved.tick);

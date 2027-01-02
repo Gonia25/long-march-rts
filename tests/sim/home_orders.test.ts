@@ -23,7 +23,9 @@ type Order=PlayerCommand extends infer T?T extends PlayerCommand?Omit<T,"tick"|"
 function fixture(marked=true,age=1){
  const world=createSimWorld({registry,seed:981,playerCount:2});
  const session=attachCombatPathing(world,registry,{width:40,height:40,docs}),economy=wrapEconomySession(world,registry);
- bindLobbyMatch(world,{...defaultSkirmishLobbyConfig(registry,981),gameplayRulesVersion:2,...(marked?{homeOrdersVersion:1 as const}:{})});
+ const lobby=defaultSkirmishLobbyConfig(registry,981);lobby.gameplayRulesVersion=2;
+ if(marked)lobby.homeOrdersVersion=1;else delete lobby.homeOrdersVersion;
+ bindLobbyMatch(world,lobby);
  world.players.age.fill(age);world.players.stock.fill(5000);world.players.popCap.fill(200);
  function place(id:string,x:number,y:number,owner=0){
   const made=placeBuildingFoundation(economy,owner,id,x,y);

@@ -155,7 +155,7 @@ describe("Versioned naval geography",()=>{
     const v1=encodeReplay({header:base,commands:[]});
     expect(new DataView(v1).getUint16(4,true)).toBe(1);
     expect(playReplay(registry,decodeReplay(v1)).hash).toBe(computeSimStateHash64(old.world));
-    const oldLobby=lobbyFor("twin_continents","tiny",2,1);delete oldLobby.mapLayoutVersion;delete oldLobby.navalBerthVersion;delete oldLobby.gameplayRulesVersion;
+    const oldLobby=lobbyFor("twin_continents","tiny",2,1);delete oldLobby.mapLayoutVersion;delete oldLobby.navalBerthVersion;delete oldLobby.gameplayRulesVersion;delete oldLobby.homeOrdersVersion;
     oldLobby.populationCap=200;
     const legacy=createDawnRuntime(registry,1,2,{lobby:oldLobby,mapLayoutVersion:1});
     for(let i=0;i<12;i++)stepDawnRuntime(legacy,"none");

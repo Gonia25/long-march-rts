@@ -20,7 +20,7 @@ function field(corrected=true){
  const w=createSimWorld({registry,seed:901,playerCount:2});
  const session=attachCombatPathing(w,registry,{width:40,height:40,docs}),economy=wrapEconomySession(w,registry);
  const lobby=defaultSkirmishLobbyConfig(registry,901);lobby.startAge=6;lobby.endAge=18;lobby.mapLayoutVersion=1;
- if(corrected)lobby.gameplayRulesVersion=2;else delete lobby.gameplayRulesVersion;bindLobbyMatch(w,lobby);
+ delete lobby.homeOrdersVersion;if(corrected)lobby.gameplayRulesVersion=2;else delete lobby.gameplayRulesVersion;bindLobbyMatch(w,lobby);
  w.players.age.fill(18);w.players.stock.fill(2000);w.players.popCap.fill(200);
  const unit=(id:string,x:number,y:number,owner=0)=>{const slot=spawnCatalogUnit(session,{contentId:id,owner,x:fx(x),y:fx(y)});w.players.pop[owner]=w.players.pop[owner]!+registry.unitsById.get(id)!.pop;return slot;};
  const queue=(cmd:PlayerCommand)=>expect(enqueueCommand(w,cmd).ok).toBe(true);
@@ -100,7 +100,7 @@ describe("persistent player patrol in the native 20 Hz simulation",()=>{
 describe("Patrol transport and replay compatibility",()=>{
  it("native generated worker match and recorded v5 playback are exact, and protocol1/old replays reject the command",()=>{
   const lobby=defaultSkirmishLobbyConfig(registry,19);lobby.mapTypeId="great_plains";lobby.mapSizeId="tiny";lobby.startAge=6;lobby.endAge=18;
-  lobby.startingUnits="Skirmish Army";lobby.startingArmyRosterVersion=2;lobby.mapLayoutVersion=1;lobby.gameplayRulesVersion=2;
+  lobby.startingUnits="Skirmish Army";lobby.startingArmyRosterVersion=2;lobby.mapLayoutVersion=1;lobby.gameplayRulesVersion=2;delete lobby.homeOrdersVersion;
   const a=createDawnRuntime(registry,19,2,{lobby}),e=a.world.entities;
   const id=Array.from({length:e.count},(_,i)=>i).find(i=>e.alive[i]&&e.owner[i]===0&&registry.units[e.typeIndex[i]!]?.attack)!;
   expect(id).toBeGreaterThanOrEqual(0);

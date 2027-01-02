@@ -18,7 +18,7 @@ const registry = DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(
 function town(age=7, unitId="matchlock_gunner",guards=4,version?:1|2) {
   const match=createHeadlessMatch(registry,15);
   const {world,runtime}=match;
-  const lobby=defaultSkirmishLobbyConfig(registry,15);
+  const lobby=defaultSkirmishLobbyConfig(registry,15);delete lobby.homeOrdersVersion;
   lobby.startAge=age; lobby.endAge=18;if(version!==undefined)lobby.gameplayRulesVersion=version;
   bindLobbyMatch(world,lobby);
   world.players.age[0]=age;

@@ -23,7 +23,7 @@ function channel(corrected=true){
  const w=createSimWorld({registry,seed:901,playerCount:2});
  const session=attachCombatPathing(w,registry,{width:40,height:40,docs}),economy=wrapEconomySession(w,registry);
  const lobby=defaultSkirmishLobbyConfig(registry,901);lobby.startAge=2;lobby.endAge=18;
- if(corrected)lobby.gameplayRulesVersion=2;else delete lobby.gameplayRulesVersion;bindLobbyMatch(w,lobby);
+ delete lobby.homeOrdersVersion;if(corrected)lobby.gameplayRulesVersion=2;else delete lobby.gameplayRulesVersion;bindLobbyMatch(w,lobby);
  w.players.age.fill(2);w.players.stock.fill(2000);w.players.popCap.fill(200);
  const {entities:e,match:m}=w;
  for(let y=0;y<40;y++)for(let x=12;x<14;x++)m.tiles[y*40+x]=Terrain.Water;

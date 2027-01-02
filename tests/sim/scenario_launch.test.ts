@@ -26,11 +26,12 @@ describe("Scenario launch metadata and authored starting locations",()=>{
  });
  it("preserves all explicit or absent compatibility markers across an authored restart without changing scenario identity",()=>{
   const text=exportScenarioJson(fresh()),original=prepareScenarioLaunch(registry,text);
-  for(const marker of [undefined,1,2] as const){
+  for(const [marker,home] of [[undefined,undefined],[1,undefined],[2,undefined],[2,1]] as const){
    const prior={...original.lobby};
    for(const key of ["mapLayoutVersion","navalBerthVersion","startingArmyRosterVersion","gameplayRulesVersion"] as const){
     if(marker===undefined)delete prior[key];else prior[key]=marker;
    }
+   if(home===undefined)delete prior.homeOrdersVersion;else prior.homeOrdersVersion=home;
    const restart=prepareScenarioLaunch(registry,text,prior);
    expect(restart.scenarioJson).toBe(original.scenarioJson);
    expect(restart.lobby).toEqual(prior);
@@ -41,7 +42,7 @@ describe("Scenario launch metadata and authored starting locations",()=>{
    expect(config.mapLayoutVersion).toBe(marker??1);
    expect(config.navalBerthVersion).toBe(marker);
    expect(config.startingArmyRosterVersion).toBe(marker);
-   expect(config.gameplayRulesVersion).toBe(marker);
+   expect(config.gameplayRulesVersion).toBe(marker);expect(config.homeOrdersVersion).toBe(home);
    expect(usesCorrectedGameplayRules(rt.world)).toBe(marker===2);
    expect(rt.world.players.count).toBe(3);
    const scenario=importScenarioJson(original.scenarioJson);

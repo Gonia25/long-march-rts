@@ -22,7 +22,7 @@ function fixture(corrected=true){
  const session=attachCombatPathing(w,registry,{width:40,height:40,docs:{gameDesignDocument:readFileSync("docs/GAME_DESIGN_DOCUMENT.md","utf8"),buildPlan:readFileSync("docs/BUILD_PLAN.md","utf8")}});
  const economy=wrapEconomySession(w,registry),e=w.entities;
  const lobby=defaultSkirmishLobbyConfig(registry,901);lobby.startAge=6;lobby.endAge=18;
- if(corrected)lobby.gameplayRulesVersion=2;else delete lobby.gameplayRulesVersion;bindLobbyMatch(w,lobby);
+ delete lobby.homeOrdersVersion;if(corrected)lobby.gameplayRulesVersion=2;else delete lobby.gameplayRulesVersion;bindLobbyMatch(w,lobby);
  w.players.age.fill(6);w.players.stock.fill(2000);w.players.popCap.fill(200);
  const unit=(id:string,x:number,y:number,owner=0)=>spawnCatalogUnit(session,{contentId:id,owner,x:fx(x),y:fx(y)});
  const building=(id:string,x:number,y:number)=>{const slot=spawnCatalogBuilding(session,{contentId:id,owner:0,tileX:x,tileY:y});w.match.buildingComplete[slot]=1;w.buildings.buildProgress[slot]=fx(1);return slot;};
