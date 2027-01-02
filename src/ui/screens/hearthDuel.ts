@@ -19,7 +19,7 @@ export interface HearthCouncil {
 /** Campaign tutorials, quick play and custom duels share the same Age I rules. */
 export function hearthDuel(registry: DataRegistry, choice?: HearthChoice) {
   const match = defaultSkirmishLobbyConfig(registry);
-  match.crowdNavigationVersion=1;
+  match.crowdNavigationVersion=2;
   match.terrainTheme="primal";
   match.mapTypeId = "river_valley";
   match.mapSizeId = "tiny";

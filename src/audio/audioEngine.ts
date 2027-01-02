@@ -1,3 +1,4 @@
+import { UnitSfx, SonicWindowBudget } from "./unitSonicAudio";
 import { PeriodFoley } from "./periodFoley";
 /**
  * Gesture-unlocked game audio. Only the local, fog-filtered view drives the
@@ -36,6 +37,8 @@ export class AudioEngine {
   private village = new VillageFoley();
   private combat = new CombatFoley();
   private period = new PeriodFoley();
+  private unitSfx = new UnitSfx();
+  private sonicBudget = new SonicWindowBudget();
   private time = 0;
   private civ = 0;
   private camera: Listener | undefined;
@@ -126,6 +129,8 @@ export class AudioEngine {
     this.village = new VillageFoley();
     this.combat = new CombatFoley();
     this.period = new PeriodFoley();
+    this.unitSfx.reset();
+    this.sonicBudget = new SonicWindowBudget();
   }
 
   play(id: FoleyId): void {
@@ -238,7 +243,7 @@ export class AudioEngine {
     if (this.score.ended || this.paused) return;
     this.playUi(cue.sfx === "ui_click" ? "click" : "confirm");
     if (cue.era && this.isUnlocked && this.mix && this.levels.master && this.levels.sfx) {
-      this.lastCue = this.period.acknowledge(this.mix, cue) ?? this.lastCue;
+      this.lastCue = (cue.unitId && cue.era.age >=10 ? (this.unitSfx.acknowledge(this.mix, cue)??this.period.acknowledge(this.mix,cue)) : this.period.acknowledge(this.mix, cue)) ?? this.lastCue;
     }
     if (!cue.voiceClass || !cue.voiceKind || !this.levels.master || !this.levels.voice) {
       this.pending=undefined;
@@ -292,6 +297,7 @@ export class AudioEngine {
       const t=mix.ctx.currentTime;
       if(report)this.elder.observe(report,t);
     }
+    if(mix&&!previous&&this.levels.sfx&&this.levels.master)this.unitSfx.prepare(mix,snapshot.entities.map(e=>this.catalog.unitIdByTypeIndex[e.typeIndex]??""));
     if (!mix || !previous || previous.tick === snapshot.tick) return;
     const cues = cuesFromSnapshots(previous, snapshot, this.catalog, localPlayer, this.strides, this.village, arrivals, this.camera);
     let contacts = 0;
@@ -317,10 +323,13 @@ export class AudioEngine {
     }
     const voice = this.levels.master > 0 && this.levels.voice > 0;
     const sfx = this.levels.master > 0 && this.levels.sfx > 0;
-    const village = sfx && this.village.play(mix, cues, this.camera, this.score.battle.inCombat(this.time), voice);
-    const combat = (sfx || voice) && this.combat.play(mix, cues, this.camera, snapshot.tick, sfx, voice);
-    const later=sfx && this.catalog.eraProfiles && this.period.play(mix,cues,this.camera);
-    this.lastCue = combat || later || village || this.lastCue;
+    const owned=(c:AudioCue)=>this.unitSfx.canSound(c);
+    const legacyContact = cues.some(c=>!owned(c)&&c.era&&(c.group==="impact"||c.group==="hit"||c.group==="fall"));
+    const unique = sfx && this.unitSfx.play(mix,cues,this.camera,this.sonicBudget,legacyContact);
+    const village = sfx && this.village.play(mix, cues, this.camera, this.score.battle.inCombat(this.time), voice,owned);
+    const combat = (sfx || voice) && this.combat.play(mix, cues, this.camera, snapshot.tick, sfx, voice,owned);
+    const later=sfx && this.catalog.eraProfiles && this.period.play(mix,cues,this.camera,owned,this.sonicBudget);
+    this.lastCue = unique || combat || later || village || this.lastCue;
     for (const [group, { cue, gain, pan }] of nearest) {
       const volume = TIMING[group].gain * gain;
       if (group === "trained") {
@@ -425,6 +434,7 @@ export class AudioEngine {
         if (this.paused) this.mix.setPaused(true);
       }
       this.interacted = true;
+      if(this.levels.sfx&&this.levels.master)this.unitSfx.prepare(this.mix,this.lastSnapshot?.entities.map(e=>this.catalog.unitIdByTypeIndex[e.typeIndex]??"")??[]);
       const ctx = this.mix.ctx;
       // Safari requires resume AND a synchronous start inside the trusted
       // pointer/key callback. Awaiting resume before start loses that gesture.

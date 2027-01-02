@@ -87,7 +87,7 @@ const COS_30 = 56756; // sqrt(3)/2 in 16.16
 function steerBattle(
   world: SimWorld, slot: number, vx: Fixed, vy: Fixed, body: Fixed, nearby?: NearbyUnits,
   heading?: { dx: number; dy: number }, marching = false,
-  allowStep?: (x:Fixed,y:Fixed)=>boolean, collisionBody?: (id:number)=>boolean,
+  allowStep?: (x:Fixed,y:Fixed)=>boolean, collisionBody?: (id:number)=>boolean, stable=false,
 ): { x: Fixed; y: Fixed } {
   const e = world.entities;
   const x = e.posX[slot] ?? 0, y = e.posY[slot] ?? 0;
@@ -115,6 +115,8 @@ function steerBattle(
       const reverse = -heading.dx * sx - heading.dy * sy;
       if (reverse > 0) cost += reverse * reverse * 4;
     }
+    // A clear candidate must still beat the incumbent.
+    if(stable && cost>=best)return;
     for (let j = 0; j < offsets.length; j += 2) {
       const px = offsets[j]! - sx, py = offsets[j + 1]! - sy;
       const d = px * px + py * py;
@@ -126,6 +128,7 @@ function steerBattle(
       cost += depth * (depth / bodySq * 2 + 0.125);
       if (cost >= best) return;
     }
+    if(stable && cost>=best)return;
     best = cost;
     dx = sx;
     dy = sy;
@@ -164,7 +167,7 @@ function steerBattle(
 
 export function applyLocalAvoidance(
   world: SimWorld, slot: number, desiredX: Fixed, desiredY: Fixed, nearby?: NearbyUnits, reach?: Fixed,
-  heading?: { dx: number; dy: number }, allowStep?: (x:Fixed,y:Fixed)=>boolean, collisionBody?: (id:number)=>boolean,
+  heading?: { dx: number; dy: number }, allowStep?: (x:Fixed,y:Fixed)=>boolean, collisionBody?: (id:number)=>boolean, stable=false,
 ): {
   x: Fixed;
   y: Fixed;
@@ -174,13 +177,14 @@ export function applyLocalAvoidance(
       (e.orderTarget[slot] ?? -1) >= 0) {
     // Even the short reach of an armed worker must remain attainable.
     const body = reach ? Math.min(BODY, reach - (fxFromInt(1) >> 4)) : BODY;
-    return steerBattle(world, slot, desiredX, desiredY, body, nearby, heading,false,allowStep,collisionBody);
+    return steerBattle(world, slot, desiredX, desiredY, body, nearby, heading,false,allowStep,collisionBody,stable);
   }
   const order = e.orderType[slot];
   if ((order === ORDER_MOVE || order === ORDER_ATTACK_MOVE || order===ORDER_PATROL || order === ORDER_PERSIST_MOVE) &&
       (world.match.formationCell[slot] ?? -1) >= 0) {
-    return steerBattle(world, slot, desiredX, desiredY, BODY, nearby, heading, true, undefined, collisionBody);
+    return steerBattle(world, slot, desiredX, desiredY, BODY, nearby, heading, true, stable?allowStep:undefined, collisionBody,stable);
   }
+  if(stable&&allowStep)return steerBattle(world,slot,desiredX,desiredY,BODY,nearby,heading,false,allowStep,collisionBody,true);
   let pushX = 0;
   let pushY = 0;
   const ax = e.posX[slot] ?? 0;
@@ -240,7 +244,7 @@ export function tileCenter(tile: number): Fixed {
  * constrain every edge; the route never pushes through a stopped rank. */
 export function cornerDetour(world:SimWorld, slot:number, step:Fixed,
   goalX:Fixed, goalY:Fixed, walkEdge:(x:Fixed,y:Fixed,nx:Fixed,ny:Fixed)=>boolean,
-  nearby?:NearbyUnits,collisionBody?: (id:number)=>boolean,largePocket=false):{x:Fixed;y:Fixed}|undefined {
+  nearby?:NearbyUnits,collisionBody?: (id:number)=>boolean,largePocket=false,firstStep?: (dx:Fixed,dy:Fixed)=>boolean):{x:Fixed;y:Fixed}|undefined {
   const e=world.entities, x=e.posX[slot]!,y=e.posY[slot]!;
   // New ordinary locomotion recovery can see around a nearby body, not
   // just the next half-step. It is still bounded and every edge is checked.
@@ -268,6 +272,7 @@ export function cornerDetour(world:SimWorld, slot:number, step:Fixed,
     if(p.d>=depth)continue;
     const px=x+p.x*resolution,py=y+p.y*resolution;
     for(const [dx,dy] of dirs){
+      if(p.d===0&&firstStep&&!firstStep(dx*resolution,dy*resolution))continue;
       const ux=p.x+dx,uy=p.y+dy;
       if(Math.abs(ux)>depth||Math.abs(uy)>depth)continue;
       const k=(uy+depth)*width+ux+depth;

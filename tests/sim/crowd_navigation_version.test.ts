@@ -16,11 +16,11 @@ const order:PlayerCommand={type:'move',tick:0,playerId:0,entityIds:[0,1,2],x:20*
 const home:PlayerCommand={type:'autoGather',tick:1,playerId:0,buildingSlot:0,enabled:true};
 describe('separate versioned crowd-navigation reader',()=>{
  it('never infers the rule from older setup or old binary defaults, only explicit fresh activation',()=>{
-  const old=setup(false),active=setup(true);expect(hearthDuel(registry).crowdNavigationVersion).toBe(1);
+  const old=setup(false),active=setup(true);expect(hearthDuel(registry).crowdNavigationVersion).toBe(2);
   expect(lobbyConfigFromSetup(registry,old).crowdNavigationVersion).toBeUndefined();
   expect(lobbyConfigFromSetup(registry,active).crowdNavigationVersion).toBe(1);
   const missingHome={...active};delete missingHome.homeOrdersVersion;expect(()=>lobbyConfigFromSetup(registry,missingHome)).toThrow(/crowd navigation version/i);
-  expect(()=>lobbyConfigFromSetup(registry,{...active,crowdNavigationVersion:2 as any})).toThrow(/crowd navigation version/i);
+  expect(()=>lobbyConfigFromSetup(registry,{...active,crowdNavigationVersion:3 as any})).toThrow(/crowd navigation version/i);
   const a=createDawnRuntime(registry,old.seed,2,{lobby:old}),b=createDawnRuntime(registry,active.seed,2,{lobby:active});
   expect(usesCrowdNavigationRules(a.world)).toBe(false);expect(usesCrowdNavigationRules(b.world)).toBe(true);
  });
@@ -29,6 +29,9 @@ describe('separate versioned crowd-navigation reader',()=>{
   const prior=encodeReplay({header:{...header,lobby:old},commands:[order,home]});expect(new DataView(prior).getUint16(4,true)).toBe(6);expect(decodeReplay(prior).header.lobby?.crowdNavigationVersion).toBeUndefined();
   expect(new Uint8Array(encodeReplay(decodeReplay(prior)))).toEqual(new Uint8Array(prior));
   const current=encodeReplay({header:{...header,lobby:active},commands:[order,home]});expect(new DataView(current).getUint16(4,true)).toBe(7);expect(decodeReplay(current).commands).toEqual([order,home]);expect(decodeReplay(current).header.lobby?.crowdNavigationVersion).toBe(1);
+  const stable={...active,crowdNavigationVersion:2 as const};const fresh=encodeReplay({header:{...header,lobby:stable},commands:[order,home]});expect(new DataView(fresh).getUint16(4,true)).toBe(8);expect(decodeReplay(fresh).header.lobby?.crowdNavigationVersion).toBe(2);expect(new Uint8Array(encodeReplay(decodeReplay(current)))).toEqual(new Uint8Array(current));
+  const downgraded=fresh.slice(0);new DataView(downgraded).setUint16(4,7,true);expect(()=>decodeReplay(downgraded)).toThrow(/crowd navigation replay version/i);
+  const upgraded=current.slice(0);new DataView(upgraded).setUint16(4,8,true);expect(()=>decodeReplay(upgraded)).toThrow(/crowd navigation replay version/i);
   const fake=current.slice(0);new DataView(fake).setUint16(4,6,true);expect(()=>decodeReplay(fake)).toThrow(/crowd navigation replay version/i);
   const mislabel=prior.slice(0);new DataView(mislabel).setUint16(4,7,true);expect(()=>decodeReplay(mislabel)).toThrow(/crowd navigation rules/i);
   const missingHome={...active};delete missingHome.homeOrdersVersion;expect(()=>encodeReplay({header:{...header,lobby:missingHome},commands:[order]})).toThrow(/crowd navigation version/i);
@@ -39,8 +42,8 @@ describe('separate versioned crowd-navigation reader',()=>{
   expect(chooseDuelArchive(undefined,[{tape:a,savedAt:1},{tape:b,savedAt:2}])).toBe(b);
   expect(DuelCapture.begin(old,4,b)).toBeUndefined();expect(DuelCapture.begin(current,4,a)).toBeUndefined();expect(DuelCapture.begin(current,4,b)).toBeDefined();
  });
- it('preserves actual marked snapshot and replay across cold restore and independent native playback',()=>{
-  const lobby=setup(true),live=createDawnRuntime(registry,lobby.seed,2,{lobby}),capture=DuelCapture.begin(lobby,0)!;
+ it.each([1,2] as const)('preserves actual marked snapshot and replay across cold restore and independent native playback v%s',(version)=>{
+  const lobby=setup(true);lobby.crowdNavigationVersion=version;const live=createDawnRuntime(registry,lobby.seed,2,{lobby}),capture=DuelCapture.begin(lobby,0)!;
   expect(enqueueCommand(live.world,order).ok).toBe(true);
   for(let i=0;i<80;i++)stepDawnRuntime(live,'none','normal',capture.capture);
   const recovered=createDawnRuntime(registry,lobby.seed,2,{lobby});restoreDawnGame(recovered,serializeSimWorld(live.world),saveHistory(live));

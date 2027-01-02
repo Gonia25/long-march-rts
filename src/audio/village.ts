@@ -110,13 +110,13 @@ export class VillageFoley {
     return false;
   }
 
-  play(mix: HearthMix, cues: readonly AudioCue[], camera: Listener | undefined, fighting: boolean, voiceEnabled = false): string | undefined {
+  play(mix: HearthMix, cues: readonly AudioCue[], camera: Listener | undefined, fighting: boolean, voiceEnabled = false, owned:(cue:AudioCue)=>boolean=()=>false): string | undefined {
     if (!cues.length) return;
     const now = mix.ctx.currentTime;
     const nearest = new Map<string, Source>();
     let secondFoot: Source | undefined;
     for (const cue of cues) {
-      if(cue.era)continue;
+      if(cue.era||owned(cue))continue;
       const group = cue.group;
       if (!isVillageCue(group)) continue;
       const key = group === "work" ? cue.hunting ? "hunt" : cue.resource ?? "work" : group;

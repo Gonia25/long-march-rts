@@ -146,7 +146,7 @@ export class LobbyScreen implements ScreenMount {
     documentRef?: Document,
   ): LobbyScreen {
     const screen = new LobbyScreen(uiDataFromRegistry(registry), events, era, documentRef);
-    screen.settings = {...defaultSkirmishLobbyConfig(registry),crowdNavigationVersion:1,terrainTheme:"auto_age"};
+    screen.settings = {...defaultSkirmishLobbyConfig(registry),crowdNavigationVersion:2,terrainTheme:"auto_age"};
     return screen;
   }
 
@@ -826,7 +826,7 @@ function defaultFromUi(data: UiData): SkirmishLobbyConfig {
     navalBerthVersion: 2,
     gameplayRulesVersion: 2,
     homeOrdersVersion: 1,
-    crowdNavigationVersion: 1,
+    crowdNavigationVersion: 2,
     populationCap: data.populationDefault,
     startAge: data.lobby.start_age.default,
     endAge: data.lobby.end_age.default,

@@ -63,7 +63,7 @@ export function prepareScenarioLaunch(registry:DataRegistry,text:string,restart?
   }
   const normalized={...scenario,starts};
   const lobby=defaultSkirmishLobbyConfig(registry,scenario.seed);
-  lobby.crowdNavigationVersion=1;
+  lobby.crowdNavigationVersion=2;
   lobby.terrainTheme="auto_age";
   // A queued restart reconstructs authored geometry but retains every
   // compatibility marker, including absence, across default activation

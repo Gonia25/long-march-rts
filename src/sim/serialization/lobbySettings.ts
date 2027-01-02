@@ -68,7 +68,7 @@ export interface SkirmishLobbyConfig {
   /** Optional per-base home controls capability, absent in all old sessions. */
   homeOrdersVersion?: 1;
   /** Optional fresh-session ground formation mobility rule. */
-  crowdNavigationVersion?: 1;
+  crowdNavigationVersion?: 1 | 2;
   populationCap: number;
   startAge: number;
   endAge: number;
