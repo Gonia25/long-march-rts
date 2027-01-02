@@ -12,6 +12,7 @@ import { enqueueTrain } from "../../src/sim/systems/production";
 import { playerReport } from "../../src/sim/world/playerLedger";
 import { enqueueCommand,setPlayerStock,getPlayerStock } from "../../src/sim/worldState";
 import { refundableTails } from "../../src/input/productionBatch";
+import { homeOrderSelection,residentReleaseMessage } from "../../src/input/homeOrders";
 import { InputController } from "../../src/input/InputController";
 import { CameraStub, OrthoPickStub, PlacementStub } from "../../src/input/stubs";
 import { IsometricCameraController } from "../../src/render/IsometricCameraController";
@@ -600,6 +601,45 @@ describe("Corrected solo patrol input",()=>{
     h.tap(29,29,260);expect(c.drainCommands()).toMatchObject([{type:"attackMove",entityIds:[0]}]);
     c.hudAction({type:"patrol"});c.hudAction({type:"stop"});expect(c.getState().patrolArmed).toBe(false);
     expect(c.drainCommands()).toMatchObject([{type:"stop",entityIds:[0]}]);
+  });
+});
+
+describe("Marked solo Home Orders controls",()=>{
+  it("uses only actual marked authority for toggle, clear rally, and Home Base resident release",()=>{
+    const world=baseWorld([],[building(0,"home_base",18,18),building(1,"home_base",30,18)]);
+    world.report={learned:[],workshops:{
+      0:{ready:true,occupants:3,queue:[],autoGather:false,rally:{x:25,y:25}},
+      1:{ready:true,occupants:2,queue:[],autoGather:false},
+    }};
+    const h=makeHarness(world),c=h.controller;h.tap(18.5,18.5,0);
+    const toggle=()=>c.hudAction({type:"toggleAutoGather",slot:0});
+    const clear=()=>c.hudAction({type:"clearRally"});
+    const release=()=>c.hudAction({type:"releaseResidents",slot:0});
+    world.homeOrdersAvailable=true;toggle();clear();release();expect(c.drainCommands()).toEqual([]);
+    world.gameplayRulesVersion=2;world.homeOrdersAvailable=false;toggle();clear();release();expect(c.drainCommands()).toEqual([]);
+    world.homeOrdersAvailable=true;
+    toggle();expect(c.drainCommands()).toMatchObject([{type:"autoGather",buildingSlot:0,enabled:true}]);
+    // Display and commands use the actual reported flag, never optimistic state.
+    expect(homeOrderSelection(h.registry,world,[0]).home?.report.autoGather).toBe(false);
+    world.report.workshops[0]!.autoGather=true;
+    expect(homeOrderSelection(h.registry,world,[0]).home?.report.autoGather).toBe(true);
+    toggle();clear();release();
+    expect(c.drainCommands()).toMatchObject([{type:"autoGather",buildingSlot:0,enabled:false},{type:"clearRally",buildingSlot:0},{type:"releaseResidents",buildingSlot:0}]);
+    delete world.report.workshops[0]!.rally;world.report.workshops[0]!.occupants=0;
+    clear();release();expect(c.drainCommands()).toEqual([]);
+    c.hudAction({type:"toggleAutoGather",slot:1});c.hudAction({type:"releaseResidents",slot:1});expect(c.drainCommands()).toEqual([]);
+  });
+  it("clears every selected ready rally-capable building with an actual rally, never a foreign or unfinished one",()=>{
+    const world=baseWorld([],[building(0,"war_camp",18,18),building(1,"war_camp",30,18),building(2,"war_camp",36,18),building(3,"war_camp",42,18,1),building(4,"war_camp",48,18)]);
+    world.gameplayRulesVersion=2;world.homeOrdersAvailable=true;
+    world.report={learned:[],workshops:{0:{ready:true,occupants:0,queue:[],rally:{x:20,y:20}},1:{ready:true,occupants:0,queue:[],rally:{x:22,y:22}},2:{ready:true,occupants:0,queue:[]},3:{ready:true,occupants:0,queue:[],rally:{x:25,y:25}},4:{ready:false,occupants:0,queue:[],rally:{x:26,y:26}}}};
+    const h=makeHarness(world);h.tap(18.5,18.5,0);h.tap(18.5,18.5,100);
+    h.controller.hudAction({type:"clearRally"});
+    expect(h.controller.drainCommands()).toMatchObject([{type:"clearRally",buildingSlot:0},{type:"clearRally",buildingSlot:1}]);
+    h.controller.hudAction({type:"releaseResidents",slot:0});h.controller.hudAction({type:"toggleAutoGather",slot:0});expect(h.controller.drainCommands()).toEqual([]);
+    expect(residentReleaseMessage(2,1)).toBe("Released 2 civilians · 1 civilian remains housed; move workers clear and retry");
+    expect(residentReleaseMessage(0,3)).toBe("No free exit or unit space · 3 civilians remain housed");
+    expect(residentReleaseMessage(1,0)).toBe("Released 1 civilian");
   });
 });
 

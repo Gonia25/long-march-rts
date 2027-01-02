@@ -30,6 +30,7 @@ import {
 } from "./world/matchState";
 import { fortTarget, loadingPlan, NavalOrder, seatCost } from "./world/navalOrders";
 import { OrderKind } from "./world/economyOrders";
+import {homeBasePopulateCap} from "./world/dataAccess";
 import { resetEraSlot } from "./world/eraColumns";
 import type { TileMap } from "./world/tileMap";
 import { MAX_PLAYERS, SIM_WORLD_CAPACITY, unitCapacity } from "./world/capacity";
@@ -50,6 +51,13 @@ export const enum EntityFlag {
   Stealthed = 1 << 1,
   Garrisoned = 1 << 2,
   Idle = 1 << 3,
+  /** Identity-preserved hidden civilian in a marked Home Base. */
+  HomeResident = 1 << 4,
+}
+
+export const enum BuildingFlag {
+  /** Optional per-home toggle, stored in the existing building state flags. */
+  AutoGather = 1 << 4,
 }
 
 export interface EntitySoA {
@@ -546,6 +554,14 @@ function hashCommand(hasher: ReturnType<typeof createFnv1a64>, command: PlayerCo
       hasher.hashI32(command.x);
       hasher.hashI32(command.y);
       break;
+    case "autoGather":
+      hasher.hashI32(command.buildingSlot);
+      hasher.hashI32(command.enabled?1:0);
+      break;
+    case "clearRally":
+    case "releaseResidents":
+      hasher.hashI32(command.buildingSlot);
+      break;
     case "cancelLast":
       hasher.hashI32(command.buildingSlot);
       hasher.hashI32(command.expectedLength);
@@ -907,7 +923,7 @@ export function serializeSimWorld(source: SimWorld): ArrayBuffer {
 
 /** Queue entries are read as plain JSON. Reject malformed records here,
  * before a later step can dereference a missing selection or content ID. */
-function validSavedCommand(value: unknown, players: number, unitSlots: number): boolean {
+function validSavedCommand(value: unknown, players: number, unitSlots: number,allowHomeOrders=false): boolean {
   if (!value || typeof value !== "object") return false;
   const c = value as Record<string, unknown>;
   const slot = (v: unknown, upper: number) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v < upper;
@@ -940,6 +956,9 @@ function validSavedCommand(value: unknown, players: number, unitSlots: number): 
     case "ability": return ACTIONS.some(action=>action===c.action) &&
       slot(c.source, c.action==="launch" ? SIM_WORLD_CAPACITY : unitSlots) && point();
     case "rally": return building() && point();
+    case "autoGather": return allowHomeOrders && building() && typeof c.enabled==="boolean";
+    case "clearRally":
+    case "releaseResidents": return allowHomeOrders && building();
     case "cancelLast": return building() && Number.isInteger(c.expectedLength);
     case "tribute": return slot(c.targetPlayer, players) && slot(c.resourceIndex, RESOURCE_CHANNEL_COUNT) && Number.isInteger(c.amount);
     default: return false;
@@ -983,22 +1002,35 @@ function validateProductionRows(
  * DataView handles the variable-length map name before the typed payload. */
 function validatePassengers(
   view: DataView, start: number, columns: ArrayBufferView[], packet: SimWorld, count: number, buildings: number, players: number,
-  registry?: DataRegistry,
+  registry?: DataRegistry, allowHomeResidents=false,
 ): void {
   const { entities: e, buildings: b, match: m } = packet;
   const offset = (column: ArrayBufferView) => start + typedBytes(columns.slice(0, columns.indexOf(column)));
   const orders = new Uint8Array(view.buffer, offset(e.orderType), count);
-  let slot = orders.indexOf(NavalOrder.Embarked);
-  if (slot < 0) return;
   const alive = offset(e.alive), owner = offset(e.owner), target = offset(e.orderTarget);
   const flags = offset(e.stateFlags), type = offset(e.typeIndex), hp = offset(e.hp);
+  // A malformed flag on an active/nonreserved actor must not bypass the
+  // passenger scan or silently become an anonymous saved resident.
+  for(let i=0;i<count;i++)if(view.getUint32(flags+4*i,true)&EntityFlag.HomeResident){
+    if(!allowHomeResidents||orders[i]!==NavalOrder.Embarked||view.getUint8(alive+i)!==0||
+      (view.getUint32(flags+4*i,true)&EntityFlag.Alive)!==0)
+      throw new Error("Invalid home resident in save");
+  }
   const standing = offset(b.alive), complete = offset(m.buildingComplete);
-  const fortOwner = offset(b.owner), fortType = offset(b.typeIndex);
+  const fortOwner = offset(b.owner), fortType = offset(b.typeIndex), populated=offset(m.populated),buildingFlags=offset(b.stateFlags);
+  for(let i=0;i<buildings;i++)if(view.getUint32(buildingFlags+4*i,true)&BuildingFlag.AutoGather){
+    if(!allowHomeResidents||!registry||view.getUint8(standing+i)!==1||!view.getUint8(complete+i)||
+      registry.buildings[view.getUint16(fortType+2*i,true)]?.id!=="home_base")
+      throw new Error("Invalid home auto-gather flag in save");
+  }
+  let slot = orders.indexOf(NavalOrder.Embarked);
+  if (slot < 0) return;
   const loads = new Map<number, number>();
   for (; slot >= 0; slot = orders.indexOf(NavalOrder.Embarked, slot + 1)) {
     const carrier = view.getInt32(target + 4 * slot, true);
     const player = view.getUint8(owner + slot);
     const id = view.getUint16(type + 2 * slot, true);
+    const homeResident=!!(view.getUint32(flags+4*slot,true)&EntityFlag.HomeResident);
     if (carrier === -1 || view.getUint8(alive + slot) || player >= players ||
         !(view.getUint32(flags + 4 * slot, true) & EntityFlag.Garrisoned) || view.getInt32(hp + 4 * slot, true) <= 0) {
       throw new Error("Invalid passenger in save");
@@ -1007,6 +1039,13 @@ function validatePassengers(
       const fort = fortTarget(carrier);
       if (fort >= buildings || view.getUint8(standing + fort) !== 1 || !view.getUint8(complete + fort) ||
           view.getUint8(fortOwner + fort) !== player) throw new Error("Invalid garrison in save");
+      if(homeResident){
+        if(!allowHomeResidents||!registry||registry.buildings[view.getUint16(fortType+2*fort,true)]?.id!=="home_base"||
+          registry.units[id]?.id!=="civilian")throw new Error("Invalid home resident in save");
+        const load=(loads.get(carrier)??0)+1,total=view.getUint8(populated+fort);
+        if(load>total||total>homeBasePopulateCap(registry))throw new Error("Invalid home resident count in save");
+        loads.set(carrier,load);continue;
+      }
       if (!registry) continue;
       const def = registry.buildings[view.getUint16(fortType + 2 * fort, true)];
       const load = (loads.get(carrier) ?? 0) + 1;
@@ -1016,7 +1055,7 @@ function validatePassengers(
       loads.set(carrier, load);
       continue;
     }
-    if (carrier >= count || view.getUint8(alive + carrier) !== 1 || view.getUint8(owner + carrier) !== player) {
+    if (homeResident || carrier >= count || view.getUint8(alive + carrier) !== 1 || view.getUint8(owner + carrier) !== player) {
       throw new Error("Invalid passenger vessel in save");
     }
     if (!registry) continue;
@@ -1031,7 +1070,7 @@ function validatePassengers(
 
 /** Check all variable-sized sections before touching the live world. A
  * failed load must leave its arrays, active orders and RNG usable. */
-export function deserializeSimWorld(buffer: ArrayBuffer, world: SimWorld, registry?: DataRegistry): void {
+export function deserializeSimWorld(buffer: ArrayBuffer, world: SimWorld, registry?: DataRegistry,allowHomeResidents=false): void {
   const view = new DataView(buffer);
   if (view.byteLength < SAVE_HEADER_BYTES) throw new Error("Truncated SimWorld header");
   const magic = view.getUint32(0, true);
@@ -1074,14 +1113,14 @@ export function deserializeSimWorld(buffer: ArrayBuffer, world: SimWorld, regist
   const columns = saveColumns(packet, packet.match);
   let o = dataStart + typedBytes(columns);
   if (o + 4 > view.byteLength) throw new Error("Truncated SimWorld tables");
-  validatePassengers(view, dataStart, columns, packet, entities, buildings, players, registry);
+  validatePassengers(view, dataStart, columns, packet, entities, buildings, players, registry,allowHomeResidents);
   validateProductionRows(view,dataStart,columns,packet,buildings,players,registry);
   const commandLen = view.getUint32(o, true);
   o += 4;
   if (commandLen > view.byteLength - o) throw new Error("Truncated SimWorld command queue");
   const commands: unknown = JSON.parse(decode.decode(new Uint8Array(buffer, o, commandLen)));
   if (!Array.isArray(commands) || commands.length > world.commandQueue.capacity ||
-      !commands.every(c => validSavedCommand(c, players, unitSlots))) throw new Error("Invalid SimWorld command queue");
+      !commands.every(c => validSavedCommand(c, players, unitSlots,allowHomeResidents))) throw new Error("Invalid SimWorld command queue");
   o += commandLen;
 
   const formation = [match.rallyX, match.rallyY, packet.match.formationCell];

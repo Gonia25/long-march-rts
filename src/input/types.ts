@@ -107,6 +107,8 @@ export interface InputWorldView {
   gameplayRulesVersion?: number;
   /** Explicit solo feature capability; legacy network protocol does not support Patrol. */
   patrolAvailable?: boolean;
+  /** Optional v1 home orders on marked solo matches only. */
+  homeOrdersAvailable?: boolean;
   sovereign?:boolean;
   report?: import("../sim/world/playerLedger").PlayerReport;
   endAge?: number;
@@ -193,6 +195,9 @@ export type HudAction =
   | { type:"assignIdle"; siteId:number; workerSlot?:number }
   | { type:"populate" }
   | { type:"sortie";slot:number }
+  | { type:"toggleAutoGather";slot:number }
+  | { type:"clearRally" }
+  | { type:"releaseResidents";slot:number }
   | { type:"deliver" }
   | { type:"home" }
   | { type:"focusUnit"; slot:number }

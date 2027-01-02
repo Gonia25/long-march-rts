@@ -79,7 +79,7 @@ export function fortOrder(session:EconomySession,cmd:PopulateCommand):boolean{
   const troops:number[]=[];
   let inbound=0;
   for(let i=0;i<e.count;i++){
-    if(embarked(e,i) && e.orderTarget[i]===fortTarget(slot))troops.push(i);
+    if(embarked(e,i) && !(e.stateFlags[i]!&EntityFlag.HomeResident) && e.orderTarget[i]===fortTarget(slot))troops.push(i);
     else if(e.alive[i] && e.orderType[i]===OrderKind.Populate && e.orderTarget[i]===slot)inbound++;
   }
   if(!cmd.entityIds.length){deploy(session,slot,troops);return true;}

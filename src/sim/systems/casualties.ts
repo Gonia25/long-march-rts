@@ -5,7 +5,9 @@ import { embarked, fortTarget, NavalOrder } from "../world/navalOrders";
 import { refreshHutBlockers } from "../world/hutBlockers";
 import { rebindGranaryFarms } from "../world/granaries";
 import { OrderKind, SiteKind, type EconomySession } from "../world/session";
-import { EntityFlag, despawnEntity, type SimWorld } from "../worldState";
+import { usesHomeOrdersRules } from "../serialization/matchRules";
+import { clearResidentRelease } from "./homeResidents";
+import { BuildingFlag, EntityFlag, despawnEntity, type SimWorld } from "../worldState";
 
 export function forgetTarget(world: SimWorld, slot: number, building: boolean): void {
   const { entities: e, match } = world;
@@ -72,6 +74,24 @@ export function killBuilding(session: CombatPathingSession, slot: number): void 
         e.orderType[i]=OrderKind.None;
         e.orderTarget[i]=-1;
         e.stateFlags[i]=e.stateFlags[i]! | EntityFlag.Idle;
+      }
+    }
+  }
+  if(def?.id==="home_base"){
+    b.stateFlags[slot]=b.stateFlags[slot]!&~BuildingFlag.AutoGather;
+    clearResidentRelease(world,slot);
+    const e=world.entities;
+    for(let i=0;i<e.count;i++){
+      if(embarked(e,i) && e.orderTarget[i]===fortTarget(slot) && (e.stateFlags[i]!&EntityFlag.HomeResident)){
+        // The aggregate populated count below already accounts for this resident.
+        e.hp[i]=0; e.orderType[i]=OrderKind.None; e.orderTarget[i]=-1;
+        m.carryAmount[i]=0; m.carryResource[i]=-1; despawnEntity(world,i);
+      }else if(usesHomeOrdersRules(world) && e.alive[i] && e.orderType[i]===OrderKind.Populate && e.orderTarget[i]===slot){
+        // An inbound civilian is not a resident yet; never send it into a
+        // new construction that might reuse the destroyed Home Base slot.
+        e.orderType[i]=OrderKind.None; e.orderTarget[i]=-1;
+        e.orderX[i]=e.posX[i]!; e.orderY[i]=e.posY[i]!;
+        e.stateFlags[i]=e.stateFlags[i]!|EntityFlag.Idle;
       }
     }
   }

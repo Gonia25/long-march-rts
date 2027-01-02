@@ -17,7 +17,7 @@ import {
   fxFromInt,
   type Fixed,
 } from "../math/fixed";
-import { EntityFlag, getPlayerStock, RESOURCE_CHANNEL_COUNT, setPlayerStock, spawnEntity } from "../worldState";
+import { BuildingFlag, EntityFlag, getPlayerStock, RESOURCE_CHANNEL_COUNT, setPlayerStock, spawnEntity } from "../worldState";
 import { trainingQuote,trainingFlags,unitHealthPct,constructionSeconds,value } from "../data/advances";
 import { hearthBuildingStats, hearthCiv, hearthUnitStats } from "../data/hearthBonuses";
 import { SIM_TICK_HZ } from "../world/clock";
@@ -41,10 +41,12 @@ import {
 } from "../world/session";
 import { tryGetCombatPathing } from "../pathing/session";
 import { QUEUE_SLOT_CAP } from "../world/matchState";
-import { getLobbyMatch,usesCorrectedGameplayRules } from "../serialization/matchRules";
+import { getLobbyMatch,usesHomeOrdersRules,usesCorrectedGameplayRules } from "../serialization/matchRules";
 import { buildingBox, nearestWall, perimeterPoint, type Footprint } from "../pathing/perimeter";
 import { workPoint } from "./workPositions";
-import { assignRallyGather, releaseSite } from "./gather";
+import { chooseAutoGatherSite } from "./autoGather";
+import { releaseHomeResidents } from "./homeResidents";
+import { assignGather, assignRallyGather, releaseSite } from "./gather";
 import { isHerdSite } from "../world/siteDisplay";
 import type { CancelLastCommand, PlayerCommand } from "../types";
 import { attachAntiquity } from "./morale";
@@ -219,6 +221,24 @@ export function applyProductionOrders(session: EconomySession, commands: readonl
       cancelLast(session, command);
       continue;
     }
+    if (command.type === "autoGather" || command.type === "clearRally" || command.type === "releaseResidents") {
+      const {world,registry}=session,{buildingSlot:slot}=command;
+      const {buildings:b,match:m}=world;
+      if(!usesHomeOrdersRules(world) || !b.alive[slot] || b.owner[slot]!==command.playerId || !session.buildingComplete[slot])continue;
+      const def=registry.buildings[b.typeIndex[slot]!];
+      if(command.type==="clearRally"){
+        const age=world.players.age[command.playerId]!;
+        if(def && (registry.units.some(u=>trainsHere(registry,def.id,u,age)) || def.id==="mercenary_guild")){
+          m.rallyX[slot]=m.rallyY[slot]=-1;
+        }
+      }else if(def?.id==="home_base"){
+        if(command.type==="autoGather"){
+          if(command.enabled)b.stateFlags[slot]=b.stateFlags[slot]!|BuildingFlag.AutoGather;
+          else b.stateFlags[slot]=b.stateFlags[slot]!&~BuildingFlag.AutoGather;
+        }else releaseHomeResidents(session,slot);
+      }
+      continue;
+    }
     if (command.type === "rally") {
       const { buildingSlot, x, y } = command;
       const { buildings, match } = session.world;
@@ -325,7 +345,16 @@ export function enqueueTrain(
 function applyRally(session: EconomySession, buildingSlot: number, slot: number): void {
   const { match, entities: e } = session.world;
   const x = match.rallyX[buildingSlot] ?? -1, y = match.rallyY[buildingSlot] ?? -1;
-  if (x < 0 || y < 0) return;
+  if (x < 0 || y < 0) {
+    const {world,registry}=session,b=world.buildings;
+    if(usesHomeOrdersRules(world) && isCivilian(session,slot) &&
+       registry.buildings[b.typeIndex[buildingSlot]!]?.id==="home_base" &&
+       (b.stateFlags[buildingSlot]!&BuildingFlag.AutoGather)){
+      const site=chooseAutoGatherSite(session,slot);
+      if(site!==undefined)assignGather(session,slot,site);
+    }
+    return;
+  }
   // A resource tap snaps to its exact cell center. Other points keep
   // ordinary movement semantics even if they land near a deposit.
   if (isCivilian(session, slot) && x % fxFromInt(1) === FX_HALF && y % fxFromInt(1) === FX_HALF) {

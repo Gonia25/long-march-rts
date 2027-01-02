@@ -6,7 +6,7 @@ import { ACTIONS, decodeAction } from "../data/actions";
 
 import type { DataRegistry } from "../data/registry";
 import { computeSimStateHash64, enqueueCommand, MAX_UNIT_SLOTS, type SimWorld } from "../worldState";
-import type { EntityKind, PlayerCommand, UnitStance } from "../types";
+import {isHomeOrder,type EntityKind,type PlayerCommand,type UnitStance} from "../types";
 import { SIM_TICK_HZ } from "../world/clock";
 import { createDawnRuntime, stepDawnRuntime, type DawnRuntime } from "../simWorker";
 import { issueAiCommands } from "../step";
@@ -15,7 +15,8 @@ import { occupiedPlayerCount, type SkirmishLobbyConfig } from "./lobbySettings";
 import { getLobbyMatch } from "./matchRules";
 
 export const REPLAY_MAGIC = 0x4c4d5250; // 'LMRP'
-export const REPLAY_VERSION = 5;
+export const REPLAY_VERSION = 6;
+const GAMEPLAY_RULES_REPLAY_VERSION=5;
 const NAVAL_BERTH_REPLAY_VERSION=4;
 const MAP_LAYOUT_REPLAY_VERSION=3;
 export const REPLAY_BUDGET_BYTES_PER_HOUR = 200 * 1024;
@@ -62,7 +63,10 @@ const COMMAND_TYPES = [
   "ability",
   "embark",
   "land",
-  "patrol", // rules2 / replay v5 only; never move earlier codes.
+  "patrol", // rules2 / v5+; never move earlier codes.
+  "autoGather", // homeOrdersVersion1 / v6
+  "clearRally",
+  "releaseResidents",
 ] as const;
 
 const STANCES: UnitStance[] = ["aggressive", "defensive", "standGround", "hold"];
@@ -109,7 +113,10 @@ export function encodeReplay(replay: RecordedReplay): ArrayBuffer {
   const rules=replay.header.lobby?.gameplayRulesVersion;
   if(rules!==undefined&&rules!==1&&rules!==2)throw new Error("Invalid gameplay rules version");
   if(rules!==2&&replay.commands.some(c=>c.type==="patrol"))throw new Error("Patrol requires corrected gameplay rules");
-  const version = rules===2 ? REPLAY_VERSION : usesNewBerth ? NAVAL_BERTH_REPLAY_VERSION : layout === 2 ? MAP_LAYOUT_REPLAY_VERSION
+  const homeOrders=replay.header.lobby?.homeOrdersVersion;
+  if(homeOrders!==undefined&&(homeOrders!==1||rules!==2))throw new Error("Invalid home orders version");
+  if(homeOrders!==1&&replay.commands.some(isHomeOrder))throw new Error("Home orders require marked replay v6");
+  const version = homeOrders===1 ? REPLAY_VERSION : rules===2 ? GAMEPLAY_RULES_REPLAY_VERSION : usesNewBerth ? NAVAL_BERTH_REPLAY_VERSION : layout === 2 ? MAP_LAYOUT_REPLAY_VERSION
     : replay.header.lobby || replay.commands.some(c => "entityIds" in c && c.entityIds.length > 255) ? 2 : 1;
   writer.u32(REPLAY_MAGIC);
   writer.u16(version);
@@ -190,6 +197,15 @@ export function encodeReplay(replay: RecordedReplay): ArrayBuffer {
         writer.i32(command.x);
         writer.i32(command.y);
         break;
+      case "autoGather":
+        if(typeof command.enabled!=="boolean")throw new Error("Invalid auto-gather state");
+        writer.i32(command.buildingSlot);
+        writer.u8(command.enabled?1:0);
+        break;
+      case "clearRally":
+      case "releaseResidents":
+        writer.i32(command.buildingSlot);
+        break;
       case "cancelLast":
         writer.i32(command.buildingSlot);
         writer.i32(command.expectedLength);
@@ -212,7 +228,7 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
   const magic = reader.u32();
   if (magic !== REPLAY_MAGIC) throw new Error("Invalid replay magic");
   const version = reader.u16();
-  if (version !== 1 && version !== 2 && version !== MAP_LAYOUT_REPLAY_VERSION && version !== NAVAL_BERTH_REPLAY_VERSION && version !== REPLAY_VERSION) throw new Error(`Unsupported replay version ${version}`);
+  if (version !== 1 && version !== 2 && version !== MAP_LAYOUT_REPLAY_VERSION && version !== NAVAL_BERTH_REPLAY_VERSION && version !== GAMEPLAY_RULES_REPLAY_VERSION && version !== REPLAY_VERSION) throw new Error(`Unsupported replay version ${version}`);
   const header: ReplayHeader = {
     seed: reader.u32(),
     playerCount: reader.u8(),
@@ -245,12 +261,16 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
       if(lobby.gameplayRulesVersion!==undefined&&lobby.gameplayRulesVersion!==1&&lobby.gameplayRulesVersion!==2)
         throw new Error("Invalid gameplay rules version");
       if(lobby.gameplayRulesVersion===2&&version<5)throw new Error("Conflicting gameplay rules replay version");
+      if(lobby.homeOrdersVersion!==undefined&&(lobby.homeOrdersVersion!==1||lobby.gameplayRulesVersion!==2))
+        throw new Error("Invalid home orders version");
+      if(lobby.homeOrdersVersion===1&&version<6)throw new Error("Conflicting home orders replay version");
       header.lobby = lobby;
     }
   }
   if(version===4&&(header.lobby?.navalBerthVersion!==2||header.lobby.endAge<2))
     throw new Error("Missing versioned naval berth rules");
-  if(version===5&&header.lobby?.gameplayRulesVersion!==2)throw new Error("Missing versioned gameplay rules");
+  if(version>=5&&header.lobby?.gameplayRulesVersion!==2)throw new Error("Missing versioned gameplay rules");
+  if(version===6&&header.lobby?.homeOrdersVersion!==1)throw new Error("Missing versioned home orders rules");
   const count = reader.u32();
   const commands: PlayerCommand[] = [];
   for (let i = 0; i < count; i++) {
@@ -258,7 +278,9 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
     const tick = reader.u32();
     const playerId = reader.u8();
     if (type === undefined) throw new Error("Unknown replay command type");
-    if(type==="patrol" && version!==5)throw new Error("Patrol requires replay v5");
+    if(type==="patrol" && version<5)throw new Error("Patrol requires replay v5");
+    if((type==="autoGather"||type==="clearRally"||type==="releaseResidents")&&version!==6)
+      throw new Error("Home orders require replay v6");
     switch (type) {
       case "move":
       case "attackMove":
@@ -315,6 +337,16 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
         break;
       case "rally":
         commands.push({ type, tick, playerId, buildingSlot: reader.i32(), x: reader.i32(), y: reader.i32() });
+        break;
+      case "autoGather":{
+        const buildingSlot=reader.i32(),enabled=reader.u8();
+        if(enabled>1)throw new Error("Invalid auto-gather state");
+        commands.push({type,tick,playerId,buildingSlot,enabled:enabled===1});
+        break;
+      }
+      case "clearRally":
+      case "releaseResidents":
+        commands.push({type,tick,playerId,buildingSlot:reader.i32()});
         break;
       case "cancelLast":
         commands.push({ type, tick, playerId, buildingSlot: reader.i32(), expectedLength: reader.i32() });

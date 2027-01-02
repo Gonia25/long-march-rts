@@ -13,6 +13,7 @@ import { SIM_TICK_HZ } from "../sim/world/clock";
 import { availableMercenaries } from "../sim/data/mercenaryRoster";
 import type { DataRegistry } from "../sim/data/registry";
 import type { InputController } from "../input/InputController";
+import { homeOrderSelection,residentReleaseMessage } from "../input/homeOrders";
 import { refundableTails } from "../input/productionBatch";
 import { idleCivilians, isCivilianType, isMilitaryType, isPopulateBuilding, populateTarget, powerUnlockAge, selectedCivilians } from "../input/classify";
 import { ageRequirement, blocked, clockText, costLine, hearthOwner, shownStat, orderName, shortName, siteName, siteStock } from "./hearth";
@@ -89,6 +90,10 @@ export class GameHUD {
   private lastDelivery=-1;
   private pressedUntil=0;
   private confirmedSite="";
+  private homeRow:HTMLElement|null=null;
+  private homeRowReport:InputWorldView["report"]=undefined;
+  private homeRowSelection="";
+  private homeReleasePending=new Map<number,{tick:number;seen:number}>();
   private peek:HTMLElement|null=null;
   private peekTimer:number|undefined;
   private pendingClock=0;
@@ -962,6 +967,7 @@ export class GameHUD {
   }
 
   private syncCommandPanel(root:HTMLElement,world:InputWorldView,state:InputHudState):void {
+    this.syncHomeReleaseFeedback(world);
     const visible=state.commandPanelVisible;
     const panel=root.querySelector<HTMLElement>("[data-testid='hud-command-panel']");
     const dock=root.querySelector<HTMLElement>("[data-testid='hud-command-dock']");
@@ -1003,11 +1009,12 @@ export class GameHUD {
       this.registry.unitsById.get(e.typeId)?.upgrade_line==="naval_transport") : undefined;
     const selection=!civilians.length && ids.size ? "army" : state.selectedUnits.join(",");
     const signature=[
-      civIndex,defending,home?.slot,settlement,world.patrolAvailable,visible,world.age,world.era?.tether,selection,state.selectedBuildings.join(","),
+      civIndex,defending,home?.slot,settlement,world.patrolAvailable,world.homeOrdersAvailable,visible,world.age,world.era?.tether,selection,state.selectedBuildings.join(","),
       this.layout,discounts,workshop?.ready,building?.typeId,productionTypes.join(","),actions && caster?.slot,actions && caster?.typeId,sheltered,fort?.typeId,aboard,transport?.typeId,aboard && caster?.slot,
     ].join("|");
     dock?.classList.toggle("lm-hidden",!visible);
     if(signature===this.commandSignature) {
+      this.syncHomeOrdersRow(panel,world,state);
       if(slot!==undefined && (workshop?.ready||state.selectedBuildings.length>1)){
         const grid=panel.querySelector<HTMLElement>(".lm-cmd");
         if(grid)this.syncQueue(grid,world,slot,civIndex);
@@ -1142,7 +1149,7 @@ export class GameHUD {
             if(this.confirmedSite!==key || performance.now()>this.pressedUntil){
               this.confirmedSite=key;
               this.pressedUntil=performance.now()+3600;
-              return this.notice("Tap Settle again · one idle worker will stay here permanently");
+              return this.notice(world.homeOrdersAvailable&&building.typeId==="home_base"?"Tap Settle again · one idle worker will stay here until ungarrisoned":"Tap Settle again · one idle worker will stay here permanently");
             }
             this.confirmedSite="";
             this.controller.hudAction({type:"staff",buildingSlot:slot,entitySlot:nearest.slot});
@@ -1194,6 +1201,7 @@ export class GameHUD {
     status.className="lm-activity";
     status.dataset.testid="work-status";
     panel.append(grid);
+    if(world.homeOrdersAvailable&&slot!==undefined){panel.append(this.createHomeOrdersRow());this.syncHomeOrdersRow(panel,world,state);}
     const entries=[...grid.querySelectorAll<HTMLButtonElement>("[data-content-age]")];
     const latest=Math.max(0,...entries.map(b=>Number(b.dataset.contentAge)));
     if(latest>1&&entries.length>(grid.dataset.mode==="build"?12:8)){
@@ -1211,6 +1219,72 @@ export class GameHUD {
       });
       footer.append(status,jump);panel.append(footer);
     }else panel.append(status);
+  }
+
+  private createHomeOrdersRow():HTMLElement {
+    const row=this.doc.createElement("div");row.className="lm-home-orders";row.dataset.testid="home-orders";row.setAttribute("role","group");row.setAttribute("aria-label","Production and resident controls");
+    const button=(id:string,label:string,click:()=>void)=>{
+      const b=this.doc.createElement("button");b.type="button";b.dataset.testid=id;b.textContent=label;b.onclick=click;row.append(b);return b;
+    };
+    button("clear-rally","Clear Rally",()=>this.controller.hudAction({type:"clearRally"}));
+    button("home-auto-gather","Auto work OFF",()=>{
+      const slot=this.controller.getState().selectedBuildings[0];
+      if(slot!==undefined)this.controller.hudAction({type:"toggleAutoGather",slot});
+    });
+    button("ungarrison","Ungarrison",()=>{
+      const world=this.getWorld(),home=homeOrderSelection(this.registry,world,this.controller.getState().selectedBuildings).home;
+      if(!home||home.report.occupants<=0)return;
+      this.homeReleasePending.set(home.slot,{tick:world.tick,seen:home.report.lastRelease?.tick??-1});
+      this.controller.hudAction({type:"releaseResidents",slot:home.slot});
+    });
+    return row;
+  }
+
+  private syncHomeOrdersRow(panel:HTMLElement,world:InputWorldView,state:InputHudState):void {
+    const row=panel.querySelector<HTMLElement>('[data-testid="home-orders"]');
+    if(!row)return;
+    const key=state.selectedBuildings.join(",")+":"+world.age+":"+world.homeOrdersAvailable;
+    if(this.homeRow===row&&this.homeRowReport===world.report&&this.homeRowSelection===key)return;
+    this.homeRow=row;this.homeRowReport=world.report;this.homeRowSelection=key;
+    const view=homeOrderSelection(this.registry,world,state.selectedBuildings),home=view.home?.report;
+    row.hidden=view.producers.length===0;
+    const clear=row.querySelector<HTMLButtonElement>('[data-testid="clear-rally"]')!;
+    clear.disabled=view.clearSlots.length===0;
+    clear.textContent="Clear Rally"+(view.clearSlots.length>1?" · "+view.clearSlots.length:"");
+    clear.title="Clear the manual rally point for the selected production buildings. Units already ordered keep their assignments.";
+    clear.setAttribute("aria-label",clear.textContent??"Clear Rally");
+    const auto=row.querySelector<HTMLButtonElement>('[data-testid="home-auto-gather"]')!;
+    auto.hidden=!home;auto.disabled=!home;
+    const enabled=home?.autoGather===true;
+    auto.textContent=enabled&&home?.rally?"Auto ON · rally wins":"Auto work "+(enabled?"ON":"OFF");
+    auto.setAttribute("aria-pressed",String(enabled));
+    auto.title="New paid civilians look for reachable work only when there is no manual rally. If none is available, they stay idle."+
+      (enabled&&home?.rally?" Manual rally currently overrides Auto Work. Clear Rally to allow it.":"");
+    auto.setAttribute("aria-label",auto.textContent+". "+auto.title);
+    const release=row.querySelector<HTMLButtonElement>('[data-testid="ungarrison"]')!;
+    const count=home?.occupants??0;
+    release.hidden=count<=0;release.disabled=count<=0;
+    release.textContent="Ungarrison · "+count;
+    release.title="Release stationed civilians to available exits. Blocked residents stay housed and can be released after moving workers clear. Released workers are idle.";
+    release.setAttribute("aria-label",release.textContent+". "+release.title);
+  }
+
+  private syncHomeReleaseFeedback(world:InputWorldView):void {
+    if(!world.homeOrdersAvailable){this.homeReleasePending.clear();return;}
+    this.observeHomeOrderReport(world.report,world.tick);
+  }
+
+  /** Observe actual worker acknowledgments immediately, even when a slow
+   * renderer skips the frame containing the ephemeral resident result. */
+  observeHomeOrderReport(report:InputWorldView["report"],tick:number):void {
+    if(!this.homeReleasePending.size)return;
+    for(const [slot,pending] of this.homeReleasePending){
+      const result=report?.workshops[slot]?.lastRelease;
+      if(result&&result.tick>pending.seen&&result.tick>=pending.tick){
+        this.homeReleasePending.delete(slot);
+        this.notice(residentReleaseMessage(result.released,result.remaining));
+      }else if(tick-pending.tick>120)this.homeReleasePending.delete(slot);
+    }
   }
 
   private bindShortcut(button:HTMLButtonElement,index:number):void {

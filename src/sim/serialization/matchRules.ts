@@ -17,13 +17,14 @@ import {
 import { refreshHutBlockers } from "../world/hutBlockers";
 import { openingArmy } from "../world/maps/approaches";
 import { markOccupiedRect } from "../world/tileMap";
-import { embarked } from "../world/navalOrders";
+import { embarked,fortTarget } from "../world/navalOrders";
 import { SIM_TICK_HZ } from "../world/clock";
 import { riverTargets, updateHearthObjective, type HearthObjective, type LaterObjectiveStatus, type HearthTarget } from "../world/hearthObjectives";
 import { HEARTH_PROLOGUE } from "../world/hearthPrologue";
 import { FX_HALF, fxFloorToInt, fxFromInt } from "../math/fixed";
 import {
   RESOURCE_CHANNEL_COUNT,
+  EntityFlag,
   despawnEntity,
   getPlayerStock,
   setPlayerStock,
@@ -59,6 +60,11 @@ export function getLobbyMatch(world: SimWorld): LobbyMatchState | undefined {
 
 export function usesCorrectedGameplayRules(world: SimWorld): boolean {
   return states.get(world)?.config.gameplayRulesVersion === 2;
+}
+
+export function usesHomeOrdersRules(world: SimWorld): boolean {
+  const config=states.get(world)?.config;
+  return config?.gameplayRulesVersion===2 && config.homeOrdersVersion===1;
 }
 
 export function bindLobbyMatch(world: SimWorld, config: SkirmishLobbyConfig): LobbyMatchState {
@@ -683,11 +689,14 @@ export function lobbyConfigFromSetup(
     throw new Error("Unsupported naval berth version");
   if(setup.gameplayRulesVersion!==undefined&&setup.gameplayRulesVersion!==1&&setup.gameplayRulesVersion!==2)
     throw new Error("Unsupported gameplay rules version");
+  if(setup.homeOrdersVersion!==undefined&&(setup.homeOrdersVersion!==1||setup.gameplayRulesVersion!==2))
+    throw new Error("Unsupported home orders version");
   const config={...base,...setup,slots:setup.slots??base.slots};
   // A saved/recorded lobby absent this marker is always a legacy session,
   // even after a later release makes new-match defaults version 2.
   if(setup.navalBerthVersion===undefined)delete config.navalBerthVersion;
   if(setup.gameplayRulesVersion===undefined)delete config.gameplayRulesVersion;
+  if(setup.homeOrdersVersion===undefined)delete config.homeOrdersVersion;
   return config;
 }
 
@@ -724,6 +733,11 @@ export function despawnOwnedUnits(world: SimWorld, playerId: number): void {
   for (let i = 0; i < world.entities.count; i++) {
     if (world.entities.owner[i] !== playerId) continue;
     if (embarked(world.entities, i)) {
+      if((world.entities.stateFlags[i]!&EntityFlag.HomeResident)!==0&&world.entities.orderTarget[i]!< -1){
+        const home=fortTarget(world.entities.orderTarget[i]!);
+        if(home<world.buildings.count&&world.buildings.owner[home]===playerId&&world.match.populated[home]!>0)
+          world.match.populated[home]!--;
+      }
       world.entities.orderType[i] = 0;
       world.entities.orderTarget[i] = -1;
     } else if (!world.entities.alive[i]) continue;

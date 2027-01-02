@@ -1,7 +1,7 @@
 import {afterEach,describe,expect,it,vi} from "vitest";
 import {consumeLaunch,reloadGame} from "../../src/ui/singlePlayer";
 import type {SkirmishLobbyConfig} from "../../src/sim/serialization/lobbySettings";
-const legacy="long-march-next-game",marked="long-march-next-game-rules-v2";
+const legacy="long-march-next-game",marked="long-march-next-game-rules-v2",home="long-march-next-game-home-orders-v1";
 const lobby=(marker?:1|2)=>(marker===undefined?{seed:1}:{seed:1,gameplayRulesVersion:marker}) as SkirmishLobbyConfig;
 function globals(blocked=false){
  const values=new Map<string,string>(),reload=vi.fn();
@@ -27,6 +27,15 @@ describe("versioned browser one-shot launch",()=>{
   reloadGame(lobby(1),undefined,true);
   expect(values.has(legacy)).toBe(true);expect(values.has(marked)).toBe(false);
   expect(consumeLaunch()).toMatchObject({lobby:{gameplayRulesVersion:1},resume:true});
+ });
+ it("isolates new capability launch from both older keys",()=>{
+  const {values}=globals();
+  reloadGame(lobby(2),undefined,true);
+  expect(values.has(marked)).toBe(true);
+  reloadGame({...lobby(2),homeOrdersVersion:1},undefined,true);
+  expect(values.has(legacy)).toBe(false);expect(values.has(marked)).toBe(false);expect(values.has(home)).toBe(true);
+  expect(consumeLaunch()).toMatchObject({lobby:{gameplayRulesVersion:2,homeOrdersVersion:1},resume:true});
+  expect(consumeLaunch()).toBeNull();
  });
  it("keeps the marked key isolated in history fallback and leaves unrelated navigation state intact",()=>{
   const {navigation}=globals(true);
