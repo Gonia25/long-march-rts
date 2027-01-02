@@ -15,7 +15,7 @@ export const ARM_MOTION={
 } as const;
 const DRAPE={cape:-79, ornament:-78, plume:-77, flag:-76} as const;
 const GLANCE=-75;
-const ORNAMENT={orbit:-115, wave:-116, flex:-117, radiance:-118, halo:-119} as const;
+const ORNAMENT={silverEyelid:-109,meridianBookmark:-110,sapphireQuay:-111,orbit:-115, wave:-116, flex:-117, radiance:-118, halo:-119} as const;
 const signed=(v:number)=>Math.max(-127,Math.min(127,Math.round(v)));
 export type ArmMotion=keyof typeof ARM_MOTION;
 export type Section = [x:number, y:number, z:number, radiusA:number, radiusB:number, ink:number, pose?:Motion];
@@ -311,7 +311,65 @@ export class Form {
     }
   }
 
+  /** Fit small decorative paint shapes to already-built visible model facets.
+   * Used once at kit creation, with explicit vertex range and front/back.
+   * The original positions, faces and rig channels remain untouched. Existing
+   * local pose channels are sampled along the same surface; no new animation,
+   * draw, texture, entity or gameplay event. Reject an unfitted shape. */
+  fitSurfaceArtwork(from:number,to:number,anchor:readonly [number,number],
+      parts:readonly {points:readonly (readonly [number,number])[];ink:number;faces?:readonly number[]}[],back=false,top=false):boolean {
+    const vAxis=top?2:1,depthAxis=top?1:2;
+    const sample=(x:number,y:number)=>{
+      let best:{z:number;pose:Motion}|undefined;
+      for(let j=0;j<this.indices.length;j+=3){
+        const a=this.indices[j]!,b=this.indices[j+1]!,c=this.indices[j+2]!;
+        if(a<from||a>=to||b<from||b>=to||c<from||c>=to)continue;
+        const ax=this.xyz[a*3]!,ay=this.xyz[a*3+vAxis]!,bx=this.xyz[b*3]!,by=this.xyz[b*3+vAxis]!,cx=this.xyz[c*3]!,cy=this.xyz[c*3+vAxis]!;
+        const d=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy);if(Math.abs(d)<1e-8)continue;
+        const u=((by-cy)*(x-cx)+(cx-bx)*(y-cy))/d,v=((cy-ay)*(x-cx)+(ax-cx)*(y-cy))/d,w=1-u-v;
+        if(Math.min(u,v,w)<-1e-6)continue;
+        const z=this.xyz[a*3+depthAxis]!*u+this.xyz[b*3+depthAxis]!*v+this.xyz[c*3+depthAxis]!*w;
+        if(best&&(back?z>=best.z:z<=best.z))continue;
+        const m=[0,1,2].map(k=>this.motion[a*3+k]!*u+this.motion[b*3+k]!*v+this.motion[c*3+k]!*w);
+        const tags=[a,b,c].map(k=>this.motion[k*3+2]!);
+        if(top&&tags.some(t=>t===110||t===126))continue; // never paint a moving rotor or airscrew
+        if(tags.some(t=>Math.abs(t)>=64)&&!tags.every(t=>t===tags[0]))continue;
+        best={z,pose:[m[0]!/64,m[1]!/64,m[2]!/256]};
+      }
+      return best;
+    };
+    const surface=this.surface;const pose=this.pose;
+    for(const scale of [1,.84,.70,.58,.48]){
+      const fitted=parts.map(part=>part.points.map(([dx,dy])=>{
+        const x=anchor[0]+dx*scale,y=anchor[1]+dy*scale,hit=sample(x,y);
+        return hit?{x,y,z:hit.z,pose:hit.pose}:undefined;
+      }));
+      if(fitted.some(p=>p.some(v=>!v)||Math.max(...p.map(v=>v!.z))-Math.min(...p.map(v=>v!.z))>.16))continue;
+      // Do not change the body surface or material. A tiny exterior offset
+      // prevents coplanar depth flicker; the decoration is baked in the kit.
+      this.surface=Surface.Grain;
+      for(let i=0;i<parts.length;i++){
+        const part=parts[i]!,points=fitted[i]!,start=this.mark;
+        for(const v of points){
+          const depth=v!.z+(back?-.006:.006);
+          this.vertex(v!.x,top?depth:v!.y,top?v!.y:depth,part.ink,1,v!.pose);
+        }
+        const faces=part.faces??Array.from({length:points.length-2},(_,q)=>[0,q+1,q+2]).flat();
+        for(let j=0;j<faces.length;j+=3){
+          const a=faces[j]!,b=faces[j+1]!,c=faces[j+2]!;
+          const p=points[a]!,q=points[b]!,r=points[c]!;
+          const positive=(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x)>0;
+          const forward=positive!==back!==top;
+          this.triangle(start+a,start+(forward?b:c),start+(forward?c:b));
+        }
+      }
+      this.surface=surface;this.pose=pose;return true;
+    }
+    return false;
+  }
+
   get mark():number { return this.priority.length; }
+  get triangleCount():number { return this.indices.length/3; }
 
   /** Mount a finished subassembly, e.g. a rider or a figure on a wagon. */
   fit(start:number,scale:number,x=0,y=0,z=0,width=scale,depth=scale):void {

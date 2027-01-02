@@ -1,4 +1,5 @@
 import { recordContact } from "../world/visibleContacts";
+import {rememberSlingReceipt,recordResolvedSlingReceipt} from "../world/delayedContactReceipt";
 import { recordFieldAction } from "../world/fieldEvents";
 import { commanderContact, commanderVolley, commandMultiplier, heroCooldown } from "./commanders";
 import { damageAfterDome } from "./shieldAnchor";
@@ -202,9 +203,9 @@ export const SLING_FLIGHT_TICKS = 4;
 function releaseStone(session: CombatPathingSession, attacker: number, target: number, building: boolean, damage: number): void {
   const { world } = session;
   const due = world.tick + SLING_FLIGHT_TICKS;
-  world.match.slingImpacts.push({
-    due, owner: world.entities.owner[attacker] ?? 0, target, building, damage,
-  });
+  const pending={due,owner:world.entities.owner[attacker]??0,target,building,damage};
+  world.match.slingImpacts.push(pending);
+  rememberSlingReceipt(world,pending,attacker,building?~target:target);
   session.onSlingRelease?.(attacker, target, building, due);
 }
 
@@ -221,7 +222,9 @@ function resolveStones(session: CombatPathingSession): void {
     const { target, building } = shot;
     const table = building ? world.buildings : world.entities;
     if (!table.alive[target] || !arePlayersHostile(world, shot.owner, table.owner[target] ?? 0)) continue;
-    table.hp[target] = (table.hp[target] ?? 0) - damageAfterDome(world,-1,target,shot.building,shot.damage);
+    const before=table.hp[target]??0;
+    table.hp[target] = before - damageAfterDome(world,-1,target,shot.building,shot.damage);
+    if(table.hp[target]!<before)recordResolvedSlingReceipt(world,shot,building?~target:target);
     if (!building) markCombat(session, target);
     if ((table.hp[target] ?? 0) <= 0) {
       if (building) killBuilding(session, target);

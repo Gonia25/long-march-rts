@@ -1,3 +1,4 @@
+import type {TerminalContactSide} from "../terminalContactSide";
 /**
  * Battlefield VFX: fire/smoke, walk dust, projectiles, hit puffs, death fade,
  * construction scaffolds, team-color selection rings, health bars, and order markers.
@@ -6,6 +7,10 @@
 
 import { buildingSurface } from "../combatArt";
 import { SpectacleLayer } from "./spectacle";
+import type { DisplayContactNotice } from "./displayContact";
+import {paintPrimalContacts,type PrimalArrival,type PrimalSlingIdentity} from "./primalContactReceipts";
+import {paintPeacefulContact,type PeacefulPhase} from "./peacefulContactArt";
+import {paintPeacefulNavalReceipts} from "./peacefulContactReceipts";
 import { fieldImpact } from "./fieldEvents";
 import * as THREE from "three";
 import { buildingStyle } from "../era2/buildingStyle";
@@ -16,6 +21,8 @@ import type { EraProfile } from "../../sim/data/presentation";
 import { SCALE } from "../../sim/math/fixed";
 import { canGiveSupport } from "../visibleSnapshot";
 import {observedSignatureContinuity} from "../signatures/observedSignals";
+import {confirmedVisibleConversion} from "../signatures/confirmedConversion";
+import {confirmedStatusReceipt} from "../signatures/confirmedStatusReceipt";
 import {isPoseDiscontinuity} from "../poseContinuity";
 import { teamColorRgb } from "../teamColors";
 import type { RenderCatalog, RenderSnapshot, SnapshotEntity, SnapshotBuilding } from "../types";
@@ -35,7 +42,7 @@ import {
   isConstructing,
   projectileArc,
 } from "./detect";
-import { damagePlume } from "../buildingWear";
+import { damagePlume,collapseDressing } from "../buildingWear";
 import { isAge1BuildingId } from "../age1/buildings";
 import { Age1Clip } from "../age1/units/clips";
 import { BuildingDebris } from "./debris";
@@ -74,6 +81,7 @@ interface Shot {
   sling: boolean;
   releaseSlot: number | undefined;
   flight: import("../types").SlingRelease | undefined;
+  primalReceipt:PrimalSlingIdentity|undefined;
 }
 
 interface Ghost {
@@ -93,13 +101,14 @@ function ringGeometry(): THREE.BufferGeometry {
 }
 
 export class VfxLayer {
-  onMarchFall?: (actor:SnapshotEntity,tick:number)=>void;
+  onMarchFall?: (actor:SnapshotEntity,tick:number,side?:TerminalContactSide)=>void;
+  onDisplayContact: ((notice:DisplayContactNotice)=>void)|undefined;
   readonly group = new THREE.Group();
   private readonly spectacle: SpectacleLayer;
   private readonly particles: ParticlePool;
   private readonly debris: BuildingDebris;
   private readonly contacts: ContactEffects;
-  private readonly arrivals = new Map<number, { x: number; z: number }>();
+  private readonly arrivals = new Map<number, PrimalArrival>();
   private readonly rings: THREE.InstancedMesh;
   private readonly bars: THREE.InstancedMesh;
   private readonly barFill: THREE.InstancedMesh;
@@ -152,6 +161,7 @@ export class VfxLayer {
   }
 
   setDisplayHeading(reader:(slot:number)=>number|undefined):void {if(this.era)this.era.displayHeading=reader;}
+  setTerminalDisplayHeading(reader:(actor:SnapshotEntity)=>number|undefined):void {if(this.era)this.era.terminalDisplayHeading=reader;}
 
   setUnitBounds(id:string,box:THREE.Box3,geometry?:THREE.BufferGeometry):void {
     this.era?.fit(id,box,geometry);
@@ -161,7 +171,7 @@ export class VfxLayer {
     this.era?.flights.dispose();
     this.era?.signatureLayer?.dispose();this.era?.avatarEchoes?.dispose();
     this.era?.motifLayer?.dispose();
-    if(this.catalog)this.era=new EraEffects(this.catalog,definitions,this.particles,this.debris,this.lowQuality,this.group,this.spectacle);
+    if(this.catalog)this.era=new EraEffects(this.catalog,definitions,this.particles,this.debris,this.lowQuality,this.group,this.spectacle,n=>this.onDisplayContact?.(n));
   }
 
   constructor(qualityLow: boolean) {
@@ -270,7 +280,7 @@ export class VfxLayer {
     this.ghosts.count = 0;
 
     this.group.add(this.rings, this.bars, this.barFill, this.heals, this.markers, this.scaffold, this.shots, this.stoneShadows, this.ghosts);
-    this.spectacle = new SpectacleLayer(this.group,qualityLow);
+    this.spectacle = new SpectacleLayer(this.group,qualityLow,event=>this.era?.historicalEclipseClosure(event));
 
     this.shotPool = Array.from({ length: MAX_SHOTS }, () => ({
       alive: false,
@@ -284,6 +294,7 @@ export class VfxLayer {
       sling: false,
       releaseSlot: undefined,
       flight:undefined,
+      primalReceipt:undefined,
     }));
     this.ghostPool = Array.from({ length: MAX_GHOSTS }, () => ({
       alive: false,
@@ -356,7 +367,7 @@ export class VfxLayer {
           // earlier event must not hide a later event in the actual view.
           // Include the full authored field radius and a cosmetic margin.
           if(!this.era.nearby(hit.x,hit.y,Math.max(3,hit.radius+2)))continue;
-          if(budget>0){fieldImpact(this.particles,hit);budget--;}
+          if(budget>0){fieldImpact(this.particles,hit);this.era.weatherReceipt(hit);this.era.historicalFieldReceipt(hit);budget--;}
           // The separate four-slot spectacle budget must not be hidden by
           // earlier ordinary, already-observed field effects in this packet.
           if(hit.kind==="warhead" || hit.kind==="flare")this.spectacle.start({kind:hit.kind==="warhead"?"silo":"harbinger",x:hit.x,z:hit.y,reach:hit.radius,seed:hit.tick*7477+Math.floor(hit.x*971+hit.y*103)});
@@ -375,13 +386,22 @@ export class VfxLayer {
       this.sites.clear();
       for(const b of snapshot.buildings)this.sites.set(b.slot,b);
       this.era?.avatarEchoes?.observe(snapshot,this.living,this.sites);
-      this.era?.flights.observe(this.living,this.sites);
+      this.era?.flights.observe(this.living,this.sites,snapshot.confirmedDeaths,snapshot.destroyedBuildings);
       for (const shot of this.shotPool) {
         const flight = shot.flight;
         if (!shot.alive || !flight) continue;
         if (snapshot.tick >= flight.due) {
-          this.arrivals.set(flight.building ? -1 - flight.target : flight.target, { x: shot.fromX, z: shot.fromZ });
+          const key=flight.building ? -1-flight.target:flight.target;
+          const identity=snapshot.tick===flight.due?shot.primalReceipt:undefined;
+          this.arrivals.set(key,{x:shot.fromX,z:shot.fromZ,source:flight.from,
+            ...(identity?{identity}:{}),...(this.arrivals.has(key)?{ambiguous:true}:{})});
           shot.alive = false;
+        } else if(shot.primalReceipt) {
+          const target=flight.building?this.sites.get(flight.target):this.living.get(flight.target),r=shot.primalReceipt;
+          if(!target||target.owner!==r.recipientOwner||target.typeIndex!==r.recipientType||target.hpMax!==r.recipientMax||target.hp>r.hp)
+            shot.primalReceipt=undefined;
+          else r.hp=target.hp;
+          if(!target)shot.alive=false;
         } else if (!(flight.building ? snapshot.buildings.some(t => t.slot === flight.target) : this.living.has(flight.target))) {
           shot.alive = false;
         }
@@ -392,8 +412,20 @@ export class VfxLayer {
       const direct=snapshot.contacts && this.era?.direct;
       const inferred=direct ? [] : strikes;
       if (this.previousTick) {
-        if(snapshot.tick===this.previousTick.tick+1)
+        if(snapshot.tick===this.previousTick.tick+1){
           direct?.paint(snapshot,strikes,this.prior,this.living,this.priorSites,this.sites);
+          this.era?.observeLogistics(snapshot,this.prior,this.living,this.sites);
+          // Optional owner-filtered exact native application sideband. No
+          // ordinary hit or ongoing HP/status simulation is inferred here.
+          if(snapshot.statusPairs?.length&&this.era){
+            const seen=new Set<number>();
+            for(let i=0;i+1<snapshot.statusPairs.length;i+=2){
+              const from=snapshot.statusPairs[i]!,to=snapshot.statusPairs[i+1]!,source=this.living.get(from),recipient=this.living.get(to);
+              if(!source||!recipient||seen.has(to)||!confirmedStatusReceipt(this.prior.get(from),source,this.prior.get(to),recipient,this.previousTick.tick,snapshot.tick,source.owner))continue;
+              if(this.era.covertStatusReceipt(source,recipient))seen.add(to);
+            }
+          }
+        }
         this.buildingWork(this.previousTick,snapshot,inferred);
       }
       const slingTargets = new Set<number>();
@@ -404,7 +436,10 @@ export class VfxLayer {
         const destination = shot.victim ? offset(shot.victim) : undefined;
         const origin = slingOrigin(shot.from.posX / SCALE + shift.dx,
           shot.from.posY / SCALE + shift.dz, shot.from.facing / SCALE);
-        this.spawnShot(origin.x, origin.z, shot.x + (destination?.dx ?? 0), shot.z + (destination?.dz ?? 0), true, shot.from.slot,shot.flight);
+        const nativeTarget=shot.flight?(shot.flight.building?this.sites.get(shot.flight.target):this.living.get(shot.flight.target)):undefined;
+        const identity:PrimalSlingIdentity|undefined=shot.flight&&nativeTarget?{sourceOwner:shot.from.owner,recipientOwner:nativeTarget.owner,
+          recipientType:nativeTarget.typeIndex,recipientMax:nativeTarget.hpMax,due:shot.flight.due,hp:nativeTarget.hp}:undefined;
+        this.spawnShot(origin.x, origin.z, shot.x + (destination?.dx ?? 0), shot.z + (destination?.dz ?? 0), true, shot.from.slot,shot.flight,identity);
         if (!shot.flight && shot.victim) slingTargets.add(shot.victim.slot);
       }
       for (const hit of detectHits(this.previousTick,snapshot,ranges,inferred,this.prior,this.era?this.showContact:undefined,direct?.primal,direct?.handled)) {
@@ -428,7 +463,7 @@ export class VfxLayer {
         if(this.era?.units[death.typeIndex]){
           if(!this.era.nearby(death.x,death.z))continue;
           // Do not retain a model on a raw visibility gap or embarkation.
-          if(snapshot.confirmedDeaths?.has(death.entity.slot))this.onMarchFall?.(death.entity,snapshot.tick);
+          if(snapshot.confirmedDeaths?.has(death.entity.slot))this.onMarchFall?.(death.entity,snapshot.tick,direct?.terminalSides.get(death.entity.slot));
           const source=this.arrivals.has(death.entity.slot)?undefined:direct?.primal.get(death.entity.slot)??swingAt(inferred,death.owner,death.x,death.z);
           this.era.impact(death.typeIndex,death.x,death.z,source,snapshot.tick+death.entity.slot*37,true);
           continue;
@@ -452,6 +487,7 @@ export class VfxLayer {
         }
         this.contacts.fall(death.entity, x, z, cart, seed);
       }
+      if(catalog&&this.era&&this.previousTick)paintPrimalContacts(this.previousTick,snapshot,catalog,this.era,this.particles,this.lowQuality,this.prior,this.living,this.priorSites,this.sites,this.arrivals);
       if(this.era)for(const swing of strikes){
         // Only the new signature needs this extra source-continuity gate;
         // retain legacy release playback for every other authored kit.
@@ -469,6 +505,7 @@ export class VfxLayer {
       // Source-only work/cast decoration is budgeted after established visible
       // combat/recovery cues. The observer consumes native rows once per tick.
       this.era?.observeSourceRoles(snapshot);
+      if(catalog&&this.era&&this.previousTick)paintPeacefulNavalReceipts(this.previousTick,snapshot,catalog,this.era,this.particles,this.lowQuality,this.prior);
       this.primalSignatures?.observe(this.previousTick,snapshot,this.prior,this.living);
       this.previousTick = snapshot;
     }
@@ -578,14 +615,16 @@ export class VfxLayer {
           this.particles.scatter("ion",x,.9,z,0,0,this.lowQuality?5:10,seed,1.79);
           continue;
         }
-        this.debris.collapse(x,z,r,seed,surface);
+        const dressing=collapseDressing(old,def?.id??"");
+        if(dressing.solid)this.debris.collapse(x,z,r,seed,surface);
         for(let i=0;i<6;i++) {
           const a=i*Math.PI/3,px=x+Math.sin(a)*r*.58,pz=z+Math.cos(a)*r*.58;
-          this.particles.spawn("dust",px,.07,pz,3,r);
-          this.particles.spawn("smoke",px,.24,pz,2,.61);
-          if(surface==="wood")this.particles.spawn("splinter",px,.47,pz,2,.7);
-          else this.particles.scatter(surface==="metal"?"alloy":"mortar",px,.47,pz,0,0,2,seed+i,1.48);
-          if(!this.lowQuality)this.particles.spawn("ember",px,.37,pz,1,.48);
+          if(dressing.dust)this.particles.spawn("dust",px,.07,pz,dressing.dust,r*.78);
+          if(dressing.smoke && i%2===0)this.particles.spawn("smoke",px,.24,pz,dressing.smoke,.42);
+          if(dressing.splinters)this.particles.spawn("splinter",px,.47,pz,dressing.splinters,.7);
+          if(dressing.mortar)this.particles.scatter("mortar",px,.47,pz,0,0,dressing.mortar,seed+i,1.48);
+          if(dressing.alloy)this.particles.scatter("alloy",px,.47,pz,0,0,dressing.alloy,seed+i,1.48);
+          if(!this.lowQuality&&dressing.embers&&i%2===0)this.particles.spawn("ember",px,.37,pz,dressing.embers,.40);
         }
       } else if(current) {
         const a=old.slot*.8+now.tick*1.41;
@@ -649,7 +688,18 @@ export class VfxLayer {
         if(recipient.hp<=this.prior.get(recipient.slot)!.hp)continue;
         const last=this.treatmentCues.get(recipient.slot);
         if(last!==undefined&&now.tick-last<8)continue;
-        if(this.era.machineTreatment(source,recipient,now.tick))this.treatmentCues.set(recipient.slot,now.tick);
+        if(this.era.machineTreatment(source,recipient,now.tick)||this.era.historicalTreatment(source,recipient))this.treatmentCues.set(recipient.slot,now.tick);
+      }
+    }
+    const exactConversions=now.conversionPairs!==undefined;
+    if(now.conversionPairs&&now.tick===before.tick+1){
+      for(let i=0;i+1<now.conversionPairs.length;i+=2){
+        const source=this.living.get(now.conversionPairs[i]!),recipient=this.living.get(now.conversionPairs[i+1]!);
+        if(!source||!recipient||!confirmedVisibleConversion(this.prior.get(source.slot),source,this.prior.get(recipient.slot),recipient,before.tick,now.tick))continue;
+        this.careSources.set(source.slot,now.tick);
+        const last=this.treatmentCues.get(recipient.slot);
+        if(last!==undefined&&now.tick-last<8)continue;
+        if(this.era?.historicalTreatment(source,recipient))this.treatmentCues.set(recipient.slot,now.tick);
       }
     }
     let healers:SnapshotEntity[]|undefined,converters:SnapshotEntity[]|undefined;
@@ -658,7 +708,7 @@ export class VfxLayer {
       // A verified, visible owner change with continuous actor identity is
       // the completion of a conversion from the native snapshot. Do not
       // guess an unseen source, or draw casting before the actual result.
-      if(old&&old.owner!==e.owner&&old.typeIndex===e.typeIndex&&old.hp===e.hp&&old.hpMax===e.hpMax&&
+      if(!exactConversions&&old&&old.owner!==e.owner&&old.typeIndex===e.typeIndex&&old.hp===e.hp&&old.hpMax===e.hpMax&&
           (old.posX-e.posX)**2+(old.posY-e.posY)**2<=(.45*SCALE)**2){
         converters??=now.entities.filter(h=>["temple_oracle","field_chaplain","psi_splicer","singularity_harmonizer"].includes(catalog.unitIdByTypeIndex[h.typeIndex]??""));
         let source:SnapshotEntity|undefined,best=Infinity;
@@ -924,7 +974,11 @@ export class VfxLayer {
     this.particles.spawn("splinter",x,.36,z,this.lowQuality?2:6,.65);
   }
 
-  primalResourceTransfer(resource:number,x:number,y:number,z:number):void{this.primalSignatures?.resourceTransfer(resource,x,y,z);}
+  primalResourceTransfer(resource:number,x:number,y:number,z:number,phase?:PeacefulPhase):void{
+    this.primalSignatures?.resourceTransfer(resource,x,y,z);
+    if(phase&&this.era?.nearby(x,z)&&this.era.reserve(this.lowQuality?4:8))
+      paintPeacefulContact(this.particles,this.lowQuality,"civilian",{resource,phase},x,y,z,0,1,(this.prev?.tick??0)+Math.floor(x*47+z*13));
+  }
 
   workImpact(clip: Age1Clip, x: number, z: number): void {
     if (clip === Age1Clip.Water) {
@@ -938,7 +992,7 @@ export class VfxLayer {
     this.particles.spawn("dust", x, .11, z, this.lowQuality ? 1 : 2, .14);
   }
 
-  private spawnShot(fromX: number, fromZ: number, toX: number, toZ: number, stone: boolean, releaseSlot?: number, flight?:import("../types").SlingRelease): void {
+  private spawnShot(fromX: number, fromZ: number, toX: number, toZ: number, stone: boolean, releaseSlot?: number, flight?:import("../types").SlingRelease,primalReceipt?:PrimalSlingIdentity): void {
     const slot = this.shotPool.find((shot) => !shot.alive) ?? this.shotPool[0];
     if (slot === undefined) return;
     slot.alive = true;
@@ -946,6 +1000,7 @@ export class VfxLayer {
     const distance = Math.hypot(toX - fromX, toZ - fromZ);
     slot.sling = releaseSlot !== undefined;
     slot.flight=flight;
+    slot.primalReceipt=primalReceipt;
     slot.duration = flight ? (flight.due-flight.tick)/20 : slot.sling ? .075 + .027 * distance : .38 + .04 * distance;
     slot.releaseSlot = releaseSlot;
     slot.fromX = fromX;

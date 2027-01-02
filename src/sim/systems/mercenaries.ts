@@ -1,3 +1,5 @@
+import {recordStatusContact} from "../world/visibleContacts";
+import {rememberPlantReceipt,advancePlantReceipt,recordResolvedPlantReceipt,clearPlantReceipt} from "../world/delayedContactReceipt";
 /**
  * Mercenary Guild training (no hard caps), War Crucible upgrades,
  * Veiled Blade / Hitman / Saboteur carry-over, and detector flag sync.
@@ -223,7 +225,9 @@ function applyPoison(world: SimWorld, attacker: number, target: number, merc: Me
   if (duration <= 0) return;
   const stacks = runtime.poisonStacks[target] ?? 0;
   if (stacks < maxStacks) runtime.poisonStacks[target] = stacks + 1;
-  runtime.poisonRemainDmg[target] = (runtime.poisonRemainDmg[target] ?? 0) + merc.attack;
+  const previousStatus=runtime.poisonRemainDmg[target]??0;
+  runtime.poisonRemainDmg[target] = previousStatus + merc.attack;
+  if(runtime.poisonRemainDmg[target]!>previousStatus)recordStatusContact(world,attacker,target);
   runtime.poisonTicksLeft[target] = antiquityTicks(fxFromJsonNumber(duration));
   runtime.poisonTickPeriod[target] = runtime.poisonTicksLeft[target] ?? 1;
   const grace = merc.stealth_grace_after_first_poison_s;
@@ -300,6 +304,7 @@ function startDetonatorPlant(
   runtime.plantTicks[attacker] = antiquityTicks(fxFromJsonNumber(merc.detonator_plant_time_s));
   runtime.plantTarget[attacker] = target;
   runtime.plantIsBuilding[attacker] = targetIsBuilding ? 1 : 0;
+  rememberPlantReceipt(world,attacker,targetIsBuilding?~target:target);
   breakStealth(session, attacker);
   return true;
 }
@@ -392,6 +397,7 @@ function stepGraceAndPlants(world: SimWorld, session: CombatPathingSession): voi
           runtime.fuseTicks[slot] = antiquityTicks(fxFromJsonNumber(merc.detonator_fuse_s));
           runtime.fuseTarget[slot] = target;
           runtime.fuseIsBuilding[slot] = isBuilding ? 1 : 0;
+          advancePlantReceipt(world,slot,isBuilding?~target:target);
           let dmg = merc.detonator_damage;
           const owner = e.owner[slot] ?? 0;
           if (playerHasTech(world, owner, "tech_crucible_twin_strike") || (session.twinStrike[owner] ?? 0) === 1) {
@@ -411,14 +417,19 @@ function stepGraceAndPlants(world: SimWorld, session: CombatPathingSession): voi
         if (target >= 0 && dmg > 0) {
           if ((runtime.fuseIsBuilding[slot] ?? 0) === 1) {
             if (world.buildings.alive[target] === 1) {
-              world.buildings.hp[target] = (world.buildings.hp[target] ?? 0) - dmg;
+              const before=world.buildings.hp[target]??0;
+              world.buildings.hp[target] = before - dmg;
+              if(world.buildings.hp[target]!<before)recordResolvedPlantReceipt(world,slot,~target);
               if ((world.buildings.hp[target] ?? 0) <= 0) killBuilding(session, target);
             }
           } else if (e.alive[target] === 1) {
-            e.hp[target] = (e.hp[target] ?? 0) - dmg;
+            const before=e.hp[target]??0;
+            e.hp[target] = before - dmg;
+            if(e.hp[target]!<before)recordResolvedPlantReceipt(world,slot,target);
             if ((e.hp[target] ?? 0) <= 0) killUnit(session, target);
           }
         }
+        clearPlantReceipt(world,slot);
         runtime.fuseTarget[slot] = -1;
         runtime.fuseDamage[slot] = 0;
       }

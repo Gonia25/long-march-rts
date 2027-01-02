@@ -34,12 +34,19 @@ describe("historical contact art matrix",()=>{
     for(const id of art.INTERACTION_SOURCE_IDS){
       const chosen=art.INTERACTION_SURFACES.map(s=>art.interactionRecipe(id,s)).filter(Boolean);
       expect(chosen.length).toBeGreaterThanOrEqual(6);
-      expect(art.interactionRecipe(id,"energy")).toBeUndefined();
-      expect(art.interactionRecipe(id,"air")).toBeUndefined();
+      if(["stealth_fighter","stealth_gunship","rail_sniper","de_aa_squad","rail_lance_inf","phase_sniper"].includes(id)){
+        expect(art.interactionRecipe(id,"energy")!.receiver).toBe("field");
+        expect(art.interactionRecipe(id,"air")!.receiver).toBe("aerial");
+      }else {
+        expect(art.interactionRecipe(id,"energy")).toBeUndefined();
+        expect(art.interactionRecipe(id,"air")).toBeUndefined();
+      }
       for(const row of chosen)expect([row!.mark,row!.chips,row!.cloud,row!.finish]).not.toContain("blood");
     }
-    for(const id of ["singularity_colossus","singularity_avatar","stealth_bomber","orbital_bomber","hearth_shaman","civilian"])
+    for(const id of ["singularity_colossus","singularity_avatar","orbital_bomber","hearth_shaman","civilian"])
       expect(art.interactionRecipe(id,"cloth")).toBeUndefined();
+    // The existing Stealth spectacle is unchanged; only the separately fitted secondary edge uses this contextual art recipe.
+    expect(art.interactionRecipe("stealth_bomber","cloth")!.family).toBe("warmBloom");
     const shapes=["trebuchet","legionary","halberdier","heavy_crossbow","cataphract","battering_ram"]
       .map(id=>art.interactionRecipe(id,"cloth")!.shape);
     expect(new Set(shapes).size).toBe(6);
@@ -72,11 +79,12 @@ describe("historical contact art matrix",()=>{
       show(frame(1,[a,b]));show(frame(2,[a,{...b,hp:92}]));expect(paint).not.toHaveBeenCalled();
       show(frame(3,[a,{...b,hp:92}],[1,2]));expect(paint).not.toHaveBeenCalled();
       const f=frame(4,[a,{...b,hp:65}],[1,2]);
-      show(f);show(f);
+      show(f);show(f);expect(paint).not.toHaveBeenCalled();
+      for(let tick=5;tick<=15;tick++)show(frame(tick,[a,{...b,hp:65}]));
       expect(paint).toHaveBeenCalledTimes(1);expect(paint.mock.calls[0]![3].receiver).toBe("mounted");
       expect(paint.mock.calls[0]![10]).toBe("survives");
-      show(frame(5,[a],[1,2]));expect(paint).toHaveBeenCalledTimes(1); // concealment/missing alone
-      show(frame(6,[a,b]));show(frame(7,[a],[1,2],[],[2]));
+      show(frame(16,[a],[1,2]));expect(paint).toHaveBeenCalledTimes(1); // concealment/missing alone
+      show(frame(17,[a,b]));show(frame(18,[a],[1,2],[],[2]));
       expect(paint).toHaveBeenCalledTimes(2);expect(paint.mock.calls[1]![10]).toBe("removed");
     }finally{paint.mockRestore();vfx.dispose();}
   });
@@ -86,9 +94,10 @@ describe("historical contact art matrix",()=>{
     const b:SnapshotBuilding={slot:2,owner:1,typeIndex:cat.buildingIdByTypeIndex.indexOf("stone_wall"),flags:1,tileX:8,tileY:6,
       buildProgress:SCALE,hp:100,hpMax:100};
     try{
-      show(frame(1,[a],[],[b]));show(frame(2,[a],[1,~2],[{...b,hp:80}]));
+      show(frame(1,[a],[],[b]));show(frame(2,[a],[1,~2],[{...b,hp:80}]));expect(paint).not.toHaveBeenCalled();
+      for(let tick=3;tick<=12;tick++)show(frame(tick,[a],[],[{...b,hp:80}]));
       expect(paint).toHaveBeenCalledTimes(1);expect(paint.mock.calls[0]![3].receiver).toBe("masonry");expect(paint.mock.calls[0]![10]).toBe("survives");
-      show(frame(3,[a],[1,~2],[],[],[2]));
+      show(frame(13,[a],[1,~2],[],[],[2]));
       expect(paint).toHaveBeenCalledTimes(2);expect(paint.mock.calls[1]![10]).toBe("destroyed");
     }finally{paint.mockRestore();vfx.dispose();}
   });

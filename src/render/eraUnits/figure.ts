@@ -1,3 +1,7 @@
+import { atlasEarlyTrim } from "./originalAtlasEarlyTrim";
+import { atlasFamiliarBody,atlasFamiliarHead,atlasFamiliarEquipment } from "./originalAtlasFamiliarTrim";
+import { atlasHeroCape } from "./originalAtlasHeroTrim";
+import { atlasTrim } from "./originalAtlasTrim";
 import { coiffure, profile, seatHead } from "./profiles";
 import { cut, doublet, gait, sleeve as fittedSleeve, type Cut } from "./anatomy";
 import { futureInsignia, visor } from "./future";
@@ -456,15 +460,25 @@ export function figure(f:Form,l:Look,role:Costume,mounted=false):void {
   const c=cut(l,role);
   const start=f.mark;
   torso(f,l,role,c,mounted);
+  const torsoEnd=f.mark;
+  if(!mounted){atlasTrim(f,l.id,start,torsoEnd);atlasHeroCape(f,l.id,start,torsoEnd);atlasFamiliarBody(f,l.id,start,torsoEnd);}
+  const gripStart=f.mark;
   const grip=equipment(f,l,role,mounted);
+  if(!mounted)atlasFamiliarEquipment(f,l.id,gripStart,f.mark);
+  const armsStart=f.mark;
   arms(f,l,role,grip,c);
+  if(!mounted)atlasTrim(f,l.id,armsStart,f.mark,false,true);
+  const armsEnd=f.mark;
   const gaze=f.mark;
   head(f,l,role,c);
   headdress(f,l);
   seatHead(f,l,c,gaze);
+  if(!mounted)atlasFamiliarHead(f,l.id,gaze,f.mark);
+  const headEnd=f.mark;
   uniform(f,l);
   if(c.royal)regalia(f,l);
   else if(l.period>=13)futureInsignia(f,l);
+  if(!mounted)atlasEarlyTrim(f,l.id,{body:[start,torsoEnd],arm:[armsStart,armsEnd],head:[gaze,headEnd]});
   f.pose=REST;
   if(role==="avatar" || l.id==="merc_void_corsair") {
     f.fit(start,1,0,.235);

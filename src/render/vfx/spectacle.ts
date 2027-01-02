@@ -121,7 +121,7 @@ export class SpectacleLayer {
   private readonly glowMatrix=new T.Matrix4();
   private readonly glowTint=new T.Color();
   private count=0;private lines=0;private glows=0;
-  constructor(group:T.Group,private readonly low:boolean){
+  constructor(group:T.Group,private readonly low:boolean,private readonly onHarbingerClosure?:(e:SpectacleEvent)=>void){
     const geo=new T.PlaneGeometry(1,1);geo.setAttribute("puffData",this.data);this.data.setUsage(T.DynamicDrawUsage);
     const mat=new T.ShaderMaterial({vertexShader:cloudVS,fragmentShader:cloudFS,transparent:true,depthWrite:false,side:T.DoubleSide});
     this.mesh=new T.InstancedMesh(geo,mat,CAPACITY);this.mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -366,7 +366,10 @@ export class SpectacleLayer {
     }
   }
   step(dt:number,cam:T.Camera){
-    for(let i=this.event.length-1;i>=0;i--){const e=this.event[i]!;e.age+=Math.max(0,dt);if(e.age>=LIFE[e.kind])this.event.splice(i,1);}
+    for(let i=this.event.length-1;i>=0;i--){const e=this.event[i]!,before=e.age;e.age+=Math.max(0,dt);
+      if(e.age>=LIFE[e.kind])this.event.splice(i,1);
+      else if(e.kind==="harbinger"&&before<3.0&&e.age>=3.0)this.onHarbingerClosure?.(e);
+    }
     this.count=0;this.lines=0;this.glows=0;
     for(const e of this.event)this.compose(e,cam);
     // Stable per-cloud depth order, independent of observer angle. No

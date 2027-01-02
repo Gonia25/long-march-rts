@@ -460,9 +460,12 @@ export function equipment(f:Form,l:Look,role:Costume,mounted:boolean):Grip {
       const start=f.mark;rightMode=leftMode="bow";
       right=[-.142,1.056,.19]; left=[.053,1.074,.42];
       f.shaft([-.136,1.069,.057],[.052,1.113,.889],.052,WOOD,.043,0xa27a49,4);
-      if(f.close) {
+      // Original decorative check strip is also visible at combat distance;
+      // the same underlying visual prop contour and fitted pose remain.
+      {const prior=f.surface;
         f.surface=Surface.Check;
         f.panel([[-.125,1.161,.291],[-.021,1.161,.291],[.079,1.174,.713],[-.043,1.174,.713]],0xf4cb81,true);
+        if(!f.close)f.surface=prior;
       }
       for(const s of SIDES) {
         if(!f.close)f.shaft([.026,1.103,.714],[.026+s*.38,1.128,.586],.032,l.metal,.013,l.trim);

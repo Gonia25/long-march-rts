@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { BUILDING_WEAR } from "../buildingWear";
+import { BUILDING_WEAR, BUILDING_SETTLE } from "../buildingWear";
 import { createAge1BuildingMaterial } from "../age1/material";
 import { sunFilter } from "../lighting/sunFilter";
 import { mechanicalMotion } from "./architecturalMotion";
@@ -459,7 +459,7 @@ export function createEraBuildingMaterial(
   material.defines.MASONRY_PAINT=1;
   // Open-bottom roofs cast their silhouette from the sun-facing side.
   material.shadowSide = THREE.FrontSide;
-  material.vertexShader=material.vertexShader.replace("// MASONRY_MOTION",mechanicalMotion);
+  material.vertexShader=material.vertexShader.replace("// MASONRY_MOTION",mechanicalMotion + BUILDING_SETTLE);
   material.fragmentShader = masonryFragment;
   const uniforms = material.uniforms;
   for (const key of ["uTime","uPulse","uSunDir","uFlags","uHasFlags"]) uniforms[key] = source.uniforms[key]!;

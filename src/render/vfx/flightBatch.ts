@@ -3,6 +3,7 @@ import { SCALE } from "../../sim/math/fixed";
 import type { SnapshotBuilding, SnapshotEntity } from "../types";
 import type { ParticlePool } from "./particles";
 import type { BuildingDebris } from "./debris";
+import type { DisplayArrivalReceipt } from "./displayContact";
 
 export const enum Flight { Arrow, Bolt, Stone, Rocket, Ember, Pulse, Plasma, Swarm, Titan }
 
@@ -23,11 +24,15 @@ interface Path {
   trail:number;
   anchorX:number;
   anchorZ:number;
+  /** Optional already-confirmed receiver art. No game state or target order. */
+  receipt:DisplayArrivalReceipt|undefined;
+  receiptHp:number;
+  receiptHpMax:number;
 }
 
 function blank():Path {
   return {kind:0,tick:0,source:0,target:0,owner:0,type:0,x:0,y:0,z:0,dx:0,dy:0,dz:0,arc:0,span:0,
-    size:1,seed:0,bend:0,trail:0,anchorX:0,anchorZ:0};
+    size:1,seed:0,bend:0,trail:0,anchorX:0,anchorZ:0,receipt:undefined,receiptHp:0,receiptHpMax:0};
 }
 
 // The same seven cross-sections form a feathered shaft, a facet-cut
@@ -132,8 +137,9 @@ void main(){
 
 /** A short moving exposure of a contact already resolved by the game.
  * Never tracks a future position or publishes a second hit. The contact
- * flash, hit response, sound and health change are immediate. Terminal
- * events skip this path entirely. Slow displays advance on game time. */
+ * health change, sound and native outcome are immediate. Opted historical
+ * surviving contacts may attach a purely decorative receiver receipt to the
+ * already-existing visual arrival. Terminal events stay immediate. */
 export class FlightBatch {
   readonly mesh:InstancedMesh<BufferGeometry,ShaderMaterial>;
   private readonly pool:Path[];
@@ -154,7 +160,7 @@ export class FlightBatch {
   }
 
   launch(kind:Flight, tick:number, source:number, handle:number, target:SnapshotEntity|SnapshotBuilding,
-    x:number,y:number,z:number,X:number,Y:number,Z:number,seed:number,count=1,size=1):boolean {
+    x:number,y:number,z:number,X:number,Y:number,Z:number,seed:number,count=1,size=1,receipt?:DisplayArrivalReceipt):boolean {
     if(this.active+count>this.pool.length)return false;
     const dx=X-x,dz=Z-z,distance=Math.sqrt(dx*dx+dz*dz);
     if(distance<.36 && Math.abs(y-Y)<.68)return false;
@@ -180,24 +186,42 @@ export class FlightBatch {
       p.dx=X-p.x; p.dy=Y-y; p.dz=Z-p.z;
       p.seed=seed+i*97; p.arc=arc*(1+lane*.19);
       p.span=ticks+lane*.38; p.bend=-lane*.17; p.trail=0; p.size=size;
+      // At most one receiver depiction for this native paired event.
+      p.receipt=i===0?receipt:undefined;p.receiptHp=target.hp;p.receiptHpMax=target.hpMax;
     }
     this.launched+=count;
     return true;
   }
 
   private retire(i:number):void {
-    const gone=this.pool[i]!;
+    const gone=this.pool[i]!,receipt=gone.receipt;
+    gone.receipt=undefined;receipt?.discard();
     this.pool[i]=this.pool[--this.active]!;
     this.pool[this.active]=gone;
   }
 
-  observe(units:ReadonlyMap<number,SnapshotEntity>, buildings:ReadonlyMap<number,SnapshotBuilding>):void {
+  observe(units:ReadonlyMap<number,SnapshotEntity>, buildings:ReadonlyMap<number,SnapshotBuilding>,
+      removed?:ReadonlySet<number>,destroyed?:ReadonlySet<number>):void {
     for(let i=this.active-1;i>=0;i--){
       const p=this.pool[i]!;
       const t=p.target<0?buildings.get(~p.target):units.get(p.target);
       if(!t || t.owner!==p.owner || t.typeIndex!==p.type ||
         ("tileX" in t ? t.tileX!==p.anchorX || t.tileY!==p.anchorZ :
-         Math.abs(t.posX-p.anchorX)>SCALE || Math.abs(t.posY-p.anchorZ)>SCALE))this.retire(i);
+         Math.abs(t.posX-p.anchorX)>SCALE || Math.abs(t.posY-p.anchorZ)>SCALE)){
+        this.retire(i);continue;
+      }
+      if(p.receipt){
+        // The illustration has a fixed old endpoint. If recipient continuity
+        // cannot be established, discard only the optional receiver receipt.
+        // This does not retarget, change or remove the existing visual flight.
+        // No generation handle exists in legacy snapshots; unexpected HP gain
+        // is conservatively rejected (including a genuine intervening heal).
+        if((p.target<0?destroyed?.has(~p.target):removed?.has(p.target)) ||
+           t.hpMax!==p.receiptHpMax || t.hp>p.receiptHp ||
+           ("posX" in t&&Math.hypot(t.posX-p.anchorX,t.posY-p.anchorZ)>SCALE*.35)){
+          const receipt=p.receipt;p.receipt=undefined;receipt.discard();
+        }else p.receiptHp=t.hp;
+      }
     }
   }
 
@@ -215,8 +239,11 @@ export class FlightBatch {
       if(age<0)continue;
       const t=age/(p.span-handoff);
       if(t>=1){
-        // Only the art object itself breaks up here. Damage, the surface
-        // response and sound were committed together at the native tick.
+        // Existing display-arrival moment. Native outcome is already final;
+        // optional receiver art is consumed once and never creates another
+        // event. Skip stale jumps or an illustration that was never drawn.
+        const receipt=p.receipt;p.receipt=undefined;
+        if(receipt){if(t<1.55&&p.trail>0)receipt.arrive();else receipt.discard();}
         if(p.kind===Flight.Stone && t<1.55 && p.trail>0){
           const distance=Math.sqrt(p.dx*p.dx+p.dz*p.dz)||1;
           this.debris.chips(p.x+p.dx,p.y+p.dy,p.z+p.dz,-p.dx/distance,-p.dz/distance,this.low?3:6,p.seed,"stone");
@@ -268,11 +295,15 @@ export class FlightBatch {
   }
 
   reset():void {
+    for(let i=0;i<this.active;i++){
+      const p=this.pool[i]!,receipt=p.receipt;p.receipt=undefined;receipt?.discard();
+    }
     this.active=this.launched=this.mesh.count=0;
     this.mesh.visible=false;
   }
 
   dispose():void {
+    this.reset();
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();

@@ -1,3 +1,5 @@
+import {corpseVisible,deathMarchState,deathSignature,updateDeathLod} from "./deathSignatures";
+import {NONMACHINE_PRESENCE,PRESENCE_ATTRIBUTES,PRESENCE_RIG_KIND,quantizedPresence,validPresence,type NonMachinePresence} from "./signatures/nonmachinePresence";
 import { presentation } from "../sim/data/presentation";
 /**
  * WebGL2 Three.js isometric renderer.
@@ -38,6 +40,7 @@ import { buildingStyle } from "./era2/buildingStyle";
 import { BuildingInstances } from "./age1/buildingInstances";
 import { PalisadeLayout } from "./age1/palisade";
 import { buildingWear } from "./buildingWear";
+import { BuildingAftermath } from "./buildingAftermath";
 import { BuildingActivityLayer } from "./buildingActivityLayer";
 import { HearthFireLayer } from "./age1/hearthFire";
 import { EMBLEM_IDS } from "./age1/emblems";
@@ -55,6 +58,7 @@ import { motionSignature,setSignatureValues,uploadSignatureRange,type MotionSign
 import { SIM_TICK_HZ } from "../sim/world/clock";
 import { teamColorRgb } from "./teamColors";
 import { VfxLayer, type OrderMarker, type VfxSelection } from "./vfx/index";
+import type { DisplayContactNotice } from "./vfx/displayContact";
 import { AvatarHelices, visibleAvatarHelix } from "./vfx/avatarHelices";
 import { AgeCelebration } from "./vfx/ageCelebration";
 import {
@@ -106,6 +110,7 @@ interface Batch {
   wideContact: boolean;
   soleOffset: number;
   opaqueRootEnd:number;
+  deathStart:number;
   stealthRootEnd:number;
   opaqueSignatureStart:number;opaqueSignatureEnd:number;
   stealthSignatureStart:number;stealthSignatureEnd:number;
@@ -192,6 +197,7 @@ export class IsometricRenderer {
   private readonly villageDressing: VillageDressingLayer;
   private readonly hearthFire: HearthFireLayer;
   private readonly buildingActivity: BuildingActivityLayer;
+  private readonly buildingAftermath: BuildingAftermath;
   private readonly celebrations:AgeCelebration;
   private readonly colorGrade: ColorGrade | null;
   private elapsedSec = 0;
@@ -265,6 +271,7 @@ export class IsometricRenderer {
   private readonly concealed: THREE.ShaderMaterial;
   private avatarMaterials?:{general:THREE.ShaderMaterial;concealed:THREE.ShaderMaterial;generalDepth:THREE.MeshDepthMaterial};
   private signatureMaterials?:{general:THREE.ShaderMaterial;foot:THREE.ShaderMaterial;concealed:THREE.ShaderMaterial;generalDepth:THREE.MeshDepthMaterial;footDepth:THREE.MeshDepthMaterial};
+  private presenceMaterials=new Map<string,{general:THREE.ShaderMaterial;foot:THREE.ShaderMaterial;concealed:THREE.ShaderMaterial;generalDepth:THREE.MeshDepthMaterial;footDepth:THREE.MeshDepthMaterial}>();
   private readonly poses = new MarchPoses();
   private readonly marchStyles:MarchActionStyle[];
   private readonly marchRigs:MarchRig[];
@@ -302,6 +309,7 @@ export class IsometricRenderer {
   private readonly vfx: VfxLayer;
   private avatarHelices?:AvatarHelices;
   private readonly age1Units: Age1UnitLayer;
+  private signatureDeathFog:Uint8Array|undefined;
 
   private readonly shroud=new Shroud();
   private readonly governor=new ResolutionGovernor();
@@ -339,12 +347,13 @@ export class IsometricRenderer {
     this.marchTracking=!options.hearthOnly;
     if(this.marchTracking) {
       const limit=this.quality==="auto_ipad" || this.quality==="low" ? 32 : 64;
-      this.vfx.onMarchFall=(actor,tick)=>this.poses.fall(actor,tick,limit);
+      this.vfx.onMarchFall=(actor,tick,side)=>this.poses.fall(actor,tick,limit,corpseVisible(this.signatureDeathFog,this.mapWidthTiles,actor.posX/SCALE,actor.posY/SCALE)?deathSignature(this.catalog.unitIdByTypeIndex[actor.typeIndex]):undefined,side);
     }
     this.marchEligible=Uint8Array.from(this.catalog.unitIdByTypeIndex,id=>isAge1RenderedUnit(id)?0:1);
     const profiles=this.registry&&this.marchTracking?presentation(this.registry):undefined;
     if(profiles)this.vfx.setProfiles(profiles);
     this.vfx.setDisplayHeading(slot=>this.poses.displayHeading(slot));
+    this.vfx.setTerminalDisplayHeading(actor=>this.poses.terminalDisplayHeading(actor));
     this.marchRigs=this.catalog.unitIdByTypeIndex.map(marchRig);
     this.observedRecipes=this.catalog.unitIdByTypeIndex.map(id=>motionSignature(id)?.movement.observed);
     this.marchStyles=this.catalog.unitIdByTypeIndex.map(id=>{
@@ -391,6 +400,8 @@ export class IsometricRenderer {
     this.scene.add(this.villageDressing.group);
     this.hearthFire = new HearthFireLayer(this.quality);
     this.buildingActivity=new BuildingActivityLayer();
+    this.buildingAftermath=new BuildingAftermath();
+    this.scene.add(this.buildingAftermath.mesh);
     this.scene.add(this.buildingActivity.group);
     this.age1Material.uniforms.uPulse=this.hearthFire.radiance.uPulse;
     this.scene.add(this.hearthFire.group);
@@ -398,7 +409,7 @@ export class IsometricRenderer {
     this.scene.add(this.celebrations.group);
     this.colorGrade = this.quality === "low" || this.renderer === null ? null : new ColorGrade(this.width, this.height,this.quality==="high"||this.quality==="auto_ipad");
     this.colorGrade?.setSize(this.width,this.height,this.dpr);
-    this.age1Units = new Age1UnitLayer(this.scene, (clip, x, z) => this.vfx.workImpact(clip, x, z), this.quality, this.hearthFire.radiance,(resource,x,y,z)=>this.vfx.primalResourceTransfer(resource,x,y,z));
+    this.age1Units = new Age1UnitLayer(this.scene, (clip, x, z) => this.vfx.workImpact(clip, x, z), this.quality, this.hearthFire.radiance,(resource,x,y,z,phase)=>this.vfx.primalResourceTransfer(resource,x,y,z,phase));
     this.ensureCatalogBatches(!!options.hearthOnly);
     // Decode the single masonry sheet alongside the opening on multi-age maps.
     if(!options.hearthOnly && typeof Image!=="undefined")this.eraMaterial();
@@ -414,12 +425,14 @@ export class IsometricRenderer {
     this.vfx.resetPlayback();
     this.avatarHelices?.reset();
     this.buildingActivity.reset();
+    this.buildingAftermath.reset();
     this.celebrations.reset();
     this.age1Units.resetPlayback();
     this.staticTick=-1;
     this.placements.reset();
     this.snapshot=null;
     this.civicSurveyed=undefined;
+    this.signatureDeathFog=undefined;
     this.hearthActors.length=0;
     if (this.contacts) this.contacts.mesh.count=0;
   }
@@ -427,6 +440,9 @@ export class IsometricRenderer {
   /** Ingest every simulation tick even if multiple packets precede a draw. */
   observeTick(snapshot:RenderSnapshot,fog?:Uint8Array):void {
     if(fog)this.civicSurveyed=fog;
+    this.signatureDeathFog=fog;
+    this.age1Units.observeDeathVisibility(fog,this.mapWidthTiles);
+    this.poses.cullSignatureFalls(fog,this.mapWidthTiles);
     if(fog && (snapshot.tick<3 || snapshot.tick%3===0)) this.shroud.observe(fog,this.mapWidthTiles,this.mapHeightTiles);
     // Tile changes arrive every fourth tick, before the next visibility sample.
     if(snapshot.tick%4===0)this.surveyed=fog;
@@ -438,6 +454,7 @@ export class IsometricRenderer {
     }
     this.environment.observeTraffic(snapshot);
     this.buildingActivity.observe(snapshot,this.catalog);
+    this.buildingAftermath.observe(snapshot,this.catalog,fog,this.mapWidthTiles);
     this.vfx.ingest(snapshot,false);
     this.celebrations.observe(snapshot);
   }
@@ -455,6 +472,12 @@ export class IsometricRenderer {
 
   setSelection(selection: VfxSelection): void {
     this.vfx.setSelection(selection);
+  }
+
+  /** Read-only presentation timing receipt for an existing native pair.
+   * Audio may subscribe to the admitted visual arrival, not predict a flight. */
+  setDisplayContactObserver(observer?: (notice:DisplayContactNotice)=>void):void {
+    this.vfx.onDisplayContact=observer;
   }
 
   pushOrderMarker(marker: OrderMarker): void {
@@ -482,6 +505,7 @@ export class IsometricRenderer {
     this.mapHeightTiles = Math.max(1, view.height);
     this.groundMap=view;
     this.civicSurveyed=undefined;
+    this.signatureDeathFog=undefined;
     this.environment.setMapView(view);
     this.age1Props.setMapView(view);
     this.villageDressing.setMapView(view);
@@ -595,6 +619,7 @@ export class IsometricRenderer {
     this.age1Material.uniforms.uTime!.value = this.elapsedSec;
     this.hearthFire.update(Math.max(0, frameTimeMs) / 1000);
     this.buildingActivity.update(frameTimeMs/1000,this.cameraController.camera);
+    this.buildingAftermath.update(frameTimeMs/1000,this.cameraController.camera);
     if (this.renderer === null) return;
     this.shroud.project(corners);
     if(lastDpr!==this.dpr){
@@ -637,6 +662,7 @@ export class IsometricRenderer {
     this.villageDressing.dispose();
     this.hearthFire.dispose();
     this.buildingActivity.dispose();
+    this.buildingAftermath.dispose();
     this.colorGrade?.dispose();
     this.vfx.dispose();
     this.avatarHelices?.dispose();
@@ -707,6 +733,19 @@ export class IsometricRenderer {
 
   /** Only the Avatar's lazy material compiles its independent arm branch.
    * Other roster entries use the unchanged shared shader variants. */
+  private presenceMaterialSet(presence:NonMachinePresence,foot:boolean){
+    const cached=this.presenceMaterials.get(presence.id);if(cached)return cached;
+    // Same quantized coefficients as the packed proof; calculate once, not
+    // in the vertex shader. Per-archetype materials share the shader program
+    // and surface/time uniforms, and are released with their unit batch.
+    const [idle,gait,action]=quantizedPresence(presence);
+    const values=[new THREE.Vector4(...idle),new THREE.Vector4(...gait),new THREE.Vector4(...action)] as const;
+    const visible=marchMaterial(this.age1Material,false,foot,true,false,true,values),concealed=marchMaterial(this.age1Material,true,false,true,false,true,values);
+    for(const m of [visible,concealed])m.uniforms.uMarchTime=this.march.uniforms.uMarchTime!;
+    const depth=marchDepthMaterial(visible),set={general:visible,foot:visible,concealed,generalDepth:depth,footDepth:depth};
+    this.presenceMaterials.set(presence.id,set);return set;
+  }
+
   private avatarMaterialSet(){
     if(!this.avatarMaterials){
       const general=marchMaterial(this.age1Material,false,false,true,true),
@@ -725,8 +764,10 @@ export class IsometricRenderer {
     const foot=active && marchRig(id).kind===0;
     const signature=active?motionSignature(id)?.movement:undefined;
     const avatar=signature&&id==="singularity_avatar"?this.avatarMaterialSet():undefined;
-    const special=signature&&!avatar?this.signatureMaterialSet():undefined;
-    const batch = this.createBatch("unit:"+id,kit,active?(foot?(special?.foot??this.infantry):(avatar?.general??special?.general??this.march)):this.opaqueMaterial,signature);
+    const authored=NONMACHINE_PRESENCE[id];
+    const presence=active&&signature&&authored&&validPresence(authored)&&marchRig(id).kind===PRESENCE_RIG_KIND[authored.body]?authored:undefined;
+    const special=signature&&!avatar?(presence?this.presenceMaterialSet(presence,foot):this.signatureMaterialSet()):undefined;
+    const batch = this.createBatch("unit:"+id,kit,active?(foot?(special?.foot??this.infantry):(avatar?.general??special?.general??this.march)):this.opaqueMaterial,signature,presence);
     if(active && id.startsWith("hero_a"))batch.commander=id;
     if(active)batch.opaque.customDepthMaterial=foot?(special?.footDepth??this.infantryDepth):(avatar?.generalDepth??special?.generalDepth??this.marchDepth);
     if(active && kit.close.boundingBox)this.vfx.setUnitBounds(id,kit.close.boundingBox,kit.close);
@@ -740,6 +781,9 @@ export class IsometricRenderer {
   }
 
   private releaseBatch(batch:Batch):void {
+    const presenceId=batch.key.startsWith("unit:")?batch.key.slice(5):"";
+    const presenceSet=this.presenceMaterials.get(presenceId);
+    if(presenceSet){for(const m of new Set(Object.values(presenceSet)))m.dispose();this.presenceMaterials.delete(presenceId);}
     batch.opaque.removeFromParent();
     batch.stealth.removeFromParent();
     if (!batch.structure) batch.opaque.geometry.dispose();
@@ -764,7 +808,7 @@ export class IsometricRenderer {
     }
   }
 
-  private createBatch(key: string, kit: MeshKit, material: THREE.Material = this.opaqueMaterial,signature?:MotionSignatureProfile): Batch {
+  private createBatch(key: string, kit: MeshKit, material: THREE.Material = this.opaqueMaterial,signature?:MotionSignatureProfile,presence?:NonMachinePresence): Batch {
     const animated=material===this.march || material===this.infantry || !!signature;
     const surface=material===this.age1Material || material===this.masonry;
     const size=surface ? 4 : 3;
@@ -804,9 +848,9 @@ export class IsometricRenderer {
       }
     }
     const opaque = makeInstanced(geometry, material, opaqueTeam, structure);
-    if(structure)opaque.customDepthMaterial=material===this.masonry && kit.close.userData.motion
-      ? eraDepth(this.masonry) : this.structureDepth;
-    const stealth = makeInstanced(structure ? new THREE.BufferGeometry() : geometry, animated ? (signature?(key==="unit:singularity_avatar"?this.avatarMaterialSet():this.signatureMaterialSet()).concealed:this.concealed) : this.stealthMaterial, stealthTeam);
+    if(structure)opaque.customDepthMaterial=material===this.masonry
+      ? eraDepth(this.masonry,!!kit.close.userData.motion) : this.structureDepth;
+    const stealth = makeInstanced(structure ? new THREE.BufferGeometry() : geometry, animated ? (signature?(key==="unit:singularity_avatar"?this.avatarMaterialSet():presence?this.presenceMaterialSet(presence,marchRig(presence.id).kind===0):this.signatureMaterialSet()).concealed:this.concealed) : this.stealthMaterial, stealthTeam);
     opaque.castShadow = this.lodTier !== "strategic";
     stealth.castShadow = false;
     opaque.visible = false;
@@ -814,7 +858,7 @@ export class IsometricRenderer {
     this.scene.add(opaque);
     if (!structure) this.scene.add(stealth);
     return {
-      key, lastUsed:this.serial, wideContact:false, soleOffset:0, animated, signature, opaqueRootEnd:0, stealthRootEnd:0,
+      key, lastUsed:this.serial, wideContact:false, soleOffset:0, animated, signature, opaqueRootEnd:0, stealthRootEnd:0,deathStart:-1,
       opaqueSignatureStart:Infinity,opaqueSignatureEnd:0,stealthSignatureStart:Infinity,stealthSignatureEnd:0,
       kit,
       lodSource: geometry,
@@ -851,6 +895,7 @@ export class IsometricRenderer {
       if (planar) next.geometry.getAttribute("instancePlanar").array.set(planar.array);
       const poseSignature=mesh.geometry.getAttribute("instanceSignature");
       if(poseSignature)next.geometry.getAttribute("instanceSignature").array.set(poseSignature.array);
+      for(const name of PRESENCE_ATTRIBUTES){const attribute=mesh.geometry.getAttribute(name);if(attribute)next.geometry.setAttribute(name,attribute);}
     }
     colors.array.set((hidden ? batch.stealthTeam : batch.opaqueTeam).array);
     next.count=mesh.count;
@@ -892,7 +937,7 @@ export class IsometricRenderer {
     // Opaque capacity can grow and the painted LOD can replace its VAO.
     // Keep references synchronized without copying even on those frames.
     proxy.instanceMatrix=opaque.instanceMatrix;
-    for(const name of ["instanceMarch","instancePlanar","instanceSignature","instanceTeamColor"]){
+    for(const name of ["instanceMarch","instancePlanar","instanceSignature","instanceTeamColor",...PRESENCE_ATTRIBUTES]){
       const attribute=opaque.geometry.getAttribute(name);
       if(attribute && proxy.geometry.getAttribute(name)!==attribute)proxy.geometry.setAttribute(name,attribute);
     }
@@ -958,7 +1003,7 @@ export class IsometricRenderer {
         const opaqueGeo = instanceGeometry(source);
         const stealthGeo = instanceGeometry(source);
         if (batch.animated) {
-          for (const name of ["instanceMarch","instancePlanar","instanceSignature"]) {
+          for (const name of ["instanceMarch","instancePlanar","instanceSignature",...PRESENCE_ATTRIBUTES]) {
             if (!batch.opaque.geometry.hasAttribute(name)) continue;
             opaqueGeo.setAttribute(name, batch.opaque.geometry.getAttribute(name));
             stealthGeo.setAttribute(name, batch.stealth.geometry.getAttribute(name));
@@ -969,6 +1014,13 @@ export class IsometricRenderer {
         batch.opaque.geometry = opaqueGeo;
         batch.stealth.geometry = stealthGeo;
         batch.lodSource=source;
+        if(batch.deathStart>=0){
+          const attr=batch.opaque.geometry.getAttribute("instanceMarch") as THREE.InstancedBufferAttribute;
+          const lod=source===batch.kit.strategic?2:source===batch.kit.combat?1:0;
+          let changed=false;
+          for(let i=batch.deathStart;i<batch.opaque.count;i++){const prior=attr.getW(i),next=updateDeathLod(prior,lod);if(next===prior)continue;attr.setW(i,next);attr.addUpdateRange(i*4+3,1);changed=true;}
+          if(changed)attr.needsUpdate=true;
+        }
       }
       batch.opaque.castShadow = this.budget.shadowMapSize>0 && (batch.animated || !impostor);
       batch.stealth.castShadow = false;
@@ -1055,6 +1107,7 @@ export class IsometricRenderer {
     const impostor=usesBillboardImpostors(this.cameraController.getZoomTiles(),this.catalog.lod);
     for (const batch of this.unitBatches.values()) {
       batch.opaque.count = 0;
+      batch.deathStart=-1;
       batch.stealth.count = 0;
       batch.opaque.visible = false;
       batch.stealth.visible = false;
@@ -1152,15 +1205,18 @@ export class IsometricRenderer {
       const t=Math.max(0,Math.min(1,(frame-f.tick+1)/f.duration));
       const mesh=this.instanceSlot(batch);
       const i=mesh.count++;
+      if(batch.deathStart<0)batch.deathStart=i;
+      const lod=batch.lodSource===batch.kit.strategic?2:batch.lodSource===batch.kit.combat?1:0;
       batch.lastUsed=this.serial;
       const rgb=this.inks[f.owner] ?? teamColorRgb(f.owner);
       setActorInk(batch,false,i,rgb);
-      if(writeMarchTransform(mesh,i,f.x,f.z,f.facing))batch.opaqueRootEnd=i+1;
+      const facing=f.facing+(f.visualTurn??0)*THREE.MathUtils.smoothstep(t,.12,.68);
+      if(writeMarchTransform(mesh,i,f.x,f.z,facing))batch.opaqueRootEnd=i+1;
       mesh.geometry.getAttribute("instanceMarch").setXYZW(i,f.driveX,f.driveY,
-        f.gesture*Math.max(0,1-t*3),-1-2*rig.kind-t);
+        f.gesture*Math.max(0,1-t*3),deathMarchState(rig.kind,t,f.signature??0,lod,f.terminalSide));
       const signature=mesh.geometry.getAttribute("instanceSignature");
       if(signature&&setSignatureValues(signature as THREE.BufferAttribute,i,0,0,0,0)){batch.opaqueSignatureStart=Math.min(batch.opaqueSignatureStart,i);batch.opaqueSignatureEnd=i+1;}
-      if (rig.kind<4) this.contacts?.addFallen(f.x,f.z,f.facing,t,1-t,rig.kind!==0);
+      if (rig.kind<4) this.contacts?.addFallen(f.x,f.z,facing,t,1-t,rig.kind!==0);
     }
     this.avatarHelices?.flush();
     this.contacts?.flush();
@@ -1408,14 +1464,14 @@ export class IsometricRenderer {
   private liveInstanceCount(): number {
     let n = 0;
     for (const batch of this.unitBatches.values()) n += batch.opaque.count + batch.stealth.count;
-    n += this.age1Units.instanceCount()+this.buildingActivity.instanceCount();
+    n += this.age1Units.instanceCount()+this.buildingActivity.instanceCount()+this.buildingAftermath.instanceCount();
     for (const batch of this.buildingBatches.values()) n += batch.opaque.count;
     for (const batch of this.resourceBatches.values()) n += batch.opaque.count;
     return n;
   }
 
   private estimateDrawCalls(): number {
-    let calls = this.buildingActivity.drawCalls()+this.environment.drawCalls() + this.age1Props.drawCalls() + this.villageDressing.drawCalls() + this.hearthFire.drawCalls()+this.celebrations.count*3;
+    let calls = this.buildingAftermath.drawCalls()+this.buildingActivity.drawCalls()+this.environment.drawCalls() + this.age1Props.drawCalls() + this.villageDressing.drawCalls() + this.hearthFire.drawCalls()+this.celebrations.count*3;
     const countBatch = (batch: Batch): void => {
       if (batch.opaque.count > 0) calls += 1;
       if (batch.stealth.count > 0) calls += 1;
@@ -1435,7 +1491,7 @@ export class IsometricRenderer {
       tris += per * (batch.opaque.count + batch.stealth.count);
     };
     for (const batch of this.unitBatches.values()) add(batch);
-    tris += this.buildingActivity.triangles()+this.age1Units.triangles(this.lodTier) + 2*(this.contacts?.mesh.count ?? 0);
+    tris += this.buildingAftermath.triangles()+this.buildingActivity.triangles()+this.age1Units.triangles(this.lodTier) + 2*(this.contacts?.mesh.count ?? 0);
     for (const batch of this.buildingBatches.values()) add(batch);
     for (const batch of this.resourceBatches.values()) add(batch);
     return tris;

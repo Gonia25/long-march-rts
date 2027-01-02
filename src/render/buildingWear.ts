@@ -29,6 +29,61 @@ export function damagePlume(b: SnapshotBuilding, id: string): "smoke" | "fire" |
   if (surface === "armor") return "smoke";
 }
 
+/** Material-local confirmed collapse dressing using existing particles.
+ * Smoke is reserved for a visibly burning wooden structure or already
+ * smoking equipment, never a generic stone/earth collapse blanket. */
+export function collapseDressing(b:SnapshotBuilding,id:string){
+  const skin=buildingSurface(id,b.ownerAge), prior=damagePlume(b,id);
+  switch(skin){
+    case "wood":return {dust:2,smoke:prior==="fire"?1:0,splinters:3,mortar:0,alloy:0,embers:prior==="fire"?1:0,solid:true};
+    case "stone":return {dust:3,smoke:0,splinters:0,mortar:3,alloy:0,embers:0,solid:true};
+    case "concrete":return {dust:4,smoke:0,splinters:0,mortar:2,alloy:0,embers:0,solid:true};
+    case "armor":return {dust:1,smoke:prior==="smoke"?1:0,splinters:0,mortar:0,alloy:3,embers:prior==="smoke"?1:0,solid:true};
+    case "earth":return {dust:2,smoke:0,splinters:0,mortar:0,alloy:0,embers:0,solid:false};
+    case "energy":return {dust:0,smoke:0,splinters:0,mortar:0,alloy:0,embers:0,solid:false};
+  }
+}
+/** Only later masonry shells use the progressive silhouette pass. Wood
+ * Hearth has its own existing authored damaged roof. No gaps in intact wall
+ * runs/gates, energized barriers, or earth plots. The visual foundation
+ * never moves. No extra attributes or history. */
+export function shellSettleAmount(wear:number,skin:StructureSurfaceKind,size:number):number {
+  if(size<2||size>=7||skin==="energy"||skin==="earth")return 0;
+  const x=Math.max(0,Math.min(1,(wear-.35)/.60));
+  const strength=x*x*(3-2*x);
+  return strength*(skin==="wood"?.24:skin==="stone"?.19:skin==="concrete"?.145:.13);
+}
+type StructureSurfaceKind="wood"|"stone"|"concrete"|"armor"|"energy"|"earth";
+
+/** Use the exact same transform in colour and custom depth. Healthy and
+ * small/energy structures exit immediately, no extra buffers or meshes. */
+export const BUILDING_SETTLE=/* glsl */ `
+#ifdef USE_INSTANCING
+  float structuralWear=fract(instanceTeamColor.w)*2.;
+  if(structuralWear>.35 && local.y>.34 && finish.x<64.){
+    float shellCode=floor((instanceTeamColor.w-1.)/64.);
+    float shellSkin=mod(shellCode,8.);
+    float shellSize=floor(shellCode/8.);
+    if(shellSize>=2. && shellSize<7. && shellSkin>=1. && shellSkin<=4.){
+      float shellStrength=smoothstep(.35,.95,structuralWear) *
+        (shellSkin==1.?.24:shellSkin==2.?.19:shellSkin==3.?.145:.13);
+      float seed=fract(dot(instanceMatrix[3].xz,vec2(.352,.754)));
+      vec2 side=vec2(seed<.49?-1.:1.,fract(seed*3.71)<.52?-1.:1.);
+      vec2 lot=position.xz/shellSize;
+      vec2 cornerOffset=(lot-side*.25)*vec2(1.23,1.);
+      float bite=max(0.,1.-4.7*dot(cornerOffset,cornerOffset));
+      float upper=max(0.,local.y-.34);
+      float slump=shellStrength*bite*bite*upper;
+      local.y-=slump;
+      // A restrained lean of exposed upper courses. Keep the outline
+      // within the existing culling margin and the foundation fixed.
+      local.xz+=side*min(.095,slump*.15);
+      N=normalize(N+vec3(side.x*.14*bite*shellStrength,0.,side.y*.14*bite*shellStrength));
+    }
+  }
+#endif
+`;
+
 // Skin treatment is local to the authored mesh and independent of camera,
 // time and damage history. A stable offset per placement keeps adjacent wall
 // sections from sharing a single repeated scar. All strokes grow in place
@@ -116,6 +171,49 @@ vec3 weatherShell(vec3 rgb, vec3 point, vec4 finishData, float fleck, bool power
     coat *= 1.-bruise*(.41+.44*cut);
     coat = mix(coat,coat*vec3(.33,.19,.12),scar*exposed);
     coat += vec3(.265,.112,.033)*scar*smoothstep(.35,.47,split)*(1.-.72*exposed);
+  }
+  // Large scars are visible at ordinary RTS distance rather than only
+  // microscopic relief. The edge grows continuously with HP loss and
+  // retreats on repair. Skin-specific, never a global black tint.
+  float severe=smoothstep(.34,.81,wear);
+  float exposedEdge=smoothstep(.53,.91,wear);
+  if(skin==2. || skin==3.){
+    vec2 shift=vec2(seed*.31,seed*.67);
+    vec2 f=q*vec2(.57,.74)+shift;
+    float band=fract(f.x+.23*sin(f.y*3.2)+.087*sin(f.y*9.7))-.5;
+    float split=abs(band);
+    float taper=smoothstep(.0,.13,fract(f.y+.19))*smoothstep(.0,.15,1.-fract(f.y+.19));
+    float crackLength=smoothstep(.13,.74,wear+.27*warp-.45*falloff)*smoothstep(.15,.43,wear);
+    float core=(1.-smoothstep(.014,.031+.023*severe,split))*taper*crackLength;
+    float rim=(1.-smoothstep(.034,.064+.022*severe,split))*taper*crackLength;
+    coat*=1.-core*(skin==3.?.68:.75);
+    coat+=vec3(.20,.17,.13)*max(0.,rim-core)*severe;
+    // Concrete loses powdery flakes; ashlar exposes a dark stepped seam.
+    if(skin==3.)coat=mix(coat,coat*vec3(1.13,1.10,1.055),.37*scar*exposedEdge);
+  }else if(skin==4.){
+    // A metal panel loses its finish in a few exposed, irregular patches.
+    // Bright hairline marks on only the lip of a folded/depressed face.
+    float fold=abs(fract(q.x*.68+q.y*.37+.14*warp)-.5);
+    float seam=(1.-smoothstep(.018,.049,fold))*scar*severe;
+    coat*=1.-.29*bruise*severe;
+    coat+=vec3(.15,.16,.17)*seam*(.48+.52*fleck);
+  }else if(skin==1.){
+    // Broken long fibres and discoloured raised roof edges, without
+    // pretending every timber scar is still on fire.
+    float fibres=1.-smoothstep(.02,.054,abs(fract(q.x*4.9+q.y*.29+.08*warp)-.5));
+    coat*=1.-.16*severe*bruise;
+    coat+=vec3(.18,.093,.027)*fibres*scar*exposedEdge;
+  }else if(skin==5. && powered){
+    // Field faces lose broad broken conductor bands before fully failing.
+    // The structure stays continuous and the surviving cells remain lit.
+    float bands=fract(q.x*.62+q.y*.38+.12*warp);
+    float interrupt=smoothstep(.22,.62,edge+.34*warp)*severe;
+    float lane=smoothstep(.13,.21,bands)*(1.-smoothstep(.59,.68,bands));
+    coat*=1.-.56*interrupt*lane;
+    coat+=vec3(.035,.075,.19)*interrupt*(1.-lane)*.65;
+  }else if(skin==6.){
+    // Flattened stubble and earth erosion, not concrete/wood fractures.
+    coat=mix(coat,coat*vec3(.86,.64,.41),.36*bruise*severe);
   }
   return mix(rgb,coat,team ? .4 : 1.);
 }

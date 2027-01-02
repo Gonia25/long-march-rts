@@ -13,6 +13,8 @@ import { SignatureEffects,signatureGeometry } from "./signatureEffects";
 import { VfxLayer } from "./vfxLayer";
 import type { EraEffects } from "./eraEffects";
 import { ParticlePool } from "./particles";
+import { MotifEffects } from "../signatures/motifEffects";
+import {buildEraUnitKit} from "../eraUnits";
 const bundle=Object.fromEntries(DATA_FILE_NAMES.map(name=>[name.slice(0,-5),JSON.parse(readFileSync("data/"+name,"utf8"))]));
 const registry=DataRegistry.fromBundle(bundle as DataBundleInput),catalog=catalogFromRegistry(registry);
 const ranges=[...registry.units,...registry.mercenaries].map(u=>u.range_tiles);
@@ -81,6 +83,24 @@ describe("bounded local decorative signature effects",()=>{
       const next=snapshot(1,[{...a,cooldownTicks:18,animBits:ANIM_BIT_ATTACKING}]);display(next);
       const count=spy.mock.calls.filter(c=>c[0]===kind).length;expect(count).toBeGreaterThan(0);expect(ribbons()).toHaveLength(0);
       display(next);expect(spy.mock.calls.filter(c=>c[0]===kind)).toHaveLength(count);
+    }finally{spy.mockRestore();layer.dispose();}
+  });
+  it("new machine primary receiving motif follows actual existing authored surface and its normal",()=>{
+    const {layer,era,display}=stage(),kit=buildEraUnitKit("legionary");kit.close.computeBoundingBox();layer.setUnitBounds("legionary",kit.close.boundingBox!,kit.close);
+    const surface=vi.spyOn(era,"contactDisplaySurface"),paint=vi.spyOn(MotifEffects.prototype,"emit");const a=unit("exo_trooper"),b=unit("legionary",2,1,3),released={...a,cooldownTicks:18,animBits:ANIM_BIT_ATTACKING};
+    try{display(snapshot(0,[a,b]));display(snapshot(1,[released,{...b,hp:79}],[1,2]));expect(surface).toHaveBeenCalled();const p=surface.mock.results.find(r=>r.value)?.value;expect(p).toBeDefined();
+      const receipts=paint.mock.calls.filter(c=>c[0].shapeId.startsWith("machine_contact_exo_trooper"));expect(receipts).toHaveLength(2);for(const r of receipts){expect(r[1]).toBeCloseTo(p.x+p.nx*.024,5);expect(r[2]).toBeCloseTo(p.y+p.ny*.024,5);expect(r[3]).toBeCloseTo(p.z+p.nz*.024,5);}expect(receipts[0]![6]).toEqual(p);expect(receipts[1]![6]).toEqual(p);}
+    finally{surface.mockRestore();paint.mockRestore();layer.dispose();kit.close.dispose();kit.combat.dispose();kit.strategic.dispose();}
+  });
+  it("unique machine receiving art stays dormant on missing, unchanged, hidden or repeated native receipts",()=>{
+    const {layer,display}=stage(),spy=vi.spyOn(MotifEffects.prototype,"emit");
+    const a=unit("exo_trooper"),b=unit("legionary",2,1,3),released={...a,cooldownTicks:18,animBits:ANIM_BIT_ATTACKING};
+    const cues=()=>spy.mock.calls.map(c=>c[0].shapeId).filter(x=>x.startsWith("machine_contact_"));
+    try{
+      display(snapshot(0,[a,b]));display(snapshot(1,[released,b],[1,2]));expect(cues()).toEqual([]);
+      layer.resetPlayback();display(snapshot(0,[a,b]));display(snapshot(1,[released,{...b,hp:79}]));expect(cues()).toEqual([]);
+      layer.resetPlayback();display(snapshot(0,[a,b]));display(snapshot(1,[{...released,flags:EntityFlag.Alive|EntityFlag.Stealthed},{...b,hp:79}],[1,2]));expect(cues()).toEqual([]);
+      layer.resetPlayback();display(snapshot(0,[a,b]));const e=snapshot(1,[released,{...b,hp:79}],[1,2]);display(e);expect(cues()).toEqual(["machine_contact_exo_trooper_1","machine_contact_exo_trooper_2"]);display(e);expect(cues()).toHaveLength(2);
     }finally{spy.mockRestore();layer.dispose();}
   });
   it("does not make extra paired receiver cues for missing or unconfirmed HP events",()=>{

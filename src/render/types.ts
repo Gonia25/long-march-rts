@@ -177,8 +177,14 @@ export interface RenderSnapshot {
   /** Exact direct contacts in this tick, pairs of visible handles. A
    * building is encoded as ~slot. Absent only on older replay fixtures. */
   contacts?: Int32Array;
+  /** Optional owner-only actual native status application pairs, no HP hit. */
+  statusPairs?:Int32Array;
   /** Optional exact, fog-safe native successful medical treatment pairs. */
   treatmentPairs?:Int32Array;
+  /** Optional owner-only actual logistics presentation receipts, no passenger IDs. */
+  machineLogistics?:Int32Array;
+  /** Optional exact fog-safe native completed allegiance change pairs. */
+  conversionPairs?:Int32Array;
   tick: number;
   /** Local to a fog-filtered view. Omitted on full worker snapshots. */
   confirmedDeaths?: ReadonlySet<number>;

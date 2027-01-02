@@ -1,3 +1,6 @@
+import type {TerminalContactSide} from "./terminalContactSide";
+import {corpseVisible,type DeathSignature} from "./deathSignatures";
+import {addPerformanceAlternate} from "./signatures/performanceAlternates";
 import type { BufferAttribute } from "three";
 import { AVATAR_SIGNATURE_MARKER, sampleAvatarRhythm } from "./eraUnits/avatarRhythm";
 import { EntityFlag } from "../sim/worldState";
@@ -60,6 +63,9 @@ interface Pose {
 }
 
 interface Fall {
+  terminalSide?:TerminalContactSide|undefined;
+  signature?:number|undefined;
+  visualTurn?:number|undefined;
   type:number;
   owner:number;
   x:number;
@@ -173,18 +179,26 @@ export class MarchPoses {
     const p=this.live[slot];return p?.tick===this.tick?p.heading:undefined;
   }
 
+  /** The exact last retained visible pose used by a confirmed terminal fall. */
+  terminalDisplayHeading(actor:SnapshotEntity):number|undefined {
+    const p=this.live[actor.slot];return p?.owner===actor.owner&&p.type===actor.typeIndex&&p.tick===this.tick-1?p.heading:undefined;
+  }
+
   /** Called only by the existing confirmed-death detector. Keep the final
    * painted pose independently of the slot, which may be reused next tick.
    * Distant losses still use normal impact VFX without retaining a model. */
-  fall(input:SnapshotEntity,tick:number,limit:number):void {
+  fall(input:SnapshotEntity,tick:number,limit:number,signature?:DeathSignature,terminalSide?:TerminalContactSide):void {
     const p=this.live[input.slot];
     if (!p || p.owner!==input.owner || p.type!==input.typeIndex || tick-p.tick!==1) return;
     this.live[input.slot]=undefined;
     if (tick-p.drawn>4 || this.fallen.length>=limit) return;
     this.fallen.push({
       type:p.type,owner:p.owner,x:p.x/SCALE,z:p.z/SCALE,facing:p.heading,tick,
-      duration:22+Math.floor(p.phase*6),driveX:p.driveX,driveY:p.driveY,gesture:p.gesture,
+      duration:signature?.code?Math.round(signature.duration*SIM_TICK_HZ):22+Math.floor(p.phase*6),driveX:p.driveX,driveY:p.driveY,gesture:p.gesture,signature:signature?.code,visualTurn:signature?.turn,terminalSide:signature?.code&&signature.code>2?terminalSide:undefined,
     });
+  }
+  cullSignatureFalls(fog:Uint8Array|undefined,width:number):void {
+    for(let i=this.fallen.length-1;i>=0;i--){const f=this.fallen[i]!;if(f.signature&&!corpseVisible(fog,width,f.x,f.z))this.fallen.splice(i,1);}
   }
   private tick = -1;
   private priorTick = -1;
@@ -415,7 +429,14 @@ export class MarchPoses {
       const age=history&&history.tick===this.tick?frame-history.cue:Infinity;
       if(profile.observed.signal==="travel")sampleReconTravelPose(profile.observed,age,weight,this.signatureScratch);
       else sampleObservedSignaturePose(profile.observed,p.gesture,age,profile.observed.signal==="cast"?16:14,weight,ordinal,this.signatureScratch);
-    }else sampleMotionSignature(profile,p.gesture,p.releaseOrdinal?frame-p.contact:Infinity,recovery,weight,ordinal,this.signatureScratch);
+    }else {
+      const age=p.releaseOrdinal?frame-p.contact:Infinity;
+      sampleMotionSignature(profile,p.gesture,age,recovery,weight,ordinal,this.signatureScratch);
+      // An incoming visible hit retains its existing flinch and the exact
+      // native contact frame retains its original pose. Only the already
+      // authoritative local preparation/recovery may choose an alternate.
+      if(frame-p.hit>=5)addPerformanceAlternate(profile.name,p.gesture,age,recovery,weight,ordinal,this.signatureScratch);
+    }
     const v=this.signatureScratch;return setSignatureValues(attr,index,v[0]!,v[1]!,v[2]!,v[3]!);
   }
 

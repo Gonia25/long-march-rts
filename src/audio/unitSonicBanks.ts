@@ -1,13 +1,21 @@
+import {SOURCE_POLISH_BANK_NAME,SOURCE_POLISH_BANK_META,SOURCE_POLISH_SLICES} from "./sourcePolishBankIndex";
+import {SOURCE_POLISH_ART,sourcePolishEnabled} from "./sourcePolishArt";
+import {DEATH_POLISH_BANK_NAME,DEATH_POLISH_BANK_META,DEATH_POLISH_SLICES} from "./deathPolishBankIndex";
 import {SONIC_BANK_META,SONIC_BANK_SLICES} from "./unitSonicBankIndex";
 import {SONIC_SAMPLE_RATE,type SonicRecipe} from "./unitSonicSynth";
 import type {Slice} from "./mix";
-export interface SonicSlice {buffer:AudioBuffer;slice:Slice;padding:number}
+export interface SonicSlice {buffer:AudioBuffer;slice:Slice;padding:number;sourceCanonicalContact?:boolean}
 const LIMIT=20*1024*1024;
 const COMMON="common";
 type Entry=readonly [string,number,number];
 type Loaded={buffer:AudioBuffer;padding:number;bytes:number};
-function sliceKey(r:SonicRecipe):string {
+export function sonicBankSliceKey(r:SonicRecipe):string {
+ if(sourcePolishEnabled(r)&&SOURCE_POLISH_SLICES[r.id+"|"+r.stage+"-polish"])return r.id+"|"+r.stage+"-polish";
+ if(r.stage==="death"&&r.deathVersion!=="v2"&&DEATH_POLISH_SLICES[r.id+"|death-polish"])return r.id+"|death-polish";
  if(r.id==="civilian"&&(r.stage==="recovery"||r.stage==="role")&&r.resource)return `civilian|${r.stage}|${r.resource}|${(r.workAge??1)>=13?13:(r.workAge??1)>=9?9:1}`;
+ // Exact source identity first, including structural receiver contacts.
+ // Only source-less contacts retain receiver/material fallback.
+ if(r.stage==="contact"&&r.sourceId&&SONIC_BANK_SLICES[r.sourceId+"|contact"])return r.sourceId+"|contact";
  if((r.stage==="contact"||r.stage==="fall")&&r.surface&&(r.structure||!SONIC_BANK_SLICES[r.id+"|"+r.stage]))return `surface|${r.surface}|${r.stage}`;
  return r.id+"|"+r.stage;
 }
@@ -31,10 +39,11 @@ export class SonicBank {
   void this.load(ctx,name).finally(()=>{this.loading.delete(name);this.pump(ctx);});
  }
  private async load(ctx:AudioContext,name:string):Promise<void> {
-  const d=SONIC_BANK_META[name];if(!d)return;
+  const d=name===DEATH_POLISH_BANK_NAME?DEATH_POLISH_BANK_META:name===SOURCE_POLISH_BANK_NAME?SOURCE_POLISH_BANK_META:SONIC_BANK_META[name];if(!d)return;
   const abort=new AbortController();const timeout=setTimeout(()=>abort.abort(),15000);
   try{
-   const response=await fetch(import.meta.env.BASE_URL+`assets/age1/audio/hearth/unit-sonic-v2-${name}.mp3`,{signal:abort.signal});
+   const path=name===DEATH_POLISH_BANK_NAME?"unit-sonic-death-polish-v1.mp3":name===SOURCE_POLISH_BANK_NAME?"unit-sonic-source-polish-v1.mp3":`unit-sonic-v2-${name}.mp3`;
+   const response=await fetch(import.meta.env.BASE_URL+`assets/age1/audio/hearth/${path}`,{signal:abort.signal});
    if(!response.ok)throw Error("unit audio unavailable");
    const encoded=await response.arrayBuffer();
    let buffer:AudioBuffer;
@@ -54,34 +63,53 @@ export class SonicBank {
  }
  prepare(ctx:AudioContext,ids:readonly string[]):void {
   this.request(ctx,COMMON);
+  // One optional 61KB compressed bank only when a revised identity has
+  // actually become visible. Same asynchronous loader and 20MiB LRU, no
+  // extra resident-cache budget. Existing v1/v2 assets remain immutable.
+  if(ids.some(id=>DEATH_POLISH_SLICES[id+"|death-polish"]))this.request(ctx,DEATH_POLISH_BANK_NAME);
+  if(ids.some(id=>SOURCE_POLISH_ART[id]))this.request(ctx,SOURCE_POLISH_BANK_NAME);
   // One request per age bucket, not one per actor.
   for(const id of new Set(ids)){const s=SONIC_BANK_SLICES[id+"|travel"];if(s)this.request(ctx,s[0]);}
  }
  private entry(r:SonicRecipe):Entry|undefined {
-  const key=sliceKey(r);
-  return SONIC_BANK_SLICES[key]??SONIC_BANK_SLICES[r.id+"|"+r.stage]??((r.stage==="contact"||r.stage==="fall")&&r.surface?SONIC_BANK_SLICES["surface|"+r.surface+"|"+r.stage]:undefined);
+  const key=sonicBankSliceKey(r);
+  return SOURCE_POLISH_SLICES[key]??DEATH_POLISH_SLICES[key]??SONIC_BANK_SLICES[key]??SONIC_BANK_SLICES[r.id+"|"+r.stage]??((r.stage==="contact"||r.stage==="fall")&&r.surface?SONIC_BANK_SLICES["surface|"+r.surface+"|"+r.stage]:undefined);
  }
  prepareRecipe(ctx:AudioContext,r:SonicRecipe):void {const e=this.entry(r);if(e)this.request(ctx,e[0]);}
- has(r:SonicRecipe):boolean {const e=this.entry(r);return !!e&&this.loaded.has(e[0]);}
+ /** A release is not a delayed contact. While the optional new pack loads,
+  * preserve the exact source’s original release instead of dropping a sound
+  * that the old bank could already play. No generic substitution. */
+ private releaseFallback(r:SonicRecipe):Entry|undefined{return r.stage==="release"&&sourcePolishEnabled(r)?SONIC_BANK_SLICES[r.id+"|release"]:undefined;}
+ has(r:SonicRecipe):boolean {const e=this.entry(r);if(e&&this.loaded.has(e[0]))return true;const fallback=this.releaseFallback(r);return !!fallback&&this.loaded.has(fallback[0]);}
  slice(ctx:AudioContext,r:SonicRecipe):SonicSlice|undefined {
-  const e=this.entry(r);if(!e)return;const [name,start,duration]=e;
-  const b=this.loaded.get(name);
-  if(!b){this.request(ctx,name);return;}
+  let e=this.entry(r);if(!e)return;
+  if(!this.loaded.has(e[0])){this.request(ctx,e[0]);const fallback=this.releaseFallback(r);if(!fallback||!this.loaded.has(fallback[0]))return;e=fallback;}
+  const [name,start,duration]=e;const b=this.loaded.get(name)!;
   this.loaded.delete(name);this.loaded.set(name,b);
-  return {buffer:b.buffer,padding:b.padding,slice:[start,duration]};
+  return {buffer:b.buffer,padding:b.padding,slice:[start,duration],...(r.stage==="contact"&&r.sourceId?{sourceCanonicalContact:true}:{})};
  }
 }
-/** At most one background render and a finite queue. A missed or late
- * variant is never replayed as a new event; only future native events use it. */
+/** At most one background render and a finite queue. Late variants never
+ * create another native event: the caller may use the same confirmed loss
+ * within its short audio grace, otherwise only future observed events. */
 export class SonicRecipeQueue {
  private worker:Worker|undefined;
  private failed=false;
  private active:string|undefined;
  private readonly pending=new Map<string,SonicRecipe>();
  constructor(private readonly deliver:(key:string,data:Float32Array)=>void){}
- request(key:string,recipe:SonicRecipe):void {
-  if(this.failed||this.active===key||this.pending.has(key)||this.pending.size>=48)return;
-  this.pending.set(key,recipe);this.pump();
+ request(key:string,recipe:SonicRecipe,urgent=false):void {
+  if(this.failed||this.active===key)return;
+  if(!urgent&&(this.pending.has(key)||this.pending.size>=48))return;
+  // An actually observed native loss receives precedence over speculative
+  // cache warming. One active worker, the same finite 48-slot queue.
+  if(urgent){
+   this.pending.delete(key);
+   if(this.pending.size>=48)this.pending.delete([...this.pending.keys()].at(-1)!);
+   const old=[...this.pending];this.pending.clear();this.pending.set(key,recipe);
+   for(const [k,r] of old)this.pending.set(k,r);
+  }else this.pending.set(key,recipe);
+  this.pump();
  }
  private pump():void {
   if(this.failed||this.active||!this.pending.size)return;

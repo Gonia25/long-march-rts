@@ -19,7 +19,7 @@ const index:Record<string,[string,number,number]>={};
 const meta:Record<string,[number,number]>={};
 function add(bank:string,key:string,r:SonicRecipe){
  let b=banks.get(bank);if(!b)banks.set(bank,b={clips:[],frames:0});
- const a=renderSonicClip(r);index[key]=[bank,b.frames/SR,a.length/SR];b.clips.push(a,new Float32Array(gap));b.frames+=a.length+gap;
+ const a=renderSonicClip({...r,sourceVersion:"v2"});index[key]=[bank,b.frames/SR,a.length/SR];b.clips.push(a,new Float32Array(gap));b.frames+=a.length+gap;
 }
 for(const [id,p] of Object.entries(UNIT_SONIC_PROFILES)){
  const age=eras.get(id)?.age??1;
@@ -30,7 +30,7 @@ for(const [id,p] of Object.entries(UNIT_SONIC_PROFILES)){
  if(p[0]==="slice"||p[0]==="blunt"||p[0]==="pierce")stages.push("prep");
  stages.push("response");
  if(id==="rock_slinger")stages.push("flight");
- for(const stage of stages){add(bank,id+"|"+stage,{id,profile:p,stage,variant:0,surface:unitArt(id).surface,...(stage==="contact"||stage==="death"?{}:{contact:confirmedProfile(id)})});
+ for(const stage of stages){add(bank,id+"|"+stage,{id,profile:p,stage,variant:0,surface:unitArt(id).surface,...(stage==="death"?{deathVersion:"v2" as const}:{}),...(stage==="contact"||stage==="death"?{}:{contact:confirmedProfile(id)})});
    if(stage==="death")index[id+"|fall"]=index[id+"|death"]!;
  }
 }

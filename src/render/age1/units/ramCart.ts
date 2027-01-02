@@ -250,7 +250,7 @@ export async function makeRamCart(): Promise<LoadedAge1Kit> {
   const texture=await new THREE.TextureLoader().loadAsync(import.meta.env.BASE_URL+"assets/age1/buildings/craft.webp");
   const {root,clips}=cartAssembly(texture);
   try {
-    const {geo,vat}=compileHearth(root,clips,1.18);
+    const {geo,vat}=compileHearth(root,clips,1.18,undefined,"spiked_ram_cart");
     const distance=await makeDistanceMeshes(geo,vat).catch(()=>({combat:geo,strategic:geo.clone()}));
     fitCrew(root,distance);
     return {kit:{id:"spiked_ram_cart",rig:"cart",close:geo,...distance,impostorW:1.75,impostorH:1.18},vat};

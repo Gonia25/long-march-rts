@@ -1,0 +1,6 @@
+# Historical exact receiver-only support signatures
+
+- Hearth Shaman, Temple Oracle, Field Medic, Trauma Team: two distinct local receiver motifs only for the existing exact fog-safe treatmentPairs native successful HP gain, with uninterrupted prior/current identity and actual gain.
+- Field Chaplain: two local motifs only after the actual native completed allegiance change, because this actor does not perform native HP restoration. Successful conversion gets a new bounded optional presentation scratch sideband conversionPairs. It records the actual source/recipient from the already-existing owner change, not the attempt, does not alter simulation or persist into a save, and never reconstructs an older missing source. The worker filters both visible current actors; the client validates prior visibility, unchanged recipient identity/HP and actual allegiance transition. Older snapshots preserve their established fallback, but no new distinctive receiver art without exact attribution.
+
+The receiver cue is fitted to the visible existing recipient exterior facing the known actual source; a registered authored model surface is preferred, a coarse fitted envelope is the documented fallback. No new treatment, status, extra range, attack, source aura, damage, ownership result or displacement. Existing machine treatment art remains separate and unchanged.

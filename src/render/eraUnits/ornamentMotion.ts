@@ -17,11 +17,39 @@ export function sprungPanel(phase:number,weight:number,reflective=false):Motion 
  * pass and cannot illuminate nearby units, reveal fog or affect picking.
  */
 export const ORNAMENT_MOTION = /* glsl */ `
+  } else if (tag==-109. || tag==-110.) {
+    // These are tiny existing source-only fitted glints on two recon
+    // models. Their visible bank is already sampled by the host air rig.
+    // No cues about a detected subject, destination, or hidden state.
+    float observedBank=falling?0.:clamp(instanceMarch.x,-.4,.4);
+    if (tag==-109.) {
+      transformed.x+=.057*observedBank;
+      transformed.y-=.036*abs(observedBank);
+    } else {
+      transformed.y+=.105*abs(observedBank);
+      transformed.x+=.024*observedBank;
+    }
+  } else if (tag==-111.) {
+    // Three distinct existing bow facets advance and settle with the
+    // observed native display envelope. Their centers stay within the hull.
+    float stripe=clamp(floor((.06-travel.y)/.15),0.,2.);
+    float local=falling?0.:smoothstep(.07+stripe*.16,.41+stripe*.16,action);
+    transformed.x-=travel.x*.095*local;
+    transformed.z-=.014*(3.-stripe)*local;
+    transformed.y+=.008*local;
   } else if (tag<=-101. && tag>=-108.) {
     // Walker's bespoke fitted panel artwork. The packed XY offset is in model space; only observed pose is consumed.
     float p=sin(uMarchTime*(1.9+.08*(-tag-100.))+position.x*5.2+position.y*3.1);
     if (tag==-101.) { transformed.xy+=travel*(.18*action+.027*p-.075*prep); transformed.z+=.021*action; }
-    else if (tag==-102.) { transformed.y+=.083*rise; transformed.z+=-.115*stride+.011*action; transformed.xy+=travel*(.068*action+.010*p); }
+    else if (tag==-102.) {
+      // Close the fitted ankle horseshoe inward through the already-rendered
+      // brace/recovery, not a stamp on the terrain or a detached extra part.
+      float local=falling?0.:action;
+      mat2 ankle=marchTurn(-.19*local-.075*prep);
+      transformed.xy+=ankle*travel-travel;posedNormal.xy=ankle*posedNormal.xy;
+      transformed.y+=.083*rise;transformed.z+=-.115*stride+.011*local;
+      transformed.xy+=travel*.029*local;
+    }
     else if (tag==-103.) { transformed.x-=travel.x*(.27*action+.14*prep); transformed.z+=.028*action; }
     else if (tag==-104.) { mat2 vane=marchTurn(.17*prep-.32*action+.048*p); transformed.xy+=vane*travel-travel; posedNormal.xy=vane*posedNormal.xy; }
     else if (tag==-105.) { transformed.xy+=travel*(.093*prep-.16*action+.018*p); transformed.z+=.012*action*(.5+.5*p); }
@@ -110,7 +138,16 @@ export const ORNAMENT_MOTION = /* glsl */ `
 /** The depth material includes the joint above but omits colour work. */
 export const ORNAMENT_LIGHT = /* glsl */ `
   #ifndef MARCH_FOOT
-    if (marchMotion.z<=-101. && marchMotion.z>=-108.) {
+    if (marchMotion.z==-109. || marchMotion.z==-110.) {
+      float cue=instanceMarch.w<0.?0.:smoothstep(.015,.23,abs(instanceMarch.x));
+      // A silver eyelid sweeps while turning; the ivory bookmark brightens
+      // and withdraws in a different, slower-looking transverse direction.
+      vSky+=base*(marchMotion.z==-109.?(.13+.64*cue):(.10+.43*cue*cue));
+    } else if (marchMotion.z==-111.) {
+      float stripe=clamp(floor((.06-marchMotion.y/64.)/.15),0.,2.);
+      float local=instanceMarch.w<0.?0.:smoothstep(.07+stripe*.16,.41+stripe*.16,max(0.,instanceMarch.z));
+      vSky+=base*(.13+.61*local);
+    } else if (marchMotion.z<=-101. && marchMotion.z>=-108.) {
       float cue=max(0.,instanceMarch.z);
       float echo=.5+.5*sin(uMarchTime*2.15+position.x*6.8+position.y*4.2);
       vSky+=base*(.07+.08*echo+.42*cue);
