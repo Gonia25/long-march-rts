@@ -90,6 +90,52 @@ describe("Later-age contact feedback",()=>{
   });
 
 
+  it("does not mistake a distant recycled receiver's HP difference for a new cosmetic contact",()=>{
+    const {layer,render,parts}=setup();
+    const old=unit("medium_ap_tank",7,1,1);
+    const scatter=vi.spyOn(ParticlePool.prototype,"scatter");
+    try{
+      render({...frame(1,[old]),contacts:new Int32Array()});
+      scatter.mockClear();
+      const reused={...old,posX:21*SCALE,hp:79};
+      render({...frame(2,[reused]),contacts:new Int32Array()});
+      expect(scatter.mock.calls).toHaveLength(0);
+      expect(parts.count).toBe(0);
+      // A subsequent continuous receiver change still gets its existing
+      // material cue, including a genuine small coalesced movement.
+      render({...frame(5,[{...reused,posX:23*SCALE,hp:65}]),contacts:new Int32Array()});
+      expect(scatter.mock.calls.map(c=>c[0])).toContain("alloy");
+    }finally{scatter.mockRestore();layer.dispose();}
+  });
+
+  it("does not turn a distant reused receiver's new HP into a care cue even beside visible support",()=>{
+    const {layer,render,care}=setup();
+    const patient={...unit("trench_rifleman",7,1),hp:42};
+    const support=unit("nano_medic",9,21);
+    const scatter=vi.spyOn(ParticlePool.prototype,"scatter");
+    try{
+      render(frame(1,[patient,support]));
+      scatter.mockClear();
+      const reused={...patient,posX:21*SCALE,hp:82};
+      render(frame(2,[reused,support]));
+      expect(scatter.mock.calls.map(c=>c[0])).not.toContain("recovery");
+      expect(care.count).toBe(0);
+      expect(layer.supportGesture(support.slot,4)).toBe(0);
+      render(frame(3,[{...reused,hp:92},support]));
+      expect(scatter.mock.calls.map(c=>c[0])).toContain("recovery");
+      expect(care.count).toBe(1);
+    }finally{scatter.mockRestore();layer.dispose();}
+  });
+
+  it("preserves a genuinely confirmed contact even when observed receiver displacement is large",()=>{
+    const source=unit("clubman",1,1),old=unit("trench_rifleman",2,3,1);
+    const before=frame(1,[source,old]),now=frame(2,[{...source,cooldownTicks:12},{...old,posX:20*SCALE,hp:70}]);
+    const swing=swings(before,now,ranges)[0]!;
+    expect(swing).toBeDefined();
+    expect(detectHits(before,now,ranges,[])).toHaveLength(0);
+    expect(detectHits(before,now,ranges,[],undefined,undefined,new Map([[old.slot,swing]]))).toHaveLength(1);
+  });
+
   it.each([["frigate","wood","alloy"],["ironclad","alloy","wood"]] as const)(
     "uses authored receiving material for %s on an observed damage-only packet gap",(id,material,wrong)=>{
       const {layer,render,ribbons}=setup();
@@ -110,6 +156,38 @@ describe("Later-age contact feedback",()=>{
         expect(scatter.mock.calls).toHaveLength(count);
       }finally{scatter.mockRestore();layer.dispose();}
     });
+
+  it.each([true,false])("keeps authored submerged receiving cues water-only on discontinuous HP packets and confirmed disappearance (low=%s)",low=>{
+    const {layer,render,ribbons}=setup(low);
+    const scatter=vi.spyOn(ParticlePool.prototype,"scatter");
+    try{
+      for(const id of ["attack_sub","nuclear_sub","drone_sub"]){
+        const actor=unit(id,7,5,1);
+        render({...frame(0,[actor]),contacts:new Int32Array()});
+        scatter.mockClear();
+        const observed={...frame(3,[{...actor,hp:79}]),contacts:new Int32Array()};
+        render(observed);
+        expect(scatter.mock.calls.map(c=>c[0])).toEqual(["spray"]);
+        expect(ribbons(-4)).toHaveLength(1);
+        expect(ribbons()).toHaveLength(0);
+        const count=scatter.mock.calls.length;
+        render(observed);
+        expect(scatter.mock.calls).toHaveLength(count);
+        // Mere observer disappearance is not an authoritative end event.
+        render({...frame(4,[]),contacts:new Int32Array()});
+        expect(scatter.mock.calls).toHaveLength(count);
+        render({...frame(0,[actor]),contacts:new Int32Array()});
+        scatter.mockClear();
+        const confirmed={...frame(1,[]),contacts:new Int32Array(),confirmedDeaths:new Set([actor.slot])};
+        render(confirmed);
+        expect(scatter.mock.calls.map(c=>c[0])).toEqual(["spray"]);
+        expect(ribbons(-4)).toHaveLength(1);
+        expect(ribbons(-6)).toHaveLength(0);
+        render(confirmed);
+        expect(scatter.mock.calls).toHaveLength(1);
+      }
+    }finally{scatter.mockRestore();layer.dispose();}
+  });
 
   it.each([["energy_wall","halo","alloy"],["stone_wall","mortar","halo"]] as const)(
     "uses authored undirected receiver response for observed %s damage",(id,material,wrong)=>{

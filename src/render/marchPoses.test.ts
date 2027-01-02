@@ -35,6 +35,24 @@ function play(id="legionary",style:MarchActionStyle="melee") {
 }
 
 describe("visible March playback",()=>{
+  it("starts a fresh visible body after a distant same-owner same-type slot discontinuity",()=>{
+    const old=play(),fresh=play();
+    old.observe(0,{});
+    old.observe(1,{hp:75,cooldownTicks:26,animBits:ANIM_BIT_ATTACKING});
+    expect(old.paint(1).gesture).toBeGreaterThan(.8);
+    expect(old.paint(1).hit).toBeGreaterThan(0);
+    const newBody={posX:actor.posX+20*SCALE,hp:65,cooldownTicks:19,facing:SCALE,animBits:0};
+    old.observe(2,newBody);fresh.observe(2,newBody);
+    expect(old.paint(2)).toEqual(fresh.paint(2));
+    expect(old.poses.facingRad).toBe(fresh.poses.facingRad);
+    expect(old.poses.fallen).toHaveLength(0);
+    old.observe(2,newBody);
+    expect(old.paint(2)).toEqual(fresh.paint(2));
+    const short={...newBody,posX:newBody.posX+SCALE/2,animBits:ANIM_BIT_MOVING,orderType:ORDER_MOVE};
+    old.observe(3,short);fresh.observe(3,short);
+    expect(old.paint(3)).toEqual(fresh.paint(3));
+  });
+
   it("uses measured distance, including interpolated frames, and plants the supporting boot",()=>{
     const a=play(),b=play();
     const step=(offset:number)=>({posX:actor.posX+offset,animBits:ANIM_BIT_MOVING,orderType:ORDER_MOVE});

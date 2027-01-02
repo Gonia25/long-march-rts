@@ -13,6 +13,7 @@ import { EraEffects } from "./eraEffects";
 import type { EraProfile } from "../../sim/data/presentation";
 import { SCALE } from "../../sim/math/fixed";
 import { canGiveSupport } from "../visibleSnapshot";
+import {isPoseDiscontinuity} from "../poseContinuity";
 import { teamColorRgb } from "../teamColors";
 import type { RenderCatalog, RenderSnapshot, SnapshotEntity, SnapshotBuilding } from "../types";
 import {
@@ -610,7 +611,10 @@ export class VfxLayer {
         }
         if(source)this.careSources.set(source.slot,now.tick);
       }
-      if(!old || old.owner!==e.owner || old.typeIndex!==e.typeIndex || old.hpMax!==e.hpMax){
+      if(!old || old.owner!==e.owner || old.typeIndex!==e.typeIndex || old.hpMax!==e.hpMax ||
+          isPoseDiscontinuity(e.posX-old.posX,e.posY-old.posY,now.tick-before.tick)){
+        // A far reused identity can have a different HP value. Never
+        // attach a recovery annotation to that unrelated visible receiver.
         this.healed.delete(e.slot);
         this.recoveryCue.delete(e.slot);
         continue;
@@ -638,7 +642,7 @@ export class VfxLayer {
         // is missing from this observer packet. A neutral body-local cue
         // acknowledges only that gain, never identifies or animates a caster.
         // Leave the existing attributed care indicator untouched.
-        if(era&&cue&&(old.posX-e.posX)**2+(old.posY-e.posY)**2<=(1.5*SCALE)**2){
+        if(era&&cue){
           this.recoveryCue.set(e.slot,now.tick);
           era.recovery(e.typeIndex,p.x,p.z,now.tick+e.slot*37);
         }

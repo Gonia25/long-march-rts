@@ -6,6 +6,7 @@ import { NavalOrder } from "../sim/world/navalOrders";
 import { ANIM_BIT_ATTACKING, ANIM_BIT_CAST, ANIM_BIT_DELAY, ANIM_BIT_MOVING } from "../sim/world/siteDisplay";
 import { MARCH_KIND, FOOT_RIG, marchPhase, type MarchRig } from "./marchRig";
 import type { SnapshotEntity } from "./types";
+import { isPoseDiscontinuity } from "./poseContinuity";
 
 export type MarchActionStyle = "legacy" | "melee" | "ranged" | "work" | "support";
 const TAU=2*Math.PI;
@@ -190,7 +191,8 @@ export class MarchPoses {
     const {slot,typeIndex,owner,posX,posY,facing,hp,hpMax,cooldownTicks=0,animBits=0,carryAmount=0}=input;
     const tick=this.tick;
     let p=this.live[slot];
-    if (!p || p.type!==typeIndex || p.owner!==owner || tick-p.tick>4 || p.tick<this.priorTick) {
+    if (!p || p.type!==typeIndex || p.owner!==owner || tick-p.tick>4 || p.tick<this.priorTick ||
+        (tick>p.tick && isPoseDiscontinuity(posX-p.x,posY-p.z,tick-p.tick))) {
       // Never reconstruct a contact, walk or death from the far side of fog.
       this.live[slot]=p={
         type:typeIndex,owner,tick,span:1,x:posX,z:posY,heading:facing/SCALE,turn:0,entry:0,distance:0,step:0,

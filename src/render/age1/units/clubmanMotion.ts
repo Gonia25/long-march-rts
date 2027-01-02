@@ -1,6 +1,7 @@
 import { SCALE } from "../../../sim/math/fixed";
 import { SIM_TICK_HZ } from "../../../sim/world/clock";
 import type { SnapshotEntity } from "../../types";
+import { isPoseDiscontinuity } from "../../poseContinuity";
 import { ANIM_BIT_MOVING } from "./animState";
 import { Age1Clip } from "./clips";
 import { SLING_RELEASE } from "./poseBlend";
@@ -60,6 +61,9 @@ interface Motion {
   typeIndex: number;
   tick: number;
   tickAt: number;
+  firstTick: number;
+  observedX: number;
+  observedY: number;
   cooldown: number;
   peak: number;
   accent: number;
@@ -80,6 +84,13 @@ interface Motion {
   severity: number;
 }
 
+// Only clear stale visual history. A pristine first observation has no
+// inherited motion; retaining its baseline allows a genuine next native
+// observation to be displayed even if initial placement moved the body.
+function hasHistory(state:Motion):boolean {
+  return state.tick!==state.firstTick || state.lastStepAt!==-Infinity || state.ready!==0;
+}
+
 interface Offset {
   dx: number;
   dz: number;
@@ -95,8 +106,13 @@ export class ClubmanMotion {
     this.slots.delete(slot);
   }
 
+  forgetDiscontinuity(slot:number):void {
+    const state=this.slots.get(slot);
+    if(state && hasHistory(state))this.slots.delete(slot);
+  }
+
   private track(
-    entity: SnapshotEntity, tick: number, now: number, clip: Age1Clip, observedCooldown: number | undefined, offset?: Offset, cycleTiles?: number,
+    entity: SnapshotEntity, tick: number, now: number, clip: Age1Clip, observedCooldown: number | undefined, offset?: Offset, cycleTiles?: number, native:SnapshotEntity=entity,
   ): Motion {
     const cooldown = observedCooldown ?? 0;
     const x = entity.posX / SCALE, z = entity.posY / SCALE;
@@ -104,12 +120,13 @@ export class ClubmanMotion {
     let state = this.slots.get(entity.slot);
     if (
       !state || tick < state.tick || tick - state.tick > SIM_TICK_HZ || now < state.sampledAt ||
-      entity.owner !== state.owner || entity.typeIndex !== state.typeIndex
+      entity.owner !== state.owner || entity.typeIndex !== state.typeIndex ||
+      (tick>state.tick && hasHistory(state) && isPoseDiscontinuity(native.posX-state.observedX,native.posY-state.observedY,tick-state.tick))
     ) {
       // Entering view mid-cooldown is not an observed hit. Alternate leading
       // feet so adjacent units don't all march in lockstep.
       state = {
-        owner: entity.owner, typeIndex: entity.typeIndex, tick, tickAt: now,
+        owner: entity.owner, typeIndex: entity.typeIndex, tick, tickAt: now, firstTick:tick, observedX:native.posX,observedY:native.posY,
         cooldown, peak: 0, accent: 0, alternate: !!(entity.slot & 1), ready: 0, decay: 0, contactPending: false, contactAt: -Infinity,
         sampledAt: now, x, z, offsetX, offsetZ, lastStepAt: -Infinity,
         gait: (entity.slot & 1) === 0 ? 0.5 : 0,
@@ -144,6 +161,7 @@ export class ClubmanMotion {
       }
       state.cooldown = cooldown;
       state.tick = tick;
+      state.observedX=native.posX;state.observedY=native.posY;
       state.tickAt = now;
     }
 
@@ -205,16 +223,16 @@ export class ClubmanMotion {
   }
 
   /** Existing worker clip selection stays in charge of their actions. */
-  locomotion(entity: SnapshotEntity, tick: number, now: number, clip: Age1Clip, offset?: Offset, cycleTiles?: number): number | undefined {
-    const state = this.track(entity, tick, now, clip, undefined, offset, cycleTiles);
+  locomotion(entity: SnapshotEntity, tick: number, now: number, clip: Age1Clip, offset?: Offset, cycleTiles?: number, native?: SnapshotEntity): number | undefined {
+    const state = this.track(entity, tick, now, clip, undefined, offset, cycleTiles, native);
     return clip === Age1Clip.Walk || clip === Age1Clip.Run || clip === Age1Clip.Carry ? state.gait : undefined;
   }
 
-  sample(entity: SnapshotEntity, tick: number, now: number, unitId = "clubman", offset?: Offset, cycleTiles?: number): { clip: Age1Clip; phase: number } {
+  sample(entity: SnapshotEntity, tick: number, now: number, unitId = "clubman", offset?: Offset, cycleTiles?: number, native?: SnapshotEntity): { clip: Age1Clip; phase: number } {
     const stride = travelClip(unitId);
     const attack = unitId === "rock_slinger" ? Age1Clip.AttackThrow : Age1Clip.AttackMelee;
     const contact = attack === Age1Clip.AttackThrow ? SLING_RELEASE : CONTACT;
-    const state = this.track(entity, tick, now, stride, entity.cooldownTicks ?? 0, offset, cycleTiles);
+    const state = this.track(entity, tick, now, stride, entity.cooldownTicks ?? 0, offset, cycleTiles, native);
     if (entity.hp <= 0) return { clip: Age1Clip.Death, phase: 0 };
     if (now - state.lastStepAt <= TICK_SEC * 1.5) return { clip: stride, phase: state.gait };
 

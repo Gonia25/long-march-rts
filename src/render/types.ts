@@ -171,6 +171,8 @@ export interface RenderSnapshot {
   impacts?:readonly import("../sim/world/fieldEvents").ImpactEvent[];
   /** Presentation time between snapshots, never serialized or used by the sim. */
   displayTick?: number;
+  /** Original visible native rows for pose continuity during interpolation only. */
+  nativeEntities?: readonly SnapshotEntity[];
   slingReleases?: readonly SlingRelease[];
   /** Exact direct contacts in this tick, pairs of visible handles. A
    * building is encoded as ~slot. Absent only on older replay fixtures. */

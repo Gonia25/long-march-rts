@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { SCALE } from "../../../sim/math/fixed";
 import type { RenderCatalog, RenderSnapshot, SnapshotEntity } from "../../types";
+import { interpolateSnapshots } from "../../visibleSnapshot";
 import { Age1Clip } from "./clips";
 import { CrowdSpacing, MAX_CROWD_SHIFT } from "./crowd";
 import type { HearthFrames } from "./hearth";
@@ -119,6 +120,40 @@ describe("Hearth pose transitions", () => {
       layer.dispose();
       resetAge1Spread();
     }
+  });
+
+  it("forgets an old hunter load on a distant same-slot replacement, not on ordinary interpolated travel",()=>{
+    const scene=new THREE.Scene(),layer=new Age1UnitLayer(scene);
+    const hunter={...entity(16,7,5),typeIndex:1,carryResource:0,carryAmount:5,orderType:ORDER_DROPOFF,animBits:ANIM_BIT_HUNT|ANIM_BIT_MOVING};
+    const frame=(tick:number,row:SnapshotEntity):RenderSnapshot=>({tick,entities:[row],buildings:[],resources:[],playerCivIndex:[0]});
+    const meat=scene.getObjectByName("Age1/Load/meat") as THREE.InstancedMesh;
+    const food=scene.getObjectByName("Age1/Load/food") as THREE.InstancedMesh;
+    resetAge1Spread();
+    try {
+      const first=frame(1,hunter);
+      layer.applySnapshot(first,catalog);
+      expect(meat.count).toBe(1);
+      const short=frame(2,{...hunter,posX:hunter.posX+Math.round(1.4*SCALE),animBits:ANIM_BIT_MOVING});
+      layer.tick(.05);
+      layer.applySnapshot(interpolateSnapshots(first,short,.05),catalog);
+      expect(meat.count).toBe(1);
+      const shortAgain=frame(3,{...short.entities[0]!,posX:hunter.posX+Math.round(2.8*SCALE)});
+      layer.tick(.05);
+      // Varied blend fractions span over 1.5 tiles despite the native
+      // movement staying below the threshold. Only native rows may reset.
+      layer.applySnapshot(interpolateSnapshots(short,shortAgain,.95),catalog);
+      expect(meat.count).toBe(1);
+      const coalesced=frame(6,{...shortAgain.entities[0]!,posX:hunter.posX+Math.round(4.8*SCALE)});
+      layer.tick(.05);
+      layer.applySnapshot(interpolateSnapshots(shortAgain,coalesced,.5),catalog);
+      expect(meat.count).toBe(1);
+      const replacement=frame(7,{...hunter,posX:hunter.posX+20*SCALE,animBits:ANIM_BIT_MOVING});
+      layer.tick(.05);
+      layer.applySnapshot(interpolateSnapshots(coalesced,replacement,.05),catalog);
+      expect(meat.count).toBe(0);expect(food.count).toBe(1);
+      layer.applySnapshot(interpolateSnapshots(coalesced,replacement,.75),catalog);
+      expect(meat.count).toBe(0);expect(food.count).toBe(1);
+    } finally {layer.dispose();resetAge1Spread();}
   });
 
   it("blends a stop from the planted foot pose, takes the short turn, snaps on release", () => {

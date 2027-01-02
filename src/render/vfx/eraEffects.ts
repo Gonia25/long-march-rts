@@ -283,7 +283,20 @@ export class EraEffects {
     if(!body)return false;
     const p=this.particles;
     const energy=source?.strike==="pulse" || source?.strike==="beam" || source?.strike==="arc";
+    const receiving=unitArt(this.catalog.unitIdByTypeIndex[type]??"").surface;
     const sea=body.travel==="wake", airborne=body.travel==="fly";
+    if(receiving==="sub"){
+      // The authored submerged receiving surface is already water-only on
+      // confirmed direct contacts. Match it for an observed HP-only update
+      // or confirmed disappearance: no fabricated surfaced material or
+      // ground debris. Preserve any already-observed source color.
+      const water=this.low?3:5,ions=energy?(this.low?1:3):0;
+      if(!this.reserve(water+ions))return true;
+      p.scatter("spray",X,.264,Z,dx,dz,this.low?2:4,seed,lethal?1.74:1.04);
+      p.ribbon("wake",X-.52,.093,Z-.21,X+.52,.093,Z+.21,lethal?3.75:1.64);
+      if(energy)p.scatter("ion",X,y,Z,dx,dz,ions,seed,1.32);
+      return true;
+    }
     // Cover the entire burst, including the shared contact puff for a person
     // and the extra splash at sea. Never partially emit an expensive burst.
     const contact=lethal?(this.low?6:10):metal?(this.low?3:5):(this.low?4:8);
@@ -299,9 +312,8 @@ export class EraEffects {
       // Inspect the receiving artwork, not the age of an observed loss.
       // Wooden hulls can persist into later ages; retain the old timber
       // fallback only for earlier machines without an explicit metal hull.
-      const surface=unitArt(this.catalog.unitIdByTypeIndex[type]??"").surface;
-      const timber=surface==="wood"||surface==="woodHull"||
-        (surface!=="metalHull"&&surface!=="sub"&&body.age<8);
+      const timber=receiving==="wood"||receiving==="woodHull"||
+        (receiving!=="metalHull"&&body.age<8);
       p.scatter(timber?"wood":"alloy",X,y,Z,dx,dz,this.low?1:2,seed,lethal?1.71:1.08);
       if(!timber && !energy)p.scatter("slag",X,y,Z,dx,dz,this.low?2:3,seed,1.401);
       if(lethal){
