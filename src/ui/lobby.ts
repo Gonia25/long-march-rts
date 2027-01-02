@@ -813,6 +813,7 @@ function defaultFromUi(data: UiData): SkirmishLobbyConfig {
     mapSizeId: defaultSize?.id ?? "",
     mapLayoutVersion: DEFAULT_MAP_LAYOUT_VERSION,
     navalBerthVersion: 2,
+    gameplayRulesVersion: 2,
     populationCap: data.populationDefault,
     startAge: data.lobby.start_age.default,
     endAge: data.lobby.end_age.default,

@@ -1,4 +1,4 @@
-import river from "./riverBattle.json";
+import river from "./riverBattle.json" with {type:"json"};
 import { DuelCapture, readDuel, type DuelTape } from "../sim/serialization/duelTape";
 import type { LocalMatch } from "./singlePlayer";
 
@@ -11,6 +11,16 @@ function binary(data:string):ArrayBuffer {
  * It never occupies either of the player's save slots. */
 export function riverRecording():DuelTape{
   return {format:1,bytes:binary(river.bytes),late:river.late,firstClash:river.firstClash,finalState:river.finalState};
+}
+
+/** Identify only the immutable packaged recording, including a byte-identical
+ * archived copy. Older wire versions, the map and seed are not sufficient. */
+export function isPackagedRiverRecording(tape:DuelTape):boolean{
+  if(tape.format!==1||tape.finalState!==river.finalState||tape.firstClash!==river.firstClash||
+    tape.surrender===true||!(tape.bytes instanceof ArrayBuffer)||!Array.isArray(tape.late)||
+    tape.late.length!==river.late.length||tape.late.some((n,i)=>n!==river.late[i]))return false;
+  const expected=new Uint8Array(binary(river.bytes)),actual=new Uint8Array(tape.bytes);
+  return actual.length===expected.length&&actual.every((n,i)=>n===expected[i]);
 }
 
 export async function fordCheckpoint():Promise<LocalMatch>{

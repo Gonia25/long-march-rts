@@ -126,6 +126,7 @@ describe("Hearth continuation", () => {
   it.each([1, 2] as const)("counts occupied seats and preserves the layout %i in replay headers, including the original open-seat lobby", (layout) => {
     const lobby = setup(1);
     lobby.mapLayoutVersion = layout;
+    delete lobby.gameplayRulesVersion; // Historical v2/v3 wire fixture.
     const header = { seed: 1, playerCount: 2, mapTypeId: "archipelago", mapSizeId: "tiny",
       popCap: lobby.populationCap, durationTicks: 1, lobby };
     expect(lobby.slots.length).toBeGreaterThan(header.playerCount);

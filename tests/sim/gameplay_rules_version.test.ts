@@ -37,6 +37,12 @@ describe("gameplay rule compatibility lane",()=>{
    }
   }
  });
+ it("activates only fresh defaults, not previously saved unmarked settings",()=>{
+  const lobby=defaultSkirmishLobbyConfig(registry,13579);
+  expect(lobby.gameplayRulesVersion).toBe(2);
+  delete lobby.gameplayRulesVersion;
+  expect(lobbyConfigFromSetup(registry,lobby).gameplayRulesVersion).toBeUndefined();
+ });
  it("rejects unknown markers instead of treating future rules as legacy",()=>{
   expect(()=>lobbyConfigFromSetup(registry,{gameplayRulesVersion:3 as 2})).toThrow(/unsupported gameplay rules version/i);
  });

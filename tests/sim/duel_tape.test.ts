@@ -97,3 +97,50 @@ it("snapshots a planned order without touching play, and runs it once from the s
   }
   expect(computeSimStateHash64(fork.world)).toBe(computeSimStateHash64(original.world));
 });
+
+it("plays the exact immutable packaged recording to its author's hash from cold and checkpoint views",async()=>{
+  const {fordCheckpoint,riverRecording,isPackagedRiverRecording}=await import("../../src/ui/riverBattle");
+  const {createDuelPlaybackRuntime}=await import("../../src/ui/duelPlayback");
+  const {isHistoricalRiverViewer}=await import("../../src/sim/pathing/historicalRiverReplay");
+  const {duelFingerprint}=await import("../../src/sim/serialization/duelTape");
+  const tape=riverRecording(),saved=await fordCheckpoint(),replay=readDuel(tape);
+  expect(isPackagedRiverRecording({...tape,bytes:tape.bytes.slice(0),late:[...tape.late]})).toBe(true);
+  expect(tape.finalState).toBe("14879139127015413077");
+  for(const fromSave of [false,true]){
+    const view=createDuelPlaybackRuntime(registry,tape,replay.header);
+    expect(isHistoricalRiverViewer(view.world)).toBe(true);
+    const reader=new DuelReader(replay,tape.late);
+    if(fromSave){restoreDawnGame(view,saved.binary,saved.history);reader.resumeAt(saved.tick);}
+    for(;view.world.tick<replay.header.durationTicks;){
+      if(view.world.tick===saved.tick)expect(duelFingerprint(view.world)).toBe("11729040168175928882");
+      reader.enqueue(view.world);stepDawnRuntime(view,"none");
+    }
+    expect(duelFingerprint(view.world)).toBe("14879139127015413077");
+  }
+});
+
+it("never applies packaged replay compatibility to other bytes or an ordinary same-seed saved game",async()=>{
+  const {fordCheckpoint,riverRecording,isPackagedRiverRecording}=await import("../../src/ui/riverBattle");
+  const {createDuelPlaybackRuntime}=await import("../../src/ui/duelPlayback");
+  const {isHistoricalRiverViewer}=await import("../../src/sim/pathing/historicalRiverReplay");
+  const {duelFingerprint}=await import("../../src/sim/serialization/duelTape");
+  const tape=riverRecording(),saved=await fordCheckpoint(),replay=readDuel(tape);
+  const changed=tape.bytes.slice(0);const data=new Uint8Array(changed);data[data.length-1]=data[data.length-1]!^1;
+  expect(isPackagedRiverRecording({...tape,bytes:changed})).toBe(false);
+  expect(isPackagedRiverRecording({...tape,finalState:"other"})).toBe(false);
+  expect(isPackagedRiverRecording({...tape,late:[0,0]})).toBe(false);
+  const unrelated=new DuelCapture(saved.lobby).serialize(4,"unrelated")!;
+  expect(new DataView(unrelated.bytes).getUint16(4,true)).toBe(2);
+  expect(isPackagedRiverRecording(unrelated)).toBe(false);
+  expect(isHistoricalRiverViewer(createDuelPlaybackRuntime(registry,unrelated,readDuel(unrelated).header).world)).toBe(false);
+  const live=createDawnRuntime(registry,saved.lobby.seed,2,{lobby:saved.lobby,mapSize:saved.lobby.mapSizeId,mapType:saved.lobby.mapTypeId,mapLayoutVersion:1});
+  restoreDawnGame(live,saved.binary,saved.history);
+  expect(isHistoricalRiverViewer(live.world)).toBe(false);
+  const reader=new DuelReader(replay,tape.late);reader.resumeAt(saved.tick);
+  while(live.world.tick<replay.header.durationTicks){reader.enqueue(live.world);stepDawnRuntime(live,"none");}
+  // Ordinary live continuation retains existing current rules; only the
+  // viewer of the exact archived original receives its author-era rules.
+  expect(duelFingerprint(live.world)).toBe("4796774246448273067");
+  const fresh=createDawnRuntime(registry,lobby.seed,2,{lobby});
+  expect(isHistoricalRiverViewer(fresh.world)).toBe(false);
+});

@@ -20,6 +20,7 @@ import type { DataRegistry } from "../data/registry";
 import type { SimWorld } from "../worldState";
 import { applyLocalAvoidance, clampToSpeed, cornerDetour, indexUnits, tileOf } from "./avoidance";
 import { ContactPoints } from "./contact";
+import { isHistoricalRiverViewer } from "./historicalRiverReplay";
 import { clearRoute, routeStep } from "./route";
 import { buildingBox, nearestWall, perimeterPoint } from "./perimeter";
 import { EntityFlag, worldTileMap } from "../worldState";
@@ -279,6 +280,7 @@ export function stepPathing(world: SimWorld, terrainReady = false): void {
   const nearby = indexUnits(world,collisionBody);
   const contacts = ContactPoints.begin(session);
   const corrected=usesCorrectedGameplayRules(world);
+  const historicalRiver=isHistoricalRiverViewer(world);
 
   for (let slot = 0; slot < e.count; slot++) {
     const moved = session.movedThisTick[slot];
@@ -342,7 +344,7 @@ export function stepPathing(world: SimWorld, terrainReady = false): void {
     const heading = moved && session.targetKind[slot] ? rearOctant(e.facing[slot] ?? 0) : undefined;
     const grid=session.grid;
     const curX=tileOf(px),curY=tileOf(py);
-    const nearObstacle=step>0 && len>0 && !!session.targetKind[slot] && (!grid.isWalkable(curX-1,curY,owner)||!grid.isWalkable(curX+1,curY,owner)||!grid.isWalkable(curX,curY-1,owner)||!grid.isWalkable(curX,curY+1,owner));
+    const nearObstacle=!historicalRiver && step>0 && len>0 && !!session.targetKind[slot] && (!grid.isWalkable(curX-1,curY,owner)||!grid.isWalkable(curX+1,curY,owner)||!grid.isWalkable(curX,curY-1,owner)||!grid.isWalkable(curX,curY+1,owner));
     const allowStep=nearObstacle?(sx:Fixed,sy:Fixed)=>{
       if(!sx&&!sy)return true;
       if(sx*vx+sy*vy < (vx*vx+vy*vy)/8)return false;

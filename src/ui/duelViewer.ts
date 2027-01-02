@@ -9,7 +9,8 @@ import { visibleContacts } from "../sim/world/visibleContacts";
 import { friendlySupportMasks } from "../sim/world/friendlySupport";
 import { interpolateSnapshots, applyFogToSnapshot } from "../render/visibleSnapshot";
 import type { GraphicsQualityPreset, RenderSnapshot } from "../render/types";
-import { createDawnRuntime, encodeLmr1Snapshot, stepDawnRuntime, restoreDawnGame } from "../sim/simWorker";
+import { encodeLmr1Snapshot, stepDawnRuntime, restoreDawnGame } from "../sim/simWorker";
+import { createDuelPlaybackRuntime } from "./duelPlayback";
 import { SIM_TICK_HZ } from "../sim/world/clock";
 import { DuelReader, readDuel, duelFingerprint, type DuelTape } from "../sim/serialization/duelTape";
 import { ObservedTiles } from "../sim/world/siteDisplay";
@@ -72,10 +73,10 @@ export async function watchDuel(root:HTMLElement,registry:DataRegistry,tape:Duel
   try{
     const recording=readDuel(tape);
     const {header}=recording;
-    const {durationTicks:total,seed,lobby}=header;
+    const {durationTicks:total,lobby}=header;
     if(!lobby||!tape.finalState)throw Error("Missing match details");
     const catalog=catalogFromRegistry(registry);
-    const start=()=>createDawnRuntime(registry,seed,2,{lobby,mapLayoutVersion:header.mapLayoutVersion??lobby.mapLayoutVersion??1,mapType:header.mapTypeId,mapSize:header.mapSizeId,popCap:header.popCap});
+    const start=()=>createDuelPlaybackRuntime(registry,tape,header);
     const checkpoint=join ? await fordCheckpoint().catch(()=>undefined) : undefined;
     if(!alive)return;
     let game=start();
