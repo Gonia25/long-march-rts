@@ -7,7 +7,7 @@ type Shape="box"|"pin"|"ring";
 type Vec=readonly [number,number,number];
 interface Actor {
   slot:number; id:string; age:number; owner:number; x:number; z:number; yaw:number; seenTick:number; lastUpdateAt:number;
-  cues:number; strength:number; dockOpen:number; resourceMask:number; depositAt:number; workAt:number; depositTick:number; workTick:number; powerAngle:number; powerRate:number;
+  cues:number; strength:number; dockOpen:number; farmPhase:number; farmRate:number; resourceMask:number; depositAt:number; workAt:number; depositTick:number; workTick:number; powerAngle:number; powerRate:number;
 }
 interface Batch { mesh:THREE.InstancedMesh; geo:THREE.BufferGeometry; count:number }
 const wood=0xb88651, flax=0xddc28c, dark=0x5d422c, bronze=0xb47c3d, iron=0x525b62, steel=0x879ba3;
@@ -19,7 +19,7 @@ const pulse=(age:number,hold=.31)=>ease(age/.14)*(1-ease((age-hold)/.45));
 const working=BuildingActivity.Training|BuildingActivity.Research|BuildingActivity.AgeUp;
 const profile=(id:string,age:number)=>selected.has(id)&&(
   (id==="home_base" ? age<=3 : id==="sanctuary"?age===1 :
-   id==="farm_plot"?age<=8 : id==="power_plant"||id==="armor_foundry"||id==="airfield"?age>=10 :
+   id==="farm_plot"?age<=18 : id==="power_plant"||id==="armor_foundry"||id==="airfield"?age>=10 :
    id==="cyber_foundry"?age>=14:id==="research_hall"||id==="mercenary_guild"||id==="war_crucible"?age>=4:
    id==="dockyard"?age>=2:id==="corral_stables"?age>=3:true));
 
@@ -82,7 +82,7 @@ export class BuildingActivityLayer {
       let a=this.actor.get(b.slot);
       if(!a||a.id!==id||a.age!==age||a.owner!==b.owner||a.x!==x||a.z!==z){
         a={slot:b.slot,id,age,owner:b.owner,x,z,seenTick:this.tick,lastUpdateAt:this.elapsed,
-          yaw:id==="home_base"?.79:0,cues:0,strength:0,dockOpen:0,resourceMask:0,depositAt:-Infinity,workAt:-Infinity,
+          yaw:id==="home_base"?.79:0,cues:0,strength:0,dockOpen:0,farmPhase:0,farmRate:0,resourceMask:0,depositAt:-Infinity,workAt:-Infinity,
           depositTick:-Infinity,workTick:-Infinity,powerAngle:.35,powerRate:0};
         this.actor.set(b.slot,a);this.dirty=true;
       }
@@ -184,9 +184,24 @@ export class BuildingActivityLayer {
         if(old){
           this.part(a,"pin",[.67,.12,.67],[.29,.21,.29],wood);
           this.hinge(a,.67,.23,.55,.26,.24,work*.90,flax);
-        }else{
+        }else if(a.age<=8){
           this.part(a,"box",[.72,.19,-.84],[.16,.22,.11],wood);
           this.part(a,"box",[.66,.25+work*.08,-.84],[.27,.047,.067],bronze,[0,0,work*.38]);
+        }else if(a.age<=12){
+          // Ride the original mechanized farm's visible irrigation rail.
+          const x=.22+.52*(.5-.5*Math.cos(a.farmPhase)),y=.505,z=.245,frame=a.age<11?bronze:steel;
+          this.part(a,"box",[x,y+.055,z],[.18,.10,.165],frame);
+          for(const s of [-1,1])this.part(a,"pin",[x+s*.073,y-.025,z],[.092,.106,.092],iron,[Math.PI*.5,0,0]);
+          this.part(a,"box",[x,y-.025,z+.09],[.132,.036,.065],a.age<11?0xe2c37b:0xc2e5df);
+        }else{
+          // Two linked circulation accents follow the existing greenhouse ring
+          // only while the real native farm worker actually harvests.
+          const orbital=a.age>=16,r=(orbital?.69:.761)+.035,y=orbital?.621:.484;
+          for(const angle of [a.farmPhase,a.farmPhase+Math.PI]){
+            const xx=r*Math.sin(angle),zz=-.112+r*Math.cos(angle);
+            this.part(a,"box",[xx,y,zz],[.18,.075,.09],orbital?0x675879:0x42635f,[0,angle,0]);
+            this.part(a,"box",[xx,y+.045,zz],[.13,.027,.063],orbital?0xe2acff:0x91ead2,[0,angle,0]);
+          }
         }break;
       }
       case "war_crucible":{
@@ -399,11 +414,12 @@ export class BuildingActivityLayer {
       const target=a.cues&(a.id==="war_crucible"?BuildingActivity.Research:working)?1:0;
       a.strength+=Math.max(-span*6,Math.min(span*6,target-a.strength));
       if(a.id==="dockyard"){const desired=a.cues&BuildingActivity.Training?1:0;a.dockOpen+=Math.max(-span*6,Math.min(span*6,desired-a.dockOpen));}
+      if(a.id==="farm_plot"&&a.age>=9){const recent=Math.max(this.elapsed-a.workAt,(this.tick-a.workTick)/20)<.68;const desired=recent?3.2:0;a.farmRate+=Math.max(-span*7,Math.min(span*7,desired-a.farmRate));a.farmPhase=(a.farmPhase+span*a.farmRate)%TAU;}
       const rate=a.cues&BuildingActivity.Power?2.8:0;
       a.powerRate+=Math.max(-span*7,Math.min(span*7,rate-a.powerRate));
       a.powerAngle=(a.powerAngle+a.powerRate*span)%TAU;
       this.art(a,this.elapsed);
-      if(a.strength>0||a.dockOpen>0||Math.max(this.elapsed-a.depositAt,(this.tick-a.depositTick)/20)<.9||Math.max(this.elapsed-a.workAt,(this.tick-a.workTick)/20)<1||a.id==="home_base"||a.id==="sanctuary"||
+      if(a.strength>0||a.dockOpen>0||a.farmRate>0||Math.max(this.elapsed-a.depositAt,(this.tick-a.depositTick)/20)<.9||Math.max(this.elapsed-a.workAt,(this.tick-a.workTick)/20)<1||a.id==="home_base"||a.id==="sanctuary"||
           a.id==="power_plant"&&(a.cues&BuildingActivity.Power||a.powerRate>0))this.dynamic=true;
     }
     for(const b of Object.values(this.batch)){

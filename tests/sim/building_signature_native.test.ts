@@ -21,4 +21,22 @@ describe('real native credited delivery and paid research decorative signatures'
  try{layer.observe(frame(world,slot,new Int32Array()),cat);layer.update(.05,camera);const idle=colors(layer);expect(layer.instanceCount()).toBe(4);const stock=Array.from(world.players.stock);const command=enqueueCommand(world,{type:'research',playerId:0,buildingSlot:slot,techId:'tech_crucible_keen_watch',tick:world.tick});expect(command.ok).toBe(true);stepMatch(economy,{aiMode:'none'});expect(Array.from(world.players.stock)).not.toEqual(stock);const current=visibleBuildingActivity(world,0,fog);expect([...current]).toEqual(expect.arrayContaining([slot,BuildingActivity.Research,0]));expect([...visibleBuildingActivity(world,1,fog)]).not.toContain(BuildingActivity.Research);const hash=computeSimStateHash64(world),bytes=serializeSimWorld(world);layer.observe(frame(world,slot,current),cat);for(let n=0;n<5;n++)layer.update(.05,camera);expect(colors(layer)).not.toEqual(idle);expect(layer.instanceCount()).toBe(4);expect(computeSimStateHash64(world)).toBe(hash);expect(serializeSimWorld(world)).toEqual(bytes);
  for(let n=0;n<800&&!economy.researched[0]?.has('tech_crucible_keen_watch');n++)stepMatch(economy,{aiMode:'none'});expect(economy.researched[0]?.has('tech_crucible_keen_watch')).toBe(true);layer.observe(frame(world,slot,visibleBuildingActivity(world,0,fog)),cat);for(let n=0;n<12;n++)layer.update(.05,camera);expect(colors(layer)).toEqual(idle);console.log('BUILDING_NATIVE_RESEARCH',JSON.stringify({slot,tick:world.tick,hash:hash.toString()}));}finally{layer.dispose();}
  });
+ it.each([9,12,13,16,18])('late farm age %i responds to genuine native harvest only',age=>{
+ const{world,session,economy,place}=fixture(age);place('granary_silo',11,10);const slot=place('farm_plot',13,12);
+ const site=Array.from({length:world.resourceSites.count},(_,i)=>i).find(i=>world.match.siteOwnerFarm[i]===slot)!;
+ expect(site).toBeDefined();const worker=spawnCatalogUnit(session,{contentId:'civilian',owner:0,x:fx(5.5),y:fx(12.5)});
+ const layer=new BuildingActivityLayer(),camera=lens(14,13);
+ const mat=()=>layer.group.children.flatMap(m=>{const x=m as THREE.InstancedMesh;return Array.from(x.instanceMatrix.array.slice(0,x.count*16));});
+ try{layer.observe(frame(world,slot,new Int32Array()),cat);layer.update(.05,camera);const idle=mat();expect(layer.instanceCount()).toBe(4);
+ expect(enqueueCommand(world,{type:'gather',playerId:0,siteId:site,entityIds:[worker],tick:world.tick}).ok).toBe(true);
+ let actual:Int32Array|undefined;
+ for(let i=0;i<500;i++){stepMatch(economy,{aiMode:'none'});const signal=visibleBuildingActivity(world,0,fog);
+   if(world.match.carryAmount[worker]!>0){actual=signal;break;}
+   expect([...signal]).not.toContain(BuildingActivity.FarmWork);
+ }
+ expect(actual).toBeDefined();expect([...actual!]).toEqual(expect.arrayContaining([slot,BuildingActivity.FarmWork,0]));expect([...visibleBuildingActivity(world,1,fog)]).not.toContain(BuildingActivity.FarmWork);
+ const hash=computeSimStateHash64(world),bytes=serializeSimWorld(world);
+ layer.observe(frame(world,slot,actual!),cat);for(let n=0;n<8;n++)layer.update(.05,camera);expect(mat()).not.toEqual(idle);expect(layer.instanceCount()).toBe(4);expect(computeSimStateHash64(world)).toBe(hash);expect(serializeSimWorld(world)).toEqual(bytes);
+ console.log('FARM_NATIVE_HARVEST',JSON.stringify({age,slot,tick:world.tick,carry:world.match.carryAmount[worker],hash:hash.toString()}));}finally{layer.dispose()}
+ });
 });

@@ -52,6 +52,20 @@ describe("painted architecture in the playable renderer",()=>{
     expect(()=>buildEraBuilding("farm_plot",2,2,"Hearth-Timber")).toThrow("Unknown");
   });
 
+  it.each(traditions)("aqueduct alone has its three independently finished falls and receiving pools in %s",region=>{
+    for(const b of buildings){
+      if(!hasEraBuilding(b.id)) continue;
+      const {w,h}=parseFootprint(b.footprint),kit=buildEraBuilding(b.id,w,h,region);
+      for(const g of [kit.close,kit.combat]){
+        const finish=g.getAttribute("finish");
+        const count=(id:number)=>{let n=0;for(let i=0;i<finish.count;i++)if(finish.array[i*2]===id)n++;return n;};
+        const actual=b.id==="wonder_grand_aqueduct";
+        expect(count(44),b.id).toBe(actual?12:0);expect(count(45),b.id).toBe(actual?12:0);
+        if(actual){expect(count(20)).toBe(0);expect(count(21)).toBeGreaterThan(0);}
+      }
+      kit.close.dispose();kit.combat.dispose();
+    }
+  });
   it.each(traditions)("preserves placement, mesh and cost constraints in %s",region=>{
     let combat=0,close=0;
     for(const b of buildings){

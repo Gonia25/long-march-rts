@@ -72,4 +72,17 @@ describe("native building physical activity",()=>{
    step(a,c,25);expect(parts()).toEqual(idle);expect(a.drawCalls()).toBeLessThanOrEqual(3);
   }finally{a.dispose();}
  });
+ it.each([9,12,13,16,18])("farm age %i advances fitted modules only from actual harvest activity",age=>{
+  const a=new BuildingActivityLayer(),c=lens(),row={...building(4),ownerAge:age};
+  try{a.observe(snapshot(1,[row]),catalog);step(a,c);const idle=matrices(a);expect(a.instanceCount()).toBe(4);
+   a.observe(snapshot(2,[row],[4,BuildingActivity.Training,0]),catalog);step(a,c);expect(matrices(a)).toEqual(idle);
+   a.observe(snapshot(3,[row],[4,BuildingActivity.Deposit,1]),catalog);step(a,c);expect(matrices(a)).toEqual(idle);
+   a.observe(snapshot(4,[row],[4,BuildingActivity.FarmWork,0]),catalog);step(a,c,8);const moving=matrices(a);expect(moving).not.toEqual(idle);expect(a.instanceCount()).toBe(4);
+   a.observe(snapshot(5,[row],[4,BuildingActivity.FarmWork,0]),catalog);step(a,c,8);expect(matrices(a)).not.toEqual(moving);
+   a.observe(snapshot(6,[row]),catalog);step(a,c,28);const settled=matrices(a);step(a,c,10);expect(matrices(a)).toEqual(settled);
+   expect(a.drawCalls()).toBeLessThanOrEqual(3);
+   a.observe(snapshot(7,[]),catalog);step(a,c);expect(a.instanceCount()).toBe(0);
+   a.observe(snapshot(8,[row]),catalog);step(a,c);expect(matrices(a)).toEqual(idle);
+  }finally{a.dispose();}
+ });
 });

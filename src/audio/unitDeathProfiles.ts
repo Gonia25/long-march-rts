@@ -281,7 +281,35 @@ export const UNIT_DEATH_POLISH8_ART={
  weather_controller:["Cloudwork Shutdown","A quiet mechanical breath separates into faint airy shimmer and a compact frame resting sound, no weather event or field effect repeated.","steam","shimmer","echo",.80,.60,false],
  trench_stormtrooper:["Mud-Soft Kit","Restrained worn coat folds and small uneven equipment texture cut off into one compact quiet cloth-and-ground settlement, no graphic detail or report.","cloth","rattle","hush",.59,.31,false],
 } as const satisfies Record<string,DeathArt>;
-export const UNIT_DEATH_ART={...UNIT_DEATH_ART_V2,...UNIT_DEATH_POLISH_ART,...UNIT_DEATH_POLISH2_ART,...UNIT_DEATH_POLISH3_ART,...UNIT_DEATH_POLISH4_ART,...UNIT_DEATH_POLISH5_ART,...UNIT_DEATH_POLISH6_ART,...UNIT_DEATH_POLISH7_ART,...UNIT_DEATH_POLISH8_ART} as const satisfies Record<string,DeathArt>;
+/** Ninth measured original defeat Foley group, with individually authored
+ * historical, maritime and synthetic endings. One confirmed loss only. */
+export const UNIT_DEATH_POLISH9_ART={
+ biplane_bomber:["Timber Airframe Quiet","Broad muted hollow wooden airframe resonance fades under a soft airy flutter and one late muted body rest, no inferred crash or additional contact.","hollow","flutter","slow",.81,.70,false],
+ void_interceptor:["Void Drift Extinction","A smooth glasslike synthetic presence narrows into fine dark shimmer and a compact quiet extinction, no collision or attack replay.","glass","shimmer","cut",.79,.65,false],
+ merc_sellsword_pike:["Sellsword Pole Rest","A rough carried wood touch and faint restrained metal ornament resonance settle with one restrained grounded weight, without a new swing.","wood","ring","single",.55,.42,false],
+ armored_car:["Compact Armor Rest","Short rolling chassis grit separates into one compact muted metal armored-body rest with a brief dry taper, no explosion.","grain","ring","collapse",.66,.47,false],
+ siege_breacher_wagon:["Hollow Wagon Collapse","A broad dry timber-body creak slowly yields to one late quiet hollow wooden frame settlement, distinct from human kit, no additional strike.","wood","hollow","quiet",.91,.67,false],
+ supercarrier:["Titanic Deck Rest","An immense hollow deck body and soft steam-like breath taper into one late broad maritime hull settlement, no aircraft or passenger losses inferred.","hollow","steam","crest",1.14,.72,false],
+ medium_ap_tank:["Short Hull Settlement","A compact muted plate touch and short metal resonance narrow into one dense padded chassis settlement, no additional blast.","clack","ring","cut",.82,.49,false],
+ relativistic_cannon:["Deep Lattice Shutdown","An immense dark non-melodic synthetic resonance narrows into restrained crystalline extinction and one late dense structural rest, no new energy discharge.","void","crystal","slow",1.18,.74,false],
+ ironclad:["Iron Hull Dims","A quiet hollow hull breath slows into a steam-like texture and softly receding watery body rest, no impact replay.","hollow","steam","cut",.95,.62,false],
+ recon_satellite:["Orbital Signal Fade","A tiny non-melodic electronic ripple narrows into a soft near-silent glasslike extinction and subtle panel settling, no invented visible collision.","ripple","glass","cut",.72,.60,false],
+} as const satisfies Record<string,DeathArt>;
+/** Tenth measured independently authored original defeat Foley group.
+ * One confirmed native loss remains one sound; never a new attack. */
+export const UNIT_DEATH_POLISH10_ART={
+ at_rifleman:["Heavy Kit Lowered","Broad restrained hollow equipment touch gives way to dry wooden kit chatter and one padded grounded resting weight, never a fired sound.","hollow","wood","cut",.67,.43,false],
+ breech_rifleman:["Dry Kit Settle","A small muted metal equipment resonance precedes a brief quiet fabric-like hush and body rest, not a report.","ring","hush","single",.50,.40,false],
+ rocket_artillery:["Rack and Wheel Quiet","A restrained hollow chassis/rack equipment texture dwindles into dry ground-grain hush and one low frame rest, no launch or explosion replay.","hollow","grain","split",.80,.59,false],
+ hero_a8:["Emperor’s Harness Rest","Ornate leather-like fold softens into a muted carried-metal contact and dignified weighted resting body, no separate mount outcome.","hide","clack","single",.77,.50,false],
+ plasma_sea_fortress:["Oceanic Light Ends","Vast watery low body wash draws inward into a fine dimming non-melodic shimmer and one late broad maritime settlement, no pulse repeated.","surf","shimmer","slow",1.20,.73,false],
+ railgun_tank:["Railglass Power Down","Fine restrained crystalline extinction narrows into a deep hollow compact chassis weight, one resting frame sound, no discharge replay.","crystal","hollow","weight",.91,.65,false],
+ frigate:["Weathered Timber Rest","Weathered rope-like slack moves into a broad soft-water wash and one low late wooden hull settlement, no additional occupants implied.","strap","surf","slow",.89,.63,false],
+ plasma_artillery:["Plasma Lattice Rest","A low synthetic non-melodic hum contracts into a restrained fine electronic extinction and one dark frame rest, no attack or explosion repeated.","hum","spark","cut",.94,.63,false],
+ trauma_team:["Quiet Team Kit","Subdued satchel cloth texture and one tiny non-melodic equipment tone fade into a single padded quiet resting contact, no treatment or separate patient outcomes.","cloth","chime","hush",.51,.35,false],
+ mobile_flak:["Wheel and Frame Quiet","A dry lightweight chassis clack settles into a short restrained airy hush and one compact ground-supported frame rest, never a firing sound.","clack","hush","single",.66,.48,false],
+} as const satisfies Record<string,DeathArt>;
+export const UNIT_DEATH_ART={...UNIT_DEATH_ART_V2,...UNIT_DEATH_POLISH_ART,...UNIT_DEATH_POLISH2_ART,...UNIT_DEATH_POLISH3_ART,...UNIT_DEATH_POLISH4_ART,...UNIT_DEATH_POLISH5_ART,...UNIT_DEATH_POLISH6_ART,...UNIT_DEATH_POLISH7_ART,...UNIT_DEATH_POLISH8_ART,...UNIT_DEATH_POLISH9_ART,...UNIT_DEATH_POLISH10_ART} as const satisfies Record<string,DeathArt>;
 export function unitDeathArt(id:string|undefined,version?:"v2"):DeathArt|undefined {
   const table=version==="v2"?UNIT_DEATH_ART_V2:UNIT_DEATH_ART;
   return id&&Object.hasOwn(table,id)?table[id as keyof typeof table]:undefined;

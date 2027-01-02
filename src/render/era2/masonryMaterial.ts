@@ -251,6 +251,42 @@ vec3 shadeFacade(int id, vec2 t, out float fleck) {
     rgb*=.52+.48*visibility;
     break;
   }
+  case ${S.AqueductFall}: {
+    // Existing three fitted spillways, each with its own local flow.
+    float bottom=vLocal.y-.855*(1.-t.y);
+    float tier=1.+step(.76,bottom)+step(1.63,bottom);
+    float speed=1.09+.085*tier;
+    float phase=tier*.47;
+    float x=t.x+.014*sin(17.*t.y-5.3*uTime+phase*2.7);
+    float run=t.y*(1.64-.64*t.y)-speed*uTime+phase;
+    float thread=sin(x*79.+sin(29.*x+run*6.4))*.17+sin(x*31.+run*4.8)*.16;
+    float streak=sin(run*29.+sin(x*43.+phase)*2.1);
+    float heel=smoothstep(.70,1.02,t.y+.085*thread+.045*streak);
+    float crest=.32*(1.-smoothstep(.0,.18,t.y));
+    rgb=mix(vec3(.016,.14,.217),vec3(.32,.68,.76),.44+thread+.13*streak);
+    rgb+=vec3(.73,.88,.92)*(heel+crest+.28*smoothstep(.31,.53,thread+.16*streak));
+    rgb*=.73+.27*visibility;
+    break;
+  }
+  case ${S.AqueductBasin}: {
+    // Receiving pool rear edge is the actual lower spillway lip.
+    float tier=1.+step(.76,vLocal.y)+step(1.63,vLocal.y);
+    float depth=mix(.78,.394,step(1.5,tier));
+    float phase=tier*.47;
+    float side=(t.x-.5)*1.25;
+    vec2 p=vec2(side,t.y*depth);
+    float radius=length(vec2(p.x*.62,p.y));
+    float rings=sin(42.*radius-uTime*(5.1+.22*tier)+phase*3.1);
+    float lace=.5+.5*sin(p.x*37.+sin(24.*p.y-uTime*3.4+phase)*1.9);
+    float heel=exp(-19.*p.y)*(.24+.58*lace);
+    float waves=sin(vLocal.x*6.+vLocal.z*33.+1.72*uTime+phase)*cos(vLocal.z*9.-vLocal.x*8.+1.03*uTime);
+    float shore=smoothstep(.0,.11,min(min(t.x,1.-t.x),min(t.y,1.-t.y)));
+    float sheen=smoothstep(.78,1.13,waves+.27*rings+.4*(paint.g-.43));
+    rgb=vColor*vec3(.05,.32,.38)*(.70+.12*rings+.15*waves+.24*paint.g)*(.65+.35*shore);
+    rgb+=vec3(.83,.94,1.)*vColor.b*(.61*sheen+.61*heel+.04*(1.-shore));
+    rgb*=.52+.48*visibility;
+    break;
+  }
   case ${S.Arcade}: {
     vec2 p=vec2(fract(t.x*3.)-.5,t.y);
     float d=length(vec2(p.x,max(0.,.388-p.y)*1.21));

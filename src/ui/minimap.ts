@@ -6,6 +6,7 @@ import { isHerdSite } from "../sim/world/siteDisplay";
 import { controlObjective } from "./objective";
 import { drawMapObjectives } from "./objectiveMarkers";
 import { mapMarkerColors } from "./hud/mapRelationColors";
+import { MinimapTerrainPainter } from "./minimapTerrain";
 
 export function minimapNormFromEvent(canvas: HTMLCanvasElement, ev: PointerEvent): MapPoint {
   const rect = canvas.getBoundingClientRect();
@@ -19,11 +20,9 @@ interface MiniAtlas {
   brush: CanvasRenderingContext2D;
   pixels: ImageData;
   revision: number;
+  painter: MinimapTerrainPainter;
 }
 const layers = new WeakMap<Exploration, MiniAtlas>();
-const palette = [
-  [153,139,84], [43,105,159], [88,152,174], [47,90,52], [198,168,103],
-] as const;
 const stones = ["#ff6751","#75dfff","#91e367","#ebe8dd","#ffda46","#ff9355"];
 
 function getTerrain(ctx: CanvasRenderingContext2D, map: Exploration): HTMLCanvasElement | null {
@@ -35,30 +34,11 @@ function getTerrain(ctx: CanvasRenderingContext2D, map: Exploration): HTMLCanvas
     surface.height = h;
     const brush = surface.getContext("2d");
     if (!brush) return null;
-    a = { surface, brush, pixels: brush.createImageData(w,h), revision: -1 };
+    a = { surface, brush, pixels: brush.createImageData(w,h), revision: -1, painter:new MinimapTerrainPainter() };
     layers.set(map, a);
   }
   if (a.revision === map.revision) return a.surface;
-  const d = a.pixels.data;
-  for (let i=0; i<w*h; i++) {
-    const light = map.fog?.[i] ?? 2;
-    const k = i * 4;
-    d[k+3] = 255;
-    if (!light) {
-      // The uncharted area has only faint survey lines. Never draw unknown terrain.
-      const grid = ((i%w)%16 === 0 || Math.floor(i/w)%16 === 0) ? 5 : 0;
-      d[k]=20+grid; d[k+1]=29+grid; d[k+2]=25+grid;
-    } else {
-      const t = map.terrain[i] ?? 0;
-      const color = palette[t] ?? palette[0];
-      const lift = map.elevation?.[i] ?? 0;
-      const ambient = (Math.imul(i+7, 0x194ed563) >>> 28) - 7;
-      const shade = (light === 1 ? 0.53 : 1) * (1 + lift*.028);
-      const ridge = ((lift - (map.elevation?.[i-w] ?? lift)) * 13 + ambient);
-      d[k]=(color[0]+ridge)*shade; d[k+1]=(color[1]+ridge)*shade; d[k+2]=(color[2]+ridge)*shade;
-    }
-  }
-  a.brush.putImageData(a.pixels, 0, 0);
+  if(a.painter.update(w,h,map.terrain,map.elevation,map.fog,a.pixels.data))a.brush.putImageData(a.pixels,0,0);
   a.revision=map.revision;
   return a.surface;
 }

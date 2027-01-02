@@ -5,6 +5,30 @@ import { isHerdSite } from "../sim/world/siteDisplay";
 export interface MapPoint { x: number; y: number }
 export interface AlertPoint extends MapPoint { tick: number; target: 'unit' | 'building' }
 
+interface DamageRow {slot:number;owner:number;hp:number}
+function ascending(rows:readonly DamageRow[]):boolean {
+  let slot=-Infinity;
+  for(const row of rows){if(!(row.slot>slot))return false;slot=row.slot;}
+  return true;
+}
+/** Native visible snapshots are strictly ordered by slot. Preserve the
+ * original first-current-row / last-previous-duplicate behavior for older
+ * unsorted or malformed recordings without allocating a dense Map. */
+export function firstInjuredVisible<T extends DamageRow>(previous:readonly T[],current:readonly T[],player:number):T|undefined {
+  if(!ascending(previous)||!ascending(current)){
+    const old=new Map<number,T>();for(const row of previous)old.set(row.slot,row);
+    return current.find(row=>row.owner===player&&row.hp<(old.get(row.slot)?.hp??0));
+  }
+  let cursor=0;
+  for(const row of current){
+    if(row.owner!==player)continue;
+    while(cursor<previous.length&&previous[cursor]!.slot<row.slot)cursor++;
+    const old=previous[cursor];
+    if(row.hp<(old?.slot===row.slot?old.hp??0:0))return row;
+  }
+  return undefined;
+}
+
 /** Player-local observations only. No entity is learned from the unfiltered simulation. */
 export class Exploration {
   readonly deposits = new Map<number, SnapshotResource>();
@@ -48,14 +72,12 @@ export class Exploration {
     this.tick = current.tick;
     if (!previous || current.tick <= previous.tick) return;
     if (this.alert && current.tick - this.alert.tick < 30) return;
-    const buildings = new Map(previous.buildings.map(b => [b.slot, b]));
-    const hit = current.buildings.find(b => b.owner === player && b.hp < (buildings.get(b.slot)?.hp ?? 0));
+    const hit=firstInjuredVisible(previous.buildings,current.buildings,player);
     if (hit) {
       this.alert = { x: hit.tileX + 1, y: hit.tileY + 1, target:'building', tick: current.tick };
       return;
     }
-    const units = new Map(previous.entities.map(u => [u.slot, u]));
-    const injured = current.entities.find(u => u.owner === player && u.hp < (units.get(u.slot)?.hp ?? 0));
+    const injured=firstInjuredVisible(previous.entities,current.entities,player);
     const lost = injured ?? previous.entities.find(u => u.owner === player && current.confirmedDeaths?.has(u.slot)
       && current.entities.some(enemy => enemy.owner !== player &&
         Math.hypot(u.posX - enemy.posX, u.posY - enemy.posY) < 14 * SCALE));

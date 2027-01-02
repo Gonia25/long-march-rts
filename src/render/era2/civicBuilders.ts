@@ -327,8 +327,8 @@ function aqueduct(m:Masonry):void {
     const [top,lip,narrow]=levels[i-1]!,[bottom,heel,w]=levels[i]!;
     const start=heel-.368, end=i===3 ? 2.163:heel;
     m.block(x,.16,(lip+end)/2,w+.332,bottom-.174,end-lip+.072,limestone);
-    m.deck(x,bottom,(start+end)/2,w,end-start+.026,pool);
-    m.panel(x,bottom-.004,start+.025,w*.865,top-bottom+.005,S.Cascade,narrow*.856,lip-start-.046);
+    m.deck(x,bottom,(start+end)/2,w,end-start+.026,[S.AqueductBasin,0x92e4e6]);
+    m.panel(x,bottom-.004,start+.025,w*.865,top-bottom+.005,S.AqueductFall,narrow*.856,lip-start-.046);
     for(const side of [-1,1]){
       const x0=x+side*(w*.5+.053);
       m.block(x0,bottom-.054,(lip+end)/2,.144,.186,end-lip+.12,ivory);

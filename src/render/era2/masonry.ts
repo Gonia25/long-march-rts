@@ -16,7 +16,7 @@ export const enum S {
   Plate, Concrete, Dome, Greenhouse, Furnace, Tin, Banner, Vent, Orb, Thatch, Forge, Glass,
   Cascade, Pool, Nucleus, Current, Stars, Clock, Arcade, Compass, Target, Chevron, Meadow, Lamp,
   Tier, Cycler, Turbine, Guard, Register, Wisp, Weave, CapsuleGlass,
-  Globe, Checker, Stencil, Sweep,
+  Globe, Checker, Stencil, Sweep, AqueductFall, AqueductBasin,
 }
 
 // The first 64 values are static. Six banks of 32 then carry an animated
@@ -29,7 +29,7 @@ const atlasTiles = [
   0,1,2,3,4,5,6,7,8,9,10,11,12,13,1,15,7,14,7,5,
   7,14,7,7,5,9,3,9,1,5,14,7,
   8,8,5,5,13,7,14,5,
-  7,9,9,5,
+  7,9,9,5,7,14,
 ];
 
 export type Point = readonly [number, number, number];
