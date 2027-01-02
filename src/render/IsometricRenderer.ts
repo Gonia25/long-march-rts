@@ -49,7 +49,8 @@ import { VillageDressingLayer } from "./age1/villageDressing";
 import { villageHutStamps } from "./age1/villageLayout";
 import { buildEraUnitKit, buildHeroPortrait, hasEraUnit } from "./eraUnits";
 import { airAnchor } from "./eraUnits/air";
-import { eraDepth } from "./era2/masonryMaterial";
+import { eraDepth,createGateMaterial } from "./era2/masonryMaterial";
+import {GatePresentation} from "./gatePresentation";
 import { buildEraBuilding, createEraBuildingMaterial, EraWallLayout, hasEraBuilding } from "./era2/architecture";
 import { instanceData, instanceGeometry, MAX_INSTANCES } from "./age1/units/instanceBuffers";
 import { GroundContacts, walkerStance } from "./age1/units/contact";
@@ -139,6 +140,7 @@ function makeInstanced(
     geo.setAttribute("instancePlanar", instanceData(4,teamAttr.count));
     if(material instanceof THREE.ShaderMaterial&&material.defines.MARCH_SIGNATURE)geo.setAttribute("instanceSignature",instanceData(4,teamAttr.count));
   }
+  if(structure&&geo.hasAttribute("gateLeafSide"))geo.setAttribute("instanceGatePose",instanceData(3,teamAttr.count));
   geo.setAttribute("instanceTeamColor", teamAttr);
   const mesh = new THREE.InstancedMesh(geo, material, teamAttr.count);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -260,6 +262,9 @@ export class IsometricRenderer {
   private readonly palisades = new PalisadeLayout();
   private eraWalls?: EraWallLayout;
   private masonry?: THREE.ShaderMaterial;
+  private gateMasonry?:THREE.ShaderMaterial;
+  private readonly gatePresentation=new GatePresentation();
+  private readonly gateBindings=new Map<number,{batch:Batch;index:number}>();
   private masonryBytes = 0;
   private readonly march: THREE.ShaderMaterial;
   private readonly infantry:THREE.ShaderMaterial;
@@ -425,6 +430,7 @@ export class IsometricRenderer {
     this.vfx.resetPlayback();
     this.avatarHelices?.reset();
     this.buildingActivity.reset();
+    this.gatePresentation.reset();this.gateBindings.clear();
     this.buildingAftermath.reset();
     this.celebrations.reset();
     this.age1Units.resetPlayback();
@@ -454,6 +460,7 @@ export class IsometricRenderer {
     }
     this.environment.observeTraffic(snapshot);
     this.buildingActivity.observe(snapshot,this.catalog);
+    this.gatePresentation.observe(snapshot,this.catalog,this.elapsedSec);
     this.buildingAftermath.observe(snapshot,this.catalog,fog,this.mapWidthTiles);
     this.vfx.ingest(snapshot,false);
     this.celebrations.observe(snapshot);
@@ -462,6 +469,7 @@ export class IsometricRenderer {
   applySnapshot(input: ArrayBuffer | RenderSnapshot, deferred = false): void {
     // Keep local visibility metadata on already decoded, interpolated frames.
     this.snapshot = input instanceof ArrayBuffer ? decodeRenderSnapshot(input) : input;
+    this.gatePresentation.observe(this.snapshot,this.catalog,this.elapsedSec);
     this.rebuildInstances(deferred);
     if (this.snapshot !== null) {
       this.buildingActivity.observe(this.snapshot,this.catalog);
@@ -617,6 +625,7 @@ export class IsometricRenderer {
     );
     this.villageDressing.update(this.buildingTier, this.cameraController.camera);
     this.age1Material.uniforms.uTime!.value = this.elapsedSec;
+    this.flushGatePoses();
     this.hearthFire.update(Math.max(0, frameTimeMs) / 1000);
     this.buildingActivity.update(frameTimeMs/1000,this.cameraController.camera);
     this.buildingAftermath.update(frameTimeMs/1000,this.cameraController.camera);
@@ -645,6 +654,7 @@ export class IsometricRenderer {
     this.age1Material.dispose();
     this.poses.begin(-1);
     this.contacts?.dispose();
+    this.gateMasonry?.dispose();
     this.masonry?.dispose();
     this.infantryDepth.dispose();
     this.structureDepth.dispose();
@@ -712,6 +722,8 @@ export class IsometricRenderer {
       this.resourceBatches.set(resource.id, this.createBatch(`res:${resource.id}`, site ?? buildResourceMesh(resource.id, resource.colorHex), site ? this.age1Material : this.opaqueMaterial));
     }
   }
+
+  private gateMaterial():THREE.ShaderMaterial{return this.gateMasonry??=createGateMaterial(this.eraMaterial());}
 
   private eraMaterial(): THREE.ShaderMaterial {
     return this.masonry ??= createEraBuildingMaterial(this.age1Material, import.meta.env?.BASE_URL ?? "/", sheet=>{
@@ -810,7 +822,7 @@ export class IsometricRenderer {
 
   private createBatch(key: string, kit: MeshKit, material: THREE.Material = this.opaqueMaterial,signature?:MotionSignatureProfile,presence?:NonMachinePresence): Batch {
     const animated=material===this.march || material===this.infantry || !!signature;
-    const surface=material===this.age1Material || material===this.masonry;
+    const surface=material===this.age1Material || material===this.masonry || material===this.gateMasonry;
     const size=surface ? 4 : 3;
     const opaqueTeam = new THREE.InstancedBufferAttribute(new Float32Array(INITIAL_INSTANCES * size), size);
     // Structural kits belong to one batch. Bind the instances to the
@@ -848,8 +860,8 @@ export class IsometricRenderer {
       }
     }
     const opaque = makeInstanced(geometry, material, opaqueTeam, structure);
-    if(structure)opaque.customDepthMaterial=material===this.masonry
-      ? eraDepth(this.masonry,!!kit.close.userData.motion) : this.structureDepth;
+    if(structure)opaque.customDepthMaterial=material===this.masonry||material===this.gateMasonry
+      ? eraDepth(material as THREE.ShaderMaterial,!!kit.close.userData.motion) : this.structureDepth;
     const stealth = makeInstanced(structure ? new THREE.BufferGeometry() : geometry, animated ? (signature?(key==="unit:singularity_avatar"?this.avatarMaterialSet():presence?this.presenceMaterialSet(presence,marchRig(presence.id).kind===0):this.signatureMaterialSet()).concealed:this.concealed) : this.stealthMaterial, stealthTeam);
     opaque.castShadow = this.lodTier !== "strategic";
     stealth.castShadow = false;
@@ -888,7 +900,9 @@ export class IsometricRenderer {
       batch.kit.close.dispose();
       batch.kit.combat.dispose();
     }
+    const oldGate=mesh.geometry.getAttribute("instanceGatePose");
     const next=makeInstanced(batch.lodSource,mesh.material as THREE.Material,colors,batch.structure!==null);
+    if(oldGate)next.geometry.getAttribute("instanceGatePose").array.set(oldGate.array);
     if (batch.animated) {
       next.geometry.getAttribute("instanceMarch").array.set(mesh.geometry.getAttribute("instanceMarch").array);
       const planar=mesh.geometry.getAttribute("instancePlanar");
@@ -987,6 +1001,7 @@ export class IsometricRenderer {
         const geo=this.buildingTier==="close" ? batch.kit.close : batch.kit.combat;
         if (batch.lodSource !== geo) {
           geo.setAttribute("instanceTeamColor",batch.opaqueTeam);
+          const gate=batch.opaque.geometry.getAttribute("instanceGatePose");if(gate)geo.setAttribute("instanceGatePose",gate);
           batch.opaque.geometry=geo;
           batch.lodSource=geo;
         }
@@ -1242,7 +1257,23 @@ export class IsometricRenderer {
     return this.sceneryFrustum.intersectsSphere(this.sceneryBounds);
   }
 
+  private flushGatePoses():void {
+    const dirty=this.gatePresentation.dirty;
+    if(!dirty.size)return;
+    const changed=new Map<THREE.BufferAttribute,{lo:number;hi:number}>();
+    for(const slot of dirty){
+      const b=this.gateBindings.get(slot);if(!b)continue;
+      const attr=b.batch.opaque.geometry.getAttribute("instanceGatePose") as THREE.BufferAttribute|undefined;
+      if(!attr||b.index>=b.batch.opaque.count)continue;
+      attr.setXYZ(b.index,...this.gatePresentation.pose(slot));
+      const p=changed.get(attr);if(p){p.lo=Math.min(p.lo,b.index);p.hi=Math.max(p.hi,b.index);}else changed.set(attr,{lo:b.index,hi:b.index});
+    }
+    for(const [attr,p]of changed){attr.addUpdateRange(p.lo*3,(p.hi-p.lo+1)*3);attr.needsUpdate=true;}
+    dirty.clear();
+  }
+
   private placeBuildings(snap:RenderSnapshot):void {
+    this.gateBindings.clear();
     for(const {opaque} of this.buildingBatches.values()){
       opaque.count=0;
       opaque.visible=false;
@@ -1296,7 +1327,7 @@ export class IsometricRenderer {
           const kit = native
             ? buildEraBuilding(buildingId,def.footprintW,def.footprintH,architecture,evolved,retained)
             : buildBuildingMesh(buildingId,def.footprintW,def.footprintH,architecture);
-          this.buildingBatches.set(key,this.createBatch("bldg:"+key,kit,native?this.eraMaterial():this.opaqueMaterial));
+          this.buildingBatches.set(key,this.createBatch("bldg:"+key,kit,native?(buildingId==="wall_gate"?this.gateMaterial():this.eraMaterial()):this.opaqueMaterial));
           if(native && kit.close.boundingBox)this.vfx.setBuildingBounds(style,kit.close.boundingBox);
         }
       } else if (age1 && def) {
@@ -1363,6 +1394,8 @@ export class IsometricRenderer {
           batch.opaqueTeam.setW(i,dressing ? emblem : buildingWear(b,id,emblem,this.catalog.buildings[b.typeIndex]));
         });
       }
+      const gate=batch.opaque.geometry.getAttribute("instanceGatePose") as THREE.BufferAttribute|undefined;
+      if(gate){for(let i=0;i<owners.length;i++){const slot=owners[i]!.slot;this.gateBindings.set(slot,{batch,index:i});gate.setXYZ(i,...this.gatePresentation.pose(slot));}upload(gate,owners.length);}
       writeInstanceTeamColors(batch.opaqueTeam, owners.map(b=>b.owner));
       batch.opaqueTeam.clearUpdateRanges();
       batch.opaqueTeam.addUpdateRange(0,owners.length*batch.opaqueTeam.itemSize);
