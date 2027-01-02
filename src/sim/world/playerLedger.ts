@@ -96,6 +96,7 @@ export class DeliveryLog {
   }
 
   private entries: Delivery[] = [];
+  private first = 0;
   private readonly totals = new Float64Array(6);
 
   record(tick: number, index: number, amount: number, building?:number): void {
@@ -104,18 +105,24 @@ export class DeliveryLog {
     this.totals[index] = (this.totals[index] ?? 0) + amount;
   }
 
-  last() { return this.entries.at(-1); }
+  last() { return this.first < this.entries.length ? this.entries.at(-1) : undefined; }
 
   recent(tick: number): Delivery[] {
     this.income(tick, 0);
-    return this.entries.slice();
+    return this.entries.slice(this.first);
   }
 
   income(tick: number, index: number): number {
-    while (this.entries.length && (this.entries[0]?.tick ?? tick) <= tick - 60 * SIM_TICK_HZ) {
-      const row = this.entries.shift()!;
+    // Evict old deliveries in the identical chronological order without
+    // shifting the full rolling-minute array for every expiring worker.
+    while (this.first < this.entries.length && (this.entries[this.first]?.tick ?? tick) <= tick - 60 * SIM_TICK_HZ) {
+      const row = this.entries[this.first++]!;
       this.totals[row.index] = (this.totals[row.index] ?? 0) - row.amount;
     }
+    // Bound expired references: compact only when the removed prefix is
+    // substantial and at least half the allocation, or completely empty.
+    if(this.first===this.entries.length){this.entries.length=0;this.first=0;}
+    else if(this.first>=1024 && this.first*2>=this.entries.length){this.entries=this.entries.slice(this.first);this.first=0;}
     return this.totals[index] ?? 0;
   }
 }

@@ -164,12 +164,24 @@ describe("Hearth pose transitions", () => {
     expect(stop.from).toBeCloseTo(Age1Clip.Walk * 17 + .519 * 16);
     expect(stop.weight).toBe(1);
     expect(stop.facing).toBeGreaterThan(walk.facing);
-    expect(turnTowards(0, Math.PI, 1 / 60)).toBeLessThan(.36);
-    expect(poses.sample(3, .08, Age1Clip.Idle, .04, -Math.PI + .04, frame).weight).toBeCloseTo(.47, 1);
+    expect(turnTowards(0, Math.PI, 1 / 60)).toBeLessThan(.142);
+    const settling = poses.sample(3, .08, Age1Clip.Idle, .04, -Math.PI + .04, frame);
+    expect(settling.weight).toBeCloseTo(.628, 2);
+    expect(settling.weight).toBeLessThan(stop.weight);
     const release = poses.sample(3, .09, Age1Clip.AttackThrow, SLING_RELEASE, 0, frame);
     expect(release.weight).toBe(0);
     expect(release.facing).toBe(0);
     expect(release.row).toBe(Age1Clip.AttackThrow * 17 + 9);
+  });
+
+  it("uses the dominant source row when a pose transition is interrupted", () => {
+    const poses = new PoseBlend();
+    const walk = poses.sample(3, 0, Age1Clip.Walk, .519, 0, frame);
+    const stop = poses.sample(3, .02, Age1Clip.Idle, 0, 0, frame);
+    expect(stop.from).toBe(walk.row);
+    const interruption=poses.sample(3, .04, Age1Clip.Build, 0, 0, frame);
+    expect(interruption.from).toBe(walk.row);
+    expect(interruption.weight).toBe(1);
   });
 
   it("starts each worker on the initial pose and varies the cadence as they work", () => {
