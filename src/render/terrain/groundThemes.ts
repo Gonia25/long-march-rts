@@ -36,8 +36,11 @@ export const GROUND_STYLES:Readonly<Record<StyledId,GroundStyle>>={
     shape:[.10,.075,.66,1.10],pattern:[.19,.39,.12,.61],micro:[.72,1.06,.54],fallback:0x647b46,
   },
   wartime:{
-    colors:[C(.153,.164,.125),C(.071,.088,.071),C(.169,.146,.119),C(.082,.083,.073),C(.238,.224,.198),C(.184,.169,.145),C(.144,.153,.151),C(.145,.141,.129),C(.060,.066,.071),C(.32,.35,.24),C(.21,.26,.18),C(.37,.34,.28),C(.55,.57,.56),C(.105,.115,.124)],
-    shape:[-.24,.26,.29,1.24],pattern:[.06,.83,.15,.85],micro:[.25,1.35,.90],fallback:0x6e736a,
+    // Weathered poured pale-gray concrete with darker joints, aging patches
+    // and exposed soil banks, inspired by the supplied real ground photo.
+    // Negative mineral-pattern flag selects this art only; no new samplers.
+    colors:[C(.315,.349,.379),C(.171,.176,.183),C(.216,.207,.194),C(.101,.099,.094),C(.465,.499,.526),C(.275,.268,.252),C(.217,.221,.224),C(.165,.158,.146),C(.069,.073,.077),C(.33,.32,.30),C(.19,.19,.18),C(.31,.30,.28),C(.46,.46,.45),C(.105,.114,.117)],
+    shape:[-.71,.10,.008,.52],pattern:[.015,.32,-.80,.36],micro:[.015,.35,.19],fallback:0xa0a09c,
   },
   modern:{
     colors:[C(.114,.302,.073),C(.068,.237,.061),C(.110,.169,.065),C(.064,.134,.052),C(.246,.219,.162),C(.197,.183,.134),C(.190,.203,.196),C(.142,.153,.115),C(.054,.084,.071),C(.38,.57,.20),C(.21,.43,.14),C(.39,.39,.23),C(.59,.62,.60),C(.08,.18,.07)],
@@ -61,7 +64,7 @@ export const GROUND_STYLES:Readonly<Record<StyledId,GroundStyle>>={
  * clean, cared-for appearance. Reeds, trees, rocks, structures, actual
  * resource actors and sim/world data never pass through this helper. */
 const PLANT_DENSITY:Readonly<Record<StyledId,readonly [number,number]>>={
-  primal:[.34,.35],classical:[.24,.25],medieval:[.39,.33],wartime:[.12,.10],
+  primal:[.34,.35],classical:[.24,.25],medieval:[.39,.33],wartime:[0,0],
   modern:[.075,.135],lunar:[0,0],mars:[0,0],singularity:[.015,.025],
 };
 const plantCache=new WeakMap<readonly ScatterInstance[],Map<string,readonly ScatterInstance[]>>();
@@ -124,13 +127,13 @@ export function groundThemeDetail(base:THREE.DataTexture,id:StyledId):THREE.Data
     // Material-specific micro-fissures: warm dusty furrows, chipped slate,
     // oxidized basalt and fine faceted mineral seams respectively. The
     // original rocky flake map is retained underneath these new details.
-    const count=id==="classical"?530:id==="wartime"?770:id==="mars"?680:360;
+    const count=id==="classical"?530:id==="wartime"?320:id==="mars"?680:360;
     for(let i=0;i<count;i++){
       const x=random()*size,z=random()*size;
       let angle=id==="classical"?(.77+(random()-.5)*.50):random()*6.283;
       if(id==="singularity")angle=Math.round(angle/(Math.PI/3))*Math.PI/3;
       const len=id==="classical"?4+random()*12:3+random()**2*13;
-      const strength=id==="wartime"?23: id==="singularity"?8:18;
+      const strength=id==="wartime"?9: id==="singularity"?8:18;
       for(let k=0;k<len;k++){
         const bend=(random()-.5)*.16;
         angle+=bend;
@@ -240,6 +243,36 @@ const PANEL_PATTERN=`
       land*=1.+themeEngineered*themeOpen*((panelLight-.5)*.11-panelSeam*.24);
       land+=uTerrainColors[13]*panelSeam*themeEngineered*themeOpen*.16;
 `;
+// A single themed shader uses the same already-read field/noise channels.
+// This branch is uniform for a draw and only active on Wartime ground.
+// Joints describe age-worn large concrete pours, never collision or paving.
+const concretePattern=(surfaceMask:string,grain:string)=>`
+      if(uTerrainPattern.z<-.5){
+        vec2 pour=q*vec2(.24,.19)+field.xy*.045;
+        // Adjacent broad pours differ in width, with slight stagger and
+        // meandering joints; irregular patching rather than an order grid.
+        float row=floor(pour.y);
+        pour.x+=.22*mod(row,2.)+.07*sin(row*2.37);
+        vec2 panel=fract(pour);
+        vec2 jointDist=min(panel,1.-panel);
+        float seamD=min(jointDist.x,jointDist.y);
+        float jointAA=clamp(fwidth(seamD),.002,.014);
+        float jointW=.003+.005*smoothstep(-.18,.25,noise.r+field.a*.25);
+        float seam=1.-smoothstep(jointW,jointW+.004+jointAA,seamD);
+        float slabTone=.50+.5*sin(floor(pour.x)*2.71+row*1.95);
+        float weather=smoothstep(.03,.32,field.r*.54+noise.g*.33-hollow*.35);
+        vec3 poured=mix(uTerrainColors[0],uTerrainColors[4],.37+.28*slabTone);
+        poured*=1.+field.g*.075+noise.b*.085+${grain}.r*.19+${grain}.g*.24+${grain}.b*.10;
+        poured=mix(poured,uTerrainColors[2],weather*.26);
+        poured=mix(poured,uTerrainColors[13],seam*(.34+.23*weather));
+        // Remain a surface tint: exposed dirt, wear and existing water
+        // retain their actual masks and geometry; no additional texture read.
+        float crack=(1.-smoothstep(.006,.021,abs(hollow+.13+${grain}.g*.12)))*weather;
+        poured*=1.-crack*.23;
+        float hardstand=clamp(${surfaceMask},0.,1.);
+        land=mix(land,poured,hardstand);
+      }
+`;
 const HIGH_PATTERN=`
       // Broad terrain identity: gently managed striping, weathered hollows,
       // or fine mineral seams. Never paint over real tracks, wet banks or
@@ -258,6 +291,7 @@ const HIGH_PATTERN=`
       land+=uTerrainColors[13]*themeVein*uTerrainPattern.z*themeOpen*.17;
       land*=1.+uTerrainPattern.w*(field.g*.20+noise.a*.08);
       ${PANEL_PATTERN}
+      ${concretePattern("(1.-beach)*(1.-woodland*.60)*(.84-.16*smoothstep(.16,.42,hollow))","fine")}
 `;
 export function styleHighGroundShader(shader:Shader,state:GroundThemeState):void {
   if(state.id==="original")return;
@@ -298,6 +332,7 @@ const LOW_PATTERN=`
       land+=uTerrainColors[13]*themeVein*uTerrainPattern.z*themeOpen*.17;
       land*=1.+uTerrainPattern.w*(field.g*.20+noise.a*.08);
       ${PANEL_PATTERN}
+      ${concretePattern("(1.-smoothstep(.04,.28,ground.b))*(.84-.16*smoothstep(.16,.42,hollow))","scan")}
 `;
 export function styleLightGroundShader(shader:Shader,state:GroundThemeState):void {
   if(state.id==="original")return;
