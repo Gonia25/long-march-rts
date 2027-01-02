@@ -1,3 +1,4 @@
+import {visibleTreatments} from "../sim/world/visibleTreatments";
 import { fordCheckpoint } from "./riverBattle";
 import type { LocalMatch } from "./singlePlayer";
 import { hearthUnitStats } from "../sim/data/hearthBonuses";
@@ -110,6 +111,7 @@ export async function watchDuel(root:HTMLElement,registry:DataRegistry,tape:Duel
         registry.buildings.findIndex(b=>b.id==="power_plant"),getModernSim(game.world)?.powerGenerated[0]??0);
       frame.slingReleases=game.slingReleases;
       frame.contacts=visibleContacts(game.world,0,revealed);
+      frame.treatmentPairs=visibleTreatments(game.world,0,revealed);
       return applyFogToSnapshot(frame,revealed,game.mapWidth,0,old);
     };
     let previous:RenderSnapshot|undefined,current=decode();

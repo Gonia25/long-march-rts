@@ -132,21 +132,34 @@ export function futureInsignia(f:Form,l:Look):void {
       foil(f,[.241,1.257,.013],[.418,1.473,-.162],.127,0x1e6658,glass);
       if(f.close) {
         foil(f,[-.064,1.041,.261],[.117,1.31,.282],.081,0x06917b,glass);
-        filigree(f,-1,0x7fe2b1,.297);
+        // Mothwing Lacquer: unequal dark-jade facets tucked into the shoulder.
+        const moth=f.mark;f.surface=Surface.Ceramic;
+        f.panel([[.18,1.255,.16],[.27,1.39,.095],[.37,1.34,.10],[.24,1.25,.185]],0x235c49);
+        f.panel([[.27,1.39,.102],[.41,1.405,.025],[.37,1.33,.102]],0x68a991);
+        f.drape(moth,1.33,.15,"ornament");
       }
       break;
     case "exo_breacher":
       collar(f,1,1.508,0xf7b63d,NIGHT);
       if(f.close) {
         f.surface=Surface.Ceramic;
-        f.panel([[-.17,1.242,.224],[-.051,1.002,.214],[.057,1.136,.247]],0xe9a12b);
-        f.panel([[-.007,.948,.192],[.176,1.184,.226],[.068,1.096,.244]],NIGHT);
-        f.panel([[-.014,1.241,.245],[.113,1.114,.242],[.151,1.274,.222]],metal);
+        // Counterweight Apron: articulated local lower plate, not a weapon.
+        const apron=f.mark;
+        f.panel([[-.19,1.16,.244],[-.145,.84,.231],[.025,.78,.26],[.18,.99,.25],[.145,1.16,.247]],0xbf7a35);
+        f.panel([[-.13,.91,.257],[.025,.81,.282],[.12,.96,.272],[.015,.968,.281]],0xf8c275);
+        f.drape(apron,1.16,.32);
       }
       break;
     case "exo_trooper":
       collar(f,-1,1.437,0x294757,glass);
-      if(f.close)filigree(f,1,metal);
+      if(f.close){
+        // Ceramic Hinge Notch, three connected steps on the exposed elbow-side plate.
+        const notch=f.mark;f.surface=Surface.Ceramic;
+        for(let i=0;i<3;i++){const x=.22+i*.056,y=1.16-i*.065;
+          f.panel([[x-.035,y,.202],[x+.065,y,.20],[x+.08,y-.035,.213],[x-.025,y-.035,.215]],i===1?PEARL:0x9caeae);
+        }
+        f.drape(notch,1.14,.13,"ornament");
+      }
       break;
     case "atgm_squad":
       if(f.close) {
@@ -158,19 +171,11 @@ export function futureInsignia(f:Form,l:Look):void {
       fragments(f,l,false);
       for(const s of SIDES)collar(f,s,1.531,l.lining,glass);
       if(f.close){
-        // Three raised curves share a single recessed centre. Their
-        // returning ends continue the narrow light seam into the skirt.
-        const gem=f.mark;
-        for(let i=0;i<3;i++){
-          const a=Math.PI*(.5+2*i/3);
-          const tip=(r:number,d:number,z:number):Point=>
-            [r*Math.cos(a)-d*Math.sin(a),1.114+r*Math.sin(a)+d*Math.cos(a),z];
-          f.surface=Surface.Grain;
-          f.ribbon([[tip(.012,.023,.288),tip(.012,-.023,.288),PEARL,glass],
-            [tip(.082,.06,.266),tip(.082,-.06,.266),0x103e53,glass],
-            [tip(.164,.01,.237),tip(.164,-.01,.237),glass,PEARL]],false);
+        const gem=f.mark;f.surface=Surface.Grain;
+        for(let i=0;i<3;i++){const x=-.32+i*.06,y=1.25-i*.07;
+          f.fabric([[x,y+.055,.218],[x+.04,y,.228],[x,y-.055,.239],[x-.04,y,.228]],i===1?PEARL:glass);
         }
-        f.drape(gem,1.114,.166,"ornament");
+        f.drape(gem,1.22,.16,"ornament");
         for(const s of SIDES){
           const seam:Strip=[
             [[s*.151,.183,.252],[s*.198,.26,.211],0xc67299,glass],
@@ -183,20 +188,30 @@ export function futureInsignia(f:Form,l:Look):void {
       break;
     case "merc_phantom_saboteur":
       collar(f,1,1.374,0x665c70,PEARL);
-      if(f.close)badge(f,[.241,1.206,.224],.083,PEARL,NIGHT,Surface.Check);
+      if(f.close){
+        const fold=f.mark;f.surface=Surface.Ceramic;
+        f.panel([[.13,1.16,.23],[.24,1.18,.25],[.26,1.35,.17],[.17,1.32,.194]],0x80728e);
+        f.panel([[.24,1.18,.25],[.34,1.16,.16],[.38,1.29,.115],[.26,1.35,.17]],0xbab5cc);
+        f.drape(fold,1.25,.12,"ornament");
+      }
       break;
     case "merc_rogue_exo":
       collar(f,-1,1.437,0x8e3724,0xf5dbc3);
       if(f.close) {
-        f.pose=[.126,.066,.022];
-        badge(f,[.151,.568,.225],.092,0x7a2825,0xe03734,Surface.Star);
+        // Contractor's Foldback: a copper zig-zag on the actual shoulder.
+        const clasp=f.mark;f.surface=Surface.Ceramic;
+        f.panel([[-.34,1.26,.17],[-.15,1.34,.18],[-.24,1.41,.12],[-.31,1.34,.14]],0xcf8150);
+        f.panel([[-.24,1.41,.12],[-.46,1.40,.05],[-.39,1.31,.10],[-.31,1.34,.14]],0xf1ce9b);
+        f.drape(clasp,1.33,.16,"ornament");
       }
       break;
     case "pulse_vanguard":
       if(f.close) {
         const lamp=f.mark;
-        badge(f,[-.293,1.258,.217],.127,0x1e423d,0x6ee5d0,Surface.Sun);
-        arc(f,[-.293,1.258,.241],.122,.117,.034,.353,5.786,0x77ffee,7);
+        // Pulse-Cuff Mosaic: four tiny fitted turquoise squares instead of a halo.
+        for(let i=0;i<4;i++){const x=-.35+(i%2)*.072,y=1.21+Math.floor(i/2)*.065;
+          f.panel([[x-.026,y-.025,.25],[x+.026,y-.025,.25],[x+.026,y+.025,.25],[x-.026,y+.025,.25]],i%2?0xa4fff0:0x41bdb4);
+        }
         f.drape(lamp,1.257,.12,"ornament");
       }
       jewel(f,[-.302,1.27,.249],.082,glass);
@@ -215,7 +230,13 @@ export function futureInsignia(f:Form,l:Look):void {
       for(const s of SIDES)collar(f,s,1.455,0x2b2541,PEARL);
       if(f.close) {
         for(const s of SIDES)filigree(f,s,metal);
-        badge(f,[0,1.139,.244],.161,0xbb84f0,0x312c5a,Surface.Knot);
+        // A paired interlocking L inlay, fitted to the chest, not another badge.
+        const clasp=f.mark;f.surface=Surface.Ceramic;
+        for(const side of SIDES){const h=side*.035;
+          f.panel([[side*.035,1.05+h,.259],[side*.166,1.05+h,.239],[side*.166,1.09+h,.246],[side*.035,1.09+h,.266]],side>0?PEARL:0xbb84f0);
+          f.panel([[side*.124,1.08+h,.246],[side*.166,1.08+h,.24],[side*.166,1.23+h,.225],[side*.124,1.23+h,.241]],side>0?PEARL:0xbb84f0);
+        }
+        f.drape(clasp,1.14,.12,"ornament");
       }
       jewel(f,[0,1.14,.278],.124,glass);
       break;
@@ -232,21 +253,33 @@ export function futureInsignia(f:Form,l:Look):void {
       if(f.close)arc(f,[.031,1.748,-.102],.416,.289,.036,-.372,2.99,0xe091ff,7,.091);
       f.drape(mark,1.749,.3,"ornament");
       collar(f,-1,1.672,0x39263e,0xc17afe);
-      if(f.close)filigree(f,-1,0xaf59c1,.297);
+      if(f.close){
+        const folds=f.mark;f.surface=Surface.Ceramic;
+        for(let i=0;i<3;i++){const y=1.245+i*.095,x=-.30+i*.045;
+          f.panel([[x-.16,y-.075,.225],[x+.035,y-.015,.28],[x+.13,y+.09,.216],[x-.025,y+.045,.198]],i===1?0x9e57be:0x493262);
+        }
+        f.drape(folds,1.39,.26,"ornament");
+      }
       break;
     }
     case "singularity_harmonizer":
       fragments(f,l,true);
       if(f.close) {
-        badge(f,[0,1.154,.285],.145,PEARL,0x75eddf,Surface.Rosette);
+        // Watermark in the porcelain chest, three leaf-shaped reflections.
+        const leaf=f.mark;f.surface=Surface.Ceramic;
+        for(const side of SIDES)f.panel([[0,1.05,.293],[side*.13,1.14,.273],[side*.08,1.264,.262],[side*.017,1.16,.298]],side>0?0x75eddf:PEARL);
+        f.fabric([[-.05,1.16,.302],[0,1.282,.285],[.05,1.16,.302]],0xe9f9e3);
+        f.drape(leaf,1.16,.12,"ornament");
         for(const s of SIDES)filigree(f,s,GOLD,.272);
       }
       break;
     case "merc_singularity_saboteur": {
       if(!f.close)break;
       const spiral=f.mark;
-      arc(f,[-.012,1.145,.289],.143,.136,.041,1.153,6.653,0xc4edff,7);
-      arc(f,[-.006,1.133,.3],.066,.063,.029,-.01,4.589,GOLD,4);
+      // Obsidian Hem Stitch: visible aligned cloth-edge seam details.
+      for(let i=0;i<5;i++){const x=-.15+i*.035,y=.94+i*.067;
+        f.fabric([[x,y,.263],[x+.025,y+.012,.269],[x+.016,y+.036,.272],[x-.006,y+.023,.269]],i%2?0x9d8dbb:0x6c5a91);
+      }
       f.drape(spiral,1.152,.18,"ornament");
       badge(f,[.289,1.223,.235],.089,NIGHT,PEARL,Surface.Orbit);
       break;
@@ -256,14 +289,23 @@ export function futureInsignia(f:Form,l:Look):void {
       const moon=f.mark;
       arc(f,[0,.907,.205],.287,.188,.071,3.08,6.09,glass,f.close?6:3,-.036);
       f.drape(moon,.91,.186,"ornament");
-      if(f.close)filigree(f,1,PEARL);
+      if(f.close){
+        const fan=f.mark;f.surface=Surface.Ceramic;
+        for(let i=0;i<3;i++){
+          const ox=.28+i*.08,oy=1.20+i*.07;
+          f.panel([[.14,1.10,.228],[ox+.11,oy,.205],[ox+.075,oy+.125,.158],[ox-.027,oy+.05,.214]],i%2?0xa9d2cd:PEARL);
+        }
+        f.drape(fan,1.19,.25,"ornament");
+      }
       break;
     }
     case "merc_void_corsair":
       streamer(f,[-.186,1.284,-.162],.87,.252,0x723f93,GOLD,-.344,Surface.Orbit);
       if(f.close) {
         const pennon=f.mark;
-        arc(f,[-.454,1.158,-.711],.128,.134,.061,1.342,5.43,GOLD,6,.053);
+        // Corsair's broken medal: two incomplete octagonal arcs on its cowl.
+        arc(f,[-.454,1.158,-.711],.12,.123,.038,1.34,3.55,GOLD,3,.047);
+        arc(f,[-.454,1.158,-.711],.117,.12,.034,3.9,5.43,PEARL,2,.047);
         f.drape(pennon,-.162,.87,"flag");
         filigree(f,-1,GOLD);
       }
@@ -272,15 +314,20 @@ export function futureInsignia(f:Form,l:Look):void {
       if(!f.close)break;
       const clasp=f.mark;
       f.surface=Surface.Grain;
-      for(const s of SIDES)f.fabric([[s*.018,1.155,-.266],[s*.211,1.351,-.232],
-        [s*.206,1.238,-.269],[s*.049,1.079,-.34]],0xb88aec);
+      // Void Jacquard: crossed charcoal-lilac textile inlays on exposed kit.
+      for(const s of SIDES){
+        f.fabric([[s*.018,1.155,-.266],[s*.211,1.351,-.232],[s*.179,1.238,-.269],[s*.049,1.079,-.34]],0x665881);
+        f.fabric([[s*.035,1.338,-.242],[s*.211,1.16,-.284],[s*.179,1.126,-.292],[s*.018,1.304,-.252]],0xb88aec);
+      }
       f.drape(clasp,1.167,.216,"ornament");
       break;
     }
     case "bio_restorer":
       blossom(f,l);
       if(f.close) {
-        badge(f,[0,1.156,.245],.154,0x4ca677,glass,Surface.Palmette);
+        const knot=f.mark;f.surface=Surface.Ceramic;
+        for(const side of SIDES)f.panel([[side*.12,1.01,.231],[0,1.08,.258],[-side*.11,1.25,.236],[side*.045,1.20,.267]],side>0?0x81dca2:PEARL);
+        f.drape(knot,1.15,.15,"ornament");
         for(const s of SIDES)filigree(f,s,0x379064);
       }
       break;

@@ -992,63 +992,64 @@ export const NAVAL_PROFILES:Readonly<Record<string,LocalSignatureRecipe>>=Object
   "railgun_cruiser": {
     "id": "railgun_cruiser",
     "visual": {
-      "name": "Ceramic Wake Mosaic",
-      "description": "three low-saturation blue-white polygon reflections briefly appear along a small section of existing hull at confirmed action, each fades in sequence, no emitted beam.",
-      "shapeId": "ceramic_wake_mosaic",
+      "name": "Sapphire Quay Reflections",
+      "description": "Three stepped bright blue-white material flashes walk across the existing visible source plating at native action, not an emitted event.",
+      "shapeId": "sapphire_quay_reflection",
       "anchor": "source",
       "elements": [
         {
-          "kind": "facet",
+          "kind": "bar",
           "offset": [
-            -0.2,
-            0.15
+            -0.21,
+            0.07
           ],
           "scale": [
-            0.19,
-            0.096
+            0.28,
+            0.055
           ],
-          "rotation": -0.18,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.024,
-          "opacity": 0.53,
+          "rotation": -0.15,
+          "start": 0.15,
+          "span": 1.8,
+          "width": 0.075,
+          "opacity": 0.7,
           "palette": "cyan"
         },
         {
-          "kind": "facet",
+          "kind": "bar",
           "offset": [
-            0.01,
-            0.19
-          ],
-          "scale": [
-            0.2,
-            0.11
-          ],
-          "rotation": 0.03,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.028,
-          "opacity": 0.61,
-          "palette": "cloth"
-        },
-        {
-          "kind": "facet",
-          "offset": [
-            0.19,
+            0,
             0.12
           ],
           "scale": [
-            0.14,
-            0.08
+            0.31,
+            0.1
           ],
-          "rotation": 0.24,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.02,
-          "opacity": 0.36,
+          "rotation": -0.15,
+          "start": 0.15,
+          "span": 1.8,
+          "width": 0.075,
+          "opacity": 0.7,
           "palette": "steel"
+        },
+        {
+          "kind": "bar",
+          "offset": [
+            0.2,
+            0.19
+          ],
+          "scale": [
+            0.32,
+            0.075
+          ],
+          "rotation": -0.15,
+          "start": 0.15,
+          "span": 1.8,
+          "width": 0.075,
+          "opacity": 0.7,
+          "palette": "cloth"
         }
-      ]
+      ],
+      "fadeFraction": 0.85
     },
     "movement": {
       "name": "Cruiser’s Deep Level",
@@ -1056,22 +1057,22 @@ export const NAVAL_PROFILES:Readonly<Record<string,LocalSignatureRecipe>>=Object
       "gestureId": "cruiser_deep_level",
       "bodyFamily": "vessel",
       "prepare": [
-        0.045,
-        0.075,
-        0.0,
-        -0.11
+        0.065,
+        0.07,
+        0,
+        -0.12
       ],
       "release": [
-        0.065,
-        -0.09,
-        0.0,
-        0.135
+        0.095,
+        -0.11,
+        0,
+        0.15
       ],
       "settle": [
-        0.048,
-        0.054,
-        0.0,
-        -0.085
+        0.055,
+        0.07,
+        0,
+        -0.08
       ],
       "settleFraction": 0.97,
       "travelAttenuation": 0.83,
@@ -1082,63 +1083,64 @@ export const NAVAL_PROFILES:Readonly<Record<string,LocalSignatureRecipe>>=Object
   "drone_sub": {
     "id": "drone_sub",
     "visual": {
-      "name": "Shadow Scale",
-      "description": "a miniature dark teal reflective tessellation appears only at a legitimate visible event, then dissolves tile by tile without disclosing native concealment.",
-      "shapeId": "shadow_scale",
+      "name": "Abyssal Pearl Comb",
+      "description": "Three visible local pearl inlays form a narrow layered glint on an already observable release; no concealed target, depth or new contact.",
+      "shapeId": "abyssal_comb_reflection",
       "anchor": "source",
       "elements": [
         {
-          "kind": "facet",
+          "kind": "bar",
           "offset": [
-            -0.12,
-            0.11
+            -0.17,
+            0.085
           ],
           "scale": [
-            0.15,
-            0.07
+            0.06,
+            0.22
           ],
-          "rotation": -0.18,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.019,
-          "opacity": 0.3,
-          "palette": "cyan"
+          "rotation": -0.48,
+          "start": 0.15,
+          "span": 1.8,
+          "width": 0.075,
+          "opacity": 0.67,
+          "palette": "cloth"
         },
         {
-          "kind": "facet",
+          "kind": "bar",
           "offset": [
-            0.05,
-            0.13
-          ],
-          "scale": [
-            0.17,
-            0.08
-          ],
-          "rotation": 0.12,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.019,
-          "opacity": 0.26,
-          "palette": "stone"
-        },
-        {
-          "kind": "facet",
-          "offset": [
-            0.19,
-            0.07
+            0,
+            0.16
           ],
           "scale": [
             0.09,
-            0.06
+            0.29
           ],
-          "rotation": 0.28,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.015,
-          "opacity": 0.22,
+          "rotation": -0.38,
+          "start": 0.15,
+          "span": 1.8,
+          "width": 0.075,
+          "opacity": 0.83,
           "palette": "cyan"
+        },
+        {
+          "kind": "bar",
+          "offset": [
+            0.15,
+            0.095
+          ],
+          "scale": [
+            0.055,
+            0.18
+          ],
+          "rotation": -0.25,
+          "start": 0.15,
+          "span": 1.8,
+          "width": 0.075,
+          "opacity": 0.58,
+          "palette": "steel"
         }
-      ]
+      ],
+      "fadeFraction": 0.85
     },
     "movement": {
       "name": "Underwater Leaf",
@@ -1146,22 +1148,22 @@ export const NAVAL_PROFILES:Readonly<Record<string,LocalSignatureRecipe>>=Object
       "gestureId": "underwater_leaf",
       "bodyFamily": "vessel",
       "prepare": [
-        0.019,
-        0.047,
-        0.0,
-        -0.055
+        0.045,
+        0.09,
+        0,
+        -0.08
       ],
       "release": [
-        0.03,
-        -0.065,
-        0.0,
-        0.074
+        0.08,
+        -0.14,
+        0,
+        0.135
       ],
       "settle": [
-        0.022,
-        0.042,
-        0.0,
-        -0.045
+        0.03,
+        0.06,
+        0,
+        -0.055
       ],
       "settleFraction": 0.91,
       "travelAttenuation": 0.84,
@@ -1172,63 +1174,64 @@ export const NAVAL_PROFILES:Readonly<Record<string,LocalSignatureRecipe>>=Object
   "drone_carrier": {
     "id": "drone_carrier",
     "visual": {
-      "name": "Amber Deck Mosaic",
-      "description": "a brief sequence of tiny amber-white squares highlights existing legitimate carrier activity, then extinguishes across the deck; never invent spawned drones.",
-      "shapeId": "amber_deck_mosaic",
+      "name": "Orbital Deck Carousel",
+      "description": "A compact trio of icy facets around the original deck assembly during visible native release, no extra drone entities.",
+      "shapeId": "orbital_deck_carousel",
       "anchor": "source",
       "elements": [
         {
           "kind": "facet",
           "offset": [
-            -0.19,
-            0.15
+            -0.23,
+            0.14
           ],
           "scale": [
-            0.1,
-            0.09
+            0.2,
+            0.12
           ],
-          "rotation": 0.02,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.018,
-          "opacity": 0.54,
-          "palette": "warmMetal"
+          "rotation": -0.45,
+          "start": 0.15,
+          "span": 1.8,
+          "width": 0.075,
+          "opacity": 0.7,
+          "palette": "cyan"
         },
         {
           "kind": "facet",
           "offset": [
-            0.0,
-            0.2
+            0,
+            0.26
           ],
           "scale": [
-            0.125,
-            0.1
+            0.18,
+            0.17
           ],
-          "rotation": -0.04,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.02,
-          "opacity": 0.61,
+          "rotation": 0.18,
+          "start": 0.15,
+          "span": 1.8,
+          "width": 0.075,
+          "opacity": 0.85,
           "palette": "cloth"
         },
         {
           "kind": "facet",
           "offset": [
-            0.18,
-            0.14
+            0.22,
+            0.13
           ],
           "scale": [
-            0.1,
-            0.07
+            0.19,
+            0.1
           ],
-          "rotation": 0.1,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.018,
-          "opacity": 0.4,
-          "palette": "warmMetal"
+          "rotation": 0.51,
+          "start": 0.15,
+          "span": 1.8,
+          "width": 0.075,
+          "opacity": 0.7,
+          "palette": "steel"
         }
-      ]
+      ],
+      "fadeFraction": 0.85
     },
     "movement": {
       "name": "Carrier’s Quiet Hinge",
@@ -1236,22 +1239,22 @@ export const NAVAL_PROFILES:Readonly<Record<string,LocalSignatureRecipe>>=Object
       "gestureId": "carrier_quiet_hinge",
       "bodyFamily": "vessel",
       "prepare": [
-        0.036,
-        0.058,
-        0.0,
-        -0.1
+        0.065,
+        0.09,
+        0,
+        -0.135
       ],
       "release": [
-        0.054,
-        -0.074,
-        0.0,
-        0.115
+        0.09,
+        -0.13,
+        0,
+        0.17
       ],
       "settle": [
-        0.041,
-        0.05,
-        0.0,
-        -0.073
+        0.065,
+        0.055,
+        0,
+        -0.085
       ],
       "settleFraction": 0.98,
       "travelAttenuation": 0.85,
@@ -1262,46 +1265,47 @@ export const NAVAL_PROFILES:Readonly<Record<string,LocalSignatureRecipe>>=Object
   "orbital_corvette": {
     "id": "orbital_corvette",
     "visual": {
-      "name": "Orbit Panel Notch",
-      "description": "a tiny navy-and-ivory rectangular surface accent appears briefly on legitimate event, contracts toward center then vanishes before obscuring hull silhouette.",
-      "shapeId": "orbit_panel_notch",
+      "name": "Corvette Guilloche Reflection",
+      "description": "Two interlaced pearl and violet curves cross on the existing hull at visible native action, not new contact.",
+      "shapeId": "corvette_guilloche_reflection",
       "anchor": "source",
       "elements": [
         {
-          "kind": "bar",
+          "kind": "arc",
           "offset": [
-            -0.08,
-            0.18
+            -0.1,
+            0.14
           ],
           "scale": [
-            0.3,
-            0.055
+            0.33,
+            0.16
           ],
-          "rotation": -0.2,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.021,
-          "opacity": 0.58,
-          "palette": "cloth"
+          "rotation": 0.48,
+          "start": 0.3,
+          "span": 2.4,
+          "width": 0.075,
+          "opacity": 0.72,
+          "palette": "violet"
         },
         {
-          "kind": "facet",
+          "kind": "arc",
           "offset": [
-            0.18,
-            0.11
+            0.1,
+            0.16
           ],
           "scale": [
-            0.12,
-            0.065
+            0.32,
+            0.2
           ],
-          "rotation": 0.3,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.019,
-          "opacity": 0.31,
-          "palette": "cyan"
+          "rotation": -0.56,
+          "start": 0.5,
+          "span": 2.55,
+          "width": 0.075,
+          "opacity": 0.8,
+          "palette": "cloth"
         }
-      ]
+      ],
+      "fadeFraction": 0.85
     },
     "movement": {
       "name": "Corvette Counterline",
@@ -1309,22 +1313,22 @@ export const NAVAL_PROFILES:Readonly<Record<string,LocalSignatureRecipe>>=Object
       "gestureId": "corvette_counterline",
       "bodyFamily": "vessel",
       "prepare": [
-        0.024,
-        0.12,
-        0.0,
-        -0.068
+        0.03,
+        0.13,
+        0,
+        -0.09
       ],
       "release": [
-        0.039,
-        -0.14,
-        0.0,
-        0.087
+        0.06,
+        -0.19,
+        0,
+        0.13
       ],
       "settle": [
-        0.022,
+        0.03,
         0.09,
-        0.0,
-        -0.055
+        0,
+        -0.07
       ],
       "settleFraction": 0.86,
       "travelAttenuation": 0.81,
@@ -1667,46 +1671,64 @@ export const NAVAL_WORK_PROFILES:Readonly<Record<string,LocalSignatureRecipe>>=O
   "auto_harvester_ship": {
     "id": "auto_harvester_ship",
     "visual": {
-      "name": "Bioluminescent Harvest Stitch",
-      "description": "a soft green-white ribbon of tiny rounded lights briefly follows a genuine collected-resource transition along the existing deck, then fades without inventing cargo.",
-      "shapeId": "harvest_stitch",
+      "name": "Harvest Loom Reflections",
+      "description": "Three jade and pale linen strands on the existing source hull briefly weave together during observed native work, not new cargo.",
+      "shapeId": "harvest_loom_reflections",
       "anchor": "source",
       "elements": [
         {
           "kind": "bar",
           "offset": [
-            -0.13,
-            0.15
+            -0.18,
+            0.08
           ],
           "scale": [
-            0.24,
-            0.05
+            0.39,
+            0.12
           ],
-          "rotation": -0.15,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.022,
-          "opacity": 0.55,
+          "rotation": -0.17,
+          "start": 0.15,
+          "span": 1.8,
+          "width": 0.075,
+          "opacity": 0.7,
           "palette": "cyan"
         },
         {
-          "kind": "facet",
+          "kind": "bar",
           "offset": [
-            0.15,
-            0.1
+            0,
+            0.2
           ],
           "scale": [
-            0.1,
-            0.075
+            0.44,
+            0.085
           ],
-          "rotation": 0.24,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.018,
-          "opacity": 0.44,
+          "rotation": 0.18,
+          "start": 0.15,
+          "span": 1.8,
+          "width": 0.075,
+          "opacity": 0.7,
           "palette": "cloth"
+        },
+        {
+          "kind": "bar",
+          "offset": [
+            0.16,
+            0.11
+          ],
+          "scale": [
+            0.31,
+            0.1
+          ],
+          "rotation": -0.25,
+          "start": 0.15,
+          "span": 1.8,
+          "width": 0.075,
+          "opacity": 0.7,
+          "palette": "cyan"
         }
-      ]
+      ],
+      "fadeFraction": 0.85
     },
     "movement": {
       "name": "Trawler’s Smoothing Wave",
@@ -1714,22 +1736,22 @@ export const NAVAL_WORK_PROFILES:Readonly<Record<string,LocalSignatureRecipe>>=O
       "gestureId": "trawler_smoothing_wave",
       "bodyFamily": "vessel",
       "prepare": [
-        0.028,
-        0.068,
-        0.0,
-        -0.08
+        0.07,
+        0.1,
+        0,
+        -0.11
       ],
       "release": [
-        0.048,
-        -0.085,
-        0.0,
-        0.1
+        0.1,
+        -0.13,
+        0,
+        0.13
       ],
       "settle": [
-        0.033,
-        0.048,
-        0.0,
-        -0.068
+        0.045,
+        0.055,
+        0,
+        -0.08
       ],
       "settleFraction": 0.96,
       "travelAttenuation": 0.86,

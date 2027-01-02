@@ -344,6 +344,7 @@ export class IsometricRenderer {
     this.marchEligible=Uint8Array.from(this.catalog.unitIdByTypeIndex,id=>isAge1RenderedUnit(id)?0:1);
     const profiles=this.registry&&this.marchTracking?presentation(this.registry):undefined;
     if(profiles)this.vfx.setProfiles(profiles);
+    this.vfx.setDisplayHeading(slot=>this.poses.displayHeading(slot));
     this.marchRigs=this.catalog.unitIdByTypeIndex.map(marchRig);
     this.observedRecipes=this.catalog.unitIdByTypeIndex.map(id=>motionSignature(id)?.movement.observed);
     this.marchStyles=this.catalog.unitIdByTypeIndex.map(id=>{
@@ -728,7 +729,7 @@ export class IsometricRenderer {
     const batch = this.createBatch("unit:"+id,kit,active?(foot?(special?.foot??this.infantry):(avatar?.general??special?.general??this.march)):this.opaqueMaterial,signature);
     if(active && id.startsWith("hero_a"))batch.commander=id;
     if(active)batch.opaque.customDepthMaterial=foot?(special?.footDepth??this.infantryDepth):(avatar?.generalDepth??special?.generalDepth??this.marchDepth);
-    if(active && kit.close.boundingBox)this.vfx.setUnitBounds(id,kit.close.boundingBox);
+    if(active && kit.close.boundingBox)this.vfx.setUnitBounds(id,kit.close.boundingBox,kit.close);
     const def = this.registry?.unitsById.get(id) ?? this.registry?.mercenariesById.get(id);
     batch.wideContact = !!def && !["light_bio","heavy_bio","stealth_bio"].includes(def.armor_class);
     // Keep ring size coupled to the catalogue. Only the soft ground

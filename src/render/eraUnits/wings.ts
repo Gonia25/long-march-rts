@@ -198,6 +198,12 @@ export function jet(f:Form,l:Look,y:number):void{
       stroke(f,stations,s,y,.893,.101,0x606c7a,0xebeee2);
       if(f.close)stroke(f,stations,s,y,.057,.071,0x91a4be,0x2c3746);
     }
+    if(deep&&f.close){ // Void Feather on its existing visible wing surface.
+      const trim=f.mark;
+      stroke(f,stations,s,y,.78,.045,0xe8def6,0xc0adf0);
+      if(s>0)stroke(f,stations,s,y,.84,.026,0xd3c2ff,0xf5ebff);
+      f.ornament(trim,"radiance");
+    }
     if(!deep&&!orbital)f.ornament(m,"flex");
     if(!stealth&&!orbital) {
       const fin=f.mark;
@@ -228,8 +234,11 @@ export function jet(f:Form,l:Look,y:number):void{
     if((deep||orbital)&&f.close){
       const star=f.mark;
       const lift=orbital?.104:0;
-      enamel(f,"y",[[0,y+.193+lift,-.085],[-.077,y+.171+lift*.56,-.563],[0,y+.119,-1.084],
-        [.077,y+.171+lift*.56,-.563]],orbital?0x8066bd:0x7542ba,Surface.Star);
+      if(orbital){ // Orchid Canopy Eclipse on the real visible shell.
+        enamel(f,"y",[[-.17,y+.293,-.18],[0,y+.277,-.52],[.05,y+.259,-.78],[-.05,y+.277,-.43]],0xc5acdc);
+        enamel(f,"y",[[.035,y+.298,-.19],[.15,y+.259,-.53],[.05,y+.259,-.78],[.084,y+.275,-.48]],0xf8e7d4);
+      }else enamel(f,"y",[[0,y+.193+lift,-.085],[-.077,y+.171+lift*.56,-.563],[0,y+.119,-1.084],
+        [.077,y+.171+lift*.56,-.563]],0x7542ba,Surface.Star);
       f.ornament(star,"radiance");
     }
   }

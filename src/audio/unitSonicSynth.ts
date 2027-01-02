@@ -1,15 +1,16 @@
 import type { AudioCue } from "./observer";
+import {unitDeathArt,type DeathArt} from "./unitDeathProfiles";
 import type { ContactProfile, Surface } from "../render/combatArt";
 import { unitSonicProfile, type SonicTuple, type ReleaseArt, type MotionArt, type AccentArt } from "./unitSonicProfiles";
 
 /** Individual original fictional sound art, emitted only for an already
  * observed native event. No gameplay, firing, damage, timing, path, targeting
  * or visibility mechanics. A waveform's extra texture is never an extra hit. */
-export type SonicStage = "release"|"travel"|"prep"|"contact"|"fall"|"role"|"recovery"|"response"|"flight";
+export type SonicStage = "release"|"travel"|"prep"|"contact"|"fall"|"death"|"role"|"recovery"|"response"|"flight";
 export interface SonicRecipe {
   id:string; stage:SonicStage; profile:SonicTuple; sourceId?:string;
   source?:SonicTuple; surface?:Surface; contact?:ContactProfile; resource?:string;
-  workAge?:number; variant:number; action?:string; structure?:boolean;
+  workAge?:number; variant:number; action?:string; structure?:boolean; deathOnly?:boolean;
 }
 const SR=22050;
 const TAU=Math.PI*2;
@@ -25,7 +26,7 @@ export function sonicStage(cue:AudioCue):SonicStage|undefined {
     case "step": case "cart": return "travel";
     case "windup": return "prep";
     case "hit": return "contact";
-    case "fall": return "fall";
+    case "fall": return cue.confirmedLoss?"death":undefined;
   }
 }
 /** An explicit native receiver can be known even when its attacker is not.
@@ -57,6 +58,7 @@ export function recipeDuration(r:SonicRecipe):number {
     case "recovery":return .30+.12*body;
     case "contact":return .20+.34*(r.source?.[3]??body)+(r.surface==="stone"||r.surface==="concrete"?.05:0);
     case "fall":return .46+.34*body;
+    case "death":return unitDeathArt(r.id)?.[5]??.46+.34*body;
     case "response":return .15+.09*body;
     case "flight":return .31;
   }
@@ -109,6 +111,54 @@ function accent(a:AccentArt,s:SampleState):number {
     case "crystal":return (.24*osc(s,348)+.15*osc(s,522)+.13*sweep(s,696,260,8))*broad(s);
     case "void":return (.30*sweep(s,81,158,5)+.19*osc(s,162)+.21*s.low)*broad(s);
   }
+}
+/** Shift only the authored foley envelope; source/contact simulation
+ * timing and actual native actor loss are never modified. */
+function shiftedAccent(kind:AccentArt,s:SampleState,offset:number):number {
+  if(s.t<offset)return 0;
+  const t=s.t,u=s.u;s.t=t-offset;s.u=clamp(s.t/Math.max(.06,s.duration-offset));
+  const result=accent(kind,s);s.t=t;s.u=u;
+  return result*smooth((t-offset)*170);
+}
+function deathTexture(r:SonicRecipe,s:SampleState,art:DeathArt):number {
+  const [, ,primary,secondary,contour,,fraction,breath]=art;
+  const settle=s.duration*fraction,rest=s.t-settle;
+  let a=.78,b=.55,weight=.65,tail=0;
+  const broadEnvelope=broad(s),grain=(.62*s.low+.38*s.mid);
+  const fallTone=()=>sweep(s,80+48*(1-s.body),112+64*s.air,5);
+  switch(contour){
+    case "soft":a=.66+.24*broadEnvelope;b=.52;weight=.43;tail=grain*.13*broadEnvelope;break;
+    case "single":a=.78*decay(s,7);b=.50;weight=.84;break;
+    case "slide":a=.50+.58*broadEnvelope;b=.58;weight=.70;tail=.24*s.mid*broadEnvelope;break;
+    case "fold":a=.78+.22*broadEnvelope;b=.72;weight=.57;tail=.14*grain*broadEnvelope;break;
+    case "split":a=.76*decay(s,4);b=.84;weight=.61;break;
+    case "rattle":a=(.52+.48*(.5+.5*osc(s,16+6*s.air))**2)*.94;b=.67;weight=.74;tail=.12*s.mid*broadEnvelope;break;
+    case "cut":a=.95*(1-smooth((s.u-.25)/.32));b=.64;weight=.52;tail=.10*grain*broadEnvelope;break;
+    case "descending":a=.95;b=.47;weight=.61;tail=.25*fallTone()*broadEnvelope;break;
+    case "collapse":a=.64;b=.60;weight=1.04;tail=.28*s.low*broadEnvelope;break;
+    case "slow":a=.64+.29*broadEnvelope;b=.69;weight=.92;tail=(.31*s.low+.12*osc(s,62))*broadEnvelope;break;
+    case "drift":a=.92*broadEnvelope;b=.56;weight=.29;tail=(.38*s.low+.17*s.mid)*broadEnvelope;break;
+    case "glide":a=.96*broadEnvelope;b=.55;weight=.40;tail=(.23*fallTone()+.15*s.mid)*broadEnvelope;break;
+    case "crest":a=.83;b=.79;weight=.79;tail=(.23*fallTone()+.11*osc(s,176)+.13*s.low)*broadEnvelope;break;
+    case "quiet":a=.68;b=.39;weight=.36;tail=.09*s.mid*broadEnvelope;break;
+    case "hush":a=.63;b=.40;weight=.32;tail=(.18*s.low+.22*s.mid)*broadEnvelope;break;
+    case "echo":a=.84;b=.73;weight=.68;tail=.17*osc(s,124)*broadEnvelope;break;
+    case "weight":a=.68;b=.62;weight=1.0;tail=.22*s.low*broadEnvelope;break;
+    case "flutter":a=.82*(.53+.47*(.5+.5*osc(s,11.5+4*s.air))**2);b=.61;weight=.45;tail=.20*s.mid*broadEnvelope;break;
+  }
+  // One weight settlement, with distinctive equipment/cloth/water/
+  // crystalline texture on either side. Multiple ornamental textures do
+  // not create a second contact. Human breath is only quiet abstract air,
+  // never synthetic speech or graphic injury audio.
+  const body=rest>=0?(.55*Math.sin(TAU*(61+35*(1-s.body))*s.pitch*rest)+.65*s.low)*smooth(rest*220)*Math.exp(-rest*(15-6*s.body)):0;
+  const breathArt=breath?(.31*s.mid+.16*s.high)*broadEnvelope*.20:0;
+  let v=accent(primary,s)*a+shiftedAccent(secondary,s,settle*.63)*b+body*weight*(.57+.56*s.body)+tail+breathArt;
+  // Last-source color is only available from a genuinely observed native
+  // pair. Ornamental death-only accent under an existing spectacle never
+  // repeats the source's contact sound.
+  if(!r.deathOnly&&r.source)v+=accent(r.source[2],s)*.085;
+  if(!r.deathOnly&&r.surface)v+=materialSound(r.surface,r.contact,s,true)*.13;
+  return v;
 }
 function releaseSound(a:ReleaseArt,s:SampleState):number {
   const b=s.body, q=s.air;const thump=(.43+.32*b)*sweep(s,66+47*(1-b),103+30*q,28)*decay(s,16-5*b);
@@ -223,6 +273,7 @@ export function renderSonicClip(r:SonicRecipe):Float32Array {
       case "travel":v=motionSound(motion,s)*shape(s)+accent(accentKind,s)*.31;
         if(r.id==="civilian"){if(r.resource)v+=accent("grain",s)*.12;if((r.workAge??1)>=9)v+=accent("cloth",s)*.17;}break;
       case "prep":v=accent(accentKind,s)*.58+(.47*s.mid+.19*s.high)*broad(s);break;
+      case "death":{const art=unitDeathArt(r.id);v=art?deathTexture(r,s,art):materialSound(r.surface,r.contact,s,true);break;}
       case "contact":case "fall":{
         const source=r.source;
         v=materialSound(r.surface,r.contact,s,r.stage==="fall")*shape(s)+accent(accentKind,s)*.16;
@@ -241,7 +292,7 @@ export function renderSonicClip(r:SonicRecipe):Float32Array {
     prior+=.0032*(v-prior);v=Math.tanh((v-prior)*.84)*smooth(i/36)*smooth((length-1-i)/240);
     out[i]=v;peak=Math.max(peak,Math.abs(v));
   }
-  const target=r.stage==="travel"?.71:r.stage==="role"?.76:.84;
+  const target=r.stage==="death"?.53+.25*body:r.stage==="travel"?.71:r.stage==="role"?.76:.84;
   const gain=peak>1e-6?Math.min(3.0,target/peak):1;
   for(let i=0;i<length;i++)out[i]!*=gain;
   return out;

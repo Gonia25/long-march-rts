@@ -17,6 +17,18 @@ export function sprungPanel(phase:number,weight:number,reflective=false):Motion 
  * pass and cannot illuminate nearby units, reveal fog or affect picking.
  */
 export const ORNAMENT_MOTION = /* glsl */ `
+  } else if (tag<=-101. && tag>=-108.) {
+    // Walker's bespoke fitted panel artwork. The packed XY offset is in model space; only observed pose is consumed.
+    float p=sin(uMarchTime*(1.9+.08*(-tag-100.))+position.x*5.2+position.y*3.1);
+    if (tag==-101.) { transformed.xy+=travel*(.18*action+.027*p-.075*prep); transformed.z+=.021*action; }
+    else if (tag==-102.) { transformed.y+=.083*rise; transformed.z+=-.115*stride+.011*action; transformed.xy+=travel*(.068*action+.010*p); }
+    else if (tag==-103.) { transformed.x-=travel.x*(.27*action+.14*prep); transformed.z+=.028*action; }
+    else if (tag==-104.) { mat2 vane=marchTurn(.17*prep-.32*action+.048*p); transformed.xy+=vane*travel-travel; posedNormal.xy=vane*posedNormal.xy; }
+    else if (tag==-105.) { transformed.xy+=travel*(.093*prep-.16*action+.018*p); transformed.z+=.012*action*(.5+.5*p); }
+    else if (tag==-106.) { mat2 dial=marchTurn(.28*action+.035*p-.11*prep); transformed.xy+=dial*travel-travel; posedNormal.xy=dial*posedNormal.xy; }
+    else if (tag==-107.) { transformed.y+=travel.y*(.14*prep-.10*action)+.012*p; transformed.z+=.018*action; }
+    else { transformed.xy+=travel*(.21*prep-.30*action+.024*p); transformed.z+=.024*action; }
+    transformed.yz+=vec2(.047*rise,.07*action);
   } else if (tag<=-115. && tag>=${NET_RIM}.) {
     bool airframe=kind==5.;
     // Ships share the phase word with their changing bank angle.
@@ -98,7 +110,11 @@ export const ORNAMENT_MOTION = /* glsl */ `
 /** The depth material includes the joint above but omits colour work. */
 export const ORNAMENT_LIGHT = /* glsl */ `
   #ifndef MARCH_FOOT
-    if (marchMotion.z==-118. || marchMotion.z==-119. || marchMotion.z==-115.) {
+    if (marchMotion.z<=-101. && marchMotion.z>=-108.) {
+      float cue=max(0.,instanceMarch.z);
+      float echo=.5+.5*sin(uMarchTime*2.15+position.x*6.8+position.y*4.2);
+      vSky+=base*(.07+.08*echo+.42*cue);
+    } else if (marchMotion.z==-118. || marchMotion.z==-119. || marchMotion.z==-115.) {
       float pulse=sin(uMarchTime*2.7+4.*position.z+position.x*2.9);
       float flash=max(0.,instanceMarch.z);
       vSky+=base*(.91+.28*pulse+.78*flash);

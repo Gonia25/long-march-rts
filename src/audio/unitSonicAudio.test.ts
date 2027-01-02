@@ -49,13 +49,14 @@ describe("individual original sonic identity",()=>{
  it("provides exact pre-baked low-cost entry for all 168 actors and bounded age banks",()=>{
   for(const def of defs){
    const id=def.id,p=unitSonicProfile(id)!;
-   for(const stage of ["travel","contact","fall","response"])expect(SONIC_BANK_SLICES[id+"|"+stage],id).toBeDefined();
+   for(const stage of ["travel","contact","fall","death","response"])expect(SONIC_BANK_SLICES[id+"|"+stage],id).toBeDefined();
    if(def.attack)expect(SONIC_BANK_SLICES[id+"|release"],id).toBeDefined();
    if(p[6]==="care"||p[6]==="cast")expect(SONIC_BANK_SLICES[id+"|role"],id).toBeDefined();
   }
-  expect(Object.keys(SONIC_BANK_SLICES)).toHaveLength(950);
+  expect(Object.keys(SONIC_BANK_SLICES)).toHaveLength(1118);
+  expect(new Set(Object.values(SONIC_BANK_SLICES).map(s=>s.join("|"))).size).toBe(950);
   for(const [name,[duration,padded]] of Object.entries(SONIC_BANK_META)){
-   expect(statSync("public/assets/age1/audio/hearth/unit-sonic-v1-"+name+".mp3").size).toBeGreaterThan(10000);
+   expect(statSync("public/assets/age1/audio/hearth/unit-sonic-v2-"+name+".mp3").size).toBeGreaterThan(10000);
    expect(duration*22050*4).toBeLessThan(10*1024*1024);expect(padded-duration).toBeGreaterThan(0);
   }
   for(const [bank,start,length] of Object.values(SONIC_BANK_SLICES)){expect(start).toBeGreaterThanOrEqual(0);expect(start+length).toBeLessThanOrEqual(SONIC_BANK_META[bank]![0]);}
@@ -94,6 +95,25 @@ describe("individual original sonic identity",()=>{
   const base=recipeForCue(contact,0)!;
   const variants=[base,{...base,surface:"stone" as const},{...base,surface:"concrete" as const},{...base,sourceId:"clubman",source:unitSonicProfile("clubman")!}];
   expect(new Set(variants.map(x=>hash(renderSonicClip(x)))).size).toBe(4);
+ });
+ it("uses explicit treatment pairs only on new native packets and keeps unconfirmed recovery recipient-only",()=>{
+  const medic=unit("nano_medic",{slot:8}), patient=unit("clubman",{slot:2,hp:70});
+  const old=frame(5,medic,patient),newPatient={...patient,hp:85};
+  type Treatment=RenderSnapshot & {treatmentPairs?:Int32Array};
+  const verified:Treatment={...frame(6,medic,newPatient),treatmentPairs:new Int32Array([8,2])};
+  const exact=cuesFromSnapshots(old,verified,catalog,0).filter(c=>c.group==="care");
+  expect(exact).toHaveLength(1);expect(exact[0]?.unitId).toBe("nano_medic");expect(exact[0]?.slot).toBe(8);
+  const empty={...verified,treatmentPairs:new Int32Array()};
+  const generic=cuesFromSnapshots(old,empty,catalog,0).find(c=>c.group==="care");
+  expect(generic?.unitId).toBeUndefined();expect(generic?.at).toEqual({x:4,y:6});
+  const gap=cuesFromSnapshots(old,{...verified,tick:7},catalog,0).find(c=>c.group==="care");
+  expect(gap?.unitId).toBeUndefined();
+  const reused=cuesFromSnapshots(old,{...verified,entities:[{...medic,typeIndex:patient.typeIndex},newPatient]},catalog,0).find(c=>c.group==="care");
+  expect(reused?.unitId).toBeUndefined();
+  const missing=cuesFromSnapshots(old,{...verified,entities:[newPatient]},catalog,0).find(c=>c.group==="care");
+  expect(missing?.unitId).toBeUndefined();
+  const oldPacket=cuesFromSnapshots(old,frame(6,medic,newPatient),catalog,0).find(c=>c.group==="care");
+  expect(oldPacket?.unitId).toBe("nano_medic");
  });
  it("shares the bounded audio-window cap, preserves unknown fallback, excludes distant sources, bounds generated PCM",()=>{
   const {ctx,mix,start,playBuffer}=studio(),budget=new SonicWindowBudget(),foley=new UnitSfx();

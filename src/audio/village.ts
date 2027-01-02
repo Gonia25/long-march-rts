@@ -9,6 +9,7 @@ import { ANIM_BIT_HUNT, ANIM_BIT_MOVING, isHerdSite } from "../sim/world/siteDis
 import type { SfxId } from "./catalog";
 import { CONTACT } from "./contact";
 import type { HearthMix } from "./mix";
+import type { SonicWindowBudget } from "./unitSonicAudio";
 import type { AudioCue, CueGroup, ObserverCatalog } from "./observer";
 import { EFFECTS, VOICES } from "./recordings";
 import { place, type Listener, type Placement } from "./soundscape";
@@ -23,6 +24,14 @@ const TIMING = {
   tree:     { gap: 1.1, gain: .50 },
 };
 
+/** Existing original recordings are the natural primary for actual
+ * civilian footsteps/cargo/work and fishing jobs. The individual
+ * synthesizer remains available when this recording bank is unavailable.
+ * No extra emitter duplicates the same native role event. */
+export function naturalRoleCue(cue:AudioCue):boolean {
+  return (cue.unitId==="civilian"&&(cue.group==="step"||cue.group==="work"||cue.group==="deposit"))||
+    (cue.resource==="fish"&&(cue.group==="work"||cue.group==="deposit"));
+}
 export type VillageGroup = keyof typeof TIMING;
 export function isVillageCue(group: CueGroup | undefined): group is VillageGroup {
   return group !== undefined && group in TIMING;
@@ -110,7 +119,7 @@ export class VillageFoley {
     return false;
   }
 
-  play(mix: HearthMix, cues: readonly AudioCue[], camera: Listener | undefined, fighting: boolean, voiceEnabled = false, owned:(cue:AudioCue)=>boolean=()=>false): string | undefined {
+  play(mix: HearthMix, cues: readonly AudioCue[], camera: Listener | undefined, fighting: boolean, voiceEnabled = false, owned:(cue:AudioCue)=>boolean=()=>false,budget?:SonicWindowBudget,reserve=0): string | undefined {
     if (!cues.length) return;
     const now = mix.ctx.currentTime;
     const nearest = new Map<string, Source>();
@@ -136,11 +145,13 @@ export class VillageFoley {
     // Simultaneous cuts no longer bury the spring or quarry. Cap tool voices
     // and stagger their attacks, keeping completions and animal cues separate.
     if (!nearest.size) return;
-    const ordered = [...nearest].sort((a, b) => b[1].gain - a[1].gain);
+    const rank=(s:Source)=>s.group==="step"?0:s.group==="complete"||s.group==="tree"?2:1;
+    const ordered = [...nearest].sort((a,b)=>budget?(rank(b[1])-rank(a[1])||b[1].gain-a[1].gain):b[1].gain-a[1].gain);
     let tools = 0;
     let heard: string | undefined;
     for (const [key, source] of ordered) {
       const { group, cue, gain, pan } = source;
+      if(budget&&budget.available(now)<=reserve)break;
       const timing = TIMING[group];
       if (group === "work" && tools >= 2) continue;
       const delay = group === "work" && tools++ > 0 ? .09 : 0;
@@ -149,6 +160,7 @@ export class VillageFoley {
       const industrial = (cue.workAge ?? 1) >= 9;
       const powered = (cue.workAge ?? 1) >= 13;
       const play = (id: SfxId, scale = 1, rate = pitch, after = 0) => {
+        if(budget&&(budget.available(now)<=reserve||(after>0&&ordered.length>1&&budget.available(now)<=reserve+1)||!budget.take(now)))return;
         const part = mix.start("effects", "sfx", {
           slice: EFFECTS[id], gain: level * scale, pan, rate, delay: delay + after, proximity: gain,
         });
@@ -162,7 +174,7 @@ export class VillageFoley {
         case "step": {
           const foot = this.takes.pick("foot", cue.sfx);
           play(foot, foot === "step_1" ? .78 : 1, pitch * (cue.scout ? 1.17 : cue.resource ? .89 : industrial ? .91 : 1));
-          if (!fighting && secondFoot && secondFoot.gain > .20 && Math.abs(secondFoot.pan - pan) > .09) {
+          if (!fighting && secondFoot && secondFoot.gain > .20 && Math.abs(secondFoot.pan - pan) > .09 && (!budget||(budget.available(now)>reserve&&budget.take(now)))) {
             mix.start("effects", "sfx", {
               slice: EFFECTS[this.takes.pick("foot")], gain: level * .64 * secondFoot.gain / gain,
               rate: .94 + Math.random() * .21, delay: .045 + Math.random() * .073,
@@ -185,7 +197,7 @@ export class VillageFoley {
             else {
               this.lastCut = (this.lastCut + 1 + Math.floor(Math.random() * 2)) % 3;
               const cut = this.lastCut === 0 ? "hide_1" : "swing_1";
-              if (this.lastCut !== 2 && mix.start("contact", "sfx", {
+              if (this.lastCut !== 2 && (!budget||(budget.available(now)>reserve&&budget.take(now))) && mix.start("contact", "sfx", {
                 slice: CONTACT[cut], pan, gain: level * .57, proximity: gain, rate: .78 + Math.random() * .34, delay,
               })) heard = cut;
               else play(this.takes.pick("foliage"), .44, pitch * .71);

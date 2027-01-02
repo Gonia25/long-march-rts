@@ -166,6 +166,12 @@ export class MarchPoses {
   readonly fallen:Fall[]=[];
   /** Visual heading of the most recent write, shared by model and contact. */
   facingRad=0;
+  /** Current sampled native presentation heading. Read-only accessor lets
+   * confirmed contact art use the same rendered body orientation at the
+   * completed tick, without advancing pose or simulation state. */
+  displayHeading(slot:number):number|undefined {
+    const p=this.live[slot];return p?.tick===this.tick?p.heading:undefined;
+  }
 
   /** Called only by the existing confirmed-death detector. Keep the final
    * painted pose independently of the slot, which may be reused next tick.

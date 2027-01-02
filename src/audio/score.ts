@@ -28,6 +28,10 @@ export class HearthScore {
   private nextAnswer: "journey" | "river" = "journey";
   private crossfadeAt = Infinity;
   private cutoff = 0;
+  private age=1;
+  private ageKnown=false;
+  private ageLiftAt=-Infinity;
+  private ageToneDirty=false;
   private ending: Outcome | undefined;
   private stingPlayed = false;
   private readonly beds = new Map<AmbienceId, Playing>();
@@ -45,6 +49,26 @@ export class HearthScore {
     if(this.track || this.ended)return;
     this.theme = region==="timber" || region==="tide" ? "river" :
       region==="plains" || region==="sky" ? "journey" : "woods";
+  }
+
+  /** A real local advancement only changes the color of the original
+   * score. Loading a later-age save is not an age-up fanfare, and no
+   * new note, song, tempo or restarted theme is introduced. */
+  observeAge(age:number|undefined,time:number):void {
+    if(age===undefined||!Number.isInteger(age)||age<1||age>18)return;
+    if(!this.ageKnown){this.age=age;this.ageKnown=true;return;}
+    if(age>this.age){this.age=age;this.ageLiftAt=time;this.ageToneDirty=true;}
+  }
+
+  private scoreColor(time:number,combat:boolean,pressure:number):number {
+    const age=this.age;
+    const peaceful=age<=3?12600:age<=8?14300:age<=12?12100:age<=15?14700:15400;
+    const lift=Math.max(0,1-(time-this.ageLiftAt)/3.8)*520;
+    if(!combat)return Math.min(15700,peaceful+lift);
+    // Keep the original dark opening / sustained intensity shape. Only
+    // a modest age-specific timbral tint colors that same track.
+    const tint=age<=3?.94:age<=8?1.00:age<=12?.90:age<=15?1.04:1.07;
+    return Math.min(15600,(1750+12300*pressure)*tint+lift*.28);
   }
 
   get ended(): boolean {
@@ -114,12 +138,13 @@ export class HearthScore {
     const theme = combat ? "war" : this.theme;
     const pressure = this.battle.pressure(time);
     const target = combat ? this.battle.volume(time) * 1.27 : .95;
-    const cutoff = 1750 + 12300 * pressure;
+    const cutoff=this.scoreColor(time,combat,pressure);
     if (combat || this.answer) this.orchestration(mix, time);
     if (this.track && theme === this.nowPlaying) {
-      if (combat && Math.abs(cutoff - this.cutoff) > 400) {
-        mix.tone(this.track, cutoff, cutoff > this.cutoff ? .25 : .69);
+      if (this.ageToneDirty||Math.abs(cutoff - this.cutoff) > 400) {
+        mix.tone(this.track, cutoff, combat?(cutoff > this.cutoff ? .34 : .82):1.20);
         this.cutoff = cutoff;
+        this.ageToneDirty=false;
       }
       if (Math.abs(target - this.trackVolume) > .035) {
         this.trackVolume = target;
@@ -130,8 +155,8 @@ export class HearthScore {
     const start = (id: Theme): Playing | undefined => mix.start(id, "music", {
       gain: target,
       ...(id === "war"
-        ? { loop: [6, 32] as const, offset: this.battle.offset(time), cutoff, fade: .025 }
-        : { fade: .73, offset: id === "journey" ? 1.78 : 0 }),
+        ? { loop: [6, 32] as const, offset: this.battle.offset(time), cutoff, fade: .09 }
+        : { fade: .96, cutoff, offset: id === "journey" ? 1.78 : 0 }),
       onEnd: () => {
         if (this.track !== next) return;
         this.track = undefined;
@@ -151,8 +176,9 @@ export class HearthScore {
       }
     }
     if (!next) return;
-    if (this.track) mix.stop(this.track, combat ? .33 : .91);
+    if (this.track) mix.stop(this.track, combat ? .55 : 1.30);
     this.cutoff = cutoff;
+    this.ageToneDirty=false;
     this.crossfadeAt = id === "war" ? Infinity : mix.ctx.currentTime + (next.source.buffer?.duration ?? Infinity)
       - (id === "journey" ? 4.65 : 2);
     if (!combat) this.answerAt = 0;
