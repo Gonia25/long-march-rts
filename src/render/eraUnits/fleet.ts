@@ -115,6 +115,16 @@ function raft(f:Form,l:Look):void {
       }
       f.ribbon(binding,false);
       f.pose=prior;
+    } else if(f.triangleCount+18<=150) {
+      // Actual net rim shares the same local harvest rig as its detailed mesh.
+      // Six woven segments carry alternately red, gold and jade cork tips.
+      const prior=f.pose;f.pose=[pivotY,pivotZ,NET_RIM/256];f.surface=Surface.Grain;
+      const binding:Strip=[],colors=[0xe85723,0xf5c54e,0x259c83];
+      for(let i=0;i<=6;i++){const t=i*Math.PI/3,c=Math.cos(t),s=Math.sin(t),z=.493-.153*s;
+        binding.push([[.326*c,.52+.20*s,z],[.39*c,.52+.254*s,z],0x986125,colors[i%3]!]);
+        if(i%2&&i<6)f.fabric([[.35*c,.52+.228*s,z+.022],[.414*c,.52+.295*s,z+.04],[.318*c,.52+.30*s,z+.043]],colors[(i>>1)%3]!);
+      }
+      f.ribbon(binding,false);f.pose=prior;
     }
   }
 }
@@ -229,6 +239,11 @@ function galley(f:Form,l:Look,x:number,z:number):void {
         f.loft("y",[[x,.266,z,.072,.073,cork],[x,.412,z,0,0,0xffeca4]],3,2,Surface.Grain);
       }
       f.ornament(line,"wave");
+    } else if(f.triangleCount+32<=150) {
+      // Simplified but physical fishing rack: its curved wooden hoop and
+      // tiny trailing pennant stay attached to the existing stern rack.
+      arch(f,"z",[0,.401,-.493],.246,.356,.049,OAK,l.trim,3);
+      pennant(f,[0,.777,-.493],.419,.153,0xdb5634,0xffcc79);
     }
     const rod=f.mark;
     f.shaft([.094,.304,-.531],[.43,.628,-.664],.026,OAK);
@@ -243,7 +258,7 @@ function galley(f:Form,l:Look,x:number,z:number):void {
       [[-.451,.828,-.53],[.451,.828,-.53],dye(color,3),dye(color,3)],
       [[-.343,.638,-1.056],[.343,.638,-1.056],color,color],
     ]);
-    if(f.close){
+    if(f.close||(troop&&f.triangleCount+8<=150)){
       const fold=(u:number,v:number):Point=>[u,.592+.252*v,bow-(.53+bow)*v];
       for(const s of SIDES){
         for(const h of troop?[.028,.385]:[.109]){
@@ -261,11 +276,23 @@ function galley(f:Form,l:Look,x:number,z:number):void {
         [[0,.755,1.583],.097,0xe7974b],[[0,.934,1.327],.096,0xffbc62],
         [[0,.799,1.174],.078,0xc26528],[[0,.701,1.299],.024,0xeb954c]],3,1);
       else for(const s of SIDES)f.shaft([0,.576,z*1.004],[s*.236,.82,z*.89],.083,OAK,0,l.trim,3,OPEN);
+    } else if(copper&&f.triangleCount+18<=150) {
+      // The ornate copper prow curl is retained in the combat silhouette.
+      f.surface=Surface.Grain;
+      f.bend([[[0,.321,1.112],.10,0x723920],[[0,.442,1.474],.105,0xa14a23],
+        [[0,.755,1.583],.091,0xe7974b],[[0,.906,1.325],.058,0xffbc62]],3,OPEN);
     }
   }else {
     for(const s of SIDES) {
       f.surface=Surface.Grain;
       f.shaft([0,.453,-z*.984],[s*.193,.959,-z*.881],.113,OAK,0,l.trim,4,OPEN);
+      if(id==="war_trireme"&&f.triangleCount+6<=(f.close?440:150)){
+        // A sculpted fan of three tapered gold feathers grows directly
+        // from the existing stern timber, not a detached prop or wing.
+        const root:Point=[s*.105,.724,-z*.924];
+        for(const [i,t] of [0,.5,1].entries())f.fabric([root,[s*(.22+.054*t),.96+.12*t,-z*(.901+.115*t)],
+          [s*(.138+.044*t),.87+.081*t,-z*(.851+.043*t)]],i===1?0xf9cf70:0xc38d3f);
+      }
       if(f.close){
         const eye=(u:number,h:number,r=0):Point=>[s*(.357-.111*u+r),.243+.037*u+h,.759+.183*u];
         enamel(f,"x",[eye(0,0),eye(.343,.085),eye(1.224,.052),eye(.377,-.087)],SAIL);

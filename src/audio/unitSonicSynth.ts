@@ -1,3 +1,5 @@
+import {SOURCE_POLISH3_ART,sourcePolish3Enabled} from "./sourcePolish3Art";
+import {SOURCE_POLISH2_ART,sourcePolish2Enabled} from "./sourcePolish2Art";
 import type { AudioCue } from "./observer";
 import {SOURCE_POLISH_ART,sourcePolishEnabled} from "./sourcePolishArt";
 import {unitDeathArt,type DeathArt} from "./unitDeathProfiles";
@@ -15,7 +17,7 @@ export interface SonicRecipe {
   /** Historical bank generation only; runtime uses current authored loss. */
   deathVersion?:"v2";
   /** Original bank generation or explicit canonical polished source pack only. */
-  sourceVersion?:"v2"|"polish1";
+  sourceVersion?:"v2"|"polish1"|"polish2"|"polish3";
 }
 const SR=22050;
 const TAU=Math.PI*2;
@@ -277,7 +279,7 @@ function roleSound(r:SonicRecipe,s:SampleState):number {
 /** Ten source-only aesthetic signatures; one existing native presentation event. */
 function polishedSourceColor(r:SonicRecipe,s:SampleState):number {
   const b=broad(s),m=r.stage==="release"?1:.75;
-  if(!sourcePolishEnabled(r))return 0;
+  if(!sourcePolishEnabled(r)&&!sourcePolish2Enabled(r)&&!sourcePolish3Enabled(r))return 0;
   switch(r.id){
     case "siege_breacher_wagon":return m*(.58*shiftedAccent("wood",s,.025)+.37*accent("hollow",s)*b+.28*accent("grain",s)*b);
     case "biplane_bomber":return m*(.55*accent("flutter",s)*b+.35*accent("swish",s)+.24*s.high*b);
@@ -289,6 +291,26 @@ function polishedSourceColor(r:SonicRecipe,s:SampleState):number {
     case "mobile_flak":return m*(.62*accent("rattle",s)*b+.38*accent("spark",s)+.22*s.high*decay(s,22));
     case "combat_walker":return m*(.55*accent("hum",s)*b+.43*accent("shimmer",s)*b+.22*accent("clack",s)+(r.surface==="machine"?.58*accent("crystal",s)*b:0));
     case "singularity_colossus":return m*(.61*accent("swell",s)*b+.46*accent("void",s)*b+.2*accent("crystal",s)*b);
+    case "bastion_knight":return m*(.62*accent("hide",s)*b+.28*accent("ring",s)+.44*shiftedAccent("strap",s,.034));
+    case "laser_aa_walker":return m*(.67*accent("shimmer",s)*b+.22*accent("glass",s)+.23*osc(s,126)*b);
+    case "fleet_carrier":return m*(.78*accent("surf",s)*b+.37*accent("hollow",s)*b+.24*shiftedAccent("clack",s,.045));
+    case "medium_ap_tank":return m*(.64*accent("hollow",s)*b+.29*accent("clack",s)+.28*osc(s,73)*decay(s,17));
+    case "gunboat_destroyer":return m*(.56*accent("ripple",s)*b+.48*accent("ring",s)*b+.28*accent("surf",s)*b);
+    case "trebuchet":return m*(.74*accent("wood",s)+.47*accent("grain",s)*b+.32*shiftedAccent("stone",s,.04));
+    case "singularity_vanguard":return m*(.68*accent("crystal",s)*b+.33*accent("void",s)*b+.20*s.high*decay(s,13));
+    case "shortbowman":return m*(.62*accent("wood",s)+.35*osc(s,309)*decay(s,23)+.28*accent("silk",s));
+    case "rock_slinger":return m*(.53*accent("stone",s)*b+.39*accent("flutter",s)*b+.31*accent("cloth",s));
+    case "line_musketeer":return m*(.61*accent("hush",s)*b+.31*accent("hollow",s)*b+.47*accent("cloth",s));
+    case "autocannon_squad":return m*(.57*accent("rattle",s)*b+.44*accent("grain",s)+.28*accent("clack",s)*b);
+    case "hero_a8":return m*(.66*accent("strap",s)+.49*accent("hide",s)*b+.25*osc(s,103)*decay(s,17));
+    case "heavy_quadrireme":return m*(.74*accent("wood",s)*b+.50*accent("surf",s)*b+.23*accent("grain",s));
+    case "nuclear_sub":return m*(.69*accent("hollow",s)*b+.42*accent("ripple",s)*b+.24*osc(s,66)*b);
+    case "mobile_sam":return m*(.64*accent("swish",s)*b+.28*accent("crystal",s)*b+.25*s.high*decay(s,15));
+    case "missile_destroyer":return m*(.65*accent("hum",s)*b+.44*accent("surf",s)*b+.22*shiftedAccent("ring",s,.03));
+    case "field_cannon":return m*(.71*accent("wood",s)+.40*accent("hollow",s)*b+.29*accent("grain",s));
+    case "cataphract":return m*(.68*accent("hide",s)+.40*shiftedAccent("strap",s,.036)+.31*accent("clack",s)*b);
+    case "rail_lance_inf":return m*(.61*accent("shimmer",s)*b+.4*accent("crystal",s)*b+.20*accent("grain",s));
+    case "stellar_siege_titan":return m*(.71*accent("void",s)*b+.49*accent("swell",s)*b+.23*accent("silk",s));
     default:return 0;
   }
 }
@@ -335,8 +357,12 @@ export function renderSonicClip(r:SonicRecipe):Float32Array {
     out[i]=v;peak=Math.max(peak,Math.abs(v));
   }
   const target=r.stage==="death"?.53+.25*body:r.stage==="travel"?.71:r.stage==="role"?.76:r.stage==="status"?.60:.84;
-  const art=sourcePolishEnabled(r)?SOURCE_POLISH_ART[r.id]:undefined;
-  const trim=art?10**((r.stage==="release"?art[1]:art[2])/20):1;
+  const art=sourcePolishEnabled(r)?SOURCE_POLISH_ART[r.id]:sourcePolish2Enabled(r)?SOURCE_POLISH2_ART[r.id]:sourcePolish3Enabled(r)?SOURCE_POLISH3_ART[r.id]:undefined;
+  // Source-local artistic mix still respects the material of the observed
+  // receiver: the very dense Titan bloom has a smaller stone layer and
+  // a slightly stronger machine layer to avoid drowning the native sound.
+  const contextual=r.id==="stellar_siege_titan"&&r.stage==="contact"&&sourcePolish3Enabled(r)?r.surface==="stone"?-1.9:r.surface==="machine"?.9:0:0;
+  const trim=art?10**(((r.stage==="release"?art[1]:art[2])+contextual)/20):1;
   const gain=(peak>1e-6?Math.min(3.0,target/peak):1)*trim;
   for(let i=0;i<length;i++)out[i]!*=gain;
   return out;

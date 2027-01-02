@@ -1,3 +1,7 @@
+import {SOURCE_POLISH3_BANK_NAME,SOURCE_POLISH3_BANK_META,SOURCE_POLISH3_SLICES} from "./sourcePolish3BankIndex";
+import {SOURCE_POLISH3_ART,sourcePolish3Enabled} from "./sourcePolish3Art";
+import {SOURCE_POLISH2_BANK_NAME,SOURCE_POLISH2_BANK_META,SOURCE_POLISH2_SLICES} from "./sourcePolish2BankIndex";
+import {SOURCE_POLISH2_ART,sourcePolish2Enabled} from "./sourcePolish2Art";
 import {SOURCE_POLISH_BANK_NAME,SOURCE_POLISH_BANK_META,SOURCE_POLISH_SLICES} from "./sourcePolishBankIndex";
 import {SOURCE_POLISH_ART,sourcePolishEnabled} from "./sourcePolishArt";
 import {DEATH_POLISH_BANK_NAME,DEATH_POLISH_BANK_META,DEATH_POLISH_SLICES} from "./deathPolishBankIndex";
@@ -10,6 +14,8 @@ const COMMON="common";
 type Entry=readonly [string,number,number];
 type Loaded={buffer:AudioBuffer;padding:number;bytes:number};
 export function sonicBankSliceKey(r:SonicRecipe):string {
+ if(sourcePolish3Enabled(r)&&SOURCE_POLISH3_SLICES[r.id+"|"+r.stage+"-polish"])return r.id+"|"+r.stage+"-polish";
+ if(sourcePolish2Enabled(r)&&SOURCE_POLISH2_SLICES[r.id+"|"+r.stage+"-polish"])return r.id+"|"+r.stage+"-polish";
  if(sourcePolishEnabled(r)&&SOURCE_POLISH_SLICES[r.id+"|"+r.stage+"-polish"])return r.id+"|"+r.stage+"-polish";
  if(r.stage==="death"&&r.deathVersion!=="v2"&&DEATH_POLISH_SLICES[r.id+"|death-polish"])return r.id+"|death-polish";
  if(r.id==="civilian"&&(r.stage==="recovery"||r.stage==="role")&&r.resource)return `civilian|${r.stage}|${r.resource}|${(r.workAge??1)>=13?13:(r.workAge??1)>=9?9:1}`;
@@ -39,10 +45,10 @@ export class SonicBank {
   void this.load(ctx,name).finally(()=>{this.loading.delete(name);this.pump(ctx);});
  }
  private async load(ctx:AudioContext,name:string):Promise<void> {
-  const d=name===DEATH_POLISH_BANK_NAME?DEATH_POLISH_BANK_META:name===SOURCE_POLISH_BANK_NAME?SOURCE_POLISH_BANK_META:SONIC_BANK_META[name];if(!d)return;
+  const d=name===DEATH_POLISH_BANK_NAME?DEATH_POLISH_BANK_META:name===SOURCE_POLISH_BANK_NAME?SOURCE_POLISH_BANK_META:name===SOURCE_POLISH2_BANK_NAME?SOURCE_POLISH2_BANK_META:name===SOURCE_POLISH3_BANK_NAME?SOURCE_POLISH3_BANK_META:SONIC_BANK_META[name];if(!d)return;
   const abort=new AbortController();const timeout=setTimeout(()=>abort.abort(),15000);
   try{
-   const path=name===DEATH_POLISH_BANK_NAME?"unit-sonic-death-polish-v1.mp3":name===SOURCE_POLISH_BANK_NAME?"unit-sonic-source-polish-v1.mp3":`unit-sonic-v2-${name}.mp3`;
+   const path=name===DEATH_POLISH_BANK_NAME?"unit-sonic-death-polish-v1.mp3":name===SOURCE_POLISH_BANK_NAME?"unit-sonic-source-polish-v1.mp3":name===SOURCE_POLISH2_BANK_NAME?"unit-sonic-source-polish-v2.mp3":name===SOURCE_POLISH3_BANK_NAME?"unit-sonic-source-polish-v3.mp3":`unit-sonic-v2-${name}.mp3`;
    const response=await fetch(import.meta.env.BASE_URL+`assets/age1/audio/hearth/${path}`,{signal:abort.signal});
    if(!response.ok)throw Error("unit audio unavailable");
    const encoded=await response.arrayBuffer();
@@ -68,18 +74,20 @@ export class SonicBank {
   // extra resident-cache budget. Existing v1/v2 assets remain immutable.
   if(ids.some(id=>DEATH_POLISH_SLICES[id+"|death-polish"]))this.request(ctx,DEATH_POLISH_BANK_NAME);
   if(ids.some(id=>SOURCE_POLISH_ART[id]))this.request(ctx,SOURCE_POLISH_BANK_NAME);
+  if(ids.some(id=>SOURCE_POLISH2_ART[id]))this.request(ctx,SOURCE_POLISH2_BANK_NAME);
+  if(ids.some(id=>SOURCE_POLISH3_ART[id]))this.request(ctx,SOURCE_POLISH3_BANK_NAME);
   // One request per age bucket, not one per actor.
   for(const id of new Set(ids)){const s=SONIC_BANK_SLICES[id+"|travel"];if(s)this.request(ctx,s[0]);}
  }
  private entry(r:SonicRecipe):Entry|undefined {
   const key=sonicBankSliceKey(r);
-  return SOURCE_POLISH_SLICES[key]??DEATH_POLISH_SLICES[key]??SONIC_BANK_SLICES[key]??SONIC_BANK_SLICES[r.id+"|"+r.stage]??((r.stage==="contact"||r.stage==="fall")&&r.surface?SONIC_BANK_SLICES["surface|"+r.surface+"|"+r.stage]:undefined);
+  return SOURCE_POLISH3_SLICES[key]??SOURCE_POLISH2_SLICES[key]??SOURCE_POLISH_SLICES[key]??DEATH_POLISH_SLICES[key]??SONIC_BANK_SLICES[key]??SONIC_BANK_SLICES[r.id+"|"+r.stage]??((r.stage==="contact"||r.stage==="fall")&&r.surface?SONIC_BANK_SLICES["surface|"+r.surface+"|"+r.stage]:undefined);
  }
  prepareRecipe(ctx:AudioContext,r:SonicRecipe):void {const e=this.entry(r);if(e)this.request(ctx,e[0]);}
  /** A release is not a delayed contact. While the optional new pack loads,
   * preserve the exact source’s original release instead of dropping a sound
   * that the old bank could already play. No generic substitution. */
- private releaseFallback(r:SonicRecipe):Entry|undefined{return r.stage==="release"&&sourcePolishEnabled(r)?SONIC_BANK_SLICES[r.id+"|release"]:undefined;}
+ private releaseFallback(r:SonicRecipe):Entry|undefined{return r.stage==="release"&&(sourcePolishEnabled(r)||sourcePolish2Enabled(r)||sourcePolish3Enabled(r))?SONIC_BANK_SLICES[r.id+"|release"]:undefined;}
  has(r:SonicRecipe):boolean {const e=this.entry(r);if(e&&this.loaded.has(e[0]))return true;const fallback=this.releaseFallback(r);return !!fallback&&this.loaded.has(fallback[0]);}
  slice(ctx:AudioContext,r:SonicRecipe):SonicSlice|undefined {
   let e=this.entry(r);if(!e)return;

@@ -3,7 +3,7 @@ import type {AudioCue} from "./observer";
  * notice never creates a sound by itself; only one previously observed native
  * contact cue can be consumed by its matching renderer arrival. */
 export interface DisplayContactAudioNotice {
-  phase:"admitted"|"arrived"|"discarded"|"fallback";
+  phase:"admitted"|"arrived"|"discarded"|"fallback"|"sling-source";
   tick:number; source:number; recipient:number; sourceId:string;
   sourceOwner:number; recipientOwner:number; x:number; y:number; z:number;
 }
@@ -42,4 +42,29 @@ export class DisplayContactAudioTiming {
     }
     return immediate;
   }
+}
+
+/** The already verified render-only delayed sling source can only enrich an
+ * existing same-tick unknown-source hit. It cannot emit sound by itself. */
+export class SlingSourceContactTiming {
+ private readonly pending=new Map<number,DisplayContactAudioNotice>();
+ private tick=-1;
+ clear():void{this.pending.clear();this.tick=-1;}
+ notice(notice:DisplayContactAudioNotice):void{
+  if(notice.phase!=="sling-source"||notice.sourceId!=="rock_slinger")return;
+  if(this.tick!==notice.tick){this.clear();this.tick=notice.tick;}
+  if(this.pending.size<96&&!this.pending.has(notice.recipient))this.pending.set(notice.recipient,notice);
+ }
+ color(cues:readonly AudioCue[],tick:number):readonly AudioCue[]{
+  if(tick!==this.tick){this.clear();return cues;}
+  if(!this.pending.size)return cues;
+  const result=cues.map(c=>{
+   if(c.group!=="hit"||c.confirmedLoss||c.sourceUnitId||c.slot===undefined)return c;
+   const key=c.structure?~c.slot:c.slot,n=this.pending.get(key);
+   if(!n||c.displayRecipientOwner!==n.recipientOwner)return c;
+   this.pending.delete(key);
+   return {...c,sourceUnitId:n.sourceId,soundSourceSlot:n.source,soundSourceOwner:n.sourceOwner,contact:"stone" as const};
+  });
+  this.clear();return result;
+ }
 }

@@ -4,6 +4,7 @@ import type {HearthMix} from './mix';
 import {UnitSfx,SonicWindowBudget,recipeForCue,renderSonicClip,sourceCanonicalColor,ownsConfirmedContact,type SonicRecipe} from './unitSonicAudio';
 import {sonicBankSliceKey} from './unitSonicBanks';
 import {SONIC_BANK_SLICES} from './unitSonicBankIndex';
+import {SOURCE_POLISH2_SLICES} from './sourcePolish2BankIndex';
 import {CombatFoley} from './combat';
 import {PeriodFoley} from './periodFoley';
 import {unitSonicProfile} from './unitSonicProfiles';
@@ -16,13 +17,13 @@ afterEach(()=>{vi.unstubAllGlobals();post.mockClear();});
 describe('attested attacking source owns every audible contact identity',()=>{
  it('routes both unit and structure to exact source canonical, not receiver/material generic; unknown source and terminal loss stay appropriate',()=>{
   const r=recipeForCue(hit,0)!;expect(r).toMatchObject({id:'shortbowman',sourceId:'shortbowman',stage:'contact',surface:'cloth',contact:'arrow',profile:unitSonicProfile('shortbowman')});
-  expect(sonicBankSliceKey(r)).toBe('shortbowman|contact');expect(SONIC_BANK_SLICES[sonicBankSliceKey(r)]).not.toEqual(SONIC_BANK_SLICES['clubman|contact']);
-  const {unitId,...rest}=hit;const structure:AudioCue={...rest,structure:true,surface:'stone'};const rs=recipeForCue(structure,0)!;expect(rs.id).toBe('shortbowman');expect(sonicBankSliceKey(rs)).toBe('shortbowman|contact');
+  expect(sonicBankSliceKey(r)).toBe('shortbowman|contact-polish');expect(sonicBankSliceKey({...r,sourceVersion:'v2'})).toBe('shortbowman|contact');expect(SOURCE_POLISH2_SLICES[sonicBankSliceKey(r)]).not.toEqual(SONIC_BANK_SLICES['clubman|contact']);
+  const {unitId,...rest}=hit;const structure:AudioCue={...rest,structure:true,surface:'stone'};const rs=recipeForCue(structure,0)!;expect(rs.id).toBe('shortbowman');expect(sonicBankSliceKey(rs)).toBe('shortbowman|contact-polish');
   const unknown={...hit,sourceUnitId:undefined};expect(recipeForCue(unknown,0)?.id).toBe('clubman');expect(sonicBankSliceKey(recipeForCue(unknown,0)!)).toBe('clubman|contact');expect(ownsConfirmedContact(unknown)).toBe(false);
   expect(recipeForCue({...hit,group:'fall',confirmedLoss:true},0)?.id).toBe('clubman');expect(recipeForCue({...hit,group:'fall',confirmedLoss:true},0)?.stage).toBe('death');
  });
  it('first canonical source clip is single and receiving material changes color; exact contextual worker uses actual full surface',()=>{
-  browser();const s=studio(),u=new UnitSfx(),b=new SonicWindowBudget();const bank=(u as any).bank;bank.has=()=>true;bank.prepareRecipe=()=>{};const take=vi.fn((_ctx:any,r:SonicRecipe)=>({buffer:{} as AudioBuffer,slice:[SONIC_BANK_SLICES[sonicBankSliceKey(r)]![1],SONIC_BANK_SLICES[sonicBankSliceKey(r)]![2]],padding:0,sourceCanonicalContact:true}));bank.slice=take;
+  browser();const s=studio(),u=new UnitSfx(),b=new SonicWindowBudget();const bank=(u as any).bank;bank.has=()=>true;bank.prepareRecipe=()=>{};const take=vi.fn((_ctx:any,r:SonicRecipe)=>({buffer:{} as AudioBuffer,slice:[(SOURCE_POLISH2_SLICES[sonicBankSliceKey(r)]??SONIC_BANK_SLICES[sonicBankSliceKey(r)])![1],(SOURCE_POLISH2_SLICES[sonicBankSliceKey(r)]??SONIC_BANK_SLICES[sonicBankSliceKey(r)])![2]],padding:0,sourceCanonicalContact:true}));bank.slice=take;
   expect(u.play(s.mix,[hit],undefined,b)).toBe('unit:shortbowman:contact');expect(s.playBuffer).toHaveBeenCalledOnce();expect(take.mock.calls[0]?.[1]).toMatchObject({id:'shortbowman',surface:'cloth'});const first=s.playBuffer.mock.calls[0]?.[2] as any;expect(first.cutoff).toBe(2700);
   const completed=workerFinish();expect(completed).toMatchObject({id:'shortbowman',sourceId:'shortbowman',surface:'cloth',stage:'contact'});s.ctx.currentTime+=.3;expect(u.play(s.mix,[hit],undefined,b)).toBe('unit:shortbowman:contact');expect(s.playBuffer).toHaveBeenCalledTimes(2);
   expect(sourceCanonicalColor('stone',1).cutoff).toBeGreaterThan(sourceCanonicalColor('cloth',1).cutoff!);expect(sourceCanonicalColor('sub',1).cutoff).toBeLessThan(sourceCanonicalColor('armor',1).cutoff!);expect(sourceCanonicalColor('energy',.15).cutoff).toBeLessThan(2000);u.reset();

@@ -12,6 +12,6 @@ export const SOURCE_POLISH_ART:Readonly<Record<string,readonly [name:string,rele
   combat_walker:["Electric joint hum",0,-.3],
   singularity_colossus:["Radiant harmonic bloom",0,-3.3],
 };
-export function sourcePolishEnabled(r:{id:string;stage:string;sourceId?:string;sourceVersion?:"v2"|"polish1"}):boolean {
+export function sourcePolishEnabled(r:{id:string;stage:string;sourceId?:string;sourceVersion?:"v2"|"polish1"|"polish2"|"polish3"}):boolean {
   return !!SOURCE_POLISH_ART[r.id]&&r.sourceVersion!=="v2"&&(r.stage==="release"||(r.stage==="contact"&&(r.sourceVersion==="polish1"||r.sourceId===r.id)));
 }

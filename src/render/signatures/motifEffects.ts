@@ -5,7 +5,7 @@ export interface MotifSurfaceNormal {nx:number;ny:number;nz:number}
 export type MotifReceiptFinish="soft"|"wet"|"hard";
 interface Event {alive:boolean;recipe:VisualMotifRecipe|null;x:number;y:number;z:number;scale:number;age:number;life:number;facing:number|undefined;surface:boolean;surfaceQuaternion:THREE.Quaternion;receiptFinish:MotifReceiptFinish|undefined}
 interface Batch {mesh:THREE.InstancedMesh;params:THREE.InstancedBufferAttribute;tint:THREE.InstancedBufferAttribute}
-const PALETTE:Record<MotifPalette,THREE.Color>={steel:new THREE.Color(0xc3d0d5),warmMetal:new THREE.Color(0xd7b67f),wood:new THREE.Color(0xb49571),earth:new THREE.Color(0xab997f),stone:new THREE.Color(0xb2b1aa),cyan:new THREE.Color(0x87cecf),violet:new THREE.Color(0x9989c7),cloth:new THREE.Color(0xd0c7ad)};
+const PALETTE:Record<MotifPalette,THREE.Color>={steel:new THREE.Color(0xc3d0d5),warmMetal:new THREE.Color(0xd7b67f),wood:new THREE.Color(0xb49571),earth:new THREE.Color(0xab997f),stone:new THREE.Color(0xb2b1aa),cyan:new THREE.Color(0x87cecf),violet:new THREE.Color(0x9989c7),cloth:new THREE.Color(0xd0c7ad),pearl:new THREE.Color(0xf1eee5),whiteGold:new THREE.Color(0xffe6a8),jade:new THREE.Color(0x67bd91),indigo:new THREE.Color(0x7183cc),orchid:new THREE.Color(0xd4b2ec),midnight:new THREE.Color(0x514b72)};
 function motifGeometry(kind:MotifKind):THREE.BufferGeometry {
   const points:number[]=[];
   if(kind==="arc")for(let i=0;i<24;i++){
