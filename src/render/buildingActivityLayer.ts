@@ -12,14 +12,14 @@ interface Actor {
 interface Batch { mesh:THREE.InstancedMesh; geo:THREE.BufferGeometry; count:number }
 const wood=0xb88651, flax=0xddc28c, dark=0x5d422c, bronze=0xb47c3d, iron=0x525b62, steel=0x879ba3;
 const resourcePaint=[0xd77842,0x528cc4,0xbda176,0x979b9f,0xe6bc4f,0xc97948] as const;
-const selected=new Set(["home_base","supply_outpost","granary_silo","timber_yard","farm_plot","war_camp","war_crucible","sling_grounds","cartwright_pit","sanctuary","armor_foundry","airfield","power_plant","cyber_foundry","research_hall","dockyard","corral_stables","mercenary_guild"]);
+const selected=new Set(["water_well","home_base","supply_outpost","granary_silo","timber_yard","farm_plot","war_camp","war_crucible","sling_grounds","cartwright_pit","sanctuary","armor_foundry","airfield","power_plant","cyber_foundry","research_hall","dockyard","corral_stables","mercenary_guild"]);
 const TAU=Math.PI*2;
 const ease=(t:number)=>{const a=Math.max(0,Math.min(1,t));return a*a*(3-2*a);};
 const pulse=(age:number,hold=.31)=>ease(age/.14)*(1-ease((age-hold)/.45));
 const working=BuildingActivity.Training|BuildingActivity.Research|BuildingActivity.AgeUp;
 const profile=(id:string,age:number)=>selected.has(id)&&(
   (id==="home_base" ? age<=3 : id==="sanctuary"?age===1 :
-   id==="farm_plot"?age<=18 : id==="power_plant"||id==="armor_foundry"||id==="airfield"?age>=10 :
+   id==="water_well"?(age===2||(age>=9&&age<=12)):id==="farm_plot"?age<=18 : id==="power_plant"||id==="armor_foundry"||id==="airfield"?age>=10 :
    id==="cyber_foundry"?age>=14:id==="research_hall"||id==="mercenary_guild"||id==="war_crucible"?age>=4:
    id==="dockyard"?age>=2:id==="corral_stables"?age>=3:true));
 
@@ -91,7 +91,7 @@ export class BuildingActivityLayer {
       if(flags!==a.cues)this.dirty=true;
       a.cues=flags;
       if(flags&BuildingActivity.Deposit){a.depositAt=this.elapsed;a.depositTick=this.tick;a.resourceMask=mask;this.dirty=true;}
-      if(flags&BuildingActivity.FarmWork){a.workAt=this.elapsed;a.workTick=this.tick;this.dirty=true;}
+      if(flags&(BuildingActivity.FarmWork|BuildingActivity.WellWork)){a.workAt=this.elapsed;a.workTick=this.tick;this.dirty=true;}
     }
     for(const [slot,a] of this.actor)if(a.seenTick!==this.tick){this.actor.delete(slot);this.dirty=true;}
   }
@@ -202,6 +202,26 @@ export class BuildingActivityLayer {
             this.part(a,"box",[xx,y,zz],[.18,.075,.09],orbital?0x675879:0x42635f,[0,angle,0]);
             this.part(a,"box",[xx,y+.045,zz],[.13,.027,.063],orbital?0xe2acff:0x91ead2,[0,angle,0]);
           }
+        }break;
+      }
+      case "water_well":{
+        // Existing axle and exposed industrial pump face. Only confirmed
+        // native positive water carry moves these decorative fittings.
+        const theta=a.farmPhase;
+        if(a.age===2){
+          const x=-.945,y=1.58,z=0,r=.32;
+          const yy=y+r*Math.cos(theta),zz=z+r*Math.sin(theta);
+          this.part(a,"box",[x,y+r*.5*Math.cos(theta),z+r*.5*Math.sin(theta)],[.073,r,.069],wood,[theta,0,0]);
+          this.part(a,"pin",[x,yy,zz],[.10,.09,.10],bronze,[0,0,Math.PI*.5]);
+          this.part(a,"pin",[x-.12,yy,zz],[.075,.23,.075],dark,[0,0,Math.PI*.5]);
+        }else{
+          const y=.646,z=.304,r=.26;
+          for(let k=0;k<3;k++){
+            const angle=theta+k*TAU/3,xx=r*.5*Math.cos(angle),yy=y+r*.5*Math.sin(angle);
+            this.part(a,"box",[xx,yy,z],[r,.07,.045],a.age<11?bronze:steel,[0,0,angle]);
+          }
+          this.part(a,"pin",[0,y,z+.03],[.15,.095,.15],iron,[Math.PI*.5,0,0]);
+          this.part(a,"pin",[0,y,z+.08],[.079,.024,.079],a.age<11?0xd4b777:0x9dbdc3,[Math.PI*.5,0,0]);
         }break;
       }
       case "war_crucible":{
@@ -414,7 +434,7 @@ export class BuildingActivityLayer {
       const target=a.cues&(a.id==="war_crucible"?BuildingActivity.Research:working)?1:0;
       a.strength+=Math.max(-span*6,Math.min(span*6,target-a.strength));
       if(a.id==="dockyard"){const desired=a.cues&BuildingActivity.Training?1:0;a.dockOpen+=Math.max(-span*6,Math.min(span*6,desired-a.dockOpen));}
-      if(a.id==="farm_plot"&&a.age>=9){const recent=Math.max(this.elapsed-a.workAt,(this.tick-a.workTick)/20)<.68;const desired=recent?3.2:0;a.farmRate+=Math.max(-span*7,Math.min(span*7,desired-a.farmRate));a.farmPhase=(a.farmPhase+span*a.farmRate)%TAU;}
+      if(a.id==="water_well"||a.id==="farm_plot"&&a.age>=9){const recent=Math.max(this.elapsed-a.workAt,(this.tick-a.workTick)/20)<.68;const desired=recent?3.2:0;a.farmRate+=Math.max(-span*7,Math.min(span*7,desired-a.farmRate));a.farmPhase=(a.farmPhase+span*a.farmRate)%TAU;}
       const rate=a.cues&BuildingActivity.Power?2.8:0;
       a.powerRate+=Math.max(-span*7,Math.min(span*7,rate-a.powerRate));
       a.powerAngle=(a.powerAngle+a.powerRate*span)%TAU;

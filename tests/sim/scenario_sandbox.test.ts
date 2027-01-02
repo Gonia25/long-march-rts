@@ -1,3 +1,4 @@
+import {BuildingActivity,visibleBuildingActivity} from "../../src/sim/world/buildingActivity";
 import {readFileSync} from 'node:fs';
 import {describe,expect,it} from 'vitest';
 import {DataRegistry,DATA_FILE_NAMES,type DataBundleInput} from '../../src/sim/data/registry';
@@ -55,5 +56,26 @@ describe('real native scenario sandbox authoring',()=>{
  it('pure decoration metadata does not change any authoritative native state or packet',()=>{
   const scenario=fresh(),base=runtime(scenario).rt,decor=runtime({...scenario,decorations:[{kind:'rock',tileX:7,tileY:15},{kind:'fern',tileX:8,tileY:15},{kind:'grass',tileX:9,tileY:15}]}).rt;
   expect(computeSimStateHash64(base.world)).toBe(computeSimStateHash64(decor.world));for(let i=0;i<20;i++){stepDawnRuntime(base,'none');stepDawnRuntime(decor,'none');expect(computeSimStateHash64(base.world)).toBe(computeSimStateHash64(decor.world));expect(Buffer.from(serializeSnapshot(base).snapshot).equals(Buffer.from(serializeSnapshot(decor).snapshot))).toBe(true);}
+ });
+ it.each([2,9,12])("age %i actual native well carry marks only the owner well",age=>{
+  const scenario=fresh(age),spot=place(scenario,'building','dwelling');scenario.actors=[];scenario.sites.push({resourceId:'water',tileX:spot.tileX,tileY:spot.tileY,remaining:1000,kind:'aquifer'});
+  const well={...spot,id:'water_well'};scenario.actors=[well];const worker=place(scenario,'unit','civilian',0,{x:spot.tileX+3,y:spot.tileY});
+  const rt=runtime(scenario).rt,twin=runtime(scenario).rt,slot=buildingSlot(rt,well),u=unitSlot(rt,worker),world=rt.world;
+  const site=world.resourceSites.alive.findIndex((live,i)=>live===1&&rt.economy.siteKind[i]===SiteKind.Well&&world.resourceSites.tileX[i]===well.tileX&&world.resourceSites.tileY[i]===well.tileY);
+  expect(slot).toBeGreaterThanOrEqual(0);expect(u).toBeGreaterThanOrEqual(0);expect(site).toBeGreaterThanOrEqual(0);
+  for(const game of [rt,twin])expect(enqueueCommand(game.world,{type:'gather',playerId:0,siteId:site,entityIds:[u],tick:game.world.tick}).ok).toBe(true);
+  const fog=new Uint8Array(scenario.width*scenario.height).fill(2);
+  let credited=false;
+  for(let i=0;i<500;i++){
+    stepDawnRuntime(rt,'none');stepDawnRuntime(twin,'none');expect(computeSimStateHash64(rt.world)).toBe(computeSimStateHash64(twin.world));
+    const own=visibleBuildingActivity(world,0,fog),foreign=visibleBuildingActivity(world,1,fog);
+    expect([...foreign]).not.toContain(BuildingActivity.WellWork);
+    if(world.match.carryAmount[u]!>0){expect([...own]).toEqual(expect.arrayContaining([slot,BuildingActivity.WellWork,0]));credited=true;break;}
+    expect([...own]).not.toContain(BuildingActivity.WellWork);
+  }
+  expect(credited).toBe(true);
+  const bytes=serializeSimWorld(world),hash=computeSimStateHash64(world);visibleBuildingActivity(world,0,fog);
+  expect(serializeSimWorld(world)).toEqual(bytes);expect(computeSimStateHash64(world)).toBe(hash);
+  console.log("WELL_NATIVE_WORK",JSON.stringify({age,slot,tick:world.tick,carry:world.match.carryAmount[u],hash:hash.toString()}));
  });
 });

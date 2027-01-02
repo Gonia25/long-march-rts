@@ -33,7 +33,9 @@ export function trainingFlags(known:Learned):number{
 
 // Store only the applicable modifiers. That preserves the paid amount if a
 // discount arrives while a unit is training, including after save/restore.
-export function trainingQuote(registry:DataRegistry, civ:number, troop:UnitDef|MercenaryDef, flags:number) {
+export function trainingQuote(registry:DataRegistry,civ:number,troop:UnitDef|MercenaryDef,flags:number):{cost:Pick<ResourceCost,keyof ResourceCost>;ticks:number;applied:number};
+export function trainingQuote(registry:DataRegistry,civ:number,troop:UnitDef|MercenaryDef,flags:number,durationOnly:true):number;
+export function trainingQuote(registry:DataRegistry, civ:number, troop:UnitDef|MercenaryDef, flags:number,durationOnly=false) {
   const merc="unlock_age" in troop;
   const base=merc?{cost:troop.cost,ticks:Math.round(troop.train_time_s*SIM_TICK_HZ)}:hearthTraining(registry,civ,troop);
   let applied=0,time=0,discount=0,water=0;
@@ -58,11 +60,18 @@ export function trainingQuote(registry:DataRegistry, civ:number, troop:UnitDef|M
     applied|=16;
     time+=value(registry,"tech_crucible_keen_watch",1);
   }
+  const ticks=Math.max(1,Math.round(base.ticks*(100+time)/100));
+  // HUD duration is the exact paid-flag quote, not an independent training
+  // formula. It never needs the copied, discounted resource-cost object.
+  if(durationOnly)return ticks;
   const cost={...base.cost};
   for(const key of Object.keys(cost) as (keyof ResourceCost)[]){
     cost[key]=Math.round(cost[key]*(100+discount+(key==="water"?water:0))/100);
   }
-  return {cost,ticks:Math.max(1,Math.round(base.ticks*(100+time)/100)),applied};
+  return {cost,ticks,applied};
+}
+export function trainingDurationTicks(registry:DataRegistry,civ:number,troop:UnitDef|MercenaryDef,flags:number):number {
+  return trainingQuote(registry,civ,troop,flags,true);
 }
 
 export function constructionSeconds(registry:DataRegistry,known:Learned,id:string,base:number){

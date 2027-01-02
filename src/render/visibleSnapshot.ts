@@ -246,7 +246,7 @@ export function applyFogToSnapshot(
       const slot=snapshot.buildingActivity[i]!, b=lookup(slot);
       if(!b)continue;
       const own=b.owner===localPlayer;
-      const flags=snapshot.buildingActivity[i+1]! & (own?127:BuildingActivity.GateOpen);
+      const flags=snapshot.buildingActivity[i+1]! & (own?255:BuildingActivity.GateOpen);
       if(flags)out.push(slot,flags,(own && flags&BuildingActivity.Deposit)?snapshot.buildingActivity[i+2]!&63:0);
     }
     visible.buildingActivity=Int32Array.from(out);

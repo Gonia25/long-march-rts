@@ -4,7 +4,7 @@ import {BuildingActivity} from "../sim/world/buildingActivity";
 import {SCALE} from "../sim/math/fixed";
 import {BuildingActivityLayer} from "./buildingActivityLayer";
 import type {RenderCatalog,RenderSnapshot,SnapshotBuilding} from "./types";
-const ids=["home_base","supply_outpost","granary_silo","timber_yard","farm_plot","war_camp","sling_grounds","cartwright_pit","sanctuary","armor_foundry","airfield","power_plant","cyber_foundry","research_hall","dockyard","corral_stables","mercenary_guild"];
+const ids=["home_base","supply_outpost","granary_silo","timber_yard","farm_plot","war_camp","sling_grounds","cartwright_pit","sanctuary","armor_foundry","airfield","power_plant","cyber_foundry","research_hall","dockyard","corral_stables","mercenary_guild","water_well"];
 const ageOf=(i:number)=>i===12?14:i===13||i===16?4:i===14?2:i===15?3:i>=9?10:1;
 const catalog={buildings:ids.map((id,i)=>({id,age:ageOf(i),category:"economic",footprintW:i===0||i===9||i===10||i===12?4:i>=13?3:2,footprintH:i===0||i===9||i===10||i===12?4:i>=13?3:2})),buildingIdByTypeIndex:ids} as unknown as RenderCatalog;
 const building=(i:number,x=0,z=0):SnapshotBuilding=>({slot:i,typeIndex:i,owner:0,ownerAge:ageOf(i),tileX:x,tileY:z,hp:100,hpMax:100,flags:0,buildProgress:SCALE});
@@ -83,6 +83,16 @@ describe("native building physical activity",()=>{
    expect(a.drawCalls()).toBeLessThanOrEqual(3);
    a.observe(snapshot(7,[]),catalog);step(a,c);expect(a.instanceCount()).toBe(0);
    a.observe(snapshot(8,[row]),catalog);step(a,c);expect(matrices(a)).toEqual(idle);
+  }finally{a.dispose();}
+ });
+ it.each([2,9,12])("well age %i advances only on genuine own well work",age=>{
+  const a=new BuildingActivityLayer(),c=lens(),row={...building(17),ownerAge:age};
+  try{a.observe(snapshot(1,[row]),catalog);step(a,c);const idle=matrices(a);expect(a.instanceCount()).toBe(age===2?3:5);
+   a.observe(snapshot(2,[row],[17,BuildingActivity.Training,0]),catalog);step(a,c);expect(matrices(a)).toEqual(idle);
+   a.observe(snapshot(3,[row],[17,BuildingActivity.Deposit,2]),catalog);step(a,c);expect(matrices(a)).toEqual(idle);
+   a.observe(snapshot(4,[row],[17,BuildingActivity.WellWork,0]),catalog);step(a,c,8);expect(matrices(a)).not.toEqual(idle);expect(a.drawCalls()).toBeLessThanOrEqual(3);
+   a.observe(snapshot(5,[row]),catalog);step(a,c,28);const settled=matrices(a);step(a,c,10);expect(matrices(a)).toEqual(settled);
+   a.observe(snapshot(6,[]),catalog);step(a,c);expect(a.instanceCount()).toBe(0);
   }finally{a.dispose();}
  });
 });

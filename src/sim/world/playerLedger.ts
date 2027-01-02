@@ -8,7 +8,7 @@ import { BuildingFlag } from "../worldState";
 import { getLobbyMatch, laterObjectiveReport, usesHomeOrdersRules } from "../serialization/matchRules";
 import type { HearthObjective, LaterObjectiveStatus } from "./hearthObjectives";
 import { prologueStatus, type PrologueState, type PrologueStatus } from "./hearthPrologue";
-import { trainingQuote } from "../data/advances";
+import { trainingDurationTicks } from "../data/advances";
 import { hearthCiv } from "../data/hearthBonuses";
 import { QueueKindCode, QUEUE_SLOT_CAP, queueOffset } from "./matchState";
 import type { EconomySession, QueueItem } from "./session";
@@ -151,7 +151,7 @@ function reportOrder(session: EconomySession, item: QueueItem, player: number): 
   const unit=item.kind==="unit" ? registry.unitsById.get(item.id)??registry.mercenariesById.get(item.id) : undefined;
   const factor=unit && (session.world.players.age[player]??1)>=16 ?
     tetherTime(registry,unit,enjoysWonder(session,player,"wonder_orbital_elevator")):1;
-  const seconds=unit ? trainingQuote(registry,hearthCiv(session.world,player),unit,item.trainingFlags??0).ticks / SIM_TICK_HZ :
+  const seconds=unit ? trainingDurationTicks(registry,hearthCiv(session.world,player),unit,item.trainingFlags??0) / SIM_TICK_HZ :
     item.kind==="tech" ? registry.technologiesById.get(item.id)?.research_time_s :
       registry.agesById.get(Number(item.id))?.research_time_s;
   return {...(item.trainingFlags?{trainingFlags:item.trainingFlags}:{}),kind:item.kind,id:item.id,left:Math.max(0,factor*item.remainingFx/SCALE),seconds:(seconds??1)*factor};

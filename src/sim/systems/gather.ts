@@ -2,7 +2,7 @@
  * Gathering, drop-off bonuses, site caps, populate, and Persistent Gather Orders.
  */
 
-import { recordBuildingDeposit,recordFarmWork } from "../world/buildingActivity";
+import { recordBuildingDeposit,recordFarmWork,recordWellWork } from "../world/buildingActivity";
 import { enterHomeResident } from "./homeResidents";
 import { usesHomeOrdersRules, usesCorrectedGameplayRules } from "../serialization/matchRules";
 import { fortOrder, enterFort } from "./forts";
@@ -139,14 +139,16 @@ export function releaseSite(session: EconomySession, entitySlot: number): void {
   session.assignedSite[entitySlot] = -1;
 }
 
-export function availableSite(session: EconomySession, site: number, owner: number): Footprint | undefined {
+export function availableSite(session: EconomySession, site: number, owner: number): (Footprint & {sourceBuilding?:number}) | undefined {
   const { buildings: b, resourceSites: sites } = session.world;
   if (!sites.alive[site] || sites.remaining[site]! <= 0) return undefined;
   const kind = session.siteKind[site];
   if (kind === SiteKind.Farm || kind === SiteKind.Well) {
     const building = kind === SiteKind.Farm ? session.siteOwnerFarm[site]! : findWellOwner(session, site);
     if (!b.alive[building] || b.owner[building] !== owner || !session.buildingComplete[building]) return undefined;
-    return structure(session, building);
+    const box=structure(session,building) as Footprint & {sourceBuilding?:number};
+    if(kind===SiteKind.Well)box.sourceBuilding=building;
+    return box;
   }
   return { x: sites.tileX[site]!, y: sites.tileY[site]!, w: 1, h: 1 };
 }
@@ -785,6 +787,7 @@ export function stepGather(session: EconomySession, deferredCommands?:ReadonlySe
       session.carryResource[i] = resource;
       session.carryAmount[i] = session.carryAmount[i]! + 1;
       if(session.siteKind[site]===SiteKind.Farm)recordFarmWork(session.world,session.siteOwnerFarm[site]!);
+      else if(session.siteKind[site]===SiteKind.Well&&box.sourceBuilding!==undefined)recordWellWork(session.world,box.sourceBuilding);
       takeOne(session, site);
       if (!sites.alive[site]) { finishSite(session, i); break; }
       if (session.carryAmount[i]! >= carryCapacity(session, owner, resource)) {
