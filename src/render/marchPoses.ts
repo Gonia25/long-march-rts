@@ -1,5 +1,5 @@
 import type { BufferAttribute } from "three";
-import { sampleAvatarRhythm } from "./eraUnits/avatarRhythm";
+import { AVATAR_SIGNATURE_MARKER, sampleAvatarRhythm } from "./eraUnits/avatarRhythm";
 import { EntityFlag } from "../sim/worldState";
 import { SCALE } from "../sim/math/fixed";
 import { ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_PATROL, ORDER_HOLD } from "../sim/pathing/session";
@@ -369,7 +369,9 @@ export class MarchPoses {
         return setSignatureValues(attr,index,0,0,0,0);
       sampleAvatarRhythm(frame-state.cue,Math.max(0,-p.gesture),this.signatureScratch);
       const v=this.signatureScratch;
-      return setSignatureValues(attr,index,v[0]!,v[1]!,v[2]!,v[3]!);
+      // A constant marker admits the visible Avatar's idle choreography
+      // without changing per-frame attribute bytes or native cue weights.
+      return setSignatureValues(attr,index,v[0]!,v[1]!,AVATAR_SIGNATURE_MARKER,v[3]!);
     }
     if(!p||p.tick!==this.tick||p.owner!==input.owner||p.type!==input.typeIndex||(p.gesture===0&&profile.observed?.signal!=="travel"&&profile.observed?.signal!=="supportArrival"))return setSignatureValues(attr,index,0,0,0,0);
     const recovery=Math.min(rig.recovery??10,p.period*.68);
