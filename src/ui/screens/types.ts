@@ -248,6 +248,7 @@ export interface PauseEvents {
   onLoad(): void;
   onSurrender(): void;
   onQuit(): void;
+  onReturnEditor?():void;
 }
 
 export interface StatsRow {

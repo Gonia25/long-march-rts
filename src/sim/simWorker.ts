@@ -1,4 +1,5 @@
 import { PausedTickClock } from "./pausedTickClock";
+import {applyScenarioActors,reserveScenarioActors} from "./serialization/scenarioSetup";
 import {placementRisk} from "./world/placementRisk";
 import { DEFAULT_MAP_LAYOUT_VERSION } from "./world/maps/types";
 import { visibleBuildingActivity,clearBuildingActivity } from "./world/buildingActivity";
@@ -361,8 +362,8 @@ export function createDawnRuntime(
   if (lobby) lobby.mapLayoutVersion = mapLayoutVersion;
   const popCap = setup.popCap ?? lobby?.populationCap ?? registry.modes.population_per_player_default;
   const resolvedPlayers = lobby !== undefined ? playerCountFromLobby(lobby) : (setup.playerCount ?? playerCount);
-  const scenario =
-    setup.scenarioJson !== undefined ? generatedFromScenario(importScenarioJson(setup.scenarioJson), registry) : undefined;
+  const authored=setup.scenarioJson===undefined?undefined:importScenarioJson(setup.scenarioJson);
+  const scenario=authored===undefined?undefined:generatedFromScenario(authored,registry);
   const economy = createEconomySession({
     seed,
     playerCount: resolvedPlayers,
@@ -378,6 +379,7 @@ export function createDawnRuntime(
   economy.world.match.mapTypeId = economy.generated?.typeId ?? setup.mapType ?? lobby?.mapTypeId ?? "river_valley";
   let hill: { x: number; y: number } | undefined;
   if (economy.generated !== undefined) {
+    const releaseActorReservations=authored?.actors?.length?reserveScenarioActors(economy,authored):undefined;
     applyStandardStart(economy, economy.generated);
     if (lobby !== undefined) applyLobbyMatchSetup(economy, lobby);
     if (lobby?.endAge === 1 && !scenario) {
@@ -388,7 +390,9 @@ export function createDawnRuntime(
     }
     if (setup.scenarioJson !== undefined) {
       if (lobby === undefined) applyLobbyMatchSetup(economy, lobbyConfigFromSetup(registry, { seed }));
-      bindScenarioTriggers(economy.world, importScenarioJson(setup.scenarioJson).triggers);
+      releaseActorReservations?.releaseBuildings();
+      if(authored?.actors?.length)applyScenarioActors(economy,authored,releaseActorReservations?.releaseUnits);
+      bindScenarioTriggers(economy.world, authored!.triggers);
     }
   }
   const world = economy.world;

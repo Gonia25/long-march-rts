@@ -463,6 +463,8 @@ export class IsometricRenderer {
   /** Presentation-only landscape identity; the native terrain and map
    * data, occupancy, terrain costs, simulation and replay remain untouched. */
   getTerrainTheme():TerrainThemeId {return this.environment.getTerrainTheme();}
+  getAuthoredDecorationCount():number{return this.environment.getAuthoredDecorationCount();}
+  getCivicPavingStats():{count:number;styles:number[]} {return {count:this.environment.civicPaverCount,styles:this.environment.civicPaverStyles};}
   setTerrainTheme(theme:TerrainThemeId):void {
     this.environment.setTerrainTheme(theme);
   }
