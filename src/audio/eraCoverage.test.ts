@@ -340,7 +340,7 @@ describe("catalogue through audio observer and playback", () => {
       const {mix, start, playBuffer, stop, ctx} = studio();
       const engine = new AudioEngine();
       Object.assign(engine, {mix, interacted: true, started: true, recordings: {buffers: new Map([["voices", {}]])},
-        score: {sync: vi.fn(), battle: {observe: vi.fn(), inCombat: vi.fn()}}, levels: DEFAULT_MIXER});
+        score: {sync: vi.fn(), observeAge:vi.fn(), battle: {observe: vi.fn(), inCombat: vi.fn()}}, levels: DEFAULT_MIXER});
       engine.setCatalog(catalog);
       const soldier = unit("trench_rifleman");
       const roster = new Map([[2, "trench_rifleman"], [3, "sensor_drone"]]);

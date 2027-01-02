@@ -4,6 +4,7 @@ import {placementRisk} from "./world/placementRisk";
 import { DEFAULT_MAP_LAYOUT_VERSION } from "./world/maps/types";
 import { visibleBuildingActivity,clearBuildingActivity } from "./world/buildingActivity";
 import { visibleContacts,clearContacts } from "./world/visibleContacts";
+import { visibleTreatments,clearTreatments } from "./world/visibleTreatments";
 import { fieldEvents,resetFieldEvents,type ImpactEvent } from "./world/fieldEvents";
 import { enjoysWonder } from "./world/wonderBenefits";
 import { embarked, fortTarget } from "./world/navalOrders";
@@ -154,6 +155,7 @@ export interface SnapshotPacket {
   friendlySupportMasks: number[];
   buildingActivity: Int32Array;
   contacts:Int32Array;
+  treatmentPairs?:Int32Array;
   events: Uint8Array;
   hud: HudPayload;
 }
@@ -643,6 +645,7 @@ export function serializeSnapshot(runtime: DawnRuntime): SnapshotPacket {
     buildingActivity: visibleBuildingActivity(runtime.world,0,fogPlane(runtime.world.match,0),
       runtime.registry.buildings.findIndex(b=>b.id==="power_plant"),getModernSim(runtime.world)?.powerGenerated[0]??0),
     contacts: visibleContacts(runtime.world,0,fogPlane(runtime.world.match,0)),
+    treatmentPairs: visibleTreatments(runtime.world,0,fogPlane(runtime.world.match,0)),
     events: Uint8Array.from(runtime.pendingEvents),
     hud: hudPayload(runtime),
   };
@@ -742,6 +745,7 @@ export function restoreDawnGame(runtime: DawnRuntime, save: ArrayBuffer, history
   clearLaterObjectiveReport(world);
   clearContacts(world);
   clearBuildingActivity(world);
+  clearTreatments(world);
   resetFieldEvents(world); // Only discard active presentation effects after a valid load.
   resetResidentReleases(world);
   if (watch) runtime.economy.prologue = copyPrologue(watch);
@@ -885,6 +889,7 @@ export function startWorkerLoop(scope = globalThis as unknown as {
           friendlySupportMasks: packet.friendlySupportMasks,
           buildingActivity: packet.buildingActivity,
           contacts: packet.contacts,
+          treatmentPairs: packet.treatmentPairs,
           events,
           fog,
           hud: packet.hud,

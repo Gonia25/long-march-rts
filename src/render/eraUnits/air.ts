@@ -1,6 +1,6 @@
 import { MARCH_LIFT } from "./motion";
 import { jet, airscrew, rotor } from "./wings";
-import { compass, glazing, seam, shell } from "./vesselForm";
+import { glazing, seam, shell } from "./vesselForm";
 import { Surface } from "./surfaces";
 import { petalPose } from "./ornamentMotion";
 import { enamel, inlay, pennant, type Strip } from "./filigree";
@@ -255,6 +255,9 @@ function orbital(f:Form,y:number):void {
       ];
       f.ribbon(s<0?edge.reverse():edge,false);
     }
+    // Gilded Canopy Latch: paired metallic cheek inlays fitted to the
+    // same canopy sill, making the pale finish read as its own machine.
+    for(const side of SIDES)enamel(f,"z",[[side*.06,y+.185,.273],[side*.173,y+.185,.266],[side*.14,y+.233,.262],[side*.06,y+.219,.273]],side>0?0xffdda2:0xb8e6ff);
     f.ornament(sill,"radiance");
   }
 }
@@ -350,7 +353,13 @@ function satellite(f:Form,l:Look,y:number):void {
   if(f.close)body.splice(2,0,[0,y,.207,.153,.164,0xd8bb86]);
   shell(f,body,Surface.Skin,f.close?6:4);
   if(f.close)inlay(f,"z",[0,y,.324],.101,.103,.39,0x6d82c0,ivory,7);
-  if(f.close)compass(f,[0,y+.214,.032],.153,-.175);
+  if(f.close){
+    // Meridian Bookmark: a tall silver-blue reflection in the observer case.
+    const mark=f.mark;
+    enamel(f,"z",[[-.032,y-.095,.335],[.028,y-.095,.335],[.028,y+.094,.335],[-.032,y+.094,.335]],0xb4e3ff);
+    enamel(f,"z",[[-.012,y+.053,.339],[.009,y+.053,.339],[0,y+.132,.336]],ivory);
+    f.ornament(mark,"radiance");
+  }
   else enamel(f,"y",[[-.122,y+.217,-.116],[.12,y+.217,-.116],
     [.107,y+.173,.168],[-.109,y+.173,.168]],ivory,Surface.Star);
 
@@ -440,13 +449,13 @@ function drone(f:Form,l:Look):void {
   if(medic){
     const prior=f.pose;
     f.pose=petalPose(0,-.019);
-    // A gently raised, four-lobed badge opens with the support arms.
-    const count=f.close?12:8;
+    // Six alternating porcelain and mint petals unfold with existing support arms.
+    const count=12;
     const root=f.vertex(0,y+.243,-.019,0x1c7863,1,f.pose,.5,.5,Surface.Grain);
     for(let j=0;j<count;j++){
       const t=j*2*Math.PI/count;
-      const r=j%(count/4)?.145:.061;
-      f.vertex(r*Math.cos(t),y+.216,-.019-r*Math.sin(t),0x30cf87,1,f.pose,.5,.5,Surface.Grain);
+      const r=j%2?.155:.053;
+      f.vertex(r*Math.cos(t),y+.216,-.019-r*Math.sin(t),j%4===1?0xf8f2d9:0x30cf87,1,f.pose,.5,.5,Surface.Grain);
     }
     for(let j=0;j<count;j++)f.triangle(root,root+1+j,root+1+(j+1)%count);
     f.pose=prior;
@@ -455,7 +464,11 @@ function drone(f:Form,l:Look):void {
     f.fabric([[0,y+.074,-.109],[0,y+.346,-.467],[0,y+.029,-.466]],dye(l.cloth,4));
     const iris=f.mark;
     inlay(f,"z",[0,y-.032,.377],.199,.198,.203,0x254488,lamp,f.close?10:5,0,.938);
-    if(f.close)inlay(f,"z",[0,y-.032,.369],.104,.102,.37,0x546eb4,0xe9a043,6,.026,.801);
+    if(f.close){
+      // Surveyor's eyelid: a single silver-blue crescent cut into the eye.
+      enamel(f,"z",[[-.094,y+.012,.396],[0,y+.065,.396],[.094,y+.012,.396],[0,y+.026,.403]],0xceeaf4);
+      enamel(f,"z",[[-.061,y-.050,.396],[.062,y-.050,.396],[0,y-.078,.403]],0x8dbde6);
+    }
     f.ornament(iris,"halo",0,y-.032);
     if(f.close){
       const dots=f.mark;

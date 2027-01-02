@@ -14,11 +14,11 @@ export class SonicWindowBudget {
   available(now:number):number {if(now>=this.end){this.end=now+.09;this.used=0;}return Math.max(0,3-this.used);}
   take(now:number):boolean {if(!this.available(now))return false;this.used++;return true;}
 }
-const stageGain:Record<SonicStage,number>={release:.45,travel:.21,prep:.24,contact:.38,fall:.45,role:.27,recovery:.25,response:.25,flight:.25};
-const stageGap:Record<SonicStage,number>={release:.14,travel:.20,prep:.31,contact:.16,fall:.48,role:.55,recovery:.60,response:.21,flight:.32};
-function priority(s:SonicStage):number {return s==="fall"?4:s==="contact"?3:s==="release"?2:s==="role"||s==="recovery"?1:0;}
+const stageGain:Record<SonicStage,number>={release:.45,travel:.21,prep:.24,contact:.38,fall:.45,death:.43,role:.27,recovery:.25,response:.25,flight:.25};
+const stageGap:Record<SonicStage,number>={release:.14,travel:.20,prep:.31,contact:.16,fall:.48,death:.42,role:.55,recovery:.60,response:.21,flight:.32};
+function priority(s:SonicStage):number {return s==="fall"||s==="death"?4:s==="contact"?3:s==="release"?2:s==="role"||s==="recovery"?1:0;}
 function lane(r:SonicRecipe):string {
-  return r.stage+":"+(r.stage==="contact"||r.stage==="fall"?r.surface??"body":r.stage==="travel"?r.profile[1]:r.stage==="role"?r.profile[6]:r.profile[0]);
+  return r.stage+":"+(r.stage==="death"?r.id:r.stage==="contact"||r.stage==="fall"?r.surface??"body":r.stage==="travel"?r.profile[1]:r.stage==="role"?r.profile[6]:r.profile[0]);
 }
 interface Choice { cue:AudioCue; recipe:SonicRecipe; gain:number; pan:number; score:number; priority:number; key:string }
 export class UnitSfx {
@@ -31,7 +31,7 @@ export class UnitSfx {
   private queue:SonicRecipeQueue|undefined;
   private readonly browser=typeof window!=="undefined"&&typeof document!=="undefined";
   private key(r:SonicRecipe):string {
-    return `${r.id}|${r.stage}|${r.sourceId??""}|${r.contact??""}|${r.surface??""}|${r.resource??""}|${r.workAge??0}|${r.variant}`;
+    return `${r.id}|${r.stage}|${r.sourceId??""}|${r.contact??""}|${r.surface??""}|${r.resource??""}|${r.workAge??0}|${r.variant}|${r.deathOnly?1:0}`;
   }
   private store(mix:HearthMix,k:string,data:Float32Array):AudioBuffer {
     const bytes=data.byteLength;
@@ -85,10 +85,13 @@ export class UnitSfx {
     const best=new Map<string,Choice>();
     const reachSq=camera?audibleRadius(camera)**2:Infinity;
     for(const cue of cues){
-      if(!cue.at||excluded(cue)||!unitSonicOwns(cue))continue;
+      const separateDeath=excluded(cue)&&cue.group==="fall"&&!!cue.confirmedLoss&&!!cue.unitId&&!cue.structure;
+      if(!cue.at||(excluded(cue)&&!separateDeath)||!unitSonicOwns(cue))continue;
       if(camera&&(cue.at.x-camera.x)**2+(cue.at.y-camera.y)**2>=reachSq)continue;
       if(this.browser){const probe=recipeForCue(cue,0)!;this.bank.prepareRecipe(mix.ctx,probe);if(!this.canSound(cue))continue;}
-      const r=recipeForCue(cue,0)!;const k=lane(r);if(now<(this.next.get(k)??0))continue;
+      const base=recipeForCue(cue,0)!;
+      const r=separateDeath?{id:base.id,profile:base.profile,stage:"death" as const,variant:0,deathOnly:true}:base;
+      const k=lane(r);if(now<(this.next.get(k)??0))continue;
       const pos=camera?place(camera,cue.at):{gain:1,pan:0};if(pos.gain<.075)continue;
       const score=pos.gain*stageGain[r.stage];const prev=best.get(k);
       if(!prev||score>prev.score)best.set(k,{cue,recipe:r,...pos,score,priority:priority(r.stage),key:k});
@@ -105,8 +108,8 @@ export class UnitSfx {
       const r={...c.recipe,variant:this.serial++%3};
       const rate=.975+((this.serial%5)-2)*.012;
       const weight=c.cue.damageFraction!==undefined?.86+Math.min(.25,c.cue.damageFraction*1.3):1;
-      const gain=c.gain*stageGain[r.stage]*weight;
-      this.playback(mix,r,{gain,rate,pan:c.pan,proximity:c.gain});
+      const gain=c.gain*stageGain[r.stage]*weight*(r.stage==="death"?(.82+.24*r.profile[3])*(r.deathOnly?.48:1):1);
+      this.playback(mix,r,{gain,rate,pan:c.pan,proximity:c.gain,...(r.deathOnly?{delay:.12}:{})});
       this.next.set(c.key,now+stageGap[r.stage]);heard??=`unit:${r.id}:${r.stage}`;
       // The only explicit projectile flight stream is native and visible
       // at both ends. Preserve its one continuous audible pass, not an

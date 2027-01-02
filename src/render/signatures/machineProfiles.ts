@@ -1647,73 +1647,91 @@ export const MACHINE_PROFILES:Readonly<Record<string,LocalSignatureRecipe>>=Obje
   "aa_mech": {
     "id": "aa_mech",
     "visual": {
-      "name": "Ceramic Ivory Aperture",
-      "description": "one compact ivory-and-bronze geometric panel-edge highlight opens vertically on confirmed event, a tiny angular receiver glint follows; no beam or real system imagery.",
-      "shapeId": "ceramic_aperture",
-      "anchor": "source",
+      "name": "Orchard Three-Point Glint",
+      "description": "A concise warm brass and ivory three-point contact or source accent, paired with the Clockwork Orchard’s fitted chest petals.",
+      "shapeId": "orchard_three_point",
+      "anchor": "both",
       "elements": [
         {
-          "kind": "arc",
+          "kind": "facet",
           "offset": [
-            -0.08,
-            0.2
+            0,
+            0.12
           ],
           "scale": [
-            0.25,
-            0.16
+            0.19,
+            0.25
           ],
-          "rotation": 0.16,
-          "start": 3.0,
-          "span": 2.0,
-          "width": 0.045,
-          "opacity": 0.61,
-          "palette": "cloth"
+          "rotation": 0.14,
+          "start": 0,
+          "span": 0,
+          "width": 0.026,
+          "opacity": 0.81,
+          "palette": "warmMetal"
         },
         {
           "kind": "facet",
           "offset": [
-            0.2,
-            0.05
+            -0.16,
+            -0.03
+          ],
+          "scale": [
+            0.12,
+            0.15
+          ],
+          "rotation": -0.52,
+          "start": 0,
+          "span": 0,
+          "width": 0.022,
+          "opacity": 0.58,
+          "palette": "steel"
+        },
+        {
+          "kind": "facet",
+          "offset": [
+            0.17,
+            -0.08
           ],
           "scale": [
             0.11,
-            0.13
+            0.16
           ],
-          "rotation": 0.23,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.023,
-          "opacity": 0.42,
+          "rotation": 0.64,
+          "start": 0,
+          "span": 0,
+          "width": 0.019,
+          "opacity": 0.54,
           "palette": "warmMetal"
         }
       ],
-      "particle": "alloy"
+      "particle": "alloy",
+      "fadeFraction": 0.32
     },
     "movement": {
-      "name": "Atlas Brace",
-      "description": "the existing supports gather into a tall composed silhouette, upper body counterbalances in a subtle vertical lift-like gesture and the whole machine settles through sequential weight transfer.",
-      "gestureId": "atlas_brace",
+      "name": "Orchard Quickstep",
+      "description": "Individually authored sculptural body response to the existing native observed source cue only; staggered local pose and recovery preserve actor position and timing.",
+      "gestureId": "orchard_quickstep",
       "bodyFamily": "walker",
       "prepare": [
-        0.135,
-        0.07,
-        0.12,
-        -0.09
+        0.092,
+        0.085,
+        0.078,
+        -0.061
       ],
       "release": [
-        0.105,
-        -0.11,
-        -0.035,
-        0.1
+        0.068,
+        -0.142,
+        0.042,
+        0.083
       ],
       "settle": [
+        0.028,
         0.065,
-        0.05,
-        0.06,
-        -0.04
+        -0.031,
+        -0.032
       ],
-      "settleFraction": 0.84,
-      "travelAttenuation": 0.91,
+      "settleFraction": 0.68,
+      "travelAttenuation": 0.9,
       "alternateTwist": true
     },
     "signal": "release"
@@ -1721,90 +1739,91 @@ export const MACHINE_PROFILES:Readonly<Record<string,LocalSignatureRecipe>>=Obje
   "laser_aa_walker": {
     "id": "laser_aa_walker",
     "visual": {
-      "name": "Ivory Split Crown",
-      "description": "two narrow pale-blue decorative upper silhouette facets briefly part and reunite at verified event, with one tiny confirmed receiver glint; no beam, aim or guidance.",
-      "shapeId": "ivory_split_crown",
-      "anchor": "source",
+      "name": "Blueglass Diagonal Shiver",
+      "description": "Three thin icy strands decorate existing visible action or contact; this is a local light impression, never another beam or impact.",
+      "shapeId": "blueglass_diagonal_shiver",
+      "anchor": "both",
       "elements": [
         {
-          "kind": "facet",
+          "kind": "bar",
           "offset": [
-            -0.15,
-            0.22
+            0,
+            0.02
           ],
           "scale": [
-            0.18,
-            0.11
+            0.49,
+            0.18
           ],
-          "rotation": -0.22,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.024,
-          "opacity": 0.64,
-          "palette": "cyan"
-        },
-        {
-          "kind": "facet",
-          "offset": [
-            0.16,
-            0.22
-          ],
-          "scale": [
-            0.16,
-            0.105
-          ],
-          "rotation": 0.28,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.026,
-          "opacity": 0.5,
-          "palette": "cloth"
+          "rotation": 0.49,
+          "start": 0,
+          "span": 0,
+          "width": 0.022,
+          "opacity": 0.84,
+          "palette": "steel"
         },
         {
           "kind": "bar",
           "offset": [
-            0.02,
-            0.07
+            -0.095,
+            0.12
           ],
           "scale": [
-            0.24,
-            0.07
+            0.25,
+            0.12
           ],
-          "rotation": 0.0,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.019,
-          "opacity": 0.3,
+          "rotation": 0.82,
+          "start": 0,
+          "span": 0,
+          "width": 0.017,
+          "opacity": 0.56,
+          "palette": "cyan"
+        },
+        {
+          "kind": "bar",
+          "offset": [
+            0.135,
+            -0.08
+          ],
+          "scale": [
+            0.23,
+            0.11
+          ],
+          "rotation": -0.65,
+          "start": 0,
+          "span": 0,
+          "width": 0.016,
+          "opacity": 0.48,
           "palette": "steel"
         }
       ],
-      "particle": "ion"
+      "particle": "ion",
+      "fadeFraction": 0.41
     },
     "movement": {
-      "name": "High Column Return",
-      "description": "the tall walker’s supported body elongates into a restrained vertical sculptural accent then recovers through a slow offset upper-body settle while the feet remain planted.",
-      "gestureId": "high_column_return",
+      "name": "Blueglass Offset Return",
+      "description": "Individually authored sculptural body response to the existing native observed source cue only; staggered local pose and recovery preserve actor position and timing.",
+      "gestureId": "blueglass_offset_return",
       "bodyFamily": "walker",
       "prepare": [
-        0.105,
-        0.095,
-        0.14,
-        -0.07
+        0.098,
+        0.131,
+        0.098,
+        -0.066
       ],
       "release": [
-        0.145,
-        -0.12,
-        0.065,
-        0.09
+        0.093,
+        -0.163,
+        0.044,
+        0.077
       ],
       "settle": [
-        0.048,
-        0.055,
-        -0.04,
-        -0.038
+        0.042,
+        0.084,
+        -0.027,
+        -0.039
       ],
-      "settleFraction": 0.79,
-      "travelAttenuation": 0.9,
+      "settleFraction": 0.82,
+      "travelAttenuation": 0.91,
       "alternateTwist": true
     },
     "signal": "release"
@@ -1812,90 +1831,91 @@ export const MACHINE_PROFILES:Readonly<Record<string,LocalSignatureRecipe>>=Obje
   "siege_walker": {
     "id": "siege_walker",
     "visual": {
-      "name": "Furnace Lattice Tiles",
-      "description": "a small cluster of dark bronze-orange rectangular reflections emerges on actual event, dims tile by tile, one confirmed receiver accent only; not a beam.",
-      "shapeId": "furnace_lattice_tiles",
+      "name": "Bellows Copper Curtain",
+      "description": "A broad compressed copper-white accent and two angular ceramic flecks at the already visible event or contact, with material dust decor only.",
+      "shapeId": "bellows_copper_curtain",
       "anchor": "both",
       "elements": [
         {
           "kind": "bar",
           "offset": [
-            -0.16,
-            0.13
+            0,
+            -0.08
           ],
           "scale": [
-            0.25,
-            0.12
+            0.64,
+            0.23
           ],
-          "rotation": 0.08,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.028,
-          "opacity": 0.64,
+          "rotation": 0.04,
+          "start": 0,
+          "span": 0,
+          "width": 0.086,
+          "opacity": 0.78,
           "palette": "warmMetal"
         },
         {
-          "kind": "bar",
+          "kind": "facet",
           "offset": [
-            0.15,
-            0.17
+            -0.235,
+            0.035
           ],
           "scale": [
             0.21,
-            0.1
+            0.19
           ],
-          "rotation": -0.06,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.027,
-          "opacity": 0.49,
+          "rotation": -0.43,
+          "start": 0,
+          "span": 0,
+          "width": 0.04,
+          "opacity": 0.62,
           "palette": "earth"
         },
         {
-          "kind": "bar",
+          "kind": "facet",
           "offset": [
-            0.02,
-            0.04
+            0.235,
+            0.075
           ],
           "scale": [
-            0.31,
-            0.065
+            0.17,
+            0.23
           ],
-          "rotation": 0.0,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.022,
-          "opacity": 0.37,
-          "palette": "warmMetal"
+          "rotation": 0.53,
+          "start": 0,
+          "span": 0,
+          "width": 0.036,
+          "opacity": 0.58,
+          "palette": "steel"
         }
       ],
-      "particle": "alloy"
+      "particle": "grit",
+      "fadeFraction": 0.82
     },
     "movement": {
-      "name": "Foundry Vault",
-      "description": "the enormous supported figure gathers apparent mass downward, opens into a deep broad body arch and recovers in several visibly sequential support-to-torso settling beats, not a mechanical firing procedure.",
-      "gestureId": "foundry_vault",
+      "name": "Bellows Weighted Compression",
+      "description": "Individually authored sculptural body response to the existing native observed source cue only; staggered local pose and recovery preserve actor position and timing.",
+      "gestureId": "bellows_weighted_compression",
       "bodyFamily": "walker",
       "prepare": [
-        0.22,
-        0.055,
-        0.19,
-        -0.17
+        0.225,
+        0.046,
+        0.16,
+        -0.165
       ],
       "release": [
-        0.18,
-        -0.065,
-        0.3,
-        0.15
+        0.16,
+        -0.064,
+        0.26,
+        0.146
       ],
       "settle": [
-        0.11,
-        0.035,
-        -0.08,
-        -0.095
+        0.105,
+        0.037,
+        -0.09,
+        -0.09
       ],
-      "settleFraction": 0.99,
-      "travelAttenuation": 0.92,
+      "settleFraction": 0.97,
+      "travelAttenuation": 0.94,
       "alternateTwist": false
     },
     "signal": "release"
@@ -1903,90 +1923,91 @@ export const MACHINE_PROFILES:Readonly<Record<string,LocalSignatureRecipe>>=Obje
   "plasma_suppressor": {
     "id": "plasma_suppressor",
     "visual": {
-      "name": "Chrysalis Tiles",
-      "description": "small pale aqua hexagon-like local facets briefly unfold along the pod’s visible surface and contract in a rapid staggered sequence; no added swarm attack or beam.",
-      "shapeId": "chrysalis_tiles",
-      "anchor": "source",
+      "name": "Sundial Violet Fan",
+      "description": "A short three-splayed violet-white local fan momentarily decorates the existing visible event, with no persistent markers or added range.",
+      "shapeId": "sundial_violet_fan",
+      "anchor": "both",
       "elements": [
         {
-          "kind": "facet",
+          "kind": "bar",
           "offset": [
-            -0.16,
-            0.12
+            -0.17,
+            0.05
           ],
           "scale": [
-            0.17,
-            0.12
-          ],
-          "rotation": -0.35,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.026,
-          "opacity": 0.54,
-          "palette": "cyan"
-        },
-        {
-          "kind": "facet",
-          "offset": [
-            0.02,
-            0.2
-          ],
-          "scale": [
-            0.2,
+            0.31,
             0.15
           ],
-          "rotation": 0.03,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.029,
-          "opacity": 0.63,
-          "palette": "cloth"
+          "rotation": 0.79,
+          "start": 0,
+          "span": 0,
+          "width": 0.019,
+          "opacity": 0.67,
+          "palette": "violet"
         },
         {
-          "kind": "facet",
+          "kind": "bar",
           "offset": [
-            0.19,
-            0.1
+            0,
+            0.12
           ],
           "scale": [
-            0.13,
-            0.11
+            0.36,
+            0.18
           ],
-          "rotation": 0.32,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.022,
-          "opacity": 0.39,
-          "palette": "cyan"
+          "rotation": 0.0,
+          "start": 0,
+          "span": 0,
+          "width": 0.026,
+          "opacity": 0.81,
+          "palette": "steel"
+        },
+        {
+          "kind": "bar",
+          "offset": [
+            0.17,
+            0.05
+          ],
+          "scale": [
+            0.28,
+            0.14
+          ],
+          "rotation": -0.64,
+          "start": 0,
+          "span": 0,
+          "width": 0.017,
+          "opacity": 0.58,
+          "palette": "violet"
         }
       ],
-      "particle": "ion"
+      "particle": "ion",
+      "fadeFraction": 0.29
     },
     "movement": {
-      "name": "Pod Bloom",
-      "description": "the existing compact automated silhouette briefly grows more expressive through a supported angled opening impression, then neatly recloses into a poised low hover/ground form.",
-      "gestureId": "pod_bloom",
+      "name": "Sundial Three-Leg Return",
+      "description": "Individually authored sculptural body response to the existing native observed source cue only; staggered local pose and recovery preserve actor position and timing.",
+      "gestureId": "sundial_three_leg_return",
       "bodyFamily": "walker",
       "prepare": [
-        0.1,
-        0.085,
-        0.16,
-        -0.1
+        0.083,
+        0.112,
+        0.129,
+        -0.097
       ],
       "release": [
-        0.135,
-        -0.11,
-        0.22,
-        0.11
+        0.087,
+        -0.134,
+        0.183,
+        0.106
       ],
       "settle": [
-        0.04,
-        0.05,
-        -0.06,
-        -0.04
+        0.037,
+        0.075,
+        -0.033,
+        -0.048
       ],
-      "settleFraction": 0.71,
-      "travelAttenuation": 0.9,
+      "settleFraction": 0.74,
+      "travelAttenuation": 0.91,
       "alternateTwist": true
     },
     "signal": "release"
@@ -1994,90 +2015,91 @@ export const MACHINE_PROFILES:Readonly<Record<string,LocalSignatureRecipe>>=Obje
   "swarm_titan": {
     "id": "swarm_titan",
     "visual": {
-      "name": "Vault Mosaic",
-      "description": "a limited arrangement of muted gold-black interlocking panels momentarily brightens across one existing mass segment on real event; no decorative drones or fake deployment.",
-      "shapeId": "vault_mosaic",
-      "anchor": "source",
+      "name": "Hive Pearl Echoes",
+      "description": "Three irregular violet, warm pearl and muted gold echoes of a single genuine visible event, not additional native contacts or actor instances.",
+      "shapeId": "hive_pearl_echoes",
+      "anchor": "both",
       "elements": [
         {
           "kind": "facet",
           "offset": [
-            -0.17,
-            0.2
+            -0.18,
+            0.13
           ],
           "scale": [
-            0.23,
-            0.145
+            0.19,
+            0.21
           ],
-          "rotation": 0.14,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.035,
-          "opacity": 0.43,
+          "rotation": 0.31,
+          "start": 0,
+          "span": 0,
+          "width": 0.032,
+          "opacity": 0.68,
+          "palette": "violet"
+        },
+        {
+          "kind": "facet",
+          "offset": [
+            0.05,
+            -0.09
+          ],
+          "scale": [
+            0.24,
+            0.15
+          ],
+          "rotation": -0.43,
+          "start": 0,
+          "span": 0,
+          "width": 0.027,
+          "opacity": 0.79,
           "palette": "warmMetal"
         },
         {
           "kind": "facet",
           "offset": [
-            0.14,
-            0.16
-          ],
-          "scale": [
-            0.25,
+            0.22,
             0.1
           ],
-          "rotation": -0.12,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.031,
-          "opacity": 0.52,
-          "palette": "stone"
-        },
-        {
-          "kind": "facet",
-          "offset": [
-            0.0,
-            0.04
-          ],
           "scale": [
-            0.36,
-            0.075
+            0.13,
+            0.19
           ],
-          "rotation": 0.06,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.02,
-          "opacity": 0.35,
-          "palette": "warmMetal"
+          "rotation": 0.74,
+          "start": 0,
+          "span": 0,
+          "width": 0.026,
+          "opacity": 0.57,
+          "palette": "steel"
         }
       ],
-      "particle": "alloy"
+      "particle": "ion",
+      "fadeFraction": 0.71
     },
     "movement": {
-      "name": "Citadel Accordion",
-      "description": "the massive articulated body performs a deep slow-looking staggered support compression and a broad controlled shoulder-level opening, returning in rich overlapping mass shifts rather than a generic turret twitch.",
-      "gestureId": "citadel_accordion",
+      "name": "Hive Staggered Reclosure",
+      "description": "Individually authored sculptural body response to the existing native observed source cue only; staggered local pose and recovery preserve actor position and timing.",
+      "gestureId": "hive_staggered_reclosure",
       "bodyFamily": "walker",
       "prepare": [
-        0.235,
-        0.065,
-        0.2,
-        -0.16
+        0.217,
+        0.057,
+        0.225,
+        -0.141
       ],
       "release": [
-        0.19,
-        -0.07,
-        0.32,
-        0.17
+        0.172,
+        -0.046,
+        0.34,
+        0.137
       ],
       "settle": [
-        0.12,
-        0.038,
-        -0.12,
-        -0.11
+        0.098,
+        0.046,
+        -0.105,
+        -0.095
       ],
-      "settleFraction": 0.99,
-      "travelAttenuation": 0.93,
+      "settleFraction": 0.96,
+      "travelAttenuation": 0.94,
       "alternateTwist": false
     },
     "signal": "release"
@@ -2085,90 +2107,91 @@ export const MACHINE_PROFILES:Readonly<Record<string,LocalSignatureRecipe>>=Obje
   "stellar_siege_titan": {
     "id": "stellar_siege_titan",
     "visual": {
-      "name": "Titan’s Black-Gold Frieze",
-      "description": "a small sequence of muted bronze and obsidian facets brightens across existing upper silhouette only at confirmed event and fades one section at a time; no screen-wide effect.",
-      "shapeId": "black_gold_frieze",
-      "anchor": "source",
+      "name": "Cathedral Pearl Curtain",
+      "description": "An imposing pearl-blue fan and a pair of angular crystalline flecks at the already visible source or native contact, matching its fitted cathedral window.",
+      "shapeId": "cathedral_pearl_curtain",
+      "anchor": "both",
       "elements": [
+        {
+          "kind": "arc",
+          "offset": [
+            0,
+            0.07
+          ],
+          "scale": [
+            0.68,
+            0.37
+          ],
+          "rotation": 0.02,
+          "start": 0.36,
+          "span": 2.38,
+          "width": 0.087,
+          "opacity": 0.83,
+          "palette": "cyan"
+        },
         {
           "kind": "facet",
           "offset": [
             -0.2,
-            0.23
+            -0.11
           ],
           "scale": [
-            0.24,
-            0.12
+            0.22,
+            0.19
           ],
-          "rotation": -0.19,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.036,
-          "opacity": 0.52,
-          "palette": "warmMetal"
+          "rotation": -0.24,
+          "start": 0,
+          "span": 0,
+          "width": 0.038,
+          "opacity": 0.63,
+          "palette": "steel"
         },
         {
           "kind": "facet",
           "offset": [
-            0.02,
-            0.27
+            0.25,
+            -0.06
           ],
           "scale": [
-            0.18,
-            0.14
+            0.2,
+            0.24
           ],
-          "rotation": 0.0,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.037,
+          "rotation": 0.42,
+          "start": 0,
+          "span": 0,
+          "width": 0.032,
           "opacity": 0.58,
-          "palette": "stone"
-        },
-        {
-          "kind": "facet",
-          "offset": [
-            0.23,
-            0.21
-          ],
-          "scale": [
-            0.24,
-            0.1
-          ],
-          "rotation": 0.2,
-          "start": 0.0,
-          "span": 0.0,
-          "width": 0.033,
-          "opacity": 0.43,
-          "palette": "warmMetal"
+          "palette": "cyan"
         }
       ],
-      "particle": "alloy"
+      "particle": "alloy",
+      "fadeFraction": 0.89
     },
     "movement": {
-      "name": "Stellar Arch",
-      "description": "the vast supported body lowers in a weighty succession of joint impressions, opens into a huge sculptural arch, and returns with a clear staggered support-to-torso balance, distinct from simpler Siege Walker.",
-      "gestureId": "stellar_arch",
+      "name": "Cathedral Measured Weight",
+      "description": "Individually authored sculptural body response to the existing native observed source cue only; staggered local pose and recovery preserve actor position and timing.",
+      "gestureId": "cathedral_measured_weight",
       "bodyFamily": "walker",
       "prepare": [
-        0.245,
-        0.04,
-        0.25,
-        -0.18
+        0.243,
+        0.031,
+        0.234,
+        -0.175
       ],
       "release": [
-        0.215,
-        -0.055,
-        0.36,
-        0.19
+        0.195,
+        -0.046,
+        0.349,
+        0.183
       ],
       "settle": [
-        0.14,
-        0.023,
-        -0.15,
-        -0.12
+        0.132,
+        0.026,
+        -0.132,
+        -0.118
       ],
-      "settleFraction": 1.0,
-      "travelAttenuation": 0.94,
+      "settleFraction": 0.99,
+      "travelAttenuation": 0.95,
       "alternateTwist": false
     },
     "signal": "release"

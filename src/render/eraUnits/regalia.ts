@@ -366,7 +366,29 @@ export function regalia(f:Form,l:Look):void {
       [[s*.146,1.307,.104],[s*.245,1.302,.074],l.trim,sash]];
     f.ribbon(s<0?chain.reverse():chain,false);
   }
-  if(p!==16 && p!==14)badge(f,[p===13?.082:0,p===15?.984:p===17?1.031:1.124,.247],p===17?.099:.076,GOLD,sash,embroidery(l));
+  // Individually fitted hero insignia, never a body resculpt or reclassification.
+  const insignia=f.mark;f.surface=Surface.Grain;
+  if(p===13)arc(f,[.082,1.052,.247],.083,.087,.032,.18,2.01,0xd7e9f2,4,.024);
+  else if(p===14){
+    f.ribbon([[[.193,1.29,.189],[.25,1.32,.147],0xb8deeb,PALE],
+      [[.248,1.37,.094],[.303,1.41,.023],PALE,0x97e2e8],[[.315,1.39,-.06],[.353,1.42,-.079],0xc2eced,GOLD]],false);
+  }else if(p===15){
+    for(let i=0;i<7;i++){const a=i*2*Math.PI/7+.22,x=.068*Math.cos(a),y=.984+.068*Math.sin(a);
+      f.fabric([[x,y+.025,.253],[x+.018,y,.259],[x,y-.025,.253]],i%2?PALE:GOLD);
+    }
+  }else if(p===16){
+    for(let i=0;i<3;i++){const x=.105+i*.047,y=1.14+i*.046;
+      f.fabric([[x-.039,y-.04,.218],[x+.021,y+.04,.221],[x+.049,y+.065,.19],[x+.015,y-.014,.232]],i===1?PALE:0x7cc6ab);
+    }
+  }else if(p===17){
+    for(let i=0;i<3;i++){const a=i*2*Math.PI/3;
+      arc(f,[0,1.031,.247],.10,.10,.043,a+.1,a+1.8,i===0?PALE:GOLD,i===0?1:2,.012);
+    }
+  }else if(p===18){
+    for(const [x,y,w,h] of [[-.071,1.12,.038,.061],[0,1.137,.045,.082],[.068,1.113,.036,.051]])
+      f.fabric([[x!-w!,y!,.253],[x!,y!+h!,.259],[x!+w!,y!,.254]],x===0?PALE:GOLD);
+  }
+  f.drape(insignia,1.16,.165,"ornament");
 }
 
 /** Shoulder to hip, clear of the moving elbow. A loose lower edge can

@@ -6,6 +6,8 @@ import type { Slice } from "./mix";
 export type Region = keyof typeof REGIONAL_LINES;
 export type ElderCall = "opening" | "home" | "housing" | "insight" | "warning" | "help" | "fire";
 export interface VillageReport {
+  /** Local authoritative HUD age, optional for old saves/test fixtures. */
+  age?:number;
   pop: number;
   popCap: number;
   report?: { learned: readonly string[] };

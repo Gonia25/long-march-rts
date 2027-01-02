@@ -6,6 +6,7 @@ import { BOTH, BREATHE, Form, OPEN, RECOIL, REST, SIDES, TOP, dye, tint, type Mo
 import { enamel, inlay, type Strip } from "./filigree";
 import type { Look } from "./wardrobe";
 import { walkerProfile } from "./walkerProfiles";
+import { machineOrnament } from "./machineOrnaments";
 
 const JOINT=0x221f30, CARBON=0x38334c, PEARL=0xf5ebd2, GILT=0xf1b664;
 
@@ -243,62 +244,18 @@ function crawler(f:Form,l:Look):void {
   }
 }
 
-/** Swept luminous arcs sit slightly behind the shoulders. The near
- * faces are violet, the rims pearl, and the tips thin to a gold sliver. */
-function crescent(f:Form,s:number):void {
+/** Compact shoulder fins are fitted to the chest frame and follow its posture. */
+function colossusShoulder(f:Form,s:number):void {
+  // Compact armoured shoulder vanes, mechanically seated on the back of
+  // the existing chest assembly. No floating wings or ornamental halo.
   const start=f.mark;
-  if(!f.close) {
-    // Near edge-on this deep prism remains visible from both sides,
-    // without storing a second strip of lining vertices.
-    f.loft("y",[
-      [s*.654,1.427,-.172,0,0,GILT],
-      [s*1.097,1.734,-.223,.134,.093,0x905fee],
-      [s*1.086,2.139,-.289,.141,.096,0xc3acff],
-      [s*.678,2.466,-.37,0,0,GILT],
-    ],3,OPEN,Surface.Grain);
-    f.drape(start,1.86,.52,"ornament");
-    return;
+  for(let i=0;i<(f.close?3:1);i++){
+    const x=.49+i*.13,y=1.69+i*.045;
+    f.loft("y",[[s*x,y-.15,-.255,.115,.104,0x483d65],
+      [s*(x+.035),y+.08,-.285,.093,.092,0x746e9b],
+      [s*(x+.055),y+.265,-.335,0,0,i===0?PEARL:0xbad7d8]],3,OPEN,Surface.Casing);
   }
-  // A curved section follows the *radius* of the moon. The pearl edge,
-  // violet keel and gold return turn together, even at the hooked tips.
-  // A straight horizontal loft would pinch as these arcs pass vertical.
-  let prev=start;
-  for(let i=0;i<=6;i++) {
-    const u=i/6,t=(u-.5)*3.76,mid=Math.sin(Math.PI*u);
-    const a=Math.cos(t),b=Math.sin(t);
-    const x=.793+.447*a,y=1.997+.441*b,z=-.312+.042*a-.122*u;
-    const first=f.mark;
-    if(i===0||i===6)f.vertex(s*x,y,z,0xffdb96,1,f.pose,.51,u,Surface.Casing,3);
-    else {
-      f.vertex(s*(x-a*.133*mid),y-b*.137*mid,z+.014*mid,0xefd7ff,1,f.pose,.046,u,Surface.Casing,2);
-      f.vertex(s*(x-a*.028*mid),y-b*.039*mid,z+.143*mid,0x6b45b9,1,f.pose,.42,u,Surface.Casing,2);
-      f.vertex(s*(x+a*.128*mid),y+b*.116*mid,z-.017*mid,PEARL,.963,f.pose,.947,u,Surface.Casing,3);
-    }
-    if(i>0)for(let j=0;j<3;j++) {
-      const k=(j+1)%3;
-      const v=i===1?prev:prev+j,w=i===1?prev:prev+k;
-      const d=i===6?first:first+j,e=i===6?first:first+k;
-      if(i>1)f.triangle(s>0?v:w,s>0?w:v,d);
-      if(i<6)f.triangle(s>0?w:e,s>0?e:w,d);
-    }
-    prev=first;
-  }
-  f.drape(start,1.86,.52,"ornament");
-  // A second, much thinner line follows its own orbit. Its local centre
-  // is stored in the fitted shoulder's coordinate system exactly once.
-  const dial=f.mark;
-  const width=.024;
-  const orbit:Strip=[];
-  for(let i=0;i<=4;i++) {
-    const t=(i/4-.5)*3.028;
-    const x=.808+.557*Math.cos(t);
-    const y=1.984+.302*Math.sin(t);
-    const z=-.282+.195*Math.cos(t+.467);
-    orbit.push([[s*(x-width*Math.cos(t)),y-width*Math.sin(t),z],
-      [s*x,y,z],0xe09939,PEARL]);
-  }
-  f.ribbon(s>0?orbit:orbit.reverse(),false);
-  f.ornament(dial,"halo",s*.808,1.984);
+  f.drape(start,1.76,.25,"ornament");
 }
 
 function wing(f:Form,l:Look,s:number):void {
@@ -429,7 +386,7 @@ function heart(f:Form,l:Look):void {
   if(!f.close) {
     const gem=f.mark;
     f.loft("z",[
-      [0,1.414,.322,.212,.218,apex?0x392753:JOINT],
+      ...(apex?[]:[[0,1.414,.322,.212,.218,JOINT] as Section]),
       [0,1.435,.486,.149,.153,heart],[0,1.453,.542,0,0,0xfff0ea],
     ],4,OPEN,Surface.Grain);
     f.ornament(gem,"radiance");
@@ -439,7 +396,8 @@ function heart(f:Form,l:Look):void {
   // the hive, and four high swept points on the astronomical crest.
   const n=swarm?12:8;
   const start=f.mark,phase=swarm?.5:apex?0:1;
-  for(let j=0;j<2;j++)for(let i=0;i<n;i++) {
+  // The Colossus has a dedicated crown frame around its unchanged gem.
+  if(!apex)for(let j=0;j<2;j++)for(let i=0;i<n;i++) {
     const point=i%2===0,t=(i+phase)*2*Math.PI/n;
     const a=Math.cos(t),b=Math.sin(t);
     const long=swarm?.32:apex?(i===6?.424:.344):.357;
@@ -618,7 +576,7 @@ function biped(f:Form,l:Look):void {
       ],4,OPEN,Surface.Grain);
     } else {
       if(swarm) wing(f,l,s);
-      if(apex) crescent(f,s);
+      if(apex) colossusShoulder(f,s);
       gauntlet(f,l,s);
       if(l.id==="combat_walker"&&f.close)pylon(f,s,false);
     }
@@ -637,5 +595,7 @@ export function walker(f:Form,l:Look):void {
     // machines gain stature rather than giant overlapping shoulder spans.
     f.fit(start,scale,0,0,0,scale*.824,scale*.883);
   }
+  f.pose=REST;
+  machineOrnament(f,l.id);
   f.pose=REST;
 }

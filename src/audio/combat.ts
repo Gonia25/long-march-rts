@@ -141,7 +141,7 @@ export class CombatFoley {
         this.busyUntil = now + CONTACT[id][1] / rate;
         this.cryAt = now + (crowd ? 3.3 : solo ? 2.4 : 1.45) + Math.random() * 1.1;
         this.replyAt = Math.max(this.replyAt, this.busyUntil + .12);
-      } else if ((lane === "fall" || lane === "wound") && now >= this.replyAt) {
+      } else if ((lane === "fall" || lane === "wound") && now >= this.replyAt && !(lane==="fall"&&cue.confirmedLoss&&owned(cue))) {
         const id = this.variant("hurt");
         mix.start("contact", "call", {
           slice: CONTACT[id], gain: gain * (lane === "fall" ? .77 : .49), pan,

@@ -1,4 +1,5 @@
 import { BuildingActivity } from "../sim/world/buildingActivity";
+import {observedSignatureContinuity} from "./signatures/observedSignals";
 import { ANIM_BIT_DELAY } from "../sim/world/siteDisplay";
 import { SCALE } from "../sim/math/fixed";
 import { fxToTiles, type DecodedSnapshot } from "./snapshot";
@@ -141,6 +142,16 @@ function filterContacts(contacts:Int32Array, view:RenderSnapshot, old?:RenderSna
   return used===contacts.length ? contacts : (result??contacts).slice(0,used);
 }
 
+/** Both actual participants must remain continuously visible. A new
+ * recipient, reused slot or missing old packet never produces new artwork. */
+function filterTreatmentPairs(pairs:Int32Array,view:RenderSnapshot,old?:RenderSnapshot):Int32Array{
+ if(!old||view.tick!==old.tick+1)return new Int32Array(0);
+ const a=new Map(old.entities.map(e=>[e.slot,e])),b=new Map(view.entities.map(e=>[e.slot,e]));
+ const out=new Int32Array(pairs.length);let n=0;
+ for(let i=0;i+1<pairs.length;i+=2){const from=pairs[i]!,to=pairs[i+1]!,source=b.get(from),recipient=b.get(to);if(from===to||!source||!recipient||!observedSignatureContinuity(a.get(from),source,old.tick,view.tick)||!observedSignatureContinuity(a.get(to),recipient,old.tick,view.tick))continue;out[n++]=from;out[n++]=to;}
+ return n===pairs.length?pairs:out.slice(0,n);
+}
+
 export function applyFogToSnapshot(
   snapshot: DecodedSnapshot,
   fog: Uint8Array | undefined,
@@ -148,7 +159,7 @@ export function applyFogToSnapshot(
   localPlayer: number,
   previousVisible?: RenderSnapshot,
 ): RenderSnapshot {
-  if (fog === undefined && !snapshot.concealedSlots && !snapshot.buildingActivity?.length) return snapshot;
+  if (fog === undefined && !snapshot.concealedSlots && !snapshot.buildingActivity?.length && !snapshot.treatmentPairs?.length) return snapshot;
   // A slot that was visible can die or simply leave sight. Subtract every
   // living slot before filtering. Only deaths of previously visible units
   // cross this boundary, never hidden positions or a list of hidden units.
@@ -204,6 +215,7 @@ export function applyFogToSnapshot(
     visible.buildingActivity=Int32Array.from(out);
   }
   if(snapshot.contacts?.length)visible.contacts=filterContacts(snapshot.contacts,visible,previousVisible);
+  if(snapshot.treatmentPairs?.length)visible.treatmentPairs=filterTreatmentPairs(snapshot.treatmentPairs,visible,previousVisible);
   if(snapshot.slingReleases?.length){
     // A few projectiles in a full lobby should not need two complete
     // participant Sets. For sorted visible rows use binary membership;

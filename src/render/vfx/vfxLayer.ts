@@ -15,6 +15,7 @@ import {PrimalSignatureEffects} from "../age1/units/primalSignatureEffects";
 import type { EraProfile } from "../../sim/data/presentation";
 import { SCALE } from "../../sim/math/fixed";
 import { canGiveSupport } from "../visibleSnapshot";
+import {observedSignatureContinuity} from "../signatures/observedSignals";
 import {isPoseDiscontinuity} from "../poseContinuity";
 import { teamColorRgb } from "../teamColors";
 import type { RenderCatalog, RenderSnapshot, SnapshotEntity, SnapshotBuilding } from "../types";
@@ -108,6 +109,7 @@ export class VfxLayer {
   private readonly healed = new Map<number,number>();
   private readonly recoveryCue = new Map<number,number>();
   private readonly careSources=new Map<number,number>();
+  private readonly treatmentCues=new Map<number,number>();
   private readonly healBars = new Map<number,number>();
   private readonly markers: THREE.InstancedMesh;
   private readonly scaffold: THREE.InstancedMesh;
@@ -149,8 +151,10 @@ export class VfxLayer {
     if(!box.isEmpty())this.roofs.set(visualKey,Math.max(this.roofs.get(visualKey)??0,box.max.y+.32));
   }
 
-  setUnitBounds(id:string,box:THREE.Box3):void {
-    this.era?.fit(id,box);
+  setDisplayHeading(reader:(slot:number)=>number|undefined):void {if(this.era)this.era.displayHeading=reader;}
+
+  setUnitBounds(id:string,box:THREE.Box3,geometry?:THREE.BufferGeometry):void {
+    this.era?.fit(id,box,geometry);
   }
 
   setProfiles(definitions: ReadonlyMap<string,EraProfile>): void {
@@ -318,7 +322,7 @@ export class VfxLayer {
     this.priorSites.clear();this.sites.clear();
     this.era?.reset();this.primalSignatures?.reset();this.prior.clear();this.living.clear();
     this.arrivals.clear();
-    this.strides.clear();this.healed.clear();this.recoveryCue.clear();this.careSources.clear();this.healBars.clear();
+    this.strides.clear();this.healed.clear();this.recoveryCue.clear();this.careSources.clear();this.treatmentCues.clear();this.healBars.clear();
     this.pendingMarkers.length=this.liveMarkers.length=0;
     for(const shot of this.shotPool)shot.alive=false;
     for(const ghost of this.ghostPool)ghost.alive=false;
@@ -627,6 +631,27 @@ export class VfxLayer {
     for(const [slot,tick] of this.healed)if(now.tick-tick>14 || !this.living.has(slot))this.healed.delete(slot);
     for(const [slot,tick] of this.recoveryCue)if(now.tick-tick>14 || !this.living.has(slot))this.recoveryCue.delete(slot);
     for(const [slot,tick] of this.careSources)if(now.tick-tick>14 || !this.living.has(slot))this.careSources.delete(slot);
+    // Fresh packets carry exact successful native unit treatments. Old
+    // packets remain compatible but cannot trigger the new distinctive art.
+    const exactTreatments=now.treatmentPairs!==undefined;
+    const exactProviders=new Map<number,SnapshotEntity>();
+    for(const [slot,tick] of this.treatmentCues)if(now.tick-tick>14||!this.living.has(slot))this.treatmentCues.delete(slot);
+    if(now.treatmentPairs&&now.tick===before.tick+1){
+      for(let i=0;i+1<now.treatmentPairs.length;i+=2){
+        const source=this.living.get(now.treatmentPairs[i]!),recipient=this.living.get(now.treatmentPairs[i+1]!);
+        if(!source||!recipient||source===recipient||!observedSignatureContinuity(this.prior.get(source.slot),source,before.tick,now.tick)||
+           !observedSignatureContinuity(this.prior.get(recipient.slot),recipient,before.tick,now.tick)||
+           !canGiveSupport(now,source.owner,recipient.owner)||!this.era?.compatible(source.typeIndex,recipient.typeIndex))continue;
+        exactProviders.set(recipient.slot,source);
+        // Multiple native aid sources may contribute, but no duplicate
+        // annotation for a single recipient's treatment within eight ticks.
+        this.careSources.set(source.slot,now.tick);
+        if(recipient.hp<=this.prior.get(recipient.slot)!.hp)continue;
+        const last=this.treatmentCues.get(recipient.slot);
+        if(last!==undefined&&now.tick-last<8)continue;
+        if(this.era.machineTreatment(source,recipient,now.tick))this.treatmentCues.set(recipient.slot,now.tick);
+      }
+    }
     let healers:SnapshotEntity[]|undefined,converters:SnapshotEntity[]|undefined;
     for(const e of now.entities) {
       const old=this.prior.get(e.slot);
@@ -657,7 +682,7 @@ export class VfxLayer {
       if(last!==undefined && now.tick-last<8)continue;
       healers??=now.entities.filter(h=>catalog.unitIdByTypeIndex[h.typeIndex]==="hearth_shaman" ||
         this.era?.units[h.typeIndex]?.strike==="heal" && catalog.unitIdByTypeIndex[h.typeIndex]!=="field_chaplain");
-      const healer=healers.find(h=>h.slot!==e.slot &&
+      const healer=exactTreatments?exactProviders.get(e.slot):healers.find(h=>h.slot!==e.slot &&
         (h.owner===e.owner || this.era?.units[h.typeIndex]?.strike==="heal" && canGiveSupport(now,h.owner,e.owner)) &&
         (!this.era || this.era.compatible(h.typeIndex,e.typeIndex)) &&
         (h.posX-e.posX)**2+(h.posY-e.posY)**2<=(SCALE*(this.era?.units[h.typeIndex]?.range??7.6))**2);

@@ -1,3 +1,4 @@
+import { recordTreatment } from "../world/visibleTreatments";
 /**
  * Age 1–6 Warrior Heroes, Hearth Sanctuary priests, Calamity Seers,
  * 15 civilizations, and the 100-point Custom Civ Builder.
@@ -511,13 +512,17 @@ function stepPriests(world: SimWorld, session: CombatPathingSession): void {
     const masks=supportMasks??(supportMasks=[]);
     return masks[owner]??(masks[owner]=friendlySupportMask(world,owner));
   }
-  function tend(ally: number, rate: Fixed, shieldMax = 0): void {
+  function tend(source:number,ally: number, rate: Fixed, shieldMax = 0): void {
     const total = fxAdd(runtime.healFracFx[ally] ?? 0, rate);
     const whole = Math.max(0, fxRoundToInt(total));
     runtime.healFracFx[ally] = fxSub(total, fxFromInt(whole));
     if (whole && shieldMax > 0 && e.hp[ally] === e.hpMax[ally]) {
       runtime.heroShieldHp[ally] = Math.min(shieldMax, runtime.heroShieldHp[ally]! + whole);
-    } else if (whole) e.hp[ally] = Math.min(e.hpMax[ally]!, e.hp[ally]! + whole);
+    } else if (whole) {
+      const before=e.hp[ally]!;
+      e.hp[ally] = Math.min(e.hpMax[ally]!, before + whole);
+      if(e.hp[ally]!>before)recordTreatment(world,source,ally);
+    }
   }
   for (let slot = 0; slot < e.count; slot++) {
     if (e.alive[slot] !== 1 || world.players.defeated[e.owner[slot]!]) continue;
@@ -553,7 +558,7 @@ function stepPriests(world: SimWorld, session: CombatPathingSession): void {
         if (e.hp[id] === e.hpMax[id] && !recharge && !(cleanse && runtime.poisonTicksLeft[id])) continue;
         if (area) {
           treated[id] = 1;
-          tend(id, rate, recharge ? shield : 0);
+          tend(slot,id, rate, recharge ? shield : 0);
         } else {
           best = id;
           bestSq = d;
@@ -565,7 +570,7 @@ function stepPriests(world: SimWorld, session: CombatPathingSession): void {
           runtime.poisonStacks[best] = runtime.poisonTicksLeft[best] = 0;
           runtime.poisonTickPeriod[best] = runtime.poisonRemainDmg[best] = 0;
         }
-        if (e.hp[best]! < e.hpMax[best]!) tend(best, rate);
+        if (e.hp[best]! < e.hpMax[best]!) tend(slot,best, rate);
       }
       continue;
     }
@@ -594,7 +599,7 @@ function stepPriests(world: SimWorld, session: CombatPathingSession): void {
         const patient = nearestPatient(session, slot, reach, treated,wounded,friendly);
         if (patient >= 0) {
           treated[patient] = 1;
-          tend(patient, rate);
+          tend(slot,patient, rate);
         }
       } else {
         for (let ally = 0; ally < e.count; ally++) {
@@ -602,7 +607,7 @@ function stepPriests(world: SimWorld, session: CombatPathingSession): void {
           if (!withinRadius(e.posX[slot]!, e.posY[slot]!, e.posX[ally]!, e.posY[ally]!, unit.rangeTilesFx)) continue;
           const stats = session.statsForSlot(ally);
           if (stats && (isBiologicalArmor(stats.armorClass) ||
-              (nano && (stats.armorClass === "heavy_armor" || stats.armorClass === "light_machine")))) tend(ally, rate);
+              (nano && (stats.armorClass === "heavy_armor" || stats.armorClass === "light_machine")))) tend(slot,ally, rate);
         }
       }
     }

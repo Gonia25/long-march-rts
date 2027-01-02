@@ -1,6 +1,6 @@
 import { Form, OPEN, SIDES, dye, type Section } from "./form";
 import { Surface } from "./surfaces";
-import { chevron, enamel, inlay, type Strip } from "./filigree";
+import { chevron, enamel, type Strip } from "./filigree";
 import { petalPose } from "./ornamentMotion";
 import { compass, seam } from "./vesselForm";
 import type { Look } from "./wardrobe";
@@ -128,7 +128,12 @@ export function carrier(f:Form,l:Look,z:number,top:number):void {
       f.pose=old;
       if(i===0) {
         const halo=f.mark;
-        inlay(f,"y",[-.047,h+.013,.024],.481,.481,.094,0x834bb8,0xffcf9a,f.close?8:4);
+        // Orbital Carousel Seal replaces the prior generic deck ring with
+        // four distinct blue-white facets on the same visible deck orbit.
+        for(let j=0;j<4;j++){
+          const angle=j*Math.PI/2,dx=Math.cos(angle),dz=Math.sin(angle),x=-.047+.33*dx,z1=.024+.33*dz;
+          enamel(f,"y",[[x+.12*dx,h+.025,z1+.12*dz],[x-.07*dz,h+.025,z1+.07*dx],[x-.086*dx,h+.025,z1-.086*dz],[x+.07*dz,h+.025,z1-.07*dx]],j%2?0xb7e6ff:0xf3edfa);
+        }
         f.ornament(halo,"orbit",-.047,.024);
       }
     }else if(!modern||i!==0){
