@@ -6,7 +6,9 @@ import type { HearthFrames } from "./hearth";
 import { ORDER_GATHER } from "./selectAnim";
 
 export const SLING_RELEASE = 9 / 16; // First visibly empty pouch in the 17-sample throw.
-const TRANSITION = .115;
+// A brief pose crossfade preserves animation purpose while removing the
+// hard shoulders/feet switch at a locomotion or work transition.
+const TRANSITION = .145;
 
 interface Pose {
   at: number;
@@ -33,7 +35,9 @@ export function settleWeight(elapsed: number): number {
 /** Ease around the short side of the -π / +π seam. */
 export function turnTowards(current: number, target: number, dt: number): number {
   const difference = Math.atan2(Math.sin(target - current), Math.cos(target - current));
-  const step = Math.min(21 * dt, Math.abs(difference) * (1 - Math.exp(-dt * 22)));
+  // Shared human-scale turn response: immediately acknowledges a new native
+  // heading, but doesn't whirl an entire rig through it in a single frame.
+  const step = Math.min(8.5 * dt, Math.abs(difference) * -Math.expm1(-dt * 17));
   return current + Math.sign(difference) * step;
 }
 
@@ -75,7 +79,12 @@ export class PoseBlend {
     const range = frames.clips[clip]!;
     rowStart ??= range.start;
     const row = rowStart + phase * (range.frames - 1);
-    const from = !valid || impact ? -1 : changed ? old.row : old.from;
+    // An interrupted crossfade may still be mostly the previous source
+    // pose. Restart from its dominant visible row, rather than snapping to
+    // the scarcely visible destination. This uses the existing two-sample
+    // shader path (no extra texture fetch or pose state).
+    const from = !valid || impact ? -1 : changed ?
+      (old.from >= 0 && old.weight > .5 ? old.from : old.row) : old.from;
     const pose: Pose = {
       at: now, start, clip, phase, row, rowStart, from,
       facing: !valid || impact ? facing : turnTowards(old.facing, facing, now - old.at),

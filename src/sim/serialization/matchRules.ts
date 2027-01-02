@@ -493,13 +493,32 @@ export function applyRevealMap(world: SimWorld): void {
     return;
   }
   const tiles = session.grid.width * session.grid.height;
+  const allVisible = reveal.includes("all visible");
   for (let p = 0; p < world.players.count; p++) {
     const fog = session.fog[p];
     if (fog === undefined) continue;
-    for (let i = 0; i < tiles; i++) {
-      if (reveal.includes("all visible")) fog[i] = FOG_VISIBLE;
-      else if ((fog[i] ?? FOG_UNEXPLORED) === FOG_UNEXPLORED) fog[i] = FOG_SHROUD;
-    }
+    revealFogPlane(fog, tiles, allVisible);
+  }
+}
+
+/** Same reveal operation as the scalar loop, including arbitrary old-save
+ * bytes. All-visible is a bounded typed-array fill. Otherwise add exactly
+ * one to zero-value bytes; no other fog state may change. */
+export function revealFogPlane(fog: Uint8Array, tiles: number, allVisible: boolean): void {
+  if (allVisible) {
+    fog.fill(FOG_VISIBLE, 0, tiles);
+    return;
+  }
+  if ((fog.byteOffset | tiles) & 3 || fog.length < tiles) {
+    for (let i = 0; i < tiles; i++) if ((fog[i] ?? FOG_UNEXPLORED) === FOG_UNEXPLORED) fog[i] = FOG_SHROUD;
+    return;
+  }
+  const words = new Uint32Array(fog.buffer, fog.byteOffset, tiles >>> 2);
+  for (let i = 0; i < words.length; i++) {
+    const value = words[i]!;
+    // Adding 127 to low-seven-bit lanes cannot carry across bytes.
+    const zero = ~(((value & 0x7f7f7f7f) + 0x7f7f7f7f) | value) & 0x80808080;
+    if (zero) words[i] = value | (zero >>> 7);
   }
 }
 

@@ -21,12 +21,15 @@ export function maxVisibleElevation(session: CombatPathingSession, x: Fixed, y: 
 
 /** In dense battles many thousands of overlapping circles touch the
  * same cells. Merge row spans 32 tiles at a time, then write the union
- * once. Rebuild the elevation masks every tick, as scenario terrain and
- * saved map edits can change independently of navigation costs. */
+ * once. The terrain masks can be reused only after exact comparison of
+ * every elevation byte: scenario and saved-map edits may bypass navigation
+ * generations. Invalid heights always retain the scalar visibility path. */
 interface Coverage {
   visibleTerrain: Uint32Array[];
   fog: Uint32Array[];
   detection: Uint32Array[];
+  previousElevation: Int8Array;
+  terrainValid: boolean;
 }
 const packed = new WeakMap<CombatPathingSession, Coverage>();
 // Expand each nibble into four bytes in this host's own byte order.
@@ -46,42 +49,60 @@ function beginCoverage(session: CombatPathingSession): Coverage | undefined {
   // the same clipped circle bounds and elevation rule.
   if (length % 32 || entities.count * 128 < length * players.count) return;
   let scratch = packed.get(session);
-  if (!scratch || scratch.fog.length !== players.count) {
+  if (!scratch || scratch.fog.length !== players.count || scratch.previousElevation.length !== length) {
     const masks = (count: number) => Array.from({ length: count }, () => new Uint32Array(length / 32));
-    scratch = { visibleTerrain: masks(3), fog: masks(players.count), detection: masks(players.count) };
+    scratch = { visibleTerrain: masks(3), fog: masks(players.count), detection: masks(players.count),
+      previousElevation: new Int8Array(length), terrainValid: false };
     scratch.visibleTerrain[2]!.fill(0xffffffff);
     packed.set(session, scratch);
   }
-  const [low, middle] = scratch.visibleTerrain;
-  if(littleEndian && elevation.byteOffset%4===0){
-    // Elevations are byte lanes 0..3. The second bit encodes >=2;
-    // both low bits encode exactly 3. Gather the four lane bits into a
-    // nibble in the same tile order as the scalar mask writer.
-    const words=new Uint32Array(elevation.buffer,elevation.byteOffset,length/4);
-    for(let i=0;i<words.length;i+=8){
-      let aboveOne=0,aboveTwo=0;
-      for(let j=0;j<8;j++){
-        const w=words[i+j]!;
-        if(!w)continue;
-        if(w&0xfcfcfcfc)return;
-        const second=(w>>>1)&0x01010101;
-        const third=second&w;
-        aboveOne |= (Math.imul(second,0x01020408)>>>24)<<(j*4);
-        aboveTwo |= (Math.imul(third,0x01020408)>>>24)<<(j*4);
+  // Native maps typically never alter heights. Check exact bytes rather
+  // than rebuilding 32-tile elevation masks for an unchanged landscape.
+  let same = scratch.terrainValid;
+  if (same) {
+    if ((elevation.byteOffset | length) & 3) {
+      for (let i=0;i<length;i++) if(elevation[i]!==scratch.previousElevation[i]) {same=false;break;}
+    } else {
+      const a=new Uint32Array(elevation.buffer,elevation.byteOffset,length>>>2);
+      const b=new Uint32Array(scratch.previousElevation.buffer);
+      for(let i=0;i<a.length;i++) if(a[i]!==b[i]) {same=false;break;}
+    }
+  }
+  if (!same) {
+    scratch.terrainValid=false;
+    const [low, middle] = scratch.visibleTerrain;
+    if(littleEndian && elevation.byteOffset%4===0){
+      // Elevations are byte lanes 0..3. The second bit encodes >=2;
+      // both low bits encode exactly 3. Gather the four lane bits into a
+      // nibble in the same tile order as the scalar mask writer.
+      const words=new Uint32Array(elevation.buffer,elevation.byteOffset,length/4);
+      for(let i=0;i<words.length;i+=8){
+        let aboveOne=0,aboveTwo=0;
+        for(let j=0;j<8;j++){
+          const w=words[i+j]!;
+          if(!w)continue;
+          if(w&0xfcfcfcfc)return;
+          const second=(w>>>1)&0x01010101;
+          const third=second&w;
+          aboveOne |= (Math.imul(second,0x01020408)>>>24)<<(j*4);
+          aboveTwo |= (Math.imul(third,0x01020408)>>>24)<<(j*4);
+        }
+        low![i>>>3]=~aboveOne;
+        middle![i>>>3]=~aboveTwo;
       }
-      low![i>>>3]=~aboveOne;
-      middle![i>>>3]=~aboveTwo;
+    }else for (let i = 0; i < length; i += 32) {
+      let aboveOne = 0, aboveTwo = 0;
+      for (let j = 0; j < 32; j++) {
+        const h = elevation[i + j]!;
+        if (h < 0 || h > 3) return;
+        if (h >= 2) aboveOne |= 1 << j;
+        if (h === 3) aboveTwo |= 1 << j;
+      }
+      low![i >> 5] = ~aboveOne;
+      middle![i >> 5] = ~aboveTwo;
     }
-  }else for (let i = 0; i < length; i += 32) {
-    let aboveOne = 0, aboveTwo = 0;
-    for (let j = 0; j < 32; j++) {
-      const h = elevation[i + j]!;
-      if (h < 0 || h > 3) return;
-      if (h >= 2) aboveOne |= 1 << j;
-      if (h === 3) aboveTwo |= 1 << j;
-    }
-    low![i >> 5] = ~aboveOne;
-    middle![i >> 5] = ~aboveTwo;
+    scratch.previousElevation.set(elevation);
+    scratch.terrainValid=true;
   }
   for (const mask of scratch.fog) mask.fill(0);
   for (const mask of scratch.detection) mask.fill(0);

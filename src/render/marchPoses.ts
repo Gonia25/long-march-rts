@@ -22,9 +22,11 @@ interface Pose {
   owner:number;
   tick:number;
   span:number;
+  priorSpan:number;
   x:number;
   z:number;
   heading:number;
+  priorHeading:number;
   turn:number;
   entry:number;
   distance:number;
@@ -128,8 +130,18 @@ function steer(p:Pose, target:number, rig:MarchRig, immediate:boolean):void {
   const limit=rig.turn*p.span;
   const amount=Math.abs(delta);
   const response=amount<.04 || p.span>1 ? 1 : rig.kind>=MARCH_KIND.vessel ? .58 : .78;
-  const step = immediate ? delta : Math.max(-limit,Math.min(limit,delta*response));
-  p.entry = immediate || step*p.turn<=0 ? 0 : Math.abs(p.turn)<2*Math.abs(step) ? p.turn : 2*step;
+  // Rate is measured per native step rather than per packet; preserve the
+  // incoming tangent over a coalesced packet. A legitimate reversal starts
+  // immediately toward the new native heading, but does not instantaneously
+  // accelerate from the opposite direction. No position or order changes.
+  const previousRate=p.turn/Math.max(1,p.priorSpan);
+  const continuing=delta*previousRate>0;
+  const acceleration=rig.turn*.56*p.span;
+  const accelerated=Math.min(limit, continuing ? Math.abs(previousRate)*p.span+acceleration : acceleration);
+  const step = immediate ? delta : Math.max(-accelerated,Math.min(accelerated,delta*response));
+  const incoming=previousRate*p.span;
+  p.entry = immediate || step*incoming<=0 ? 0 : Math.abs(incoming)<2*Math.abs(step) ? incoming : 2*step;
+  p.priorHeading=p.heading;
   p.turn = immediate ? 0 : step;
   p.heading = step===delta ? target : target+(step-delta);
   if(rig.kind<=MARCH_KIND.horse) {
@@ -207,7 +219,7 @@ export class MarchPoses {
         (tick>p.tick && isPoseDiscontinuity(posX-p.x,posY-p.z,tick-p.tick))) {
       // Never reconstruct a contact, walk or death from the far side of fog.
       this.live[slot]=p={
-        type:typeIndex,owner,tick,span:1,x:posX,z:posY,heading:facing/SCALE,turn:0,entry:0,distance:0,step:0,
+        type:typeIndex,owner,tick,span:1,priorSpan:1,x:posX,z:posY,heading:facing/SCALE,priorHeading:facing/SCALE,turn:0,entry:0,distance:0,step:0,
         weight:0,priorWeight:0,bank:0,priorBank:0,
         phase:marchPhase(slot),
         cooldown:cooldownTicks,contact:-100,releaseOrdinal:0,period:0,prep:0,priorPrep:0,engage:0,
@@ -233,6 +245,7 @@ export class MarchPoses {
         history.row=input;history.tick=tick;
       }
     }else if(p.observed)delete p.observed;
+    p.priorSpan=p.span;
     p.span=tick-p.tick;
     const moving=!!(animBits & ANIM_BIT_MOVING);
     const dx=posX-p.x, dz=posY-p.z;
@@ -242,7 +255,17 @@ export class MarchPoses {
     p.step=delta<=1.5*p.span ? delta : 0;
     p.distance+=p.step;
     p.priorWeight=p.weight;
-    p.weight=p.step>0 ? Math.min(1,p.weight+.62*p.span) : Math.max(0,p.weight-.4*p.span);
+    // A native moving flag by itself is not a full walking stride: the
+    // renderer receives tiny real corrections near stops or congestion.
+    // Keep the distance phase exact, but let visible gait amplitude follow
+    // measured speed. At normal travel the familiar full stride remains.
+    const fullStride=(rig.kind<=MARCH_KIND.walker?.045:.025)*p.span;
+    // Common stationary/full-stride cases need neither division nor easing.
+    const targetWeight=p.step<=0 ? 0 : p.step>=fullStride ? 1 : ease(p.step/fullStride);
+    if(targetWeight!==p.weight){
+      const change=(targetWeight>p.weight?.5:.34)*p.span;
+      p.weight+=Math.max(-change,Math.min(change,targetWeight-p.weight));
+    }
     p.x=posX; p.z=posY;
 
     p.priorPrep=p.prep;
@@ -291,7 +314,10 @@ export class MarchPoses {
     const p=known && known.tick===this.tick && known.type===input.typeIndex && known.owner===input.owner ?
       known : this.observe(input,rig);
     const behind=Math.max(0,Math.min(1,(p.tick-frame)/p.span));
-    this.facingRad=p.turn ? p.heading-p.turn*behind+(p.entry-p.turn)*(1-behind)*behind*behind : p.heading;
+    // A native paint at the boundary must reproduce the previously painted
+    // heading exactly (including the floating-point representation). This
+    // keeps repeated/coalesced packet drawing deterministic through a seam.
+    this.facingRad=p.turn ? (behind===1 ? p.priorHeading : p.heading-p.turn*behind+(p.entry-p.turn)*(1-behind)*behind*behind) : p.heading;
     const weight=p.weight+(p.priorWeight-p.weight)*behind;
     let action=actionAt(p,frame,1-behind,style,rig);
     if (style==="work" && frame-p.work<14) {
