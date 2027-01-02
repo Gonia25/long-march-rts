@@ -347,6 +347,86 @@ describe("2-tick lockstep session", () => {
     void b;
   });
 
+  it("delivers an order submitted after the previous tick, including while waiting", () => {
+    const pair = createMockChannelPair();
+    const { a, b } = startPair(pair.a, pair.b, 99);
+    for (let tick = 0; tick < 4; tick++) {
+      a.takeReadyCommands(); b.takeReadyCommands();
+      expect(a.takeReadyCommands()?.tick).toBe(tick);
+      expect(b.takeReadyCommands()?.tick).toBe(tick);
+      a.confirmTick(tick); b.confirmTick(tick);
+    }
+    const first = a.submitLocalCommand({type:"stop",tick:0,playerId:0,entityIds:[1]});
+    expect(first.tick).toBe(6);
+    a.takeReadyCommands();
+    const second = a.submitLocalCommand({type:"stop",tick:0,playerId:0,entityIds:[2]});
+    expect(second.tick).toBe(7);
+    for (let tick = 4; tick <= 7; tick++) {
+      a.takeReadyCommands(); b.takeReadyCommands();
+      const left = a.takeReadyCommands(), right = b.takeReadyCommands();
+      expect(left).toEqual(right);
+      expect(left?.commands).toEqual(tick === 6 ? [first] : tick === 7 ? [second] : []);
+      a.confirmTick(tick); b.confirmTick(tick);
+    }
+  });
+
+  it("retains queued commands across delayed replacement handshake and ignores stale transport closure",()=>{
+    const old=createMockChannelPair();
+    const {a,b}=startPair(old.a,old.b,31);
+    a.takeReadyCommands();b.takeReadyCommands();
+    expect(a.takeReadyCommands()?.tick).toBe(0);
+    expect(b.takeReadyCommands()?.tick).toBe(0);
+    a.confirmTick(0);b.confirmTick(0);
+    a.notifyDisconnected();b.notifyDisconnected();
+    const queued=a.submitLocalCommand({type:"stop",tick:0,playerId:0,entityIds:[6]});
+    const replacement=createMockChannelPair({delayPumps:1});
+    a.reconnect(replacement.a);b.reconnect(replacement.b);
+    a.resume();b.resume();
+    expect(a.getPhase()).toBe("reconnecting");
+    for(let i=0;i<8;i++)replacement.pump();
+    expect(a.isPaused()).toBe(false);expect(b.isPaused()).toBe(false);
+    old.close();
+    expect(a.isPaused()).toBe(false);expect(b.isPaused()).toBe(false);
+    for(let tick=1;tick<=queued.tick;tick++){
+      a.takeReadyCommands();b.takeReadyCommands();replacement.pump();replacement.pump();
+      const left=a.takeReadyCommands(),right=b.takeReadyCommands();
+      expect(left).toEqual(right);expect(left?.tick).toBe(tick);
+      expect(left?.commands).toEqual(tick===queued.tick?[queued]:[]);
+      a.confirmTick(tick);b.confirmTick(tick);
+    }
+  });
+
+  it("seals one immutable local batch per tick across a long idle lockstep stream",()=>{
+    const pair=createMockChannelPair();
+    let aTurns=0,bTurns=0;
+    const aSend=pair.a.send.bind(pair.a),bSend=pair.b.send.bind(pair.b);
+    pair.a.send=bytes=>{if(decodePacket(bytes).kind===2)aTurns++;aSend(bytes);};
+    pair.b.send=bytes=>{if(decodePacket(bytes).kind===2)bTurns++;bSend(bytes);};
+    const {a,b}=startPair(pair.a,pair.b,19);
+    for(let tick=0;tick<2000;tick++){
+      a.takeReadyCommands();b.takeReadyCommands();
+      expect(a.takeReadyCommands()?.tick).toBe(tick);
+      expect(b.takeReadyCommands()?.tick).toBe(tick);
+      a.confirmTick(tick);b.confirmTick(tick);
+    }
+    expect(aTurns).toBe(2000+LOCKSTEP_COMMAND_DELAY_TICKS);
+    expect(bTurns).toBe(aTurns);
+  });
+
+  it("rejects a future solo-only order before queuing or emitting protocol 1 bytes",()=>{
+    const patrol={type:"patrol",tick:0,playerId:0,entityIds:[6],x:fxFromInt(4),y:fxFromInt(8)} as unknown as PlayerCommand;
+    expect(()=>encodeCommandBatch([patrol])).toThrow(/unavailable in online protocol 1/);
+    const pair=createMockChannelPair(),{a,b}=startPair(pair.a,pair.b,19);
+    expect(()=>a.submitLocalCommand(patrol)).toThrow(/unavailable in online protocol 1/);
+    const move=a.submitLocalCommand({type:"move",tick:0,playerId:0,entityIds:[6],x:fxFromInt(4),y:fxFromInt(8)});
+    for(let tick=0;tick<=move.tick;tick++){
+      a.takeReadyCommands();b.takeReadyCommands();
+      expect(a.takeReadyCommands()).toEqual(b.takeReadyCommands());
+      expect(a.takeReadyCommands()?.commands).toEqual(tick===move.tick?[move]:[]);
+      a.confirmTick(tick);b.confirmTick(tick);
+    }
+  });
+
   it("detects a hash desync within the 20-tick verification window", () => {
     const pair = createMockChannelPair();
     const seed = 7;
@@ -363,6 +443,29 @@ describe("2-tick lockstep session", () => {
     const diag = a.getDesyncDiagnostics() ?? b.getDesyncDiagnostics();
     expect(diag?.summary).toMatch(/Desync at tick/);
     expect(a.getPhase() === "desync" || b.getPhase() === "desync").toBe(true);
+  });
+
+  it("does not turn a confirmed desync into a resumable transport disconnect",()=>{
+    const pair=createMockChannelPair(),{a,b}=startPair(pair.a,pair.b,19);
+    for(let tick=0;tick<LOCKSTEP_HASH_INTERVAL_TICKS;tick++){
+      a.takeReadyCommands();b.takeReadyCommands();
+      expect(a.takeReadyCommands()?.tick).toBe(tick);
+      expect(b.takeReadyCommands()?.tick).toBe(tick);
+      a.confirmTick(tick,1n);b.confirmTick(tick,2n);
+    }
+    const divergent=[a,b].filter(s=>s.getPhase()==="desync");
+    expect(divergent.length).toBeGreaterThan(0);
+    for(const s of divergent)s.pause();
+    pair.a.send(encodePacket({kind:4,playerId:0,reason:1}));
+    pair.b.send(encodePacket({kind:5,playerId:1}));
+    pair.close();
+    const replacement=createMockChannelPair();
+    a.reconnect(replacement.a);b.reconnect(replacement.b);
+    for(const s of divergent){
+      s.start();s.resume();
+      expect(s.getPhase()).toBe("desync");expect(s.getPauseReason()).toBe("desync");
+      expect(s.takeReadyCommands()).toBeUndefined();expect(s.getDesyncDiagnostics()).toBeDefined();
+    }
   });
 
   it("pauses on disconnect and resumes after reconnect with retained turns", () => {
@@ -382,8 +485,8 @@ describe("2-tick lockstep session", () => {
     a.reconnect(next.a);
     b.reconnect(next.b);
     next.pump();
-    a.resume();
-    b.resume();
+    expect(a.isPaused()).toBe(false);
+    expect(b.isPaused()).toBe(false);
     for (let i = 0; i < 6; i++) {
       advanceLockstepTick(next.pump, a, b, worldA, worldB);
     }

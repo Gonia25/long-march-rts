@@ -28,6 +28,13 @@ export const ORDER_ATTACK = 2;
 export const ORDER_ATTACK_MOVE = 3;
 export const ORDER_HOLD = 4;
 export const ORDER_PERSIST_MOVE = 5;
+export const ORDER_PATROL = 6;
+
+/** Patrol uses the attack-move awareness and leash, but reverses rather
+ * than ending its order on a reached waypoint. */
+export function isAttackMarch(order:number):boolean{
+  return order===ORDER_ATTACK_MOVE || order===ORDER_PATROL;
+}
 
 export const STANCE_AGGRESSIVE = 0;
 export const STANCE_DEFENSIVE = 1;
@@ -41,6 +48,25 @@ export const FOG_VISIBLE = 2;
 export const TARGET_NONE = 0;
 export const TARGET_UNIT = 1;
 export const TARGET_BUILDING = 2;
+
+/** Reverse a completed patrol without introducing a timer, queue or
+ * save column. Keep the actual intended endpoint (not the last fractional
+ * stride), so repeated trips do not shrink. A zero-length or blocked leg
+ * that made no progress becomes a stationary guard instead of spinning. */
+export function reversePatrol(world:SimWorld,slot:number,endX:Fixed,endY:Fixed,stranded=false):void{
+  const {entities:e,match:m}=world;
+  const backX=m.corridorX[slot]!,backY=m.corridorY[slot]!;
+  m.formationCell[slot]=-1;m.targetKind[slot]=TARGET_NONE;m.persistHold[slot]=0;
+  e.orderTarget[slot]=-1;
+  if(stranded || (endX-backX)**2+(endY-backY)**2<(fxFromInt(1)/2)**2){
+    e.orderType[slot]=ORDER_HOLD;e.stance[slot]=STANCE_HOLD;
+    e.orderX[slot]=e.posX[slot]!;e.orderY[slot]=e.posY[slot]!;
+    e.stateFlags[slot]=e.stateFlags[slot]!|EntityFlag.Idle;
+    return;
+  }
+  e.orderX[slot]=backX;e.orderY[slot]=backY;
+  m.corridorX[slot]=endX;m.corridorY[slot]=endY;
+}
 
 /** Never mutate the shared catalogue. Movement, range checks, shaman
  * healing and acquisition all use the same faction-specific reach.

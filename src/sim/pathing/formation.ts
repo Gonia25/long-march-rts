@@ -1,10 +1,10 @@
 /** Deterministic landing places and march lanes for group orders. */
 import { fxFromInt, type Fixed } from "../math/fixed";
-import { tileCenter, tileOf } from "./avoidance";
-import { arePlayersAllied } from "../serialization/matchRules";
+import { indexUnits, tileCenter, tileOf } from "./avoidance";
+import { arePlayersAllied, usesCorrectedGameplayRules } from "../serialization/matchRules";
 import { landingCell, regionAt } from "./regions";
 import { clearRoute } from "./route";
-import { ORDER_NONE, ORDER_HOLD, ORDER_MOVE, ORDER_ATTACK_MOVE, ORDER_PERSIST_MOVE, STANCE_HOLD, STANCE_STAND_GROUND, type CombatPathingSession } from "./session";
+import { ORDER_NONE, ORDER_HOLD, ORDER_MOVE, ORDER_ATTACK_MOVE, ORDER_PATROL, ORDER_PERSIST_MOVE, STANCE_HOLD, STANCE_STAND_GROUND, type CombatPathingSession } from "./session";
 
 type Member = { id: number; rank: number; side: number; depth: number };
 
@@ -36,7 +36,7 @@ export function formRanks(
   // second troop group already ordered away is not an immobile obstacle
   // merely because its command has not yet been consumed.
   for(const command of world.commandQueue.commands){
-    if(command.tick<=world.tick&&allies[command.playerId]&&(command.type==="move"||command.type==="attackMove")){
+    if(command.tick<=world.tick&&allies[command.playerId]&&(command.type==="move"||command.type==="attackMove"||command.type==="patrol")){
       for(const id of command.entityIds){
         if(!e.alive[id] || e.owner[id]!==command.playerId)continue;
         selected.add(id);
@@ -45,20 +45,24 @@ export function formRanks(
     }
   }
   const radius=fxFromInt(1)*.76, radiusSq=radius*radius;
+  const corrected=usesCorrectedGameplayRules(world);
   for(let id=0;id<e.count;id++){
     if(!e.alive[id]||!allies[e.owner[id]!]||ownGroup.has(id))continue;
     const order=e.orderType[id]!,cell=match.formationCell[id]!,next=pending.get(id);
     // Previous commands have already claimed their landing cells. Later
     // friendly groups must use free cells, even while the first rank is
     // still in motion. Do not retain cells of units due to be redirected.
-    if(cell>=0 && (order===ORDER_MOVE||order===ORDER_ATTACK_MOVE||order===ORDER_PERSIST_MOVE) &&
+    if(cell>=0 && (order===ORDER_MOVE||order===ORDER_ATTACK_MOVE||order===ORDER_PATROL||order===ORDER_PERSIST_MOVE) &&
         (!next || (next.x===e.orderX[id] && next.y===e.orderY[id])))reserved.add(cell);
     if(selected.has(id))continue;
     if(order!==ORDER_NONE&&order!==ORDER_HOLD&&e.stance[id]!==STANCE_HOLD&&e.stance[id]!==STANCE_STAND_GROUND)continue;
     const armor=session.statsForSlot(id)?.armorClass;
     if(armor==="air_unit"||armor==="naval_hull")continue;
     const px=e.posX[id]!,py=e.posY[id]!;
-    if(Math.abs(px-x)>fxFromInt(26)||Math.abs(py-y)>fxFromInt(26))continue;
+    // A cross-river click can project a formation far away from its
+    // original screen tap, and a large rank may extend beyond 24 cells.
+    // The true reachable landings must avoid idle bodies there too.
+    if(!corrected && (Math.abs(px-x)>fxFromInt(26)||Math.abs(py-y)>fxFromInt(26)))continue;
     for(let j=tileOf(py-radius);j<=tileOf(py+radius);j++)for(let i=tileOf(px-radius);i<=tileOf(px+radius);i++){
       if(grid.inBounds(i,j)&&(tileCenter(i)-px)**2+(tileCenter(j)-py)**2<radiusSq)reserved.add(grid.index(i,j));
     }
@@ -98,18 +102,33 @@ function layout(
   const places: { index: number; depth: number; side: number; cost: number }[] = [];
   const overflow: typeof places=[];
   const tx = tileOf(x), ty = tileOf(y);
-  for (let r = 0; r <= 24; r++) {
-    for (let j = ty - r; j <= ty + r; j++) {
-      for (let i = tx - r; i <= tx + r; i++) {
-        if (Math.max(Math.abs(j - ty), Math.abs(i - tx)) !== r || !grid.isWalkable(i, j, owner)) continue;
-        const index = grid.index(i, j);
-        if (match.occupied[index] || (area && area.labels[index] !== area.tag)) continue;
-        const u = tileCenter(i) - x, v = tileCenter(j) - y;
-        const depth = u * ax + v * ay, side = v * ax - u * ay;
-        (reserved.has(index)?overflow:places).push({ index, depth, side, cost: 5 * depth * depth + side * side });
+  const visit=(i:number,j:number)=>{
+    if(!grid.isWalkable(i,j,owner))return;
+    const index=grid.index(i,j);
+    if(match.occupied[index] || (area && area.labels[index]!==area.tag))return;
+    const u=tileCenter(i)-x,v=tileCenter(j)-y;
+    const depth=u*ax+v*ay,side=v*ax-u*ay;
+    (reserved.has(index)?overflow:places).push({index,depth,side,cost:5*depth*depth+side*side});
+  };
+  // Visit only each square's perimeter, in exactly the original row-major
+  // order. Large formations used to test every inner square repeatedly
+  // and abandon all landings after radius 24. At a map edge 1200 units
+  // could receive just 625–676 cells, all others marching to one point.
+  const expanded=!!area && usesCorrectedGameplayRules(world);
+  const edge=Math.max(tx,ty,grid.width-1-tx,grid.height-1-ty);
+  const limit=expanded?Math.max(24,edge):24;
+  for(let r=0;r<=limit;r++){
+    for(let j=Math.max(0,ty-r);j<=Math.min(grid.height-1,ty+r);j++){
+      if(j===ty-r || j===ty+r){
+        for(let i=Math.max(0,tx-r);i<=Math.min(grid.width-1,tx+r);i++)visit(i,j);
+      }else{
+        visit(tx-r,j);visit(tx+r,j);
       }
     }
-    if (places.length >= group.length * 2) break;
+    // Preserve the old assignments exactly when its original search
+    // provides enough vacant destinations. Extend only shortfalls, and
+    // still give a large rank the same two-fold search choice when possible.
+    if(places.length>=group.length*2 || (r===24 && places.length>=group.length))break;
   }
   places.sort((a, b) => a.cost - b.cost || a.index - b.index);
   if(places.length<group.length){
@@ -125,6 +144,63 @@ function layout(
     for (let j = 0; j < rank.length; j++) match.formationCell[group[i + j]!.id] = rank[j]!.index;
     i = end;
   }
+}
+
+/**
+ * A single marching unit has no rank reservation. When its requested
+ * landing is occupied by a planted friendly, give it a free adjacent cell
+ * instead of letting the last-stride completion overlap the stationary
+ * body. Resolve only on approach using the existing pathing spatial index:
+ * distant orders have no extra scan, and the saved formation cell remains
+ * deterministic even if the soldier or ally later moves.
+ */
+export function clearOccupiedSoloLanding(
+  session: CombatPathingSession, id: number, nearby: ReturnType<typeof indexUnits>,
+): void {
+  const {world,grid}=session, {entities:e,match}=world;
+  const order=e.orderType[id]!;
+  if(match.formationCell[id]!>=0 ||
+    (order!==ORDER_MOVE && ((order!==ORDER_ATTACK_MOVE&&order!==ORDER_PATROL) || e.orderTarget[id]!>=0)))return;
+  const x=e.orderX[id]!,y=e.orderY[id]!,px=e.posX[id]!,py=e.posY[id]!;
+  const approach=fxFromInt(3);
+  if(Math.abs(x-px)>approach || Math.abs(y-py)>approach)return;
+  // No hidden enemy information enters a player movement choice.
+  const owner=e.owner[id]!, radius=fxFromInt(1)*.76, radiusSq=radius*radius;
+  const friendly=(other:number)=>other!==id && e.alive[other]===1 &&
+    arePlayersAllied(world,owner,e.owner[other]!) &&
+    session.statsForSlot(other)?.armorClass!=="air_unit" &&
+    session.statsForSlot(other)?.armorClass!=="naval_hull";
+  const count=nearby?.collect(x,y,fxFromInt(1))??e.count;
+  let blocked=false;
+  for(let i=0;i<count;i++){
+    const other=nearby?.candidates[i]??i;
+    if((e.posX[other]!-x)**2+(e.posY[other]!-y)**2>=radiusSq || !friendly(other))continue;
+    const intent=e.orderType[other]!;
+    if(intent===ORDER_NONE||intent===ORDER_HOLD||
+       e.stance[other]===STANCE_HOLD||e.stance[other]===STANCE_STAND_GROUND||
+       (intent>=10 && (e.posX[other]!-e.orderX[other]!)**2+(e.posY[other]!-e.orderY[other]!)**2<(fxFromInt(1)/3)**2)){
+      blocked=true;break;
+    }
+  }
+  if(!blocked)return;
+  const area=regionAt(grid,owner,tileOf(px),tileOf(py));if(!area)return;
+  const reach=4,n=nearby?.collect(x,y,fxFromInt(reach+2))??e.count;
+  const bodies:number[]=[], reserved=new Set<number>();
+  for(let i=0;i<n;i++){
+    const other=nearby?.candidates[i]??i;if(!friendly(other))continue;
+    bodies.push(other);const c=match.formationCell[other]!;if(c>=0)reserved.add(c);
+  }
+  const tx=tileOf(x),ty=tileOf(y);
+  let best=-1,bestCost=Infinity;
+  for(let j=ty-reach;j<=ty+reach;j++)for(let i=tx-reach;i<=tx+reach;i++){
+    if(!grid.inBounds(i,j))continue;
+    const cell=grid.index(i,j);
+    if(area.labels[cell]!==area.tag || match.occupied[cell] || reserved.has(cell))continue;
+    const gx=tileCenter(i),gy=tileCenter(j),cost=(gx-x)**2+(gy-y)**2;
+    if(cost>=bestCost || bodies.some(other=>(e.posX[other]!-gx)**2+(e.posY[other]!-gy)**2<radiusSq))continue;
+    best=cell;bestCost=cost;
+  }
+  if(best>=0)match.formationCell[id]=best;
 }
 
 export function marchGoal(session: CombatPathingSession, id: number): { x: Fixed; y: Fixed; direct?: boolean } {

@@ -30,7 +30,7 @@ export function readEditorScenario(registry:DataRegistry,text:string):ScenarioFi
   return scenario;
 }
 
-export function prepareScenarioLaunch(registry:DataRegistry,text:string):{lobby:SkirmishLobbyConfig;scenarioJson:string} {
+export function prepareScenarioLaunch(registry:DataRegistry,text:string,restart?:SkirmishLobbyConfig):{lobby:SkirmishLobbyConfig;scenarioJson:string} {
   const scenario=readEditorScenario(registry,text);
   const maxPlayers=registry.maps.sizes.find(s=>s.id===scenario.sizeId)!.max_players;
   const starts=scenario.starts.slice().sort((a,b)=>a.playerId-b.playerId);
@@ -63,6 +63,14 @@ export function prepareScenarioLaunch(registry:DataRegistry,text:string):{lobby:
   }
   const normalized={...scenario,starts};
   const lobby=defaultSkirmishLobbyConfig(registry,scenario.seed);
+  // A queued restart reconstructs authored geometry but retains every
+  // compatibility marker, including absence, across default activation
+  // and rollback. A new editor launch still uses fresh-game defaults.
+  if(restart)for(const key of ["mapLayoutVersion","navalBerthVersion","startingArmyRosterVersion","gameplayRulesVersion"] as const){
+    const value=restart[key];
+    if(value===undefined)delete lobby[key];
+    else lobby[key]=value;
+  }
   lobby.mapTypeId=scenario.typeId;
   lobby.mapSizeId=scenario.sizeId;
   lobby.slots=lobby.slots.map((slot,i)=>({...slot,occupied:i<starts.length,kind:i===0?"human":i<starts.length?"ai":"closed",team:i+1}));

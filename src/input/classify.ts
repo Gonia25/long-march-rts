@@ -40,6 +40,17 @@ export function isPopulateBuilding(registry: DataRegistry, typeId: string): bool
   return building.function.includes(POPULATE_TOKEN);
 }
 
+/** Preferred settlement; the worker still decides reachability and in-flight capacity. */
+export function populateTarget(registry:DataRegistry,world:InputWorldView):InputBuildingView|undefined {
+  const eligible=world.buildings.filter(b=>{
+    if(!b.alive||b.owner!==world.playerId||!isPopulateBuilding(registry,b.typeId))return false;
+    const info=world.report?.workshops[b.slot];
+    if(info?.ready===false)return false;
+    return world.gameplayRulesVersion!==2||!info||info.occupants<(info.capacity??0);
+  });
+  return eligible.find(b=>b.typeId==="home_base")??eligible[0];
+}
+
 export function isWallBuilding(registry: DataRegistry, typeId: string): boolean {
   const building = registry.buildingsById.get(typeId);
   if (building === undefined) return false;

@@ -4,7 +4,7 @@ import type { SnapshotEntity } from "../../types";
 import { ANIM_BIT_MOVING } from "./animState";
 import { Age1Clip } from "./clips";
 import { SLING_RELEASE } from "./poseBlend";
-import { ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_HOLD } from "./selectAnim";
+import { ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_PATROL, ORDER_HOLD } from "./selectAnim";
 
 // The Clubman's planted foot sweeps about 0.75 tiles per step at game scale.
 // A ram wheel also rolls about 1.55 tiles for one revolution.
@@ -170,7 +170,7 @@ export class ClubmanMotion {
       }
       if (observedCooldown !== undefined) {
         const ready = entity.orderType === ORDER_ATTACK ? .67 :
-          entity.orderType === ORDER_ATTACK_MOVE ? .34 : entity.orderType === ORDER_HOLD ? .27 : 0;
+          (entity.orderType === ORDER_ATTACK_MOVE || entity.orderType === ORDER_PATROL) ? .34 : entity.orderType === ORDER_HOLD ? .27 : 0;
         state.ready += (ready - state.ready) * -Math.expm1((state.sampledAt - now) * 12);
       }
       state.sampledAt = now;
@@ -230,7 +230,7 @@ export class ClubmanMotion {
       const elapsed = (state.peak - remaining) / state.peak;
       const phase = unitId === "civilian" ? contact + elapsed :
         strikePhase(unitId, elapsed, contact, state.accent);
-      const engaged = entity.orderType === ORDER_ATTACK || entity.orderType === ORDER_ATTACK_MOVE ||
+      const engaged = entity.orderType === ORDER_ATTACK || entity.orderType === ORDER_ATTACK_MOVE || entity.orderType===ORDER_PATROL ||
         (unitId !== "civilian" && entity.orderType === ORDER_HOLD);
       if (engaged || (unitId === "civilian" ? phase < 1 : elapsed < .32)) {
         return { clip: attack, phase: phase % 1 };

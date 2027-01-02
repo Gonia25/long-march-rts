@@ -22,17 +22,17 @@ import type { NavGrid } from "../pathing/navgrid";
 import { regionAt } from "../pathing/regions";
 import { buildingBox, nearestWall, navigableWater } from "../pathing/perimeter";
 import {
-  markCombat, ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_HOLD, ORDER_MOVE, ORDER_NONE,
+  markCombat, ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_PATROL, reversePatrol, ORDER_HOLD, ORDER_MOVE, ORDER_NONE,
   ORDER_PERSIST_MOVE, STANCE_HOLD, STANCE_STAND_GROUND, TARGET_BUILDING, TARGET_NONE,
   TARGET_UNIT, tryGetCombatPathing,
 } from "../pathing/session";
-import { arePlayersHostile } from "../serialization/matchRules";
+import { arePlayersHostile, usesCorrectedGameplayRules } from "../serialization/matchRules";
 import { parseFootprint } from "../world/dataAccess";
 import { concealedFrom } from "../world/visibility";
 import { NavalOrder } from "../world/navalOrders";
 import { Terrain } from "../world/tileMap";
 import { resolveLoss } from "./casualties";
-import { refreshFishingRoute } from "./ferries";
+import { refreshFishingRoute, refreshFerryLanding, pendingBoardingParties, refreshBoardingRendezvous } from "./ferries";
 import { applyHeroShield, commanderContact, commandMultiplier } from "./commanders";
 import { damageAfterDome } from "./shieldAnchor";
 import { heroSpeedFactorFx } from "./heroes";
@@ -191,7 +191,7 @@ function followOrder(
     if(navigableWater(world,(e.posY[slot]!>>16)*m.mapWidth+(e.posX[slot]!>>16)))return;
   }
   if (target ? inRange(world, slot, target, tryGetCombatPathing(world)?.statsForSlot(slot)?.rangeFx ?? unit.rangeTilesFx) :
-      !working && order !== ORDER_MOVE && order !== ORDER_ATTACK_MOVE && order !== ORDER_PERSIST_MOVE) return;
+      !working && order !== ORDER_MOVE && order !== ORDER_ATTACK_MOVE && order!==ORDER_PATROL && order !== ORDER_PERSIST_MOVE) return;
   const speed = movementSpeed(world, slot, unit);
   const arrived = moveTowardPoint(world, slot, target?.x ?? e.orderX[slot]!, target?.y ?? e.orderY[slot]!, speed, grid());
   if (!arrived || target) return;
@@ -199,6 +199,11 @@ function followOrder(
     // A foundation may have covered a formerly valid exact destination.
     // Avoid rebuilding water routes for stationary boats unless blocked.
     if(navigableWater(world,(e.posY[slot]!>>16)*m.mapWidth+(e.posX[slot]!>>16)))return;
+  }
+  if(order===ORDER_PATROL){
+    const noProgress=(e.posX[slot]!-m.corridorX[slot]!)**2+(e.posY[slot]!-m.corridorY[slot]!)**2<(fxFromInt(1)/2)**2;
+    reversePatrol(world,slot,e.orderX[slot]!,e.orderY[slot]!,noProgress);
+    return;
   }
   m.formationCell[slot] = -1;
   e.orderTarget[slot] = -1;
@@ -387,18 +392,24 @@ export function stepNavalUnits(session: EconomySession): void {
   let water: NavGrid | undefined;
   const routes = () => water ??= waterRoutes(world);
   let sonar: ReturnType<typeof detectors> | undefined;
+  const corrected=usesCorrectedGameplayRules(world);
+  const parties=corrected?pendingBoardingParties(world):undefined;
   for (let slot = 0; slot < e.count; slot++) {
     if (!e.alive[slot]) continue;
     const unit = unitDefAtSlot(session, slot);
     if (unit?.armor_class !== "naval_hull") continue;
+    const party=parties?.get(slot);
+    const recovering=party && refreshBoardingRendezvous(session,slot,party,routes());
     if (m.stunTicks[slot]! > 0) m.stunTicks[slot] = m.stunTicks[slot]! - 1;
     else {
       const order=e.orderType[slot]!;
       const stationaryFishing=order===NavalOrder.Fishing && e.posX[slot]===e.orderX[slot] && e.posY[slot]===e.orderY[slot] &&
         m.tiles[(e.posY[slot]!>>16)*m.mapWidth+(e.posX[slot]!>>16)]===Terrain.Water &&
         !m.occupied[(e.posY[slot]!>>16)*m.mapWidth+(e.posX[slot]!>>16)];
+      if(corrected && order===NavalOrder.Land)refreshFerryLanding(session,slot,routes());
       if(order===NavalOrder.FishDropoff || (order===NavalOrder.Fishing && !stationaryFishing))refreshFishingRoute(session,slot,routes());
       followOrder(world, slot, unit, targetFor(session, slot), routes);
+      if(recovering && party)refreshBoardingRendezvous(session,slot,party,routes());
     }
     if (unit.upgrade_line !== "naval_submarine") continue;
     sonar ??= detectors(session);

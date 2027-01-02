@@ -6,6 +6,26 @@
 
 const FNV64_OFFSET_HI = 0xcbf29ce4;
 const FNV64_OFFSET_LO = 0x84222325;
+const FNV64_MASK = (1n << 64n) - 1n;
+// A zero byte does not XOR any bits into the state. Long entirely empty
+// simulation columns can apply prime^length exactly in O(log length).
+const ZERO_POWERS:bigint[]=[0x100000001b3n];
+for(let i=1;i<53;i++)ZERO_POWERS[i]=(ZERO_POWERS[i-1]!**2n)&FNV64_MASK;
+function allZero(bytes:Uint8Array):boolean {
+  // Match columns are non-shared, aligned views. Keep exotic and short
+  // inputs on the ordinary byte path; endian order is irrelevant to zero.
+  if(bytes.length<1024||bytes.byteOffset%4!==0||!(bytes.buffer instanceof ArrayBuffer))return false;
+  const words=new Uint32Array(bytes.buffer,bytes.byteOffset,Math.floor(bytes.length/4));
+  // Quickly reject ordinary/mixed columns, including a nonzero last slot.
+  if(words[0]||words[Math.floor(words.length/2)]||words[words.length-1])return false;
+  for(let i=words.length*4;i<bytes.length;i++)if(bytes[i])return false;
+  for(let i=1;i<words.length-1;i++)if(words[i])return false;
+  return true;
+}
+function zeroBytes(hash:bigint,length:number):bigint {
+  for(let i=0;length>0;i++,length=Math.floor(length/2))if(length%2)hash=(hash*ZERO_POWERS[i]!)&FNV64_MASK;
+  return hash;
+}
 
 /** 64-bit FNV-1a digest stored as an unsigned BigInt. */
 export type SimStateHash64 = bigint;
@@ -41,6 +61,11 @@ export function createFnv1a64(): {
       // Match snapshots themselves always supply a contiguous byte view.
       if (!(bytes instanceof Uint8Array)) {
         for (let i = 0; i < bytes.length; i++) hashByte(bytes[i] ?? 0);
+        return;
+      }
+      if(allZero(bytes)){
+        const hash=zeroBytes(digest64(hi,lo),bytes.length);
+        hi=Number(hash>>32n);lo=Number(hash&0xffffffffn);
         return;
       }
       // Keep hot limbs local throughout long contiguous table hashes.

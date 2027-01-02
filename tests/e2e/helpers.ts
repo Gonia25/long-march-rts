@@ -48,6 +48,11 @@ export async function dragSelectStartingUnits(page: Page): Promise<void> {
   const x1 = Math.min(box.x + box.width - 8, Math.max(...xs) + 36);
   const y1 = Math.min(box.y + box.height - 8, Math.max(...ys) + 36);
   if (touch) {
+    // Touch empty ground now pans. Explicitly turn on Lasso and trace a full
+    // polygon for this selection regression; desktop rectangle is below.
+    const lasso=page.getByTestId("lasso-toggle");
+    const already=(await lasso.getAttribute("aria-pressed"))==="true";
+    if(!already)await lasso.tap();
     // Playwright's touchscreen API supports taps only. Send one complete drag
     // to the canvas where the input controller listens, including captured moves.
     await page.getByTestId("game-canvas").evaluate((canvas, { x0, y0, x1, y1 }) => {
@@ -64,11 +69,11 @@ export async function dragSelectStartingUnits(page: Page): Promise<void> {
         }));
       };
       fire("pointerdown", x0, y0);
-      for (let i = 1; i <= 8; i++) {
-        fire("pointermove", x0 + ((x1 - x0) * i) / 8, y0 + ((y1 - y0) * i) / 8);
-      }
-      fire("pointerup", x1, y1);
+      for(const [x,y] of [[x1,y0],[x1,y1],[x0,y1],[x0,y0]])fire("pointermove",x!,y!);
+      fire("pointerup", x0,y0);
     }, { x0, y0, x1, y1 });
+    await expect.poll(() => page.evaluate(() => window.__LONG_MARCH__?.selectedIds.length ?? 0)).toBeGreaterThan(1);
+    if(!already)await lasso.tap();
   } else {
     await page.mouse.move(x0, y0);
     await page.mouse.down();

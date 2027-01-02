@@ -7,13 +7,20 @@ import type { PlayerCommand } from "../types";
 import { EntityFlag, worldTileMap, type SimWorld } from "../worldState";
 import { formRanks } from "../pathing/formation";
 import { indexUnits, tileCenter } from "../pathing/avoidance";
-import { buildingBox, nearestWall } from "../pathing/perimeter";
+import { buildingBox, nearestWall, type Footprint } from "../pathing/perimeter";
 import { clearRoute } from "../pathing/route";
-import { arePlayersHostile } from "../serialization/matchRules";
+import {regionAt} from "../pathing/regions";
+import {fxLen} from "../pathing/fxUtil";
+import { arePlayersHostile, usesCorrectedGameplayRules } from "../serialization/matchRules";
 import { maxVisibleElevation } from "./fog";
+import {BuildingCandidates} from "./buildingCandidates";
+import {cancelPendingBoarding} from "./ferries";
+import {HostileUnitCandidates,type AggroCandidates} from "./hostileUnitCandidates";
 import {
   ORDER_ATTACK,
   ORDER_ATTACK_MOVE,
+  ORDER_PATROL,
+  isAttackMarch,
   ORDER_HOLD,
   ORDER_MOVE,
   ORDER_NONE,
@@ -121,7 +128,7 @@ function defendNearby(session: CombatPathingSession, slot: number, calls: readon
  * A bow can still fire across the boundary from an in-bounds position. */
 function reachableFromMarch(session: CombatPathingSession, slot: number, x: Fixed, y: Fixed): boolean {
   const e = session.world.entities;
-  if (e.orderType[slot] !== ORDER_ATTACK_MOVE) return true;
+  if (!isAttackMarch(e.orderType[slot]!)) return true;
   const reach = session.rules.attackMove.corridorMaxFx + (session.statsForSlot(slot)?.rangeFx ?? 0);
   return withinMarch(session, slot, x, y, reach);
 }
@@ -133,8 +140,11 @@ function reachableFromMarch(session: CombatPathingSession, slot: number, x: Fixe
 function shortApproach(session: CombatPathingSession, slot: number, enemy: number): boolean {
   const { entities: e, players } = session.world;
   const owner = e.owner[slot]!;
-  if (players.age[owner] !== 1 || e.orderType[slot] !== ORDER_ATTACK_MOVE) return true;
-  const range = session.statsForSlot(slot)?.rangeFx ?? 0;
+  const order=e.orderType[slot]!,corrected=usesCorrectedGameplayRules(session.world);
+  if(!isAttackMarch(order) || (players.age[owner]!==1 && !corrected))return true;
+  const stats=session.statsForSlot(slot);
+  if(corrected&&(stats?.armorClass==="air_unit"||stats?.armorClass==="naval_hull"))return true;
+  const range = stats?.rangeFx ?? 0;
   if (range >= fxFromInt(2)) return true;
   const x = e.posX[slot]!, y = e.posY[slot]!, tx = e.posX[enemy]!, ty = e.posY[enemy]!;
   const { grid, rules } = session;
@@ -144,8 +154,8 @@ function shortApproach(session: CombatPathingSession, slot: number, enemy: numbe
   return session.flowCache.withinSteps(grid, tx >> 16, ty >> 16, owner, grid.index(x >> 16, y >> 16), steps);
 }
 
-function nearestEnemyInAggro(
-  session: CombatPathingSession, slot: number, radius: Fixed, nearby: ReturnType<typeof indexUnits>,
+export function nearestEnemyInAggro(
+  session: CombatPathingSession, slot: number, radius: Fixed, nearby: AggroCandidates|undefined,
   claims?: Uint16Array,
 ): number {
   const e = session.world.entities;
@@ -154,7 +164,7 @@ function nearestEnemyInAggro(
   const radiusSq = radius * radius;
   const civilianPenalty = fxFromInt(3) ** 2;
   let bestSq = Infinity;
-  const count = nearby?.collect(px, py, radius) ?? e.count;
+  const count = nearby?.collect(px, py, radius, e.owner[slot]??0) ?? e.count;
   for (let i = 0; i < count; i++) {
     const other = nearby?.candidates[i] ?? i;
     if (other === slot || e.alive[other] !== 1 || e.owner[other] === e.owner[slot]) continue;
@@ -177,21 +187,72 @@ function nearestEnemyInAggro(
   return best;
 }
 
-function nearestEnemyBuilding(session: CombatPathingSession, slot: number, radius: Fixed): number {
+/**
+ * A late-age melee marcher used to latch onto a nearby structure across
+ * a sealed river even when it could never stand in striking distance.
+ * Check actual reachable firing positions under the same bounded chase
+ * rule used for melee troop opportunities. Preserve ranged bank fire,
+ * explicit focus orders and old replay behaviour.
+ */
+function shortStructureApproach(session:CombatPathingSession,slot:number,box:Footprint):boolean{
+  const {world,grid,rules}=session,e=world.entities,order=e.orderType[slot]!;
+  if(!isAttackMarch(order)||!usesCorrectedGameplayRules(world))return true;
+  const stats=session.statsForSlot(slot),range=stats?.rangeFx??0;
+  if(!stats||range>=fxFromInt(2)||stats.armorClass==="air_unit"||stats.armorClass==="naval_hull")return true;
+  const x=e.posX[slot]!,y=e.posY[slot]!,owner=e.owner[slot]!;
+  const wall=nearestWall(box,x,y);
+  if((x-wall.x)**2+(y-wall.y)**2<=range*range)return true;
+  const steps=1+Math.ceil((rules.attackMove.chaseLeashFx+range)/fxFromInt(1));
+  const reach=fxFromInt(steps), pad=1+Math.ceil(range/fxFromInt(1));
+  // The common open approach needs no connected-region scan or candidate
+  // allocation. Integer fixed lengths preserve the same deterministic
+  // rule while selecting a real point inside the weapon range.
+  const dx=x-wall.x,dy=y-wall.y,len=fxLen(dx,dy);
+  const contact=Math.max(0,range-Math.floor(fxFromInt(1)/20));
+  if(len>0 && len<=reach+contact){
+    const gx=wall.x+Math.trunc(dx*contact/len),gy=wall.y+Math.trunc(dy*contact/len);
+    if(grid.isWalkable(gx>>16,gy>>16,owner)&&clearRoute(grid,owner,x,y,gx,gy))return true;
+  }
+  const area=regionAt(grid,owner,x>>16,y>>16);if(!area)return false;
+  const origin=grid.index(x>>16,y>>16);
+  // Try the closest physical contact cells first, so a nearby normal
+  // approach exits on a direct ray rather than allocating a search.
+  const choices:{x:Fixed;y:Fixed;cell:number;d:number}[]=[];
+  for(let ty=box.y-pad;ty<box.y+box.h+pad;ty++)for(let tx=box.x-pad;tx<box.x+box.w+pad;tx++){
+    if(!grid.inBounds(tx,ty))continue;
+    const cell=grid.index(tx,ty);if(area.labels[cell]!==area.tag)continue;
+    const gx=tileCenter(tx),gy=tileCenter(ty),d=(gx-x)**2+(gy-y)**2;
+    if(d>reach*reach)continue;
+    const edge=nearestWall(box,gx,gy);
+    if((gx-edge.x)**2+(gy-edge.y)**2<=range*range)choices.push({x:gx,y:gy,cell,d});
+  }
+  choices.sort((a,b)=>a.d-b.d||a.cell-b.cell);
+  for(const point of choices){
+    if(clearRoute(grid,owner,x,y,point.x,point.y) ||
+       session.flowCache.withinSteps(grid,point.x>>16,point.y>>16,owner,origin,steps))return true;
+  }
+  return false;
+}
+
+export function nearestEnemyBuilding(session: CombatPathingSession, slot: number, radius: Fixed,index?:BuildingCandidates): number {
   const { entities: e, buildings: b } = session.world;
   const x = e.posX[slot] ?? 0, y = e.posY[slot] ?? 0;
   let best = -1, bestSq = radius * radius + 1;
-  for (let i = 0; i < b.count; i++) {
+  const candidates=index?.collect(x,y,radius),count=candidates?.length??b.count;
+  for (let at=0;at<count;at++) {
+    const i=candidates?.[at]??at;
     if (b.alive[i] !== 1 || b.owner[i] === e.owner[slot]) continue;
     if (!arePlayersHostile(session.world, e.owner[slot] ?? 0, b.owner[i] ?? 0)) continue;
     const def = session.buildingStats(i);
     if (!def) continue;
-    const wall = nearestWall(buildingBox(session.world, i, def.footprintW, def.footprintH), x, y);
+    const box=buildingBox(session.world,i,def.footprintW,def.footprintH);
+    const wall = nearestWall(box, x, y);
     const dist = (wall.x - x) ** 2 + (wall.y - y) ** 2;
     if (dist >= bestSq || !reachableFromMarch(session, slot, wall.x, wall.y)) continue;
     const tx = b.tileX[i]!, ty = b.tileY[i]!;
     if (session.fog[e.owner[slot]!]?.[session.grid.index(tx, ty)] !== 2 &&
         session.grid.elevationAt(tx, ty) > maxVisibleElevation(session, x, y)) continue;
+    if(!shortStructureApproach(session,slot,box))continue;
     bestSq = dist;
     best = i;
   }
@@ -236,7 +297,7 @@ function leashBroken(session: CombatPathingSession, slot: number): boolean {
   return !withinMarch(session, slot, x, y, corridor);
 }
 
-function applyCommand(session: CombatPathingSession, command: PlayerCommand): void {
+export function applyCombatOrder(session: CombatPathingSession, command: PlayerCommand): void {
   const e = session.world.entities;
   const owns = (id: number) => e.alive[id] === 1 && e.owner[id] === command.playerId;
   const resume = (id: number) => {
@@ -246,12 +307,14 @@ function applyCommand(session: CombatPathingSession, command: PlayerCommand): vo
   };
   switch (command.type) {
     case "move":
-    case "attackMove": {
+    case "attackMove":
+    case "patrol": {
+      if(command.type==="patrol"&&(!usesCorrectedGameplayRules(session.world)||!session.grid.inBounds(command.x>>16,command.y>>16)))break;
       const owned = Array.from(new Set(command.entityIds.filter(owns)));
       formRanks(session, owned, command.playerId, command.x, command.y);
       for (const id of owned) {
         resume(id);
-        e.orderType[id] = command.type === "move" ? ORDER_MOVE : ORDER_ATTACK_MOVE;
+        e.orderType[id] = command.type === "move" ? ORDER_MOVE : command.type==="patrol"?ORDER_PATROL:ORDER_ATTACK_MOVE;
         e.orderX[id] = command.x;
         e.orderY[id] = command.y;
         e.orderTarget[id] = -1;
@@ -280,6 +343,7 @@ function applyCommand(session: CombatPathingSession, command: PlayerCommand): vo
     case "stop":
       for (const id of command.entityIds) {
         if (!owns(id)) continue;
+        if(usesCorrectedGameplayRules(session.world) && session.registry.units[e.typeIndex[id]!]?.upgrade_line==="naval_transport")cancelPendingBoarding(session.world,id);
         resume(id);
         e.stateFlags[id] = (e.stateFlags[id] ?? 0) | EntityFlag.Idle;
         e.orderType[id] = ORDER_NONE;
@@ -323,7 +387,7 @@ export function applyQueuedCommands(world: SimWorld): void {
   session.grid.syncFromTileMap(worldTileMap(world));
   const queue = world.commandQueue;
   for (const command of queue.commands) {
-    if (command.tick <= world.tick) applyCommand(session, command);
+    if (command.tick <= world.tick) applyCombatOrder(session, command);
   }
   queue.commands = queue.commands.filter((c) => c.tick > world.tick);
   queue.count = queue.commands.length;
@@ -347,8 +411,9 @@ export function stepAttackMove(world: SimWorld): void {
   const calls = alarms(session);
   const regroup = new Map<string, number[]>();
   const e = world.entities;
-  const nearby = e.count > 240 ? indexUnits(world) : undefined;
+  const nearby = e.count > 240 ? HostileUnitCandidates.create(world)??indexUnits(world) : undefined;
   const claims = new Uint16Array(e.count);
+  let indexedBuildings=false,buildings:BuildingCandidates|undefined;
   for (let i = 0; i < e.count; i++) {
     if (!e.alive[i] || session.targetKind[i] !== TARGET_UNIT) continue;
     const target = e.orderTarget[i] ?? -1;
@@ -402,14 +467,14 @@ export function stepAttackMove(world: SimWorld): void {
       continue;
     }
 
-    if (stats.id === "civilian" && order !== ORDER_ATTACK_MOVE && order !== ORDER_HOLD) continue;
+    if (stats.id === "civilian" && !isAttackMarch(order) && order !== ORDER_HOLD) continue;
     const anchored = (order === ORDER_HOLD && !session.persistHold[slot]) ||
       stance === STANCE_HOLD || stance === STANCE_STAND_GROUND;
     const aggro = session.rules.attackMove.aggroRadiusFx;
     const radius = anchored ? stats.rangeFx : stance === STANCE_DEFENSIVE ? Math.max(stats.rangeFx, aggro >> 1) : aggro;
     const currentKind = session.targetKind[slot];
     const current = e.orderTarget[slot] ?? -1;
-    if (order === ORDER_ATTACK_MOVE && targetAlive(session, slot) && currentKind === TARGET_UNIT) {
+    if (isAttackMarch(order) && targetAlive(session, slot) && currentKind === TARGET_UNIT) {
       if (leashBroken(session, slot) || !visibleEnemy(session, slot, current) ||
           ((world.tick + slot) % 4 === 0 && !shortApproach(session, slot, current))) {
         e.orderTarget[slot] = -1;
@@ -439,15 +504,20 @@ export function stepAttackMove(world: SimWorld): void {
 
     // Marchers protect themselves from defenders before demolishing the next
     // structure. Siege sticks to walls while escorts handle mobile threats.
-    const buildingEngaged = order === ORDER_ATTACK_MOVE && currentKind === TARGET_BUILDING && targetAlive(session, slot);
+    let buildingEngaged = isAttackMarch(order) && currentKind === TARGET_BUILDING && targetAlive(session, slot);
+    if(buildingEngaged && usesCorrectedGameplayRules(world)){
+      const def=session.buildingStats(current);
+      buildingEngaged=!!def && shortStructureApproach(session,slot,buildingBox(world,current,def.footprintW,def.footprintH));
+    }
     if (buildingEngaged && stats.ramCharge) continue;
-    const balance = order === ORDER_ATTACK_MOVE && stats.rangeFx < fxFromInt(2) ? claims : undefined;
+    const balance = isAttackMarch(order) && stats.rangeFx < fxFromInt(2) ? claims : undefined;
     let target = nearestEnemyInAggro(session, slot, radius, nearby, balance);
     if (target >= 0) claims[target] = (claims[target] ?? 0) + 1;
     let kind = TARGET_UNIT;
     if (target < 0 && buildingEngaged) continue;
-    if (target < 0 && (order === ORDER_ATTACK_MOVE || anchored || session.persistHold[slot])) {
-      target = nearestEnemyBuilding(session, slot, Math.min(radius, stats.visionFx));
+    if (target < 0 && (isAttackMarch(order) || anchored || session.persistHold[slot])) {
+      if(!indexedBuildings){indexedBuildings=true;buildings=BuildingCandidates.create(session);}
+      target = nearestEnemyBuilding(session, slot, Math.min(radius, stats.visionFx),buildings);
       kind = TARGET_BUILDING;
     }
     if (target < 0) {
@@ -459,7 +529,7 @@ export function stepAttackMove(world: SimWorld): void {
       }
       continue;
     }
-    if (order !== ORDER_ATTACK_MOVE && !anchored) e.orderType[slot] = ORDER_ATTACK;
+    if (!isAttackMarch(order) && !anchored) e.orderType[slot] = ORDER_ATTACK;
     e.stateFlags[slot] = (e.stateFlags[slot] ?? 0) & ~EntityFlag.Idle;
     rememberTarget(session, slot, target, kind);
     session.engageX[slot] = e.posX[slot] ?? 0;

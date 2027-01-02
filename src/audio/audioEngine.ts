@@ -205,7 +205,16 @@ export class AudioEngine {
   }
 
   observeSelection(typeIds: readonly string[], slots: readonly number[] = []): void {
-    const key = slots.length ? slots.join(",") : typeIds.join(",");
+    this.selectionCue(slots.length ? slots.join(",") : typeIds.join(","),slots,()=>typeIds);
+  }
+
+  /** The frame loop already has exact native slots. Resolve the visible
+   * actor types only for a changed selection, not every interpolated frame. */
+  observeSlotSelection(slots:readonly number[],types:()=>readonly string[]):void {
+    this.selectionCue(slots.join(","),slots,types);
+  }
+
+  private selectionCue(key:string,slots:readonly number[],types:()=>readonly string[]):void {
     if (key === this.lastSelectionKey) return;
     this.lastSelectionKey = key;
     // A unit dying or entering a lodge should not cause the other selected units to answer.
@@ -213,7 +222,7 @@ export class AudioEngine {
       const visible = new Set(this.lastSnapshot.entities.map(u => u.slot));
       if (slots.some(slot => !visible.has(slot))) return;
     }
-    const cue = cueFromSelection(typeIds, slots,this.catalog);
+    const cue = cueFromSelection(types(), slots,this.catalog);
     if (cue) this.feedback(cue);
     else this.pending = undefined;
   }

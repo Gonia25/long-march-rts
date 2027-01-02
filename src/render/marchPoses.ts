@@ -1,6 +1,6 @@
 import type { BufferAttribute } from "three";
 import { SCALE } from "../sim/math/fixed";
-import { ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_HOLD } from "../sim/pathing/session";
+import { ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_PATROL, ORDER_HOLD } from "../sim/pathing/session";
 import { SIM_TICK_HZ } from "../sim/world/clock";
 import { NavalOrder } from "../sim/world/navalOrders";
 import { ANIM_BIT_ATTACKING, ANIM_BIT_CAST, ANIM_BIT_DELAY, ANIM_BIT_MOVING } from "../sim/world/siteDisplay";
@@ -68,7 +68,7 @@ function prepare(p:Pose, order:number|undefined, moving:boolean, remaining:numbe
   if (!p.engage && !p.period && order!==ORDER_ATTACK) return 0;
   const approach = order===ORDER_ATTACK && p.step>0;
   const exchanging = !moving && tick-p.contact<=p.period &&
-    (order===ORDER_ATTACK || order===ORDER_ATTACK_MOVE || order===ORDER_HOLD);
+    (order===ORDER_ATTACK || order===ORDER_ATTACK_MOVE || order===ORDER_PATROL || order===ORDER_HOLD);
   const target = exchanging ? 1 : approach ? .46 : 0;
   p.engage+=Math.max(-.37*p.span,Math.min(.24*p.span,target-p.engage));
   if (!p.engage || (moving && !p.step)) return 0;

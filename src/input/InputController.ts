@@ -5,7 +5,7 @@
  */
 
 import { trainsHere,footSoldier,fortCapacity } from "../sim/data/forts";
-import { QUEUE_SLOT_CAP } from "../sim/world/matchState";
+import { productionBatch,fairProductionOrder,refundableTails,reserveProjectedTraining,type TrainingProjection } from "./productionBatch";
 import { availableMercenaries } from "../sim/data/mercenaryRoster";
 import type { DataRegistry } from "../sim/data/registry";
 import type { PlayerCommand } from "../sim/types";
@@ -19,6 +19,7 @@ import {
   isMilitaryType,
   isCivilianType,
   isPopulateBuilding,
+  populateTarget,
   isWallBuilding,
   selectedCivilians,
 } from "./classify";
@@ -80,6 +81,7 @@ export class InputController {
   private multiBuild = false;
   private aiming:{action:import("./types").TargetedAction;source:number}|null=null;
   private attackMoveArmed = false;
+  private patrolArmed = false;
   private selectedUnits: number[] = [];
   private selectedBuildings: number[] = [];
   private commands: PlayerCommand[] = [];
@@ -102,11 +104,16 @@ export class InputController {
   private lastKeyGroupTap: { slot: number; timeMs: number } | null = null;
 
   private lastUnitTap: { slot: number; timeMs: number; additive: boolean } | null = null;
+  private trainBatchKey="";
+  private trainBatchCursor=0;
+  private projectedTraining:TrainingProjection|null=null;
   private lastBuildingTap: { slot: number; timeMs: number; typeId: string; tileX:number; tileY:number } | null = null;
   private pointers = new Map<number, ActivePointer>();
   private dragPath: ScreenPoint[] = [];
-  private dragKind: "none" | "select" | "wall" | "place" | "minimap" | "camera" = "none";
+  private dragKind: "none" | "select" | "wall" | "place" | "minimap" | "camera" | "touch-pan" = "none";
   private cameraPending=false;
+  private touchFlick:{vx:number;vy:number;time:number}|null=null;
+  private touchCoast:{vx:number;vy:number;remaining:number;released:number}|null=null;
   private pinchStartDist = 0;
   private pinchStartZoom = 0;
   private twoFingerMid: ScreenPoint | null = null;
@@ -134,6 +141,7 @@ export class InputController {
   private readonly onOtherSurface = (ev:PointerEvent):void=>{
     // Crossing the world/HUD boundary with another finger must never turn
     // the first press into a move, attack, or foundation on release.
+    if(ev.target!==this.boundTarget)this.stopTouchCoast();
     if(this.pointers.size && ev.target!==this.boundTarget && ev.pointerType==="touch")this.cancelGesture();
   };
   private readonly onDomPointerDown = (ev: PointerEvent): void => {
@@ -162,6 +170,7 @@ export class InputController {
   };
 
   cancelGesture(): void {
+    this.stopTouchCoast();
     this.aiming=null;
     this.cameraPending=false;
     this.pointers.clear();
@@ -194,11 +203,11 @@ export class InputController {
         target.closest("input,select,textarea,[role=textbox],[role=slider]") ||
         (ev.code==="Space" && target.closest("button,[role=button]")))) return;
     if (ev.key === "Escape" && !ev.repeat) {
-      if (!this.pausedMenu && (this.placingBuildingId !== null || this.multiBuild || this.attackMoveArmed || this.aiming)) {
+      if (!this.pausedMenu && (this.placingBuildingId !== null || this.multiBuild || this.attackMoveArmed || this.patrolArmed || this.aiming)) {
         this.cancelGesture();
         this.cancelPlacement();
         this.aiming=null;
-        this.attackMoveArmed=false;
+        this.attackMoveArmed=false;this.patrolArmed=false;
       } else {
         this.hudAction({ type: "pauseMenu" });
       }
@@ -317,7 +326,7 @@ export class InputController {
       if (this.aiming && !(this.aiming.action==="launch"?this.selectedBuildings:this.selectedUnits).includes(this.aiming.source))
         this.aiming=null;
       if (!this.selectedUnits.length) {
-        this.attackMoveArmed=false;
+        this.attackMoveArmed=false;this.patrolArmed=false;
         this.showCancelDeselect=false;
       }
       if ((this.placingBuildingId!==null || this.multiBuild) &&
@@ -347,6 +356,7 @@ export class InputController {
       multiBuild: this.multiBuild,
       ...(this.aiming?{armedAction:this.aiming.action}:{}),
       attackMoveArmed: this.attackMoveArmed,
+      patrolArmed: this.patrolArmed&&world.gameplayRulesVersion===2&&world.patrolAvailable===true&&this.selectedUnits.length>0,
       selectedUnits: [...this.selectedUnits],
       selectedBuildings: [...this.selectedBuildings],
       idleCivilianCount: this.idleCivilianCount,
@@ -381,6 +391,7 @@ export class InputController {
     this.flushCamera();
     this.maybeFireLongPress(timeMs);
     if(this.pointers.size===0) {
+      this.advanceTouchCoast(timeMs,elapsedMs);
       this.applyEdgeScroll(elapsedMs);
       if(Math.abs(this.queuedRotation)>.0001){
         const limit=Math.min(elapsedMs,50)*Math.PI/1000;
@@ -396,7 +407,7 @@ export class InputController {
   }
 
   private pressedUnit():number|null {
-    if(this.dragKind!=="select" || this.attackMoveArmed)return null;
+    if(this.dragKind!=="select" || this.attackMoveArmed || this.patrolArmed)return null;
     const active=this.primary();
     if(!active || active.dragging || active.pressed?.kind!=="unit")return null;
     const slot=active.pressed.slot, subject=active.subject;
@@ -414,6 +425,7 @@ export class InputController {
     if(this.pausedMenu || this.pointers.has(sample.pointerId))return;
     if(sample.pointerType==="mouse" && ![0,1,2].includes(sample.button))return;
     if(sample.pointerType==="pen" && sample.button!==0)return;
+    this.stopTouchCoast();
     this.flushCamera();
     const first=this.primary();
     if(first && (sample.pointerType!=="touch" || first.sample.pointerType!=="touch")){
@@ -422,11 +434,11 @@ export class InputController {
     }
     this.groupPress=null;
     this.lastGroupTap=this.lastKeyGroupTap=null;
-    if(sample.pointerType==="mouse" && sample.button===2 && (this.placingBuildingId!==null || this.multiBuild || this.attackMoveArmed || this.aiming)){
+    if(sample.pointerType==="mouse" && sample.button===2 && (this.placingBuildingId!==null || this.multiBuild || this.attackMoveArmed || this.patrolArmed || this.aiming)){
       this.cancelGesture();
       this.cancelPlacement();
       this.aiming=null;
-      this.attackMoveArmed=false;
+      this.attackMoveArmed=false;this.patrolArmed=false;
       return;
     }
     this.lastNowMs = sample.timeMs;
@@ -480,6 +492,14 @@ export class InputController {
       } else if(target)pointer.subject={owner:target.owner,typeId:target.typeId};
     }
     if(this.aiming){ this.dragKind="none"; return; }
+    // Empty terrain is a direct one-finger camera surface on touch. A tap
+    // still reaches the pressed ground/order; explicit Lasso and desktop
+    // box selection retain their established selection paths.
+    if(sample.pointerType==="touch"&&hit.kind==="ground"&&!this.lassoMode){
+      this.dragKind="touch-pan";
+      this.lastMouse=null;
+      return;
+    }
     if (sample.pointerType !== "mouse" || sample.button === 0) {
       this.dragKind = "select";
       this.dragPath = [pointer.start];
@@ -488,13 +508,14 @@ export class InputController {
 
   pointerMove(sample: PointerSample, batchCamera=false): void {
     if(this.pausedMenu) return;
+    if(sample.pointerType!=="touch")this.stopTouchCoast();
     const active = this.pointers.get(sample.pointerId);
     if(!active && (sample.pointerType==="touch" || this.pointers.size))return;
-    this.lastMouse=this.dragKind==="camera"?null:{x:sample.x,y:sample.y};
+    this.lastMouse=this.dragKind==="camera"||this.dragKind==="touch-pan"?null:{x:sample.x,y:sample.y};
     this.lastNowMs = sample.timeMs;
     this.lastPointer=sample.pointerType==="mouse"?{x:sample.x,y:sample.y}:null;
     if (active === undefined) return;
-    const prev = active.last;
+    const prev = active.last,previousTime=active.sample.timeMs;
     active.last = { x: sample.x, y: sample.y };
     active.sample = sample;
 
@@ -506,6 +527,19 @@ export class InputController {
       return;
     }
 
+    if(this.dragKind==="touch-pan"){
+      const wasDragging=active.dragging===true;
+      this.trackSlop(active,sample);
+      if(active.dragging){
+        this.panTouch(wasDragging?prev:active.start,sample);
+        const dt=sample.timeMs-previousTime,dx=sample.x-prev.x,dy=sample.y-prev.y;
+        if(dt>0&&dt<=90&&(dx||dy)){
+          const scale=Math.min(1/dt,.6/Math.hypot(dx,dy));
+          this.touchFlick={vx:dx*scale,vy:dy*scale,time:sample.timeMs};
+        }else if(dt>90)this.touchFlick=null;
+      }
+      return;
+    }
     if (this.dragKind === "camera") {
       if (sample.pointerType!=="mouse") return;
       const dx = sample.x - prev.x;
@@ -546,7 +580,22 @@ export class InputController {
       this.flushCamera();
     }
     this.pointers.delete(sample.pointerId);
+    const wasDragging=active.dragging===true;
     this.trackSlop(active,sample);
+    if(this.dragKind==="touch-pan"){
+      // A loaded browser may deliver only down and the final release. Pan
+      // the missing tail once, never reinterpret a swipe as a ground order.
+      if(active.dragging){
+        this.panTouch(wasDragging?active.last:active.start,sample);
+        const flick=this.touchFlick;
+        if(flick&&sample.timeMs>=flick.time&&sample.timeMs-flick.time<=70&&Math.hypot(flick.vx,flick.vy)>=.25){
+          this.touchCoast={vx:flick.vx,vy:flick.vy,remaining:180,released:sample.timeMs};
+        }
+      }else this.handleTap(sample,active);
+      this.touchFlick=null;
+      this.dragKind="none";
+      return;
+    }
 
     if (this.dragKind === "camera") {
       // A third finger or a lifted finger must never turn a pinch into a
@@ -595,6 +644,7 @@ export class InputController {
   }
 
   wheel(deltaY: number, anchor?:ScreenPoint): void {
+    this.stopTouchCoast();
     if(!Number.isFinite(deltaY) || !deltaY || this.pausedMenu || this.pointers.size)return;
     const current = this.camera.getZoomTiles();
     // Keep fine trackpad scrolls proportional instead of treating every
@@ -609,6 +659,7 @@ export class InputController {
   }
 
   keyDown(sample: KeySample): void {
+    this.stopTouchCoast();
     this.lastNowMs = sample.timeMs;
     const key = normalizeKey(sample);
     if (sample.repeat) return;
@@ -679,7 +730,7 @@ export class InputController {
         this.selectedUnits=group;
         this.selectedBuildings=[];
         this.aiming=null;
-        this.attackMoveArmed=false;
+        this.attackMoveArmed=false;this.patrolArmed=false;
         this.selectedSite=null;
       }else {
         const builder=idleCivilians(this.registry,world)[0]??world.entities.find(u=>
@@ -698,7 +749,7 @@ export class InputController {
       if (matchHotkey(hotkeys.attackMove, sample)) {
         this.cancelPlacement();
         this.aiming=null;
-        this.attackMoveArmed = true;
+        this.attackMoveArmed = true;this.patrolArmed=false;
         return;
       }
       if (matchHotkey(hotkeys.stop, sample)) {
@@ -727,6 +778,7 @@ export class InputController {
   }
 
   hudAction(action: HudAction): void {
+    this.stopTouchCoast();
     // Options can change the lasso preference while play is suspended.
     if (this.pausedMenu && action.type!=="pauseMenu" && action.type!=="toggleLasso")return;
     if(this.pointers.size && action.type!=="filter" && action.type!=="toggleLasso")this.cancelGesture();
@@ -748,7 +800,7 @@ export class InputController {
           this.selectedSite=null;
           this.cancelPlacement();
           this.aiming=null;
-          this.attackMoveArmed=false;
+          this.attackMoveArmed=false;this.patrolArmed=false;
           if(matches.length===ids.size){
             const sx=matches.reduce((n,u)=>n+u.x,0),sy=matches.reduce((n,u)=>n+u.y,0);
             this.camera.jumpToWorld(sx/matches.length,sy/matches.length);
@@ -802,7 +854,7 @@ export class InputController {
         this.selectedSite=null;
         this.cancelPlacement();
         this.aiming=null;
-        this.attackMoveArmed=false;
+        this.attackMoveArmed=false;this.patrolArmed=false;
         this.selectedUnits=[];
         this.selectedBuildings=[b.slot];
         const offset=home?2.7:1;
@@ -880,7 +932,7 @@ export class InputController {
         this.selectedSite=null;
         this.cancelPlacement();
         this.aiming=null;
-        this.attackMoveArmed=false;
+        this.attackMoveArmed=false;this.patrolArmed=false;
         this.selectedUnits = [];
         this.selectedBuildings = [];
         this.showCancelDeselect = false;
@@ -889,7 +941,7 @@ export class InputController {
         const {source,action:key}=action;
         if(!(key==="launch"?this.selectedBuildings:this.selectedUnits).includes(source))break;
         this.cancelPlacement();
-        this.attackMoveArmed=false;
+        this.attackMoveArmed=false;this.patrolArmed=false;
         this.aiming=this.aiming?.action===key && this.aiming.source===source ? null : {action:key,source};
         break;
       }
@@ -897,6 +949,14 @@ export class InputController {
         this.cancelPlacement();
         this.aiming=null;
         this.attackMoveArmed = this.selectedUnits.length > 0 && !this.attackMoveArmed;
+        this.patrolArmed=false;
+        break;
+      case "patrol":
+        if(!this.canPatrol())break;
+        this.cancelPlacement();
+        this.aiming=null;
+        this.attackMoveArmed=false;
+        this.patrolArmed=!this.patrolArmed;
         break;
       case "idleCiv":
         this.cycleIdle("civ");
@@ -943,6 +1003,15 @@ export class InputController {
         }
         break;
       }
+      case "cancelGroupLast": {
+        const world=this.getWorld();
+        const current=refundableTails(this.registry,world,this.selectedBuildings);
+        for(const tail of action.tails){
+          if(current.some(t=>t.buildingSlot===tail.buildingSlot&&t.expectedLength===tail.expectedLength&&t.id===tail.id&&t.kind===tail.kind))
+            this.emit({type:"cancelLast",tick:world.tick,playerId:this.playerId,buildingSlot:tail.buildingSlot,expectedLength:tail.expectedLength});
+        }
+        break;
+      }
       case "research":
         this.emitResearch(action.techId);
         break;
@@ -975,7 +1044,7 @@ export class InputController {
         } else if(this.selectedUnits.length) {
           this.emitDestination(action.order,x,y);
           this.aiming=null;
-          this.attackMoveArmed=false;
+          this.attackMoveArmed=false;this.patrolArmed=false;
           this.selectedSite=null;
         }
         break;
@@ -1039,8 +1108,8 @@ export class InputController {
     }
     this.selectedSite=null;
     this.observed=null;
-    if (context || hit.kind!=="unit" || this.attackMoveArmed) this.lastUnitTap=null;
-    if (context || hit.kind!=="building" || this.attackMoveArmed || this.aiming) this.lastBuildingTap=null;
+    if (context || hit.kind!=="unit" || this.attackMoveArmed || this.patrolArmed) this.lastUnitTap=null;
+    if (context || hit.kind!=="building" || this.attackMoveArmed || this.patrolArmed || this.aiming) this.lastBuildingTap=null;
     if (this.aiming) {
       const target=this.aiming;
       this.aiming=null;
@@ -1056,10 +1125,10 @@ export class InputController {
       }else if(point)this.emit({type:"ability",action:target.action,source:target.source,...stamp,...point});
       return;
     }
-    if (this.attackMoveArmed && this.selectedUnits.length > 0) {
-      this.emitDestination("attackMove",hit.x,hit.y);
+    if ((this.attackMoveArmed||this.patrolArmed) && this.selectedUnits.length > 0) {
+      if(!this.patrolArmed||this.canPatrol())this.emitDestination(this.patrolArmed?"patrol":"attackMove",hit.x,hit.y);
       this.aiming=null;
-      this.attackMoveArmed = false;
+      this.attackMoveArmed=false;this.patrolArmed=false;
       return;
     }
     if (hit.kind==="resource") {
@@ -1335,7 +1404,7 @@ export class InputController {
 
   private applySelection(selected:number[],additive:boolean):void {
     this.aiming=null;
-    this.attackMoveArmed=false;
+    this.attackMoveArmed=false;this.patrolArmed=false;
     this.observed=null;
     this.selectedSite=null;
     this.selectedUnits = additive?[...new Set([...this.selectedUnits,...selected])]:selected;
@@ -1399,7 +1468,7 @@ export class InputController {
     this.observed=null;
     this.selectedSite=null;
     this.aiming=null;
-    this.attackMoveArmed=false;
+    this.attackMoveArmed=false;this.patrolArmed=false;
     this.selectedUnits = [...group];
     this.selectedBuildings = [];
     this.showCancelDeselect = false;
@@ -1435,7 +1504,7 @@ export class InputController {
     this.observed=null;
     this.selectedSite=null;
     this.aiming=null;
-    this.attackMoveArmed=false;
+    this.attackMoveArmed=false;this.patrolArmed=false;
     this.selectedBuildings=[];
     this.selectedUnits=[slot];
     this.showCancelDeselect=false;
@@ -1449,7 +1518,7 @@ export class InputController {
     if (list.length === 0) return;
     this.cancelPlacement();
     this.aiming=null;
-    this.attackMoveArmed=false;
+    this.attackMoveArmed=false;this.patrolArmed=false;
     this.observed=null;
     this.selectedSite=null;
     if (this.multiSelectIdle && this.config.multiSelectToggle) {
@@ -1485,7 +1554,7 @@ export class InputController {
   private beginPlacement(buildingId: string): void {
     if(!selectedCivilians(this.registry,this.getWorld(),this.selectedUnits).length)return;
     this.aiming=null;
-    this.attackMoveArmed=false;
+    this.attackMoveArmed=false;this.patrolArmed=false;
     this.selectedSite=null;
     this.lastUnitTap=null;this.lastBuildingTap=null;
     this.placingBuildingId = buildingId;
@@ -1671,14 +1740,18 @@ export class InputController {
     const world = this.getWorld();
     const civilians = selectedCivilians(this.registry, world, this.selectedUnits);
     if (civilians.length === 0) return;
-    const eligible=world.buildings.filter(b=>b.alive && b.owner===this.playerId &&
-      isPopulateBuilding(this.registry,b.typeId) && world.report?.workshops[b.slot]?.ready!==false);
-    const target=eligible.find(b=>b.typeId==="home_base")??eligible[0];
+    const target=populateTarget(this.registry,world);
     if (target === undefined) return;
     this.emitPopulate(civilians, target.slot);
   }
 
-  private emitDestination(type:"move"|"attackMove",x:number,y:number):void {
+  private canPatrol():boolean {
+    const world=this.getWorld();
+    return world.gameplayRulesVersion===2&&world.patrolAvailable===true&&this.selectedUnits.length>0;
+  }
+
+  private emitDestination(type:"move"|"attackMove"|"patrol",x:number,y:number):void {
+    if(type==="patrol"&&!this.canPatrol())return;
     const world = this.getWorld();
     const point=orderPoint(x,y,world);
     if(!point)return;
@@ -1752,7 +1825,7 @@ export class InputController {
   private emitStop(): void {
     if (this.selectedUnits.length === 0) return;
     this.aiming=null;
-    this.attackMoveArmed=false;
+    this.attackMoveArmed=false;this.patrolArmed=false;
     const world = this.getWorld();
     this.emit({
       type: "stop",
@@ -1765,7 +1838,7 @@ export class InputController {
   private emitHold(): void {
     if (this.selectedUnits.length === 0) return;
     this.aiming=null;
-    this.attackMoveArmed=false;
+    this.attackMoveArmed=false;this.patrolArmed=false;
     const world = this.getWorld();
     this.emit({
       type: "holdPosition",
@@ -1775,21 +1848,28 @@ export class InputController {
     });
   }
 
+  private trainingProjection(world:InputWorldView):TrainingProjection|undefined {
+    if(!world.report){this.projectedTraining=null;return undefined;}
+    if(this.projectedTraining?.report!==world.report)this.projectedTraining={report:world.report,stocks:{...world.stocks},queued:new Map()};
+    return this.projectedTraining;
+  }
+
+  trainBatchEstimate(unitId:string){
+    const world=this.getWorld();
+    return productionBatch(this.registry,world,this.selectedBuildings,unitId,this.trainingProjection(world));
+  }
+
   private emitTrain(unitId: string): void {
-    const world = this.getWorld();
-    const unit=this.registry.unitsById.get(unitId);
-    // Each tap emits at most one existing train command per valid building.
-    // The simulation still spends resources and enforces queue/pop limits
-    // sequentially; no new lockstep command or queue semantics are required.
-    for(const slot of new Set(this.selectedBuildings)){
-      const building=world.buildings.find(b=>b.slot===slot && b.alive && b.owner===this.playerId);
-      const workshop=world.report?.workshops[slot];
-      if(!building || workshop?.ready===false || (workshop?.queue.length??0)>=QUEUE_SLOT_CAP)continue;
-      if(unit ? !trainsHere(this.registry,building.typeId,unit,world.age) ||
-          (world.sovereign && unit.upgrade_line==="hero_warrior") :
-          !availableMercenaries(this.registry,building.typeId,world.age).some(m=>m.id===unitId))continue;
-      this.emit({type:"train",tick:world.tick,playerId:this.playerId,buildingSlot:slot,unitId});
-    }
+    const world = this.getWorld(),projection=this.trainingProjection(world);
+    const {candidates,affordable,cost}=productionBatch(this.registry,world,this.selectedBuildings,unitId,projection);
+    const key=unitId+":"+candidates.join(",");
+    if(key!==this.trainBatchKey){this.trainBatchKey=key;this.trainBatchCursor=0;}
+    const {order,cursor}=fairProductionOrder(world,candidates,affordable,this.trainBatchCursor,projection);
+    this.trainBatchCursor=cursor;
+    if(projection)reserveProjectedTraining(world,projection,order,affordable,cost);
+    // The worker still admits and charges each existing command. Only the
+    // order under a shared shortage changes, favoring less busy buildings.
+    for(const slot of order)this.emit({type:"train",tick:world.tick,playerId:this.playerId,buildingSlot:slot,unitId});
   }
 
   private emitResearch(techId: string): void {
@@ -1829,6 +1909,33 @@ export class InputController {
         if(this.commands===batch)send(this.drainCommands());
       });
     }
+  }
+
+  private stopTouchCoast():void {
+    this.touchFlick=this.touchCoast=null;
+  }
+
+  private advanceTouchCoast(timeMs:number,elapsedMs:number):void {
+    const coast=this.touchCoast;
+    if(!coast)return;
+    // A flick is a tiny presentation-only tail. A background-tab frame
+    // gap or a fresh input must never move the camera unexpectedly.
+    if(!Number.isFinite(elapsedMs)||elapsedMs<0||elapsedMs>100||timeMs-coast.released>220||this.keysDown.size){
+      this.stopTouchCoast();return;
+    }
+    const dt=Math.min(elapsedMs,coast.remaining);
+    const fraction=(coast.remaining-dt/2)/180;
+    coast.remaining-=dt;
+    this.panTouch({x:0,y:0},{x:coast.vx*dt*fraction,y:coast.vy*dt*fraction});
+    if(coast.remaining<=0)this.stopTouchCoast();
+  }
+
+  private panTouch(from:ScreenPoint,to:ScreenPoint):void {
+    this.lastUnitTap=null;this.lastBuildingTap=null;
+    const dx=to.x-from.x,dy=to.y-from.y;
+    if(!dx&&!dy)return;
+    this.camera.panByScreen(dx,dy);
+    this.cameraIntents.push({type:"pan",dx,dy});
   }
 
   private touchPointerCount(): number {

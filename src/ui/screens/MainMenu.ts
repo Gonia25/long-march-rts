@@ -37,7 +37,7 @@ export class MainMenuScreen implements ScreenMount {
     screen.dataset.testid = "screen-main-menu";
     if(this.events.onHearth) {
       screen.classList.add("lm-valley");
-      screen.style.setProperty("--lm-valley", 'url("' + import.meta.env.BASE_URL + 'assets/age1/valley.webp?v=5")');
+      screen.style.setProperty("--lm-valley", 'url("' + import.meta.env.BASE_URL + 'assets/age1/valley.webp?v=6")');
     }
     const inner = this.doc.createElement("div");
     inner.className = "lm-screen-inner lm-menu";

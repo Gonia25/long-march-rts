@@ -3,7 +3,7 @@
  * Shared by every unit marching to the same goal tile.
  */
 
-import type { NavGrid } from "./navgrid";
+import { TILE_GATE, type NavGrid } from "./navgrid";
 
 const CARDINAL_COST = 10;
 const DIAGONAL_COST = 14;
@@ -177,6 +177,7 @@ class MarchTree extends Map<number, number> {
 
 interface MarchGraph {
   version: number;
+  accessVersion:number;
   open: Uint8Array;
   edges: Uint16Array;
 }
@@ -326,6 +327,38 @@ class MarchRoutes {
   private readonly frontLimit: number;
   private readonly spare: Uint8Array[] = [];
 
+  // Every owner with exactly the same access to the actual gates has
+  // an identical graph, suffix tree and reverse search frontier. Maps
+  // without gates (including maritime paths) share one cache across all
+  // seats. Recompute the equivalence classes only when terrain/access
+  // changes; use actual walk/owner columns, not just gate-record metadata.
+  private passageVersion=-1;
+  private passageAccessVersion=-1;
+  private readonly passageOwners=new Uint8Array(8);
+
+  private passageOwner(owner:number):number{
+    if(owner<0||owner>=8)return owner;
+    const {grid}=this;
+    if(this.passageVersion!==grid.costVersion || this.passageAccessVersion!==grid.gateAccessVersion){
+      let present=0;
+      for(let i=grid.walk.indexOf(TILE_GATE);i>=0;i=grid.walk.indexOf(TILE_GATE,i+1)){
+        const gate=grid.gateOwner[i]!;
+        if(gate>=0&&gate<8)present|=1<<gate;
+      }
+      const classes=new Map<number,number>();
+      for(let p=0;p<8;p++){
+        let access=0;
+        for(let g=0;g<8;g++)if((present&(1<<g))&&grid.canPassGate(p,g))access|=1<<g;
+        let canonical=classes.get(access);
+        if(canonical===undefined){canonical=p;classes.set(access,p);}
+        this.passageOwners[p]=canonical;
+      }
+      this.passageVersion=grid.costVersion;
+      this.passageAccessVersion=grid.gateAccessVersion;
+    }
+    return this.passageOwners[owner]!;
+  }
+
   private promote(key: number, goal: number): MarchFront {
     if (this.fronts.size >= this.frontLimit) {
       const first = this.fronts.keys().next().value!;
@@ -347,10 +380,10 @@ class MarchRoutes {
     const { grid } = this;
     const n = grid.walk.length, width = grid.width;
     let graph = this.graphs.get(owner);
-    if (graph?.version === grid.costVersion) return graph;
+    if (graph?.version === grid.costVersion && graph.accessVersion===grid.gateAccessVersion) return graph;
     const fresh = !graph;
     if (!graph) {
-      graph = { version: grid.costVersion, open: new Uint8Array(n), edges: new Uint16Array(n) };
+      graph = { version: grid.costVersion, accessVersion:grid.gateAccessVersion, open: new Uint8Array(n), edges: new Uint16Array(n) };
       this.graphs.set(owner, graph);
     }
     const { open } = graph;
@@ -364,6 +397,7 @@ class MarchRoutes {
       changed = true;
     }
     graph.version = grid.costVersion;
+    graph.accessVersion=grid.gateAccessVersion;
     if (!changed || fresh) return graph;
     graph.edges.fill(0);
     const base = owner * n;
@@ -395,6 +429,7 @@ class MarchRoutes {
 
   next(owner: number, from: number, goal: number): number {
     if (from === goal) return from;
+    owner=this.passageOwner(owner);
     const { grid, cost, parent, stamp, trees } = this;
     const n = cost.length, width = grid.width;
     const graph = this.graph(owner);

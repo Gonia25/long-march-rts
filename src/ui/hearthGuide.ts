@@ -17,7 +17,7 @@ interface Task {
 
 const lessons: Record<Lesson, Task[]> = {
   tut_1: [
-    {key:"camera",title:"Explore the valley",cue:"Tap somewhere on the minimap to explore. On desktop: arrow keys and mouse wheel. On touch: two fingers to pan and pinch.",control:"minimap"},
+    {key:"camera",title:"Explore the valley",cue:"Tap somewhere on the minimap to explore. On desktop: arrow keys and mouse wheel. On touch: drag clear ground to pan and pinch to zoom. Lasso selects groups.",control:"minimap"},
     {key:"select",title:"Choose a civilian",cue:"Tap Workers beside the minimap to find and select an idle civilian. Tap again to cycle through idle workers.",control:"btn_idle_civ"},
     {key:"food",title:"Bring home food",cue:"Tap Food at the top to find berries, then + Idle worker to send one there. Workers gather and return on their own."},
     {key:"wood",title:"Cut timber",cue:"Tap Wood at the top to locate a tree stand, then + Idle worker. Another worker at the same stand speeds up collection.",control:"btn_idle_civ"},

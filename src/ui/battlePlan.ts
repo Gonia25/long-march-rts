@@ -124,6 +124,7 @@ export function drawPlan(ctx:CanvasRenderingContext2D,orders:readonly PlayerComm
         ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.stroke();
       }
       if(order.type==="attackMove"){color="#ff995f";label="Advance";}
+      if(order.type==="patrol"){color="#a9dce6";label="Patrol";}
       if(order.type==="rally")label="Rally";
     }else if(order.type==="attack"){
       target=order.targetKind==="building"?building(order.targetId):units.get(order.targetId);

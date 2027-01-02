@@ -6,7 +6,7 @@
     "zoom_min_tiles": 18,
     "zoom_default_tiles": 36,
     "zoom_max_tiles": 78,
-    "touch_pan": "Two-finger drag",
+    "touch_pan": "One-finger drag on empty terrain (Lasso off), or two-finger drag",
     "touch_zoom": "Two-finger pinch (18 to 78 tiles horizontal view)",
     "pc_pan": "Edge scroll / WASD / Arrow keys / Middle-mouse drag",
     "pc_zoom": "Mouse wheel (18 to 78 tiles horizontal view)",
@@ -41,7 +41,7 @@
         "rectangle",
         "lasso"
       ],
-      "behavior": "Draws a selection rectangle by default; curving path or toggling Lasso mode draws a freeform lasso polygon. Selection strictly respects the active All/Military/Civilians filter."
+      "behavior": "Pans the camera by default on touch. Toggle Lasso to draw a freeform selection polygon; desktop and drags beginning on a unit retain rectangle/curving selection. Selection strictly respects the active All/Military/Civilians filter."
     },
     "context_tap_with_selection": {
       "empty_ground": "Move",

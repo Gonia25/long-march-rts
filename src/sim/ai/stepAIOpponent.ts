@@ -1,3 +1,4 @@
+import { paceEasyLateStart } from "./easyPacing";
 import { preserveFerryOrders } from "./amphibious";
 /**
  * Fair-resource Hierarchical Utility AI entry point.
@@ -153,6 +154,7 @@ export function stepAISeat(
       else if(ids.length!==order.entityIds.length)commands[i]={...order,entityIds:ids};
     }
   }
+  paceEasyLateStart(ctx);
   preserveFerryOrders(ctx);
   // Easy plays a thinner command stream; Hard/Brutal keep full director output.
   // Income multipliers are exposed separately so Normal stays zero-cheat.

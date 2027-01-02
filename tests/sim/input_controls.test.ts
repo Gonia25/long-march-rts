@@ -5,6 +5,13 @@ import { SCALE } from "../../src/sim/math/fixed";
 import { DataRegistry, DATA_FILE_NAMES, type DataBundleInput } from "../../src/sim/data/registry";
 import { loadControlsConfig } from "../../src/input/controlsConfig";
 import { villageReport } from "../../src/ui/village";
+import { defaultSkirmishLobbyConfig } from "../../src/sim/serialization/lobbySettings";
+import { createDawnRuntime,stepDawnRuntime } from "../../src/sim/simWorker";
+import { completeBuilding,placeBuildingFoundation } from "../../src/sim/world/placement";
+import { enqueueTrain } from "../../src/sim/systems/production";
+import { playerReport } from "../../src/sim/world/playerLedger";
+import { enqueueCommand,setPlayerStock,getPlayerStock } from "../../src/sim/worldState";
+import { refundableTails } from "../../src/input/productionBatch";
 import { InputController } from "../../src/input/InputController";
 import { CameraStub, OrthoPickStub, PlacementStub } from "../../src/input/stubs";
 import { IsometricCameraController } from "../../src/render/IsometricCameraController";
@@ -44,7 +51,7 @@ interface Harness {
   world: InputWorldView;
   pick: OrthoPickStub;
   tap: (x: number, y: number, timeMs: number) => void;
-  drag: (points: Array<{ x: number; y: number }>, t0: number) => void;
+  drag: (points: Array<{ x: number; y: number }>, t0: number, pointerType?:PointerSample["pointerType"]) => void;
 }
 
 function makeHarness(world: InputWorldView, onOrders?:(orders:PlayerCommand[])=>void): Harness {
@@ -79,21 +86,21 @@ function makeHarness(world: InputWorldView, onOrders?:(orders:PlayerCommand[])=>
     controller.pointerUp(pointer({ x: screen.x, y: screen.y, timeMs: timeMs + 10, buttons: 0 }));
   };
 
-  const drag = (points: Array<{ x: number; y: number }>, t0: number): void => {
+  const drag = (points: Array<{ x: number; y: number }>, t0: number, pointerType:PointerSample["pointerType"]="touch"): void => {
     const first = points[0];
     if (first === undefined) return;
     const s0 = pick.project(first.x, first.y);
-    controller.pointerDown(pointer({ x: s0.x, y: s0.y, timeMs: t0 }));
+    controller.pointerDown(pointer({ x: s0.x, y: s0.y, timeMs: t0,pointerType }));
     for (let i = 1; i < points.length; i++) {
       const p = points[i];
       if (p === undefined) continue;
       const s = pick.project(p.x, p.y);
-      controller.pointerMove(pointer({ x: s.x, y: s.y, timeMs: t0 + i * 8 }));
+      controller.pointerMove(pointer({ x: s.x, y: s.y, timeMs: t0 + i * 8,pointerType }));
     }
     const last = points[points.length - 1];
     if (last === undefined) return;
     const s1 = pick.project(last.x, last.y);
-    controller.pointerUp(pointer({ x: s1.x, y: s1.y, timeMs: t0 + points.length * 8, buttons: 0 }));
+    controller.pointerUp(pointer({ x: s1.x, y: s1.y, timeMs: t0 + points.length * 8, buttons: 0,pointerType }));
   };
 
   return { registry, camera, controller, world, pick, tap, drag };
@@ -209,7 +216,7 @@ describe("filter bar double-tap and drag-select", () => {
         { x: 15, y: 15 },
         { x: 18.5, y: 18.5 },
       ],
-      10,
+      10,"mouse",
     );
     expect(h.controller.getState().selectedUnits.slice().sort((a, b) => a - b)).toEqual([0, 1]);
 
@@ -563,12 +570,99 @@ function click(h:Harness,sample:PointerSample):void {
   h.controller.pointerUp({...sample,buttons:0,timeMs:sample.timeMs+10});
 }
 
+describe("Corrected solo patrol input",()=>{
+  it("only arms an explicitly enabled corrected solo match, preserves selection and sends one native waypoint",()=>{
+    const world=baseWorld([unit(0,"clubman",18,18),unit(1,"clubman",19,18)]);
+    const h=makeHarness(world),c=h.controller;h.tap(18,18,0);h.tap(18,18,100);
+    c.hudAction({type:"patrol"});expect(c.getState().patrolArmed).toBe(false);expect(c.drainCommands()).toEqual([]);
+    world.gameplayRulesVersion=2;
+    c.hudAction({type:"patrol"});expect(c.getState().patrolArmed).toBe(false);
+    world.patrolAvailable=true;
+    c.hudAction({type:"patrol"});expect(c.getState().patrolArmed).toBe(true);
+    c.hudAction({type:"minimapTap",nx:.5,ny:.5});expect(c.getState().patrolArmed).toBe(true);
+    const start=pointer({...h.pick.project(30,27),timeMs:200});
+    c.pointerDown(start);c.pointerMove({...start,x:start.x+70,timeMs:230});c.pointerUp({...start,x:start.x+70,timeMs:240,buttons:0});
+    expect(c.getState().patrolArmed).toBe(true);expect(c.drainCommands()).toEqual([]);
+    h.tap(30,27,300);expect(c.drainCommands()).toMatchObject([{type:"patrol",entityIds:[0,1]}]);
+    expect(c.getState().patrolArmed).toBe(false);expect(c.getState().selectedUnits).toEqual([0,1]);
+    c.hudAction({type:"patrol"});c.hudAction({type:"hold"});expect(c.getState().patrolArmed).toBe(false);
+    expect(c.drainCommands()).toMatchObject([{type:"holdPosition",entityIds:[0,1]}]);
+    c.hudAction({type:"mapOrder",order:"patrol",nx:.6,ny:.5});expect(c.drainCommands()).toMatchObject([{type:"patrol",entityIds:[0,1]}]);
+    world.patrolAvailable=false;
+    c.hudAction({type:"mapOrder",order:"patrol",nx:.6,ny:.5});expect(c.drainCommands()).toEqual([]);
+  });
+  it("replacing or canceling patrol aim never sends an unintended order",()=>{
+    const world=baseWorld([unit(0,"clubman",18,18)]);world.gameplayRulesVersion=2;world.patrolAvailable=true;
+    const h=makeHarness(world),c=h.controller;h.tap(18,18,0);c.hudAction({type:"patrol"});
+    click(h,mouse(h,25,25,200,2));expect(c.getState().patrolArmed).toBe(false);expect(c.drainCommands()).toEqual([]);
+    c.hudAction({type:"patrol"});c.hudAction({type:"attackMove"});
+    expect(c.getState().patrolArmed).toBe(false);expect(c.getState().attackMoveArmed).toBe(true);
+    h.tap(29,29,260);expect(c.drainCommands()).toMatchObject([{type:"attackMove",entityIds:[0]}]);
+    c.hudAction({type:"patrol"});c.hudAction({type:"stop"});expect(c.getState().patrolArmed).toBe(false);
+    expect(c.drainCommands()).toMatchObject([{type:"stop",entityIds:[0]}]);
+  });
+});
+
+describe("Touch terrain navigation",()=>{
+  it("pans empty ground without losing the selection or ordering on release; small tap still moves",()=>{
+    const h=makeHarness(baseWorld([unit(0,"clubman",18,18)]));const c=h.controller;h.tap(18,18,0);
+    const start=pointer({...h.pick.project(28,27),timeMs:30});const before=h.camera.getLookAt();
+    c.pointerDown(start);c.pointerMove({...start,x:start.x+4,timeMs:40});expect(h.camera.getLookAt()).toEqual(before);
+    c.pointerMove({...start,x:start.x+75,y:start.y+40,timeMs:50});c.pointerUp({...start,x:start.x+80,y:start.y+42,timeMs:60,buttons:0});
+    expect(h.camera.getLookAt()).not.toEqual(before);expect(c.getState().selectedUnits).toEqual([0]);expect(c.drainCommands()).toEqual([]);
+    const tapGround=pointer({...h.pick.project(30,27),timeMs:100});c.pointerDown(tapGround);c.pointerUp({...tapGround,x:tapGround.x+3,timeMs:115,buttons:0});
+    expect(c.drainCommands()).toMatchObject([{type:"move",entityIds:[0]}]);
+  });
+  it("coasts a fast touch flick at most 54 pixels, then stops; fresh taps and slow releases never drift",()=>{
+    const h=makeHarness(baseWorld([unit(0,"clubman",18,18)]));const c=h.controller;h.tap(18,18,0);
+    const flick=(t:number,releaseDelay=10)=>{
+      const start=pointer({...h.pick.project(28,27),timeMs:t});
+      c.pointerDown(start);c.pointerMove({...start,x:start.x+70,timeMs:t+30});
+      c.pointerMove({...start,x:start.x+120,timeMs:t+50});
+      c.pointerUp({...start,x:start.x+120,timeMs:t+50+releaseDelay,buttons:0});
+      c.drainCameraIntents();
+    };
+    flick(100);const afterRelease=h.camera.getLookAt();
+    for(let i=1;i<=12;i++)c.advanceTime(160+i*20,20);
+    const pans=c.drainCameraIntents().filter(x=>x.type==="pan");
+    expect(pans.length).toBeGreaterThan(1);
+    expect(pans.reduce((sum,p)=>sum+Math.hypot(p.dx,p.dy),0)).toBeCloseTo(54);
+    expect(h.camera.getLookAt()).not.toEqual(afterRelease);
+    const atRest=h.camera.getLookAt();c.advanceTime(500,20);expect(h.camera.getLookAt()).toEqual(atRest);
+    expect(c.getState().selectedUnits).toEqual([0]);expect(c.drainCommands()).toEqual([]);
+    flick(600);c.advanceTime(680,20);const stopped=h.camera.getLookAt();
+    const tapGround=pointer({...h.pick.project(30,27),timeMs:685});c.pointerDown(tapGround);c.advanceTime(695,10);
+    c.pointerUp({...tapGround,timeMs:705,buttons:0});c.advanceTime(735,30);
+    expect(h.camera.getLookAt()).toEqual(stopped);expect(c.drainCommands()).toMatchObject([{type:"move",entityIds:[0]}]);
+    flick(800,120);const slow=h.camera.getLookAt();c.advanceTime(990,20);expect(h.camera.getLookAt()).toEqual(slow);expect(c.drainCommands()).toEqual([]);
+    flick(1000);c.hudAction({type:"minimapTap",nx:.5,ny:.5});const jumped=h.camera.getLookAt();c.advanceTime(1080,20);
+    expect(h.camera.getLookAt()).toEqual(jumped);
+    flick(1200);const background=h.camera.getLookAt();c.advanceTime(1600,400);expect(h.camera.getLookAt()).toEqual(background);
+  });
+  it("keeps mouse edge scrolling responsive and wheel zoom bounded",()=>{
+    const h=makeHarness(baseWorld([]));const c=h.controller;const before=h.camera.getLookAt();
+    c.pointerMove(pointer({pointerType:"mouse",timeMs:20,x:1,y:384,buttons:0}));c.advanceTime(40,20);
+    expect(h.camera.getLookAt().x).toBeLessThan(before.x);
+    c.cancelGesture();const stopped=h.camera.getLookAt();c.advanceTime(60,20);expect(h.camera.getLookAt()).toEqual(stopped);
+    for(let i=0;i<100;i++)c.wheel(1000);expect(h.camera.getZoomTiles()).toBe(c.config.zoomMaxTiles);
+    for(let i=0;i<100;i++)c.wheel(-1000);expect(h.camera.getZoomTiles()).toBe(c.config.zoomMinTiles);
+    c.wheel(100);expect(h.camera.getZoomTiles()).toBeGreaterThan(c.config.zoomMinTiles);expect(c.drainCommands()).toEqual([]);
+  });
+  it("honors a coalesced swipe release and leaves an armed Advance untouched",()=>{
+    const h=makeHarness(baseWorld([unit(0,"clubman",18,18)]));const c=h.controller;h.tap(18,18,0);c.hudAction({type:"attackMove"});
+    const start=pointer({...h.pick.project(28,27),timeMs:30});const before=h.camera.getLookAt();c.pointerDown(start);c.pointerUp({...start,x:start.x+80,timeMs:60,buttons:0});
+    expect(h.camera.getLookAt()).not.toEqual(before);expect(c.getState().attackMoveArmed).toBe(true);expect(c.drainCommands()).toEqual([]);
+    h.tap(30,28,100);expect(c.drainCommands()).toMatchObject([{type:"attackMove",entityIds:[0]}]);
+  });
+});
+
 describe("Hearth field selection",()=>{
   it("recognizes a closed lasso ending at its origin, without issuing a move",()=>{
     const h=makeHarness(baseWorld([
       unit(3,"civilian",18,18),unit(9,"clubman",22,20),unit(1,"rock_slinger",18,19,1),
     ]));
     h.tap(22,20,0);
+    h.controller.hudAction({type:"toggleLasso"});
     h.drag([{x:16,y:16},{x:20,y:16},{x:20,y:20},{x:16,y:20},{x:16,y:16}],20);
     expect(h.controller.getState().selectedUnits).toEqual([3]);
     expect(h.controller.drainCommands()).toEqual([]);
@@ -578,7 +672,7 @@ describe("Hearth field selection",()=>{
     const h=makeHarness(baseWorld([
       unit(0,"clubman",17,19),unit(1,"civilian",19,17),unit(2,"rock_slinger",22,20),
     ]));
-    h.drag([{x:16,y:16},{x:18,y:18},{x:17.9,y:18.1},{x:20,y:20}],0);
+    h.drag([{x:16,y:16},{x:18,y:18},{x:17.9,y:18.1},{x:20,y:20}],0,"mouse");
     expect(h.controller.getState().selectedUnits).toEqual([0,1]);
     // Coalescing can leave only the start and end events.
     h.controller.pointerDown(mouse(h,21,19,90,0,true));
@@ -1061,8 +1155,8 @@ describe("Rapid battle input",()=>{
     const c=h.controller;
     h.tap(22,20,0);
     c.setFilter("Military");
-    c.pointerDown(pointer({...h.pick.project(17,17),timeMs:50}));
-    const end=pointer({...h.pick.project(25,22),timeMs:70});
+    c.pointerDown(pointer({...h.pick.project(17,17),timeMs:50,pointerType:"mouse"}));
+    const end=pointer({...h.pick.project(25,22),timeMs:70,pointerType:"mouse"});
     c.pointerMove(end);
     expect(c.previewSelection()).toEqual([3,8]);
     expect(c.getState().selectedUnits).toEqual([4]);
@@ -1202,6 +1296,109 @@ describe("production building double-tap batch",()=>{
     ]);
     h.tap(20.5,20.5,600);
     expect(h.controller.drainCommands().map(c=>c.type==="rally"?c.buildingSlot:null)).toEqual([0,1,2,3,4,5]);
+  });
+  it("shares limited supplies with the least busy producers and rotates equal queues",()=>{
+    const world=baseWorld([],[building(0,"war_camp",18,18),building(1,"war_camp",24,18),building(2,"war_camp",30,18)]);
+    world.stocks={food:50,water:0,wood:0,stone:0,gold:0,copper:0};
+    world.report={learned:[],workshops:{0:{ready:true,occupants:0,queue:[]},1:{ready:true,occupants:0,queue:[]},2:{ready:true,occupants:0,queue:[]}}};
+    const h=makeHarness(world);
+    const unit=h.registry.unitsById.get("clubman")!;
+    world.stocks={...unit.cost}; // Exactly one recruit per native stock snapshot.
+    h.tap(18.5,18.5,0);h.tap(18.5,18.5,100);
+    const order=()=>{h.controller.hudAction({type:"train",unitId:"clubman"});return h.controller.drainCommands().map(c=>c.type==="train"?c.buildingSlot:null);};
+    expect(order()).toEqual([0,1,2]);world.report={...world.report};expect(order()).toEqual([1,2,0]);
+    world.report={...world.report};world.report.workshops[2]!.queue=[{kind:"unit",id:"clubman",left:10,seconds:10}];
+    expect(order()).toEqual([0,1,2]);
+  });
+  it("applies fair UI group orders to real native queues and restores both paid tails",()=>{
+    const registry=DataRegistry.fromBundle(loadBundleFromDisk());
+    const lobby=defaultSkirmishLobbyConfig(registry,12345);
+    lobby.mapTypeId="river_valley";lobby.mapSizeId="tiny";lobby.gameModeId="deathmatch";lobby.endAge=2;
+    const rt=createDawnRuntime(registry,lobby.seed,2,{lobby});
+    const cx=rt.homeTileX+2,cy=rt.homeTileY+2,slots:number[]=[];
+    for(let radius=5;radius<=16&&slots.length<3;radius++)for(let i=-radius;i<=radius&&slots.length<3;i++)
+      for(const [x,y] of [[cx+i,cy-radius],[cx+i,cy+radius],[cx-radius,cy+i],[cx+radius,cy+i]]){
+        const p=placeBuildingFoundation(rt.economy,0,"war_camp",x!,y!);
+        if(p.ok&&p.slot!==undefined){slots.push(p.slot);if(slots.length<3)completeBuilding(rt.economy,p.slot);if(slots.length===3)break;}
+      }
+    expect(slots).toHaveLength(3);
+    const primary=slots[0]!,secondary=slots[1]!,unfinished=slots[2]!,cost=registry.unitsById.get("clubman")!.cost;
+    expect(enqueueTrain(rt.economy,0,primary,"clubman").ok).toBe(true);
+    for(const [i,res] of registry.resources.types.entries())setPlayerStock(rt.world,0,i,cost[res.id as keyof typeof cost]??0);
+    const w=baseWorld([],slots.map(slot=>building(slot,"war_camp",rt.world.buildings.tileX[slot]!,rt.world.buildings.tileY[slot]!)));
+    w.endAge=2;w.age=rt.world.players.age[0]!;w.tick=rt.world.tick;w.report=playerReport(rt.economy);w.stocks={...cost};w.pop=rt.world.players.pop[0]!;w.popCap=rt.world.players.popCap[0]!;
+    const h=makeHarness(w),p=w.buildings[0]!;
+    h.tap(p.tileX+.5,p.tileY+.5,0);h.tap(p.tileX+.5,p.tileY+.5,100);
+    h.controller.hudAction({type:"train",unitId:"clubman"});
+    const orders=h.controller.drainCommands();expect(orders).toMatchObject([{type:"train",buildingSlot:secondary},{type:"train",buildingSlot:primary}]);
+    for(const order of orders)enqueueCommand(rt.world,order);
+    stepDawnRuntime(rt,"none");
+    const count=()=>slots.map(s=>rt.economy.queues[s]?.length??0);
+    expect(count()).toEqual([1,1,0]);
+    w.tick=rt.world.tick;w.report=playerReport(rt.economy);
+    const tails=refundableTails(registry,w,[primary,secondary,unfinished]);
+    h.controller.hudAction({type:"cancelGroupLast",tails});
+    const refunds=h.controller.drainCommands();expect(refunds).toMatchObject([{type:"cancelLast",buildingSlot:primary},{type:"cancelLast",buildingSlot:secondary}]);
+    for(const refund of refunds)enqueueCommand(rt.world,refund);
+    stepDawnRuntime(rt,"none");
+    expect(count()).toEqual([0,0,0]);
+    for(const [i,res] of registry.resources.types.entries())expect(getPlayerStock(rt.world,0,i)).toBe(2*(cost[res.id as keyof typeof cost]??0));
+    // Two UI gestures before any fresh worker report: three funded units
+    // across two camps, with one pre-existing paid unit in primary.
+    expect(enqueueTrain(rt.economy,0,primary,"clubman").ok).toBe(true);
+    const supplies=(n:number)=>{
+      for(const [i,res] of registry.resources.types.entries())setPlayerStock(rt.world,0,i,n*(cost[res.id as keyof typeof cost]??0));
+      w.stocks=Object.fromEntries(Object.entries(cost).map(([id,value])=>[id,n*(value??0)]));w.report=playerReport(rt.economy);w.tick=rt.world.tick;
+    };
+    supplies(3);
+    const train=()=>{h.controller.hudAction({type:"train",unitId:"clubman"});return h.controller.drainCommands();};
+    expect(h.controller.trainBatchEstimate("clubman").affordable).toBe(2);
+    const first=train();expect(first).toMatchObject([{type:"train",buildingSlot:primary},{type:"train",buildingSlot:secondary}]);
+    expect(h.controller.trainBatchEstimate("clubman").affordable).toBe(1);
+    const second=train();expect(second).toMatchObject([{type:"train",buildingSlot:secondary},{type:"train",buildingSlot:primary}]);
+    expect(h.controller.trainBatchEstimate("clubman").affordable).toBe(0);
+    for(const order of [...first,...second])enqueueCommand(rt.world,order);
+    stepDawnRuntime(rt,"none");expect(count()).toEqual([2,2,0]);
+    for(const [i] of registry.resources.types.entries())expect(getPlayerStock(rt.world,0,i)).toBe(0);
+    // A real fresh report restores the budget. Two fully funded rapid
+    // groups retain old primary-first order and all four admissions.
+    supplies(4);expect(h.controller.trainBatchEstimate("clubman").affordable).toBe(2);
+    const third=train(),fourth=train();
+    expect([...third,...fourth]).toMatchObject([{type:"train",buildingSlot:primary},{type:"train",buildingSlot:secondary},{type:"train",buildingSlot:primary},{type:"train",buildingSlot:secondary}]);
+    for(const order of [...third,...fourth])enqueueCommand(rt.world,order);
+    stepDawnRuntime(rt,"none");expect(count()).toEqual([4,4,0]);
+  });
+  it("group refunds address only selected visible native Primal tails and reject changed tails",()=>{
+    const world=baseWorld([],[building(0,"war_camp",18,18),building(1,"war_camp",24,18),building(2,"war_camp",30,18)]);
+    const q={kind:"unit",id:"clubman",left:10,seconds:10} as const;
+    world.report={learned:[],workshops:{0:{ready:true,occupants:0,queue:[q]},1:{ready:true,occupants:0,queue:[q]},2:{ready:true,occupants:0,queue:[]}}};
+    const h=makeHarness(world);h.tap(18.5,18.5,0);h.tap(18.5,18.5,100);
+    const tails=[{buildingSlot:0,expectedLength:1,id:"clubman",kind:"unit"},{buildingSlot:1,expectedLength:1,id:"clubman",kind:"unit"},{buildingSlot:2,expectedLength:1,id:"clubman",kind:"unit"}] as const;
+    world.report.workshops[1]!.queue=[{...q,id:"rock_slinger"}];
+    h.controller.hudAction({type:"cancelGroupLast",tails});
+    expect(h.controller.drainCommands()).toMatchObject([{type:"cancelLast",buildingSlot:0,expectedLength:1}]);
+  });
+  it("corrected populate action skips a known full base and retains legacy target preference",()=>{
+    const world=baseWorld([unit(0,"civilian",18,18)],[building(0,"home_base",12,12),building(1,"granary_silo",30,18)]);
+    world.report={learned:[],workshops:{0:{ready:true,occupants:5,capacity:5,queue:[]},1:{ready:true,occupants:0,capacity:3,queue:[]}}};
+    const h=makeHarness(world);h.tap(18,18,0);h.controller.hudAction({type:"populate"});
+    expect(h.controller.drainCommands()).toMatchObject([{type:"populate",buildingSlot:0}]);
+    world.gameplayRulesVersion=2;
+    h.controller.hudAction({type:"populate"});
+    expect(h.controller.drainCommands()).toMatchObject([{type:"populate",buildingSlot:1}]);
+    world.report.workshops[1]!.occupants=3;
+    h.controller.hudAction({type:"populate"});
+    expect(h.controller.drainCommands()).toEqual([]);
+  });
+  it("only corrected matches expose later unit, tech and mercenary refunds; age-up stays protected",()=>{
+    const world=baseWorld([],[building(0,"war_camp",18,18),building(1,"war_camp",24,18),building(2,"war_camp",30,18),building(3,"home_base",36,18)]);
+    const h=makeHarness(world);
+    const unit=h.registry.units.find(u=>u.age>1)!,tech=h.registry.technologies.find(t=>t.age>1)!,merc=[...h.registry.mercenariesById.values()][0]!;
+    const q=(kind:"unit"|"tech"|"age",id:string)=>({ready:true,occupants:0,queue:[{kind,id,left:10,seconds:10}]});
+    world.report={learned:[],workshops:{0:q("unit",unit.id),1:q("tech",tech.id),2:q("unit",merc.id),3:q("age","2")}};
+    expect(refundableTails(h.registry,world,[0,1,2,3])).toEqual([]);
+    world.gameplayRulesVersion=2;
+    expect(refundableTails(h.registry,world,[0,1,2,3]).map(t=>t.buildingSlot)).toEqual([0,1,2]);
   });
   it("does not turn a slow or interrupted tap into a batch",()=>{
     const world=baseWorld([],[building(0,"war_camp",18,18),building(1,"war_camp",20,18)]);

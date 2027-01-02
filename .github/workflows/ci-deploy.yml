@@ -12,10 +12,56 @@ permissions:
   contents: read
 
 jobs:
+  browser-smoke:
+    name: browser-smoke (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: chromium-desktop
+            browser: chromium
+          - project: webkit-ipad-pro
+            browser: webkit
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Playwright smoke tests
+        timeout-minutes: 22
+        run: npm run test:e2e -- --project "${{ matrix.project }}"
+
+      - name: Upload UI preview screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-preview-screenshots-${{ matrix.project }}
+          path: test-results/ui-preview
+          if-no-files-found: warn
+
   test:
+    needs: browser-smoke
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - name: Require both browser smoke projects
+        if: ${{ needs.browser-smoke.result != 'success' }}
+        run: exit 1
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -33,21 +79,6 @@ jobs:
 
       - name: Unit tests
         run: npm test
-
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium webkit
-
-      - name: Playwright smoke tests
-        timeout-minutes: 22
-        run: npm run test:e2e
-
-      - name: Upload UI preview screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ui-preview-screenshots
-          path: test-results/ui-preview
-          if-no-files-found: warn
 
       - name: Build
         run: npm run build

@@ -13,7 +13,8 @@ import { SIM_TICK_HZ } from "../sim/world/clock";
 import { availableMercenaries } from "../sim/data/mercenaryRoster";
 import type { DataRegistry } from "../sim/data/registry";
 import type { InputController } from "../input/InputController";
-import { idleCivilians, isCivilianType, isMilitaryType, powerUnlockAge, selectedCivilians } from "../input/classify";
+import { refundableTails } from "../input/productionBatch";
+import { idleCivilians, isCivilianType, isMilitaryType, isPopulateBuilding, populateTarget, powerUnlockAge, selectedCivilians } from "../input/classify";
 import { ageRequirement, blocked, clockText, costLine, hearthOwner, shownStat, orderName, shortName, siteName, siteStock } from "./hearth";
 import type { InputHudState, InputWorldView, SelectionFilter } from "../input/types";
 import { manualEntries,paintEntry,type ManualSection } from "./hearthManual";
@@ -298,6 +299,7 @@ export class GameHUD {
     lasso.dataset.testid = "lasso-toggle";
     lasso.textContent = "Lasso";
     lasso.setAttribute("aria-label","Lasso selection");
+    lasso.title="Touch: off pans empty ground · on draws a group selection";
     lasso.addEventListener("click", () => this.controller.hudAction({ type: "toggleLasso" }));
     pill.append(lasso);
     const multiIdle = this.doc.createElement("button");
@@ -533,7 +535,7 @@ export class GameHUD {
         if(state.placement || (!state.selectedBuildings.length&&!state.selectedUnits.length))return;
         const p=minimapNormFromEvent(canvas,ev);
         this.controller.hudAction({type:"mapOrder",order:state.selectedBuildings.length?"rally":
-          state.attackMoveArmed?"attackMove":"move",nx:p.x,ny:p.y});
+          state.patrolArmed?"patrol":state.attackMoveArmed?"attackMove":"move",nx:p.x,ny:p.y});
         return;
       }
       if (this.minimapPointer !== null || ev.button !== 0 || (ev.isTrusted&&!ev.isPrimary)) return;
@@ -618,6 +620,8 @@ export class GameHUD {
       attack.dataset.armed=String(state.attackMoveArmed);
       attack.setAttribute("aria-pressed",String(state.attackMoveArmed));
     }
+    const patrol=root.querySelector<HTMLElement>('[data-testid="cmd-patrol"]');
+    if(patrol)this.syncToggle(patrol,!!state.patrolArmed);
     const multiBuild=root.querySelector<HTMLElement>('[data-testid="multi-build-toggle"]');
     if(multiBuild && multiBuild.getAttribute("aria-pressed")!==String(state.multiBuild)){
       multiBuild.dataset.active=String(state.multiBuild);
@@ -968,13 +972,14 @@ export class GameHUD {
     // Training already distributes an order to every eligible selected building.
     // Show the union of their completed production rosters so the primary
     // portrait (a research hall, dwelling, or a foundation) cannot hide a
-    // legal recruit at another selected building. Research, refunds and
+    // legal recruit at another selected building. Research and
     // strategic abilities deliberately retain their primary-building scope.
     const selectedBuildingIds=new Set(state.selectedBuildings);
     const productionTypes=selectedBuildingIds.size?[...new Set(world.buildings.filter(b=>selectedBuildingIds.has(b.slot) &&
       b.alive && b.owner===world.playerId && world.report?.workshops[b.slot]?.ready!==false)
       .map(b=>b.typeId))].sort():[];
     const home=world.buildings.find(b=>b.owner===world.playerId && b.alive && b.typeId==="home_base");
+    const settlement=world.gameplayRulesVersion===2&&world.buildings.some(b=>b.alive&&b.owner===world.playerId&&isPopulateBuilding(this.registry,b.typeId));
     const ids=new Set(state.selectedUnits);
     const defending=ids.size>0 && !world.entities.some(u=>ids.has(u.slot) && u.stance!==1);
     const civIndex=hearthOwner(world);
@@ -998,12 +1003,12 @@ export class GameHUD {
       this.registry.unitsById.get(e.typeId)?.upgrade_line==="naval_transport") : undefined;
     const selection=!civilians.length && ids.size ? "army" : state.selectedUnits.join(",");
     const signature=[
-      civIndex,defending,home?.slot,visible,world.age,world.era?.tether,selection,state.selectedBuildings.join(","),
+      civIndex,defending,home?.slot,settlement,world.patrolAvailable,visible,world.age,world.era?.tether,selection,state.selectedBuildings.join(","),
       this.layout,discounts,workshop?.ready,building?.typeId,productionTypes.join(","),actions && caster?.slot,actions && caster?.typeId,sheltered,fort?.typeId,aboard,transport?.typeId,aboard && caster?.slot,
     ].join("|");
     dock?.classList.toggle("lm-hidden",!visible);
     if(signature===this.commandSignature) {
-      if(slot!==undefined && workshop?.ready){
+      if(slot!==undefined && (workshop?.ready||state.selectedBuildings.length>1)){
         const grid=panel.querySelector<HTMLElement>(".lm-cmd");
         if(grid)this.syncQueue(grid,world,slot,civIndex);
       }
@@ -1051,17 +1056,22 @@ export class GameHUD {
       const multi=this.iconButton("multi-build-toggle","multi","Multi-build",()=>this.controller.hudAction({type:"toggleMultiBuild"}),"Place several foundations, then confirm","Multi");
       multi.dataset.active=String(state.multiBuild);
       const settle=this.iconButton("cmd-populate","home_base","Populate",()=>{
-        if(this.confirmedSite!=="hearth" || performance.now()>this.pressedUntil){
-          this.confirmedSite="hearth";
+        const now=this.getWorld(),corrected=now.gameplayRulesVersion===2;
+        const target=corrected?populateTarget(this.registry,now):undefined;
+        if(corrected&&!target){this.confirmedSite="";return this.notice("No available settlement space");}
+        const key=target?"populate:"+target.slot:"hearth";
+        if(this.confirmedSite!==key || performance.now()>this.pressedUntil){
+          this.confirmedSite=key;
           this.pressedUntil=performance.now()+3600;
-          this.notice("Tap Populate again to permanently settle "+civilians.length+" at the Hearth");
+          this.notice(target?"Tap Populate again to settle available workers at "+(this.registry.buildingsById.get(target.typeId)?.name??"the settlement"):
+            "Tap Populate again to permanently settle "+civilians.length+" at the Hearth");
           return;
         }
         this.pressedUntil=0;
         this.controller.hudAction({type:"populate"});
-      },"Permanently settle the selected workers at the Hearth","Populate");
+      },settlement?"Settle workers at an available settlement":"Permanently settle the selected workers at the Hearth","Populate");
       grid.append(multi);
-      if(home) grid.append(settle);
+      if(home||settlement) grid.append(settle);
       passage();
     } else if (building && slot!==undefined) {
       grid.dataset.mode="produce";
@@ -1080,6 +1090,8 @@ export class GameHUD {
             b.alive && trainsHere(this.registry,b.typeId,u,now.age));
           const warnings=candidates.map(b=>blocked(now,b.slot,quote.cost,u.pop));
           if(!warnings.includes("")) return this.notice(warnings[0]??"Select a production building");
+          const batch=this.controller.trainBatchEstimate(u.id);
+          if(batch.affordable<batch.candidates.length)this.notice("Estimated supplies cover "+batch.affordable+" of "+batch.candidates.length+" eligible buildings · least busy first");
           this.controller.hudAction({type:"train",unitId:u.id});
         },costLine(quote.cost)+" · "+shownStat(quote.ticks*tetherTime(this.registry,u,!!world.era?.tether)/SIM_TICK_HZ)+"s"+
           (state.selectedBuildings.length>1?" · One per eligible selected building":" · Double-tap building to select matching production"),shortName(u.id,u.name));
@@ -1096,6 +1108,8 @@ export class GameHUD {
             b.alive && availableMercenaries(this.registry,b.typeId,now.age).some(m=>m.id===merc.id));
           const warnings=candidates.map(b=>blocked(now,b.slot,quote.cost,merc.pop));
           if(!warnings.includes("")) return this.notice(warnings[0]??"Select a production building");
+          const batch=this.controller.trainBatchEstimate(merc.id);
+          if(batch.affordable<batch.candidates.length)this.notice("Estimated supplies cover "+batch.affordable+" of "+batch.candidates.length+" eligible buildings · least busy first");
           this.controller.hudAction({type:"train",unitId:merc.id});
         },costLine(quote.cost)+" · "+shownStat(quote.ticks/SIM_TICK_HZ)+"s"+
           (state.selectedBuildings.length>1?" · One per eligible selected building":" · Double-tap building to select matching production"),shortName(merc.id,merc.name));
@@ -1134,8 +1148,8 @@ export class GameHUD {
             this.controller.hudAction({type:"staff",buildingSlot:slot,entitySlot:nearest.slot});
           },purpose,"Settle +1"));
         }
-        this.syncQueue(grid,world,slot,civIndex);
       }
+      if(workshop?.ready||state.selectedBuildings.length>1)this.syncQueue(grid,world,slot,civIndex);
       if (!grid.childElementCount) {
         const summary=this.doc.createElement("p");
         summary.className="lm-workshop";
@@ -1163,6 +1177,9 @@ export class GameHUD {
         this.iconButton("cmd-hold","hold","Hold",()=>this.controller.hudAction({type:"hold"})),
         this.iconButton("cmd-attack-move","attack-move","Attack-move",()=>this.controller.hudAction({type:"attackMove"}),"Tap ground to advance and engage"),
       );
+      if(world.gameplayRulesVersion===2&&world.patrolAvailable)grid.append(this.iconButton("cmd-patrol","patrol","Patrol",()=>{
+        this.controller.hudAction({type:"patrol"});
+      },"Tap a destination to patrol back and forth","Patrol"));
       if(!mixed){
         const guard=this.iconButton("cmd-guard","guard","Guard",()=>{
           this.controller.hudAction({type:"stance",stance:defending?"aggressive":"defensive"});
@@ -1210,8 +1227,10 @@ export class GameHUD {
       this.pendingResearch=new Set(Object.values(world.report?.workshops??{}).flatMap(w=>
         w.queue.filter(q=>q.kind==="tech").map(q=>q.id)));
     }
+    const selected=this.controller.getState().selectedBuildings;
+    const tails=refundableTails(this.registry,world,selected);
     const signature=[world.report?.learned.join(","),[...this.pendingResearch].sort().join(","),
-      workshop?.queue.map(q=>q.kind+":"+q.id).join(",")].join("|");
+      workshop?.queue.map(q=>q.kind+":"+q.id).join(","),tails.map(t=>[t.buildingSlot,t.expectedLength,t.id,t.kind].join(":")).join(",")].join("|");
     if(signature===this.queueSignature)return;
     this.queueSignature=signature;
     for(const btn of grid.querySelectorAll<HTMLButtonElement>("[data-technology]")){
@@ -1227,12 +1246,16 @@ export class GameHUD {
     grid.querySelector(".lm-refund-placeholder")?.remove();
     let refundVisible=false;
     const tail=workshop?.queue.at(-1);
-    if(workshop && tail && (tail.kind==="unit" || tail.kind==="tech")){
+    if(selected.length>1&&tails.length){
+      const button=this.iconButton("queue-cancel","cancelLast","Refund group",()=>this.controller.hudAction({type:"cancelGroupLast",tails}),
+        "Cancel the last visible refundable order at each of "+tails.length+" selected buildings","Refund · "+tails.length);
+      this.bindShortcut(button,grid.childElementCount);grid.append(button);refundVisible=true;
+    }else if(workshop && tail && (tail.kind==="unit" || tail.kind==="tech")){
       const unit=tail.kind==="unit"?this.registry.unitsById.get(tail.id)??this.registry.mercenariesById.get(tail.id):undefined;
       const order=unit??this.registry.technologiesById.get(tail.id);
       const refund=unit?trainingQuote(this.registry,civIndex,unit,tail.trainingFlags??0).cost:order?.cost;
       const expectedLength=workshop.queue.length;
-      if(order && "age" in order && order.age===1 && refund) {
+      if(order && tails.some(t=>t.buildingSlot===slot) && refund) {
         const refundButton=this.iconButton("queue-cancel","cancelLast","Cancel "+order.name,()=>{
           this.controller.hudAction({type:"cancelLast",expectedLength});
         },"Cancel "+order.name+" at selected primary building · Refund "+costLine(refund),"Refund");
@@ -1243,10 +1266,11 @@ export class GameHUD {
     }
     // A refund can appear exactly when a recruit is tapped. Reserve its
     // inert grid cell so the dock never shifts under a subsequent touch.
-    const building=world.buildings.find(b=>b.slot===slot);
-    const canRefund=building && (this.registry.units.some(u=>u.age===1 && trainsHere(this.registry,building.typeId,u,world.age)) ||
-      this.registry.technologies.some(t=>t.age===1 && t.building_id===building.typeId));
-    if(workshop?.ready && canRefund && !refundVisible){
+    const canRefund=world.buildings.some(b=>selected.includes(b.slot)&&b.alive&&b.owner===world.playerId&&world.report?.workshops[b.slot]?.ready&&
+      (this.registry.units.some(u=>(world.gameplayRulesVersion===2||u.age===1) && trainsHere(this.registry,b.typeId,u,world.age))||
+       (world.gameplayRulesVersion===2&&availableMercenaries(this.registry,b.typeId,world.age).length>0)||
+       this.registry.technologies.some(t=>(world.gameplayRulesVersion===2?t.age<=world.age:t.age===1) && t.building_id===b.typeId)));
+    if(canRefund && !refundVisible){
       const spacer=this.doc.createElement("span");
       spacer.className="lm-refund-placeholder";
       spacer.setAttribute("aria-hidden","true");
@@ -1365,6 +1389,7 @@ export class GameHUD {
     }else if(this.help) status=this.help;
     else if(state.armedAction) status=state.armedAction==="embark"?"Board · tap a transport":
       state.armedAction==="land"?"Land · tap the shore":state.armedAction==="garrison"?"Garrison · tap a fort":ACTION_NAMES[state.armedAction]+" · tap a target";
+    else if(state.patrolArmed) status="Patrol · choose a destination";
     else if(state.attackMoveArmed) status="Advance · choose a destination";
     else if(state.selectedBuildings.length>1){
       const workshops=state.selectedBuildings.map(id=>world.report?.workshops[id]).filter(x=>x?.ready);
@@ -1401,7 +1426,7 @@ export class GameHUD {
       const cargo=unit?.carryAmount??0;
       const passengers=unit && world.era?.cargo[unit.slot];
       const fishing=unit && this.registry.unitsById.get(unit.typeId)?.upgrade_line==="naval_eco";
-      const verb=({10:"Gathering",11:"Building",12:"Delivering",13:"Settling",15:"Boarding",17:"Landing",18:"Fishing",19:"Delivering fish",1:"Moving",2:"Attacking",3:"Advancing",4:"Holding"} as Record<number,string>)[unit?.orderType??0];
+      const verb=({10:"Gathering",11:"Building",12:"Delivering",13:"Settling",15:"Boarding",17:"Landing",18:"Fishing",19:"Delivering fish",1:"Moving",2:"Attacking",3:"Advancing",4:"Holding",6:"Patrolling"} as Record<number,string>)[unit?.orderType??0];
       if(unit)status=unit.hp+" / "+unit.hpMax+" HP · "+(verb??(unit.idle?"Idle":"Active"))+
         (passengers?" · "+passengers+" aboard":fishing && unit?.idle?" · Move to open water to fish":"")+
         (cargo?" · "+cargo+" "+(this.registry.resources.types[unit.carryResource??-1]?.name??""):"");

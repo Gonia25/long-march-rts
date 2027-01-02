@@ -2,7 +2,7 @@
 export const enum OrderKind {
   None = 0,
   Move = 1,
-  /** Economy orders start after Wave 1B combat/pathing order ids (0–5). */
+  /** Economy orders start after Wave 1B combat/pathing order ids (0–6). */
   Gather = 10,
   Build = 11,
   Dropoff = 12,

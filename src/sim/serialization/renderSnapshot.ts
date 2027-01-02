@@ -30,6 +30,46 @@ export function writeConcealedMarker(view: DataView, offset: number, slot: numbe
   view.setUint8(offset + 2, NO_OWNER);
 }
 
+const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0]===1;
+
+/** Write the exact little-endian LMR1 stride in native aligned words. The
+ * packed slot/owner/cooldown and type/flags still occupy their original
+ * bytes. A new ArrayBuffer supplies the zero-filled concealed padding. */
+function encodeWords(world:SimWorld, observer:number|undefined, entities:number, buildings:number, resources:number,
+  bytes:number, actions:Uint8Array|undefined):ArrayBuffer {
+  const buffer=new ArrayBuffer(bytes),word=new Uint32Array(buffer,0,bytes>>>2),tail=new Uint8Array(buffer);
+  word[0]=SNAPSHOT_MAGIC;word[1]=SNAPSHOT_VERSION;word[2]=world.tick;word[3]=entities;word[4]=buildings;word[5]=resources;
+  let o=HEADER_BYTES>>>2;
+  const e=world.entities,b=world.buildings,r=world.resourceSites,m=world.match,players=world.players;
+  let concealed:number[]|undefined;
+  for(let i=0;i<e.count;i++){
+    if(e.alive[i]!==1){if(embarked(e,i))(concealed??=[]).push(i);continue;}
+    if(observer!==undefined&&concealedFrom(world,observer,i)){(concealed??=[]).push(i);continue;}
+    word[o++]=(i&0xffff)|((e.owner[i]??0)<<16)|(Math.min(255,Math.max(0,e.cooldown[i]??0))<<24);
+    word[o++]=((e.typeIndex[i]??0)&0xffff)|((e.stateFlags[i]??0)<<16);
+    word[o++]=e.posX[i]??0;word[o++]=e.posY[i]??0;word[o++]=e.facing[i]??0;word[o++]=e.hp[i]??0;word[o++]=e.hpMax[i]??0;
+    word[o++]=packEntityAnimWord(world,i)|((actions?(actions[i]!&(ANIM_BIT_CAST|ANIM_BIT_DELAY)):0)<<24);
+  }
+  if(concealed)for(const slot of concealed){word[o]=(slot&0xffff)|(NO_OWNER<<16);o+=ENTITY_BYTES>>>2;}
+  for(let i=0;i<b.count;i++){
+    if(b.alive[i]!==1)continue;
+    const owner=b.owner[i]??0, age=players.age[owner]??1;
+    word[o++]=(i&0xffff)|(owner<<16)|((age>1?age:0)<<24);
+    word[o++]=((b.typeIndex[i]??0)&0xffff)|((b.stateFlags[i]??0)<<16);
+    word[o++]=b.tileX[i]??0;word[o++]=b.tileY[i]??0;word[o++]=b.hp[i]??0;word[o++]=b.hpMax[i]??0;word[o++]=b.buildProgress[i]??0;
+    o++; // reserved zero padding
+  }
+  const gatherers=countSiteWorkers(world);
+  for(let i=0;i<r.count;i++){
+    if(r.alive[i]!==1)continue;
+    word[o++]=(i&0xffff)|((r.resourceIndex[i]??0)<<16)|((m.siteKind[i]??0)<<24);
+    word[o++]=r.tileX[i]??0;word[o++]=r.tileY[i]??0;word[o++]=r.remaining[i]??0;word[o++]=gatherers[i]??0;
+  }
+  let offset=o*4;
+  for(let p=0;p<players.count;p++)tail[offset++]=players.civIndex[p]??0;
+  return buffer;
+}
+
 /** Raw replay frames have no observer. Player frames exclude undetected enemies. */
 export function encodeLmr1Snapshot(world: SimWorld, observer?: number): ArrayBuffer {
   let entities = 0;
@@ -47,6 +87,7 @@ export function encodeLmr1Snapshot(world: SimWorld, observer?: number): ArrayBuf
     resources * RESOURCE_BYTES +
     playerCount;
   const actions = fieldActionFlags(world);
+  if(LITTLE_ENDIAN && entities+buildings+resources>=2048)return encodeWords(world,observer,entities,buildings,resources,bytes,actions);
   const buffer = new ArrayBuffer(bytes);
   const view = new DataView(buffer);
   let o = 0;

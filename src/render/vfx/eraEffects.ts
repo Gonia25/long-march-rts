@@ -6,7 +6,7 @@ import type { DustEvent, Swing } from "./detect";
 import type { ParticlePool } from "./particles";
 import type { BuildingDebris, DebrisMaterial } from "./debris";
 
-import { buildingSurface } from "../combatArt";
+import { buildingSurface,unitArt,type StructureSurface } from "../combatArt";
 import { rubbleFor } from "./contactArt";
 import { FlightBatch } from "./flightBatch";
 import { DirectContacts } from "./directContacts";
@@ -296,7 +296,12 @@ export class EraEffects {
     }
     if(energy)p.scatter("ion",X,y,Z,dx,dz,this.low?1:3,seed,1.32);
     if(metal){
-      const timber=body.age<8;
+      // Inspect the receiving artwork, not the age of an observed loss.
+      // Wooden hulls can persist into later ages; retain the old timber
+      // fallback only for earlier machines without an explicit metal hull.
+      const surface=unitArt(this.catalog.unitIdByTypeIndex[type]??"").surface;
+      const timber=surface==="wood"||surface==="woodHull"||
+        (surface!=="metalHull"&&surface!=="sub"&&body.age<8);
       p.scatter(timber?"wood":"alloy",X,y,Z,dx,dz,this.low?1:2,seed,lethal?1.71:1.08);
       if(!timber && !energy)p.scatter("slag",X,y,Z,dx,dz,this.low?2:3,seed,1.401);
       if(lethal){
@@ -323,9 +328,19 @@ export class EraEffects {
     return rubbleFor(buildingSurface(id??"",b.ownerAge));
   }
 
-  wall(material:DebrisMaterial,x:number,z:number,swing:Swing|undefined,seed:number):void {
+  wall(material:DebrisMaterial,x:number,z:number,swing:Swing|undefined,seed:number,receiving?:StructureSurface,destroyed=false):void {
     if(!this.nearby(x,z))return;
     this.exposure(swing,x,.853,z,seed);
+    if(receiving==="energy"){
+      // A packet gap may show only diminished field strength. Dissipate
+      // at the receiving surface without fabricating a direction or chips.
+      // A confirmed collapse has its own existing larger dissipation cue.
+      if(!destroyed&&this.reserve(this.low?2:4)){
+        this.particles.scatter("halo",x,.94,z,0,0,1,seed,1.18);
+        this.particles.scatter("ion",x,.91,z,0,0,this.low?1:3,seed,.89);
+      }
+      return;
+    }
     if(material==="wood" || !this.reserve(7))return;
     const dx=(swing?.x??x)-x,dz=(swing?.z??z)-z;
     const metal=material==="metal";

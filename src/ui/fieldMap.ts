@@ -10,12 +10,13 @@ import { hearthOwner } from "./hearth";
 import { objectivePoint } from "./objective";
 import { objectiveMap } from "./objectiveMap";
 
-type Intent="look"|"move"|"attackMove"|"rally";
-const CAPTION:Record<Intent,string>={look:"Look",move:"Move",attackMove:"Advance",rally:"Rally"};
+type Intent="look"|"move"|"attackMove"|"patrol"|"rally";
+const CAPTION:Record<Intent,string>={look:"Look",move:"Move",attackMove:"Advance",patrol:"Patrol",rally:"Rally"};
 const HINT:Record<Intent,string>={
   look:"Tap to travel or drag to survey",
   move:"Tap to send your selection",
   attackMove:"Tap to advance and engage",
+  patrol:"Tap to set a patrol destination",
   rally:"Tap to set a rally point",
 };
 
@@ -83,6 +84,7 @@ export function openFieldMap(root:HTMLElement,registry:DataRegistry,controller:I
     sheet.dataset.intent=action;
   };
   for(const action of Object.keys(CAPTION) as Intent[]) {
+    if(action==="patrol"&&!(getWorld().gameplayRulesVersion===2&&getWorld().patrolAvailable))continue;
     const b=doc.createElement("button");
     b.type="button";b.dataset.testid="map-"+action;
     b.textContent=CAPTION[action];
@@ -90,13 +92,13 @@ export function openFieldMap(root:HTMLElement,registry:DataRegistry,controller:I
     buttons.set(action,b);
     actions.append(b);
   }
-  choose(controller.getState().attackMoveArmed?"attackMove":"look");
+  choose(controller.getState().patrolArmed?"patrol":controller.getState().attackMoveArmed?"attackMove":"look");
   const order=(x:number,y:number)=>{
     if(intent==="look")controller.hudAction({type:"minimapTap",nx:x,ny:y});
     else {
       if(buttons.get(intent)?.disabled)return;
       controller.hudAction({type:"mapOrder",order:intent,nx:x,ny:y});
-      feedback(intent==="rally"?"Rally point set":intent==="move"?"Moving to map point":"Advancing to map point");
+      feedback(intent==="rally"?"Rally point set":intent==="move"?"Moving to map point":intent==="patrol"?"Patrol destination set":"Advancing to map point");
     }
     close();
   };

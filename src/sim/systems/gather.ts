@@ -2,6 +2,7 @@
  * Gathering, drop-off bonuses, site caps, populate, and Persistent Gather Orders.
  */
 
+import { usesCorrectedGameplayRules } from "../serialization/matchRules";
 import { fortOrder, enterFort } from "./forts";
 import { wonderGatherBonusPct } from "./wonders";
 import { value } from "../data/advances";
@@ -20,6 +21,7 @@ import {
   type Fixed,
 } from "../math/fixed";
 import { EntityFlag } from "../worldState";
+import type { PlayerCommand } from "../types";
 import { SIM_TICK_HZ } from "../world/clock";
 import {
   farmWorkersPerPlot,
@@ -221,7 +223,12 @@ export function assignGather(session: EconomySession, entitySlot: number, siteSl
   }
   const resource = sites.resourceIndex[siteSlot]!;
   const load = session.carryAmount[entitySlot]!;
-  const unload = load > 0 && (session.carryResource[entitySlot] !== resource ||
+  // Do not reattribute an existing cart to a newly selected source. A
+  // same-resource redirect can otherwise erase or create the old source's
+  // drop-off bonus before the worker harvests even a single new unit.
+  const sourceChanged = usesCorrectedGameplayRules(session.world) && changed && (session.lastSiteX[entitySlot] !== fxFromInt(box.x) ||
+    session.lastSiteY[entitySlot] !== fxFromInt(box.y));
+  const unload = load > 0 && (sourceChanged || session.carryResource[entitySlot] !== resource ||
     load >= carryCapacity(session, owner, resource));
   e.orderTarget[entitySlot] = siteSlot;
   e.stance[entitySlot] = 0;
@@ -445,6 +452,20 @@ function findNearestSameType(
   return -1;
 }
 
+/** A train rally is an explicit site choice. If that source is already
+ * saturated, reuse the normal nearby same-family group allocation rather
+ * than dispatching a fresh worker to an occupied resource tile. */
+export function assignRallyGather(session:EconomySession,entity:number,site:number):boolean {
+  const result=assignGather(session,entity,site);
+  if(result.ok)return true;
+  if(!usesCorrectedGameplayRules(session.world))return false;
+  const kind=session.siteKind[site];
+  if(result.reason!=="site cap" && !(kind===SiteKind.Wood&&result.reason==="no approach"))return false;
+  if(!availableSite(session,site,session.world.entities.owner[entity]!))return false;
+  const nearby=findNearestSameType(session,entity,site,true);
+  return nearby>=0&&assignGather(session,entity,nearby).ok;
+}
+
 function takeOne(session: EconomySession, site: number): void {
   const { resourceSites: sites, match: m } = session.world;
   const kind = session.siteKind[site];
@@ -519,10 +540,10 @@ function assignDelivery(session: EconomySession, id: number, owner: number, buil
   e.orderY[id] = point.y;
 }
 
-function processGatherCommands(session: EconomySession): void {
-  const kept = [];
-  for (const command of session.world.commandQueue.commands) {
-    if (command.tick > session.world.tick) {
+export function applyGatherOrders(session: EconomySession, commands: readonly PlayerCommand[], deferred?:ReadonlySet<PlayerCommand>): PlayerCommand[] {
+  const kept: PlayerCommand[] = [];
+  for (const command of commands) {
+    if (deferred?.has(command) || command.tick > session.world.tick) {
       kept.push(command);
       continue;
     }
@@ -560,11 +581,31 @@ function processGatherCommands(session: EconomySession): void {
     }
     if (command.type === "populate") {
       if(fortOrder(session,command))continue;
+      const corrected=usesCorrectedGameplayRules(session.world);
+      let available=Infinity;
+      if(corrected){
+        const {entities:e,buildings:b,players}=session.world;
+        const target=command.buildingSlot;
+        if(players.defeated[command.playerId]||!b.alive[target]||b.owner[target]!==command.playerId||
+          !session.buildingComplete[target])continue;
+        // Pending civilians reserve their eventual space. A failed or
+        // excessive group command must not silently abandon existing jobs.
+        available=populateCapFor(session,target)-(session.populated[target]??0);
+        for(let i=0;i<e.count&&available>0;i++)
+          if(e.alive[i]&&e.owner[i]===command.playerId&&e.orderType[i]===OrderKind.Populate&&
+            e.orderTarget[i]===target&&isCivilian(session,i))available--;
+      }
       for (const id of command.entityIds) {
         const { entities: e, buildings: b } = session.world;
         const building = command.buildingSlot;
         if (e.owner[id] !== command.playerId || !e.alive[id] || !isCivilian(session, id) ||
             b.owner[building] !== command.playerId || !b.alive[building] || !session.buildingComplete[building]) continue;
+        if(corrected){
+          // Repeating a pending settlement neither resets nor reserves it twice.
+          if(e.orderType[id]===OrderKind.Populate&&e.orderTarget[id]===building)continue;
+          if(available<=0||!workPoint(session.world,id,structure(session,building),false))continue;
+          available--;
+        }
         releaseSite(session, id);
         hold(session, id);
         e.stance[id] = 0;
@@ -575,8 +616,7 @@ function processGatherCommands(session: EconomySession): void {
     }
     kept.push(command);
   }
-  session.world.commandQueue.commands = kept;
-  session.world.commandQueue.count = kept.length;
+  return kept;
 }
 
 function unload(session: EconomySession, slot: number): void {
@@ -643,20 +683,25 @@ function synthesizeTimber(session:EconomySession){
   }
 }
 
-export function stepGather(session: EconomySession): void {
+/** Release work claims immediately when an ordered actor changes jobs. */
+export function releaseInactiveGather(session: EconomySession, i: number): void {
+  const e = session.world.entities, order = e.orderType[i]!;
+  if (e.alive[i] && order === OrderKind.Dropoff) return;
+  if (session.dropoffSlot[i]! >= 0) session.dropoffSlot[i] = -1;
+  if (session.assignedSite[i]! >= 0 && (!e.alive[i] || order !== OrderKind.Gather)) releaseSite(session, i);
+}
+
+export function stepGather(session: EconomySession, deferredCommands?:ReadonlySet<PlayerCommand>, deferredActors?:ReadonlySet<number>): void {
   synthesizeTimber(session);
   const { entities: e, resourceSites: sites, buildings: b } = session.world;
   // Release stale reservations before evaluating this tick's site caps.
+  for (let i = 0; i < e.count; i++) releaseInactiveGather(session, i);
+  const kept = applyGatherOrders(session, session.world.commandQueue.commands, deferredCommands);
+  session.world.commandQueue.commands = kept;
+  session.world.commandQueue.count = kept.length;
   for (let i = 0; i < e.count; i++) {
     const order = e.orderType[i]!;
-    if (e.alive[i] && order === OrderKind.Dropoff) continue;
-    if (session.dropoffSlot[i]! >= 0) session.dropoffSlot[i] = -1;
-    if (session.assignedSite[i]! >= 0 && (!e.alive[i] || order !== OrderKind.Gather)) releaseSite(session, i);
-  }
-  processGatherCommands(session);
-  for (let i = 0; i < e.count; i++) {
-    const order = e.orderType[i]!;
-    if(!e.alive[i] || order<OrderKind.Gather)continue;
+    if(deferredActors?.has(i) || !e.alive[i] || order<OrderKind.Gather)continue;
     if(!isCivilian(session,i)){
       if(order===OrderKind.Populate)enterFort(session,i);
       continue;

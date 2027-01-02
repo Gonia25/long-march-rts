@@ -57,6 +57,10 @@ export function getLobbyMatch(world: SimWorld): LobbyMatchState | undefined {
   return states.get(world);
 }
 
+export function usesCorrectedGameplayRules(world: SimWorld): boolean {
+  return states.get(world)?.config.gameplayRulesVersion === 2;
+}
+
 export function bindLobbyMatch(world: SimWorld, config: SkirmishLobbyConfig): LobbyMatchState {
   setHearthMode(world, config.endAge === 1);
   const state: LobbyMatchState = {
@@ -677,10 +681,13 @@ export function lobbyConfigFromSetup(
   if (setup === undefined) return base;
   if(setup.navalBerthVersion!==undefined&&setup.navalBerthVersion!==1&&setup.navalBerthVersion!==2)
     throw new Error("Unsupported naval berth version");
+  if(setup.gameplayRulesVersion!==undefined&&setup.gameplayRulesVersion!==1&&setup.gameplayRulesVersion!==2)
+    throw new Error("Unsupported gameplay rules version");
   const config={...base,...setup,slots:setup.slots??base.slots};
   // A saved/recorded lobby absent this marker is always a legacy session,
   // even after a later release makes new-match defaults version 2.
   if(setup.navalBerthVersion===undefined)delete config.navalBerthVersion;
+  if(setup.gameplayRulesVersion===undefined)delete config.gameplayRulesVersion;
   return config;
 }
 

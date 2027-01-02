@@ -91,7 +91,16 @@ export type NetPacket =
   | DesyncPacket
   | HeartbeatPacket;
 
-const TYPE_BY_CODE: Record<number, PlayerCommand["type"]> = {
+type Protocol1Command = Extract<PlayerCommand, {type:keyof typeof CommandTypeCode}>;
+
+/** Protocol 1 deliberately cannot carry future solo-only orders. Reject
+ * before queuing or writing bytes instead of stalling an older peer. */
+export function requireProtocol1Command(command:PlayerCommand): asserts command is Protocol1Command {
+  if(!Object.hasOwn(CommandTypeCode,command.type))throw new Error(
+    `Order ${command.type} is unavailable in online protocol 1`);
+}
+
+const TYPE_BY_CODE: Record<number, Protocol1Command["type"]> = {
   1: "move",
   2: "attack",
   3: "attackMove",
@@ -146,6 +155,7 @@ function readEntityIds(reader: ByteReader): number[] {
 }
 
 export function encodeCommand(writer: ByteWriter, command: PlayerCommand): void {
+  requireProtocol1Command(command);
   const code = CommandTypeCode[command.type];
   writer.u8(code);
   writer.u32(command.tick >>> 0);

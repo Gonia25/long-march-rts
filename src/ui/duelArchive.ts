@@ -1,30 +1,79 @@
-import type { DuelTape } from "../sim/serialization/duelTape";
+import { readDuel, type DuelTape } from "../sim/serialization/duelTape";
+import { REPLAY_MAGIC, REPLAY_VERSION } from "../sim/serialization/replay";
 import { openDatabase } from "./singlePlayer";
 
-/** One completed offline duel. This never shares a slot with an autosave or
- * a game in progress, and watching never writes to the save database. */
+/** One completed offline duel per reader compatibility lane. Watching never
+ * writes, and newer recordings never replace an older client's archive. */
 const KEY="completed-hearth-v1";
 const LAYOUT_KEY="completed-hearth-layout-v2";
-interface LayoutArchive { tape:DuelTape; legacyFinalState?:string; savedAt:number }
-function readable(tape:unknown):tape is DuelTape {
+const NAVAL_KEY="completed-hearth-naval-v4";
+const RULES_KEY="completed-hearth-rules-v5";
+const HOME_ORDERS_KEY="completed-hearth-home-orders-v6";
+interface VersionedArchive { tape:DuelTape; legacyFinalState?:string; savedAt:number }
+type LegacyArchive=DuelTape&{archivedAt?:number};
+
+function wireVersion(tape:unknown):number|undefined {
   const t=tape as DuelTape|undefined;
-  return !!t&&t.format===1&&!!t.finalState&&t.bytes instanceof ArrayBuffer&&t.bytes.byteLength>=6;
+  if(!t||t.format!==1||!t.finalState||!(t.bytes instanceof ArrayBuffer)||t.bytes.byteLength<6)return;
+  const view=new DataView(t.bytes);
+  const version=view.getUint16(4,true);
+  return view.getUint32(0,true)===REPLAY_MAGIC&&version>=1&&version<=Math.min(REPLAY_VERSION,6)?version:undefined;
 }
+
+function viewable(tape:unknown):tape is DuelTape{
+  if(wireVersion(tape)===undefined)return false;
+  try{readDuel(tape as DuelTape);return true;}catch{return false;}
+}
+
+function versionKey(version:number):string{
+  return version===6?HOME_ORDERS_KEY:version===5?RULES_KEY:version===4?NAVAL_KEY:version===3?LAYOUT_KEY:KEY;
+}
+
+/** Pure selection used by the browser archive and compatibility fixtures. */
+export function chooseDuelArchive(old:unknown,versions:readonly unknown[]):DuelTape|null{
+  const legacy=viewable(old)?old as LegacyArchive:undefined;
+  let latest:VersionedArchive|undefined;
+  for(const entry of versions){
+    const archive=entry as VersionedArchive|undefined;
+    if(archive&&Number.isFinite(archive.savedAt)&&viewable(archive.tape)&&
+      (!latest||archive.savedAt>=latest.savedAt))latest=archive;
+  }
+  // Old clients can finish a new duel while rolled back; a version-aware
+  // reader must select that newer legacy archive, not resurrect older footage.
+  if(latest&&(!legacy||(legacy.archivedAt!==undefined?legacy.archivedAt<=latest.savedAt:
+    legacy.finalState===latest.legacyFinalState)))return latest.tape;
+  return legacy??null;
+}
+
 export async function keepDuel(tape:DuelTape):Promise<void>{
-  if(!tape.finalState||tape.format!==1)return;
+  const version=wireVersion(tape);
+  if(version===undefined)return;
   const db=await openDatabase();
   try{
     await new Promise<void>((resolve,reject)=>{
       const tx=db.transaction("matches","readwrite");
       tx.oncomplete=()=>resolve();
       tx.onabort=()=>reject(tx.error);
-      const store=tx.objectStore("matches");
-      const layout=new DataView(tape.bytes).getUint16(4,true)===3;
-      if(!layout){store.put({...tape,archivedAt:Date.now()},KEY);return;}
-      // A PR51 client cannot decode wire v3; preserve its last viewable
-      // duel separately even if the user records a new map after upgrading.
+      const store=tx.objectStore("matches"),key=versionKey(version),savedAt=Date.now();
       const old=store.get(KEY);
-      old.onsuccess=()=>store.put({tape,legacyFinalState:old.result?.finalState,savedAt:Date.now()},LAYOUT_KEY);
+      old.onsuccess=()=>{
+        // Only a new compatible legacy recording can replace the old slot.
+        // Earlier clients could misfile v4 here; preserve those bytes first
+        // without disturbing a separately retained compatible archive.
+        if(key===KEY){
+          const misplaced=wireVersion(old.result);
+          if(misplaced!==undefined&&misplaced>=3){
+            const destination=versionKey(misplaced),prior=store.get(destination);
+            prior.onsuccess=()=>{
+              if(!prior.result)store.put({tape:old.result,savedAt:old.result.archivedAt??0},destination);
+              else store.put(old.result,destination+"-preserved-"+savedAt);
+              store.put({...tape,archivedAt:savedAt},KEY);
+            };
+          }else store.put({...tape,archivedAt:savedAt},KEY);
+          return;
+        }
+        store.put({tape,legacyFinalState:old.result?.finalState,savedAt},key);
+      };
     });
   }finally{db.close();}
 }
@@ -36,15 +85,7 @@ export async function lastDuel():Promise<DuelTape|null>{
     const get=(key:string)=>new Promise<unknown>((resolve,reject)=>{
       const req=store.get(key);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
     });
-    const [old,modern]=await Promise.all([get(KEY),get(LAYOUT_KEY)]);
-    const legacy=readable(old)?old:undefined;
-    const archive=modern as LayoutArchive|undefined;
-    if(archive&&readable(archive.tape)){
-      // If an older build recorded another duel during rollback, that new
-      // legacy record wins instead of resurrecting a previous layout tape.
-      const oldTime=(legacy as (DuelTape&{archivedAt?:number})|undefined)?.archivedAt;
-      if (!legacy || (oldTime!==undefined ? oldTime<=archive.savedAt : legacy.finalState===archive.legacyFinalState))return archive.tape;
-    }
-    return legacy??null;
+    const [old,...versions]=await Promise.all([KEY,LAYOUT_KEY,NAVAL_KEY,RULES_KEY,HOME_ORDERS_KEY].map(get));
+    return chooseDuelArchive(old,versions);
   }finally{db.close();}
 }

@@ -10,4 +10,19 @@ describe("exact FNV limb multiply",()=>{
   for(const n of [0,1,-1,0xdeadbeef,0x80000000,0xffffffff,0x7fffffff]){h.hashI32(n);for(let i=0;i<4;i++)bytes.push((n>>>(8*i))&255);}
   expect(h.digest()).toBe(oracle(bytes));
  });
+ it("skips only all-zero columns with exact results at arbitrary preceding states and lengths",()=>{
+  const prefix=Uint8Array.of(83,0,255,1,13,91),suffix=Uint8Array.of(255,17,0,1);
+  for(const length of [0,1,1023,1024,1025,4096,9600,65535,65536]){
+   const data=new Uint8Array(length);
+   for(const at of [-1,0,Math.floor(length/2),length-1]){
+    data.fill(0);if(at>=0&&at<length)data[at]=1;
+    const h=createFnv1a64();h.hashBytes(prefix);h.hashBytes(data);h.hashBytes(suffix);
+    expect(h.digest()).toBe(oracle([...prefix,...data,...suffix]));
+   }
+  }
+  const unaligned=new Uint8Array(4098).subarray(1,4097);
+  expect(fnv1a64(unaligned)).toBe(oracle(unaligned));
+  const shared=new Uint8Array(new SharedArrayBuffer(4096));
+  expect(fnv1a64(shared)).toBe(oracle(shared));
+ });
 });

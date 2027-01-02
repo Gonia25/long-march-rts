@@ -4,7 +4,9 @@ import { DataRegistry,DATA_FILE_NAMES,type DataBundleInput } from "../../src/sim
 import { defaultSkirmishLobbyConfig } from "../../src/sim/serialization/lobbySettings";
 import { createDawnRuntime,saveHistory } from "../../src/sim/simWorker";
 import { completeBuilding,placeBuildingFoundation } from "../../src/sim/world/placement";
-import { serializeSimWorld } from "../../src/sim/worldState";
+import { enqueueTrain } from "../../src/sim/systems/production";
+import { syncSessionQueuesToMatch } from "../../src/sim/world/session";
+import { serializeSimWorld,setPlayerStock } from "../../src/sim/worldState";
 import { assertNoBrowserErrors,attachConsoleGuards } from "./helpers";
 
 const registry=DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(name=>[
@@ -12,7 +14,7 @@ const registry=DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(na
 
 // A normal save fixture sets up two completed camps, one unfinished camp,
 // and a nonmatching home. All subsequent gameplay uses real browser input.
-function saveFixture(){
+function saveFixture(shortage=false){
   const lobby=defaultSkirmishLobbyConfig(registry,12345);
   lobby.mapTypeId="river_valley";lobby.mapSizeId="tiny";lobby.gameModeId="deathmatch";
   lobby.endAge=2;
@@ -32,6 +34,12 @@ function saveFixture(){
     }
   }
   expect(slots.length).toBe(3);
+  if(shortage){
+    expect(enqueueTrain(rt.economy,0,slots[0]!,"clubman").ok).toBe(true);
+    const cost=registry.unitsById.get("clubman")!.cost;
+    for(const [i,res] of registry.resources.types.entries())setPlayerStock(rt.world,0,i,cost[res.id as keyof typeof cost]??0);
+    syncSessionQueuesToMatch(rt.economy);
+  }
   const target=slots[0]!, b=rt.world.buildings;
   return {slots,save:{version:1,run:"mass-production-test",savedAt:1,lobby,tick:rt.world.tick,age:1,
     camera:{x:b.tileX[target]!+1.5,z:b.tileY[target]!+1.5,yaw:45,zoom:22},
@@ -169,4 +177,57 @@ test("Hearth mixed home and war camp selections train each unit only at matching
   await page.getByTestId("train-clubman").click();
   await expect.poll(async()=>{const r=(await inspect()).report!.workshops;return [home.slot,camp.slot].map(s=>r[s]?.queue.map(q=>q.id));}).toEqual([["civilian"],["clubman"]]);
   assertNoBrowserErrors(errors);
+});
+
+
+test("constrained group recruitment favors the empty queue and refunds each visible tail once",async({page,browserName},info)=>{
+  const errors=attachConsoleGuards(page);const {slots,save}=saveFixture(true);
+  await page.goto("./");await page.evaluate(async data=>{
+    const db=await new Promise<IDBDatabase>((resolve,reject)=>{const req=indexedDB.open("long-march-games",1);req.onupgradeneeded=()=>req.result.createObjectStore("matches");req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+    await new Promise<void>((resolve,reject)=>{const tx=db.transaction("matches","readwrite");tx.objectStore("matches").put({...data,binary:Uint8Array.from(data.binary).buffer},"manual");tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error);});db.close();
+  },save);await page.reload();await page.getByTestId("menu-continue").click();await expect(page.locator("html")).toHaveAttribute("data-boot-ready","true",{timeout:45000});
+  const inspect=()=>page.evaluate(()=>window.__LONG_MARCH__!.inspect!());
+  const point=(await inspect()).buildings.find(b=>b.slot===slots[0])!;
+  const touch=await page.evaluate(()=>navigator.maxTouchPoints>0);
+  const releases=await page.getByTestId("game-canvas").evaluateHandle(canvas=>{
+    const witness:{time:number;trusted:boolean;x:number;y:number}[]=[];
+    const capture=(ev:Event)=>{const e=ev as PointerEvent;witness.push({time:e.timeStamp,trusted:e.isTrusted,x:e.clientX,y:e.clientY});if(witness.length===2)canvas.removeEventListener("pointerup",capture,true);};
+    canvas.addEventListener("pointerup",capture,true);return witness;
+  });
+  if(browserName==="chromium"){
+    // Physically intended 100ms double-tap/click, using trusted native
+    // events even when software rendering delays protocol delivery.
+    const native=await page.context().newCDPSession(page);const start=Date.now()/1000-.15;
+    try{for(let i=0;i<2;i++){
+      if(touch){
+        await native.send("Input.dispatchTouchEvent",{type:"touchStart",timestamp:start+i*.1,touchPoints:[{x:point.x,y:point.y,id:0}]});
+        await native.send("Input.dispatchTouchEvent",{type:"touchEnd",timestamp:start+i*.1+.01,touchPoints:[]});
+      }else{
+        await native.send("Input.dispatchMouseEvent",{type:"mousePressed",timestamp:start+i*.1,x:point.x,y:point.y,button:"left",buttons:1,clickCount:i+1});
+        await native.send("Input.dispatchMouseEvent",{type:"mouseReleased",timestamp:start+i*.1+.01,x:point.x,y:point.y,button:"left",buttons:0,clickCount:i+1});
+      }
+    }}finally{await native.detach();}
+  }else if(!touch)await page.mouse.dblclick(point.x,point.y,{delay:30});
+  else {await page.touchscreen.tap(point.x,point.y);await page.touchscreen.tap(point.x,point.y);}
+  const witness=await releases.jsonValue();console.log("native mass grouping pointer releases",JSON.stringify(witness));
+  expect(witness).toHaveLength(2);expect(witness.every(e=>e.trusted)).toBe(true);
+  expect(witness[1]!.time-witness[0]!.time).toBeGreaterThanOrEqual(0);
+  expect(witness[1]!.time-witness[0]!.time).toBeLessThanOrEqual(300);
+  if(browserName==="chromium")expect(witness[1]!.time-witness[0]!.time).toBeCloseTo(100,0);
+  await releases.dispose();
+  await expect(page.getByTestId("work-status")).toContainText("2 buildings");
+  const messages=await page.evaluateHandle(()=>{const sent:{type:string;slot:number}[]=[];Worker.prototype.postMessage=new Proxy(Worker.prototype.postMessage,{apply(send,worker,args){const m=args[0];if(m.type==="commands")for(const c of m.commands??[])if(c.type==="train"||c.type==="cancelLast")sent.push({type:c.type,slot:c.buildingSlot});return Reflect.apply(send,worker,args);}});return sent;});
+  const queue=async()=>{const r=(await inspect()).report!.workshops;return slots.map(s=>r[s]?.queue.filter(q=>q.id==="clubman").length);};
+  expect(await queue()).toEqual([1,0,0]);
+  const train=page.getByTestId("train-clubman");if(touch)await train.tap();else await train.click();
+  await expect.poll(()=>messages.jsonValue()).toEqual([{type:"train",slot:slots[1]},{type:"train",slot:slots[0]}]);
+  await expect(page.getByTestId("order-feedback")).toContainText("1 of 2 eligible buildings");
+  await expect.poll(queue).toEqual([1,1,0]);
+  // Do not block a live 15-second queue on screenshot encoding before
+  // the user-facing refund tap. Keep every queue/order assertion.
+  const refund=page.getByTestId("queue-cancel");await expect(refund).toHaveText(/Refund · 2/);if(touch)await refund.tap();else await refund.click();
+  await expect.poll(queue).toEqual([0,0,0]);
+  expect(await messages.jsonValue()).toEqual([{type:"train",slot:slots[1]},{type:"train",slot:slots[0]},{type:"cancelLast",slot:slots[0]},{type:"cancelLast",slot:slots[1]}]);
+  console.log("native scarce train + group refund: "+JSON.stringify(await messages.jsonValue()));
+  await page.screenshot({path:info.outputPath("group-refunded.png")});assertNoBrowserErrors(errors);
 });

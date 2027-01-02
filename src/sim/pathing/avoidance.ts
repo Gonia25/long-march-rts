@@ -4,7 +4,7 @@
  */
 
 import { FX_HALF, fxAdd, fxDiv, fxFromInt, fxMul, type Fixed } from "../math/fixed";
-import { ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_MOVE, ORDER_PERSIST_MOVE } from "./session";
+import { ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_PATROL, ORDER_MOVE, ORDER_PERSIST_MOVE } from "./session";
 import type { SimWorld } from "../worldState";
 import { fxLen } from "./fxUtil";
 
@@ -104,7 +104,7 @@ function steerBattle(
     if (e.cooldown[other] || world.match.targetKind[other]) front = true;
   }
   if (!offsets.length) return { x: vx, y: vy };
-  if (front && e.orderType[slot] === ORDER_ATTACK_MOVE) marching = false;
+  if (front && (e.orderType[slot] === ORDER_ATTACK_MOVE || e.orderType[slot]===ORDER_PATROL)) marching = false;
   const bodySq = body * body, coreSq = bodySq * 9 / 16;
   let best = Infinity, dx = allowStep ? 0 : vx, dy = allowStep ? 0 : vy;
   function consider(sx: Fixed, sy: Fixed, stopped = false): void {
@@ -170,14 +170,14 @@ export function applyLocalAvoidance(
   y: Fixed;
 } {
   const e = world.entities;
-  if ((e.orderType[slot] === ORDER_ATTACK || e.orderType[slot] === ORDER_ATTACK_MOVE) &&
+  if ((e.orderType[slot] === ORDER_ATTACK || e.orderType[slot] === ORDER_ATTACK_MOVE || e.orderType[slot]===ORDER_PATROL) &&
       (e.orderTarget[slot] ?? -1) >= 0) {
     // Even the short reach of an armed worker must remain attainable.
     const body = reach ? Math.min(BODY, reach - (fxFromInt(1) >> 4)) : BODY;
     return steerBattle(world, slot, desiredX, desiredY, body, nearby, heading,false,allowStep,collisionBody);
   }
   const order = e.orderType[slot];
-  if ((order === ORDER_MOVE || order === ORDER_ATTACK_MOVE || order === ORDER_PERSIST_MOVE) &&
+  if ((order === ORDER_MOVE || order === ORDER_ATTACK_MOVE || order===ORDER_PATROL || order === ORDER_PERSIST_MOVE) &&
       (world.match.formationCell[slot] ?? -1) >= 0) {
     return steerBattle(world, slot, desiredX, desiredY, BODY, nearby, heading, true, undefined, collisionBody);
   }

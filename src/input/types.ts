@@ -103,6 +103,10 @@ export interface InputWorldView {
   /** Effective public relations of this player, provided by the worker. */
   playerRelations?:readonly ("Ally"|"Neutral"|"Enemy")[];
   gameModeId?: string;
+  /** Persisted match rules marker, not a local UI preference. */
+  gameplayRulesVersion?: number;
+  /** Explicit solo feature capability; legacy network protocol does not support Patrol. */
+  patrolAvailable?: boolean;
   sovereign?:boolean;
   report?: import("../sim/world/playerLedger").PlayerReport;
   endAge?: number;
@@ -196,6 +200,7 @@ export type HudAction =
   | { type:"locate"; resourceId:string }
   | { type:"ability"; action:TargetedAction; source:number }
   | { type: "attackMove" }
+  | { type: "patrol" }
   | { type: "idleCiv" }
   | { type: "idleMil" }
   | { type: "alert" }
@@ -211,12 +216,13 @@ export type HudAction =
   | { type: "train"; unitId: string }
   | { type: "research"; techId: string }
   | { type: "cancelLast"; expectedLength: number }
+  | { type: "cancelGroupLast"; tails: readonly import("./productionBatch").RefundTail[] }
   | { type: "ageUp" }
   | { type: "stop" }
   | { type: "hold" }
   | { type: "stance"; stance:"aggressive"|"defensive" }
   | { type: "pauseMenu" }
-  | { type: "mapOrder"; order: "move" | "attackMove" | "rally"; nx:number; ny:number }
+  | { type: "mapOrder"; order: "move" | "attackMove" | "patrol" | "rally"; nx:number; ny:number }
   | { type: "minimapTap"; nx: number; ny: number }
   | { type: "minimapDrag"; nx: number; ny: number };
 
@@ -238,6 +244,7 @@ export interface InputHudState {
   multiBuild: boolean;
   armedAction?:TargetedAction;
   attackMoveArmed: boolean;
+  patrolArmed?: boolean;
   selectedUnits: readonly number[];
   selectedBuildings: readonly number[];
   idleCivilianCount: number;
