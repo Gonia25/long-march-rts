@@ -7,6 +7,7 @@ import { figure } from "./figure";
 import { fleet } from "./fleet";
 import { Form } from "./form";
 import { cavalry, hound } from "./riders";
+import { transportTravel } from "./transportTravel";
 import { strategic } from "./strategic";
 import { walker } from "./walkers";
 import { lookFor, type Look } from "./wardrobe";
@@ -34,6 +35,7 @@ function compose(l:Look,close:boolean,inspection=false):Form {
       break;
     default: figure(f,l,l.model);
   }
+  transportTravel(f,l.id);
   return f;
 }
 

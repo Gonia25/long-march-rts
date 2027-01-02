@@ -6,6 +6,7 @@ import { assassinGesture, leaderGesture } from "./equipment";
 import { hullMotion } from "./fleet";
 import { BREATHE, FLIGHT, RECOIL, REST, SIDES, Form, OPEN, dye, tint, type ArmMotion } from "./form";
 import { mountedRole } from "./riders";
+import { transportTravel } from "./transportTravel";
 import { Surface } from "./surfaces";
 import type { Costume, Look } from "./wardrobe";
 import { walkerProfile } from "./walkerProfiles";
@@ -402,5 +403,6 @@ export function strategic(l:Look):Form {
       break;
     }
   }
+  transportTravel(f,l.id,true);
   f.pose=REST;return f;
 }

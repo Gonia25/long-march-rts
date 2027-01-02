@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import {PRIMAL_DORMANT_PROFILES} from "../../signatures/primalProfiles";
+import {SUPPORT_ARRIVAL_PROFILES} from "../../signatures/supportArrival";
 import {SUPPORT_PROFILES} from "../../signatures/supportProfiles";
 import type {LocalPoseRecipe} from "../../signatures/signatureRecipe";
 import type {SnapshotEntity} from "../../types";
@@ -14,7 +15,7 @@ const workClips=new Set(["chop","gather","mine","build","water","hunt"]);
 const roles=new Set(["clubman","trail_scout","rock_slinger","hero_a1","civilian","civilian_f","hearth_shaman"]);
 function recipeFor(role:string,name:string):LocalPoseRecipe|undefined {
   if(role==="civilian"||role==="civilian_f")return workClips.has(name)?SUPPORT_PROFILES.civilian?.movement:undefined;
-  if(role==="hearth_shaman")return name==="heal"?SUPPORT_PROFILES.hearth_shaman?.movement:undefined;
+  if(role==="hearth_shaman")return name==="heal"?SUPPORT_PROFILES.hearth_shaman?.movement:name==="walk"?SUPPORT_ARRIVAL_PROFILES.hearth_shaman?.movement:undefined;
   if(role==="hero_a1")return name==="attack"?SUPPORT_PROFILES.hero_a1?.movement:undefined;
   return name===(role==="rock_slinger"?"throw":"attack")?PRIMAL_DORMANT_PROFILES[role]?.movement:undefined;
 }

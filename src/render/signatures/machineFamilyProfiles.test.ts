@@ -83,7 +83,10 @@ describe("authored machine, air and naval candidate fit (standalone read-only)",
     expect(airIds.every(id=>RELEASE_RECIPES.active[id]===AIR_PROFILES[id]&&motionSignature(id)?.movement.recipe===AIR_PROFILES[id]!.movement)).toBe(true);
     expect(navalIds.every(id=>RELEASE_RECIPES.active[id]===NAVAL_PROFILES[id]&&motionSignature(id)?.movement.recipe===NAVAL_PROFILES[id]!.movement)).toBe(true);
     expect(fishingIds.every(id=>motionSignature(id)?.movement.observed===NAVAL_WORK_PROFILES[id])).toBe(true);
-    expect([...AIR_DORMANT_IDS,...NAVAL_DORMANT_IDS].every(id=>motionSignature(id)===undefined)).toBe(true);
+    // These remain without release profiles. Recon may use a distinct
+    // observed native travel source only; never activate detection.
+    expect([...AIR_DORMANT_IDS,...NAVAL_DORMANT_IDS].every(id=>RELEASE_RECIPES.active[id]===undefined)).toBe(true);
+    for(const id of AIR_DORMANT_IDS.slice(0,3))expect(motionSignature(id)?.movement.observed?.signal).toBe("travel");
   });
   it("has 67 different authored geometries even when palette and opacity are removed",()=>{
     const rows=Object.values(all);

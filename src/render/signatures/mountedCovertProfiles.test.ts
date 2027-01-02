@@ -12,9 +12,9 @@ const covert=["merc_veiled_blade","merc_apothecary_hitman","merc_venom_hitman","
 const ids=[...mounted,...covert],recipes={...MOUNTED_PROFILES,...COVERT_PROFILES};
 const magnitude=(v:ArrayLike<number>)=>Array.from(v).reduce((sum,x)=>sum+Math.abs(x),0);
 describe("individually authored mounted and covert cosmetic identities",()=>{
-  it("fits exactly thirteen explicit identities and preserves unsupported recon as dormant",()=>{
+  it("fits exactly thirteen explicit identities and preserves unsupported recon detection as dormant",()=>{
     const result=qualifyReleaseRecipes(recipes);expect(Object.keys(result.active).sort()).toEqual([...ids].sort());expect(Object.keys(result.dormant)).toHaveLength(0);
-    expect(COVERT_DORMANT_RECON.id).toBe("scout_hound");expect(motionSignature("scout_hound")).toBeUndefined();
+    expect(COVERT_DORMANT_RECON.id).toBe("scout_hound");expect(RELEASE_RECIPES.active.scout_hound).toBeUndefined();expect(motionSignature("scout_hound")?.movement.observed?.signal).toBe("travel");
     for(const id of ids){const r=recipes[id]!;expect(validLocalSignature(r)).toBe(true);expect(hasEraUnit(id)).toBe(true);expect(marchRig(id).kind).toBe(MARCH_KIND[r.movement.bodyFamily]);expect(RELEASE_RECIPES.active[id]).toBe(r);expect(motionSignature(id)?.movement.recipe).toBe(r.movement);expect(PHASE_ONE_SIGNATURES[id]).toBeUndefined();}
   });
   it("keeps independent local contour shapes and bounded poses, never a color-only fallback",()=>{
