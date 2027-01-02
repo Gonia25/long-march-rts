@@ -151,6 +151,8 @@ export class VfxLayer {
 
   setProfiles(definitions: ReadonlyMap<string,EraProfile>): void {
     this.era?.flights.dispose();
+    this.era?.signatureLayer?.dispose();
+    this.era?.motifLayer?.dispose();
     if(this.catalog)this.era=new EraEffects(this.catalog,definitions,this.particles,this.debris,this.lowQuality,this.group);
   }
 
@@ -435,7 +437,14 @@ export class VfxLayer {
         }
         this.contacts.fall(death.entity, x, z, cart, seed);
       }
-      if(this.era)for(const swing of strikes)this.era.release(swing,snapshot.tick+swing.source.slot*37);
+      if(this.era)for(const swing of strikes){
+        // Only the new signature needs this extra source-continuity gate;
+        // retain legacy release playback for every other authored kit.
+        const source=swing.source,old=this.era.visualSignatures[source.typeIndex]?this.prior.get(source.slot):undefined;
+        const gap=this.previousTick?snapshot.tick-this.previousTick.tick:0;
+        const continuous=!!old&&gap>0&&gap<=4&&!isPoseDiscontinuity(source.posX-old.posX,source.posY-old.posY,gap);
+        this.era.release(swing,snapshot.tick+source.slot*37,continuous);
+      }
       // Compare worker poses only, never the interpolated subframes between them.
       const dust = detectWalkDust(this.previousTick, snapshot, this.strides, this.lowQuality ? 1.55 : 0.775,this.prior,this.living);
       for (const step of dust) {
@@ -490,6 +499,8 @@ export class VfxLayer {
     this.contacts.step(dt);
     this.stepShots(dt);
     if(snap)this.era?.flights.step(snap.displayTick??snap.tick);
+    this.era?.signatureLayer?.step(dt,camera);
+    this.era?.motifLayer?.step(dt,camera);
     this.particles.step(dt);
     this.debris.step(dt);
     this.stepGhosts(dt);
@@ -499,6 +510,8 @@ export class VfxLayer {
 
   dispose(): void {
     this.era?.flights.dispose();
+    this.era?.signatureLayer?.dispose();
+    this.era?.motifLayer?.dispose();
     this.particles.dispose();
     this.debris.dispose();
     for (const mesh of [this.rings, this.bars, this.barFill, this.heals, this.markers, this.scaffold, this.shots, this.stoneShadows, this.ghosts]) {

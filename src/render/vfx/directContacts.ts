@@ -139,6 +139,11 @@ export class DirectContacts {
     this.fired.add(from);
     if(!era.reserve(first?(this.low?7:13):3))return;
     if(first) surfaceContact(this.pool,this.rubble,this.low,profile,surface,X,Y,Z,nx,nz,severity,seed,violet);
+    const visual=from>=0?era.visualSignatures[source.typeIndex]:undefined;
+    if(first)era.signatureRecipient(visual,X,Y,Z,seed);
+    // The two opted-in futuristic styles use distinctive local body and
+    // recipient accents, not the old generic visible connecting ribbon.
+    if(visual?.shape==="seam"||visual?.shape==="upperHalo"||visual?.shape==="motif"&&(kind==="beam"||kind==="fork"||kind==="rim"))return;
     if(kind==="local") {
       if(id==="singularity_vanguard"){
         this.pool.scatter("ion",X,Y,Z,nx,nz,2,seed,.76);

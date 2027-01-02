@@ -48,6 +48,7 @@ import { buildEraBuilding, createEraBuildingMaterial, EraWallLayout, hasEraBuild
 import { instanceData, instanceGeometry, MAX_INSTANCES } from "./age1/units/instanceBuffers";
 import { GroundContacts, walkerStance } from "./age1/units/contact";
 import { MarchPoses, marchRig, type MarchRig, marchDepthMaterial, marchMaterial, marchSheetBytes, writeMarchTransform, type MarchActionStyle } from "./march";
+import { motionSignature,setSignatureValues,uploadSignatureRange,type MotionSignatureProfile } from "./motionSignatures";
 import { SIM_TICK_HZ } from "../sim/world/clock";
 import { teamColorRgb } from "./teamColors";
 import { VfxLayer, type OrderMarker, type VfxSelection } from "./vfx/index";
@@ -92,11 +93,14 @@ interface Batch {
   stealthTeam: THREE.InstancedBufferAttribute;
   material: THREE.Material;
   animated:boolean;
+  signature?:MotionSignatureProfile|undefined;
   lastUsed: number;
   wideContact: boolean;
   soleOffset: number;
   opaqueRootEnd:number;
   stealthRootEnd:number;
+  opaqueSignatureStart:number;opaqueSignatureEnd:number;
+  stealthSignatureStart:number;stealthSignatureEnd:number;
   opaqueTintChanged?: boolean;
   stealthTintChanged?: boolean;
   trianglesClose: number;
@@ -120,6 +124,7 @@ function makeInstanced(
   if (geo.hasAttribute("marchMotion")) {
     geo.setAttribute("instanceMarch", instanceData(4,teamAttr.count));
     geo.setAttribute("instancePlanar", instanceData(4,teamAttr.count));
+    if(material instanceof THREE.ShaderMaterial&&material.defines.MARCH_SIGNATURE)geo.setAttribute("instanceSignature",instanceData(4,teamAttr.count));
   }
   geo.setAttribute("instanceTeamColor", teamAttr);
   const mesh = new THREE.InstancedMesh(geo, material, teamAttr.count);
@@ -149,7 +154,7 @@ function upload(attr:THREE.BufferAttribute,count:number):void {
   attr.needsUpdate=true;
 }
 
-function uploadActors(mesh:THREE.InstancedMesh,tint:THREE.InstancedBufferAttribute,rootEnd:number,changed?:boolean):void {
+function uploadActors(mesh:THREE.InstancedMesh,tint:THREE.InstancedBufferAttribute,rootEnd:number,changed:boolean|undefined,signatureStart:number,signatureEnd:number):void {
   mesh.visible=true;
   const pose=mesh.geometry.getAttribute("instanceMarch") as THREE.InstancedBufferAttribute|undefined;
   const planar=mesh.geometry.getAttribute("instancePlanar") as THREE.InstancedBufferAttribute|undefined;
@@ -157,6 +162,8 @@ function uploadActors(mesh:THREE.InstancedMesh,tint:THREE.InstancedBufferAttribu
   if(!pose) upload(root,mesh.count);
   else if(rootEnd) upload(root,Math.max(rootEnd,(root.updateRanges[0]?.count??0)/root.itemSize));
   if (pose) upload(pose,mesh.count);
+  const signature=mesh.geometry.getAttribute("instanceSignature");
+  if(signature)uploadSignatureRange(signature as THREE.BufferAttribute,signatureStart,signatureEnd);
   if (changed) {
     // A camera update may reduce count before WebGL consumes this range.
     // Preserve any wider pending write so a later reveal gets the right dye.
@@ -221,6 +228,7 @@ export class IsometricRenderer {
   private readonly infantryDepth:THREE.MeshDepthMaterial;
   private readonly marchDepth: THREE.MeshDepthMaterial;
   private readonly concealed: THREE.ShaderMaterial;
+  private signatureMaterials?:{general:THREE.ShaderMaterial;foot:THREE.ShaderMaterial;concealed:THREE.ShaderMaterial;generalDepth:THREE.MeshDepthMaterial;footDepth:THREE.MeshDepthMaterial};
   private readonly poses = new MarchPoses();
   private readonly marchStyles:MarchActionStyle[];
   private readonly marchRigs:MarchRig[];
@@ -558,6 +566,7 @@ export class IsometricRenderer {
     this.marchDepth.dispose();
     this.march.dispose();
     this.concealed.dispose();
+    if(this.signatureMaterials)for(const m of Object.values(this.signatureMaterials))m.dispose();
     for (const batch of [...this.unitBatches.values(), ...this.buildingBatches.values(), ...this.resourceBatches.values()]) {
       this.releaseBatch(batch);
     }
@@ -621,15 +630,28 @@ export class IsometricRenderer {
     });
   }
 
+  /** Opt-in materials are lazy: a Primal-only match or any other unit kit
+   * pays no additional shader or instance-buffer cost. */
+  private signatureMaterialSet(){
+    if(!this.signatureMaterials){
+      const general=marchMaterial(this.age1Material,false,false,true),foot=marchMaterial(this.age1Material,false,true,true),concealed=marchMaterial(this.age1Material,true,false,true);
+      for(const m of [general,foot,concealed])m.uniforms.uMarchTime=this.march.uniforms.uMarchTime!;
+      this.signatureMaterials={general,foot,concealed,generalDepth:marchDepthMaterial(general),footDepth:marchDepthMaterial(foot)};
+    }
+    return this.signatureMaterials;
+  }
+
   private unitBatch(id:string):Batch {
     const existing = this.unitBatches.get(id);
     if (existing) return existing;
     const kit = hasEraUnit(id) ? buildEraUnitKit(id) : buildUnitMesh(id);
     const active = kit.close.hasAttribute("marchMotion");
     const foot=active && marchRig(id).kind===0;
-    const batch = this.createBatch("unit:"+id,kit,active?(foot?this.infantry:this.march):this.opaqueMaterial);
+    const signature=active?motionSignature(id)?.movement:undefined;
+    const special=signature?this.signatureMaterialSet():undefined;
+    const batch = this.createBatch("unit:"+id,kit,active?(foot?(special?.foot??this.infantry):(special?.general??this.march)):this.opaqueMaterial,signature);
     if(active && id.startsWith("hero_a"))batch.commander=id;
-    if(active)batch.opaque.customDepthMaterial=foot?this.infantryDepth:this.marchDepth;
+    if(active)batch.opaque.customDepthMaterial=foot?(special?.footDepth??this.infantryDepth):(special?.generalDepth??this.marchDepth);
     if(active && kit.close.boundingBox)this.vfx.setUnitBounds(id,kit.close.boundingBox);
     const def = this.registry?.unitsById.get(id) ?? this.registry?.mercenariesById.get(id);
     batch.wideContact = !!def && !["light_bio","heavy_bio","stealth_bio"].includes(def.armor_class);
@@ -664,8 +686,8 @@ export class IsometricRenderer {
     }
   }
 
-  private createBatch(key: string, kit: MeshKit, material: THREE.Material = this.opaqueMaterial): Batch {
-    const animated=material===this.march || material===this.infantry;
+  private createBatch(key: string, kit: MeshKit, material: THREE.Material = this.opaqueMaterial,signature?:MotionSignatureProfile): Batch {
+    const animated=material===this.march || material===this.infantry || !!signature;
     const surface=material===this.age1Material || material===this.masonry;
     const size=surface ? 4 : 3;
     const opaqueTeam = new THREE.InstancedBufferAttribute(new Float32Array(INITIAL_INSTANCES * size), size);
@@ -696,6 +718,7 @@ export class IsometricRenderer {
         if (animated) {
           const reach=bound.max.y>1.82 && bound.max.z<1.6 ? 1.16 : .8;
           bound.expandByVector(this.dummy.position.set(reach,.51,reach));
+          if(signature)bound.expandByScalar(.24);
           // The lifted counterweight arm clears the stowed bounding box.
           if(key==="unit:trebuchet")bound.max.y+=.97;
         }
@@ -705,7 +728,7 @@ export class IsometricRenderer {
     const opaque = makeInstanced(geometry, material, opaqueTeam, structure);
     if(structure)opaque.customDepthMaterial=material===this.masonry && kit.close.userData.motion
       ? eraDepth(this.masonry) : this.structureDepth;
-    const stealth = makeInstanced(structure ? new THREE.BufferGeometry() : geometry, animated ? this.concealed : this.stealthMaterial, stealthTeam);
+    const stealth = makeInstanced(structure ? new THREE.BufferGeometry() : geometry, animated ? (signature?this.signatureMaterialSet().concealed:this.concealed) : this.stealthMaterial, stealthTeam);
     opaque.castShadow = this.lodTier !== "strategic";
     stealth.castShadow = false;
     opaque.visible = false;
@@ -713,7 +736,8 @@ export class IsometricRenderer {
     this.scene.add(opaque);
     if (!structure) this.scene.add(stealth);
     return {
-      key, lastUsed:this.serial, wideContact:false, soleOffset:0, animated, opaqueRootEnd:0, stealthRootEnd:0,
+      key, lastUsed:this.serial, wideContact:false, soleOffset:0, animated, signature, opaqueRootEnd:0, stealthRootEnd:0,
+      opaqueSignatureStart:Infinity,opaqueSignatureEnd:0,stealthSignatureStart:Infinity,stealthSignatureEnd:0,
       kit,
       lodSource: geometry,
       unitBounds,
@@ -747,6 +771,8 @@ export class IsometricRenderer {
       next.geometry.getAttribute("instanceMarch").array.set(mesh.geometry.getAttribute("instanceMarch").array);
       const planar=mesh.geometry.getAttribute("instancePlanar");
       if (planar) next.geometry.getAttribute("instancePlanar").array.set(planar.array);
+      const poseSignature=mesh.geometry.getAttribute("instanceSignature");
+      if(poseSignature)next.geometry.getAttribute("instanceSignature").array.set(poseSignature.array);
     }
     colors.array.set((hidden ? batch.stealthTeam : batch.opaqueTeam).array);
     next.count=mesh.count;
@@ -805,7 +831,7 @@ export class IsometricRenderer {
         const opaqueGeo = instanceGeometry(source);
         const stealthGeo = instanceGeometry(source);
         if (batch.animated) {
-          for (const name of ["instanceMarch","instancePlanar"]) {
+          for (const name of ["instanceMarch","instancePlanar","instanceSignature"]) {
             if (!batch.opaque.geometry.hasAttribute(name)) continue;
             opaqueGeo.setAttribute(name, batch.opaque.geometry.getAttribute(name));
             stealthGeo.setAttribute(name, batch.stealth.geometry.getAttribute(name));
@@ -947,7 +973,12 @@ export class IsometricRenderer {
         const attr=mesh.geometry.getAttribute("instanceMarch") as THREE.InstancedBufferAttribute;
         const style=this.marchStyles[entity.typeIndex]??"ranged";
         const support=style==="support" ? this.vfx.supportGesture(entity.slot,frame) : 0;
-        const stride=this.poses.write(entity,frame,attr,mesh.count,style,true,support,this.marchRigs[entity.typeIndex]);
+        const rig=this.marchRigs[entity.typeIndex];
+        const stride=this.poses.write(entity,frame,attr,mesh.count,style,true,support,rig);
+        if(batch.signature&&rig&&this.poses.writeSignature(entity,frame,mesh.geometry.getAttribute("instanceSignature") as THREE.BufferAttribute,mesh.count,batch.signature,rig)){
+          if(stealthed){batch.stealthSignatureStart=Math.min(batch.stealthSignatureStart,mesh.count);batch.stealthSignatureEnd=mesh.count+1;}
+          else{batch.opaqueSignatureStart=Math.min(batch.opaqueSignatureStart,mesh.count);batch.opaqueSignatureEnd=mesh.count+1;}
+        }
         if(writeMarchTransform(mesh,mesh.count,x,z,this.poses.facingRad)){
           if(stealthed)batch.stealthRootEnd=mesh.count+1;
           else batch.opaqueRootEnd=mesh.count+1;
@@ -987,13 +1018,17 @@ export class IsometricRenderer {
       if(writeMarchTransform(mesh,i,f.x,f.z,f.facing))batch.opaqueRootEnd=i+1;
       mesh.geometry.getAttribute("instanceMarch").setXYZW(i,f.driveX,f.driveY,
         f.gesture*Math.max(0,1-t*3),-1-2*rig.kind-t);
+      const signature=mesh.geometry.getAttribute("instanceSignature");
+      if(signature&&setSignatureValues(signature as THREE.BufferAttribute,i,0,0,0,0)){batch.opaqueSignatureStart=Math.min(batch.opaqueSignatureStart,i);batch.opaqueSignatureEnd=i+1;}
       if (rig.kind<4) this.contacts?.addFallen(f.x,f.z,f.facing,t,1-t,rig.kind!==0);
     }
     this.contacts?.flush();
     for (const batch of this.unitBatches.values()) {
-      if (batch.opaque.count) uploadActors(batch.opaque,batch.opaqueTeam,batch.opaqueRootEnd,batch.opaqueTintChanged);
-      if (batch.stealth.count) uploadActors(batch.stealth,batch.stealthTeam,batch.stealthRootEnd,batch.stealthTintChanged);
+      if (batch.opaque.count) uploadActors(batch.opaque,batch.opaqueTeam,batch.opaqueRootEnd,batch.opaqueTintChanged,batch.opaqueSignatureStart,batch.opaqueSignatureEnd);
+      if (batch.stealth.count) uploadActors(batch.stealth,batch.stealthTeam,batch.stealthRootEnd,batch.stealthTintChanged,batch.stealthSignatureStart,batch.stealthSignatureEnd);
       batch.opaqueRootEnd=batch.stealthRootEnd=0;
+      batch.opaqueSignatureStart=batch.stealthSignatureStart=Infinity;
+      batch.opaqueSignatureEnd=batch.stealthSignatureEnd=0;
       batch.opaqueTintChanged=batch.stealthTintChanged=false;
     }
   }

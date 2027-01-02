@@ -13,6 +13,7 @@ import type { RenderSnapshot, SnapshotBuilding, SnapshotEntity } from "../types"
 import { detectHits, swingAt, swings } from "./detect";
 import { ParticlePool } from "./particles";
 import { VfxLayer } from "./vfxLayer";
+import type { EraEffects } from "./eraEffects";
 
 const bundle=Object.fromEntries(DATA_FILE_NAMES.map(name=>[name.slice(0,-5),JSON.parse(readFileSync("data/"+name,"utf8"))]));
 const registry=DataRegistry.fromBundle(bundle as DataBundleInput);
@@ -65,7 +66,7 @@ const tank=unit("medium_ap_tank",2,6,1);
 describe("Later-age contact feedback",()=>{
   it.each([
     ["heavy_crossbow","bow",2],["trebuchet","siege",1],["trench_rifleman","rifle",1],
-    ["medium_ap_tank","shell",1],["combat_walker","pulse",2],["singularity_avatar","beam",2],
+    ["medium_ap_tank","shell",1],["combat_walker","pulse",0],["singularity_avatar","beam",2],
   ] as const)("exposes local %s release without inventing target traces; confirmed damage only once",(id,kind,count)=>{
     const {layer,render,parts,ribbons,shadows}=setup();
     const a=unit(id,1,1);
@@ -297,10 +298,14 @@ describe("Later-age contact feedback",()=>{
 
   it("does not produce local release cues on a first-seen or concealed source, and bounds a synchronized discharge",()=>{
     const {layer,render,parts,ribbons}=setup(true);const a=unit("pulse_vanguard",1,1);
-    render(frame(0,[]));render(frame(1,[{...a,cooldownTicks:12}]));expect(parts.count).toBe(0);
-    render(frame(0,[a]));render(frame(1,[{...a,cooldownTicks:12,flags:a.flags|EntityFlag.Stealthed}]));expect(parts.count).toBe(0);
+    const era=(layer as unknown as {era:EraEffects}).era, motifs=()=>era.motifLayer?.activeCount??0;
+    render(frame(0,[]));render(frame(1,[{...a,cooldownTicks:12}]));expect(parts.count).toBe(0);expect(motifs()).toBe(0);
+    render(frame(0,[a]));render(frame(1,[{...a,cooldownTicks:12,flags:a.flags|EntityFlag.Stealthed}]));expect(parts.count).toBe(0);expect(motifs()).toBe(0);
     const before=Array.from({length:360},(_,i)=>({...a,slot:i+2}));render(frame(0,before));render(frame(1,before.map(e=>({...e,cooldownTicks:13}))));
-    expect(parts.count).toBeGreaterThan(0);expect(parts.count).toBeLessThanOrEqual(122);expect(ribbons()).toHaveLength(0);layer.dispose();
+    // Pulse Vanguard now has its own authored local motif, not the generic
+    // particle-only cue. Verify the replacement still obeys both caps.
+    expect(motifs()).toBeGreaterThan(0);expect(motifs()).toBeLessThanOrEqual(14);
+    expect(parts.count).toBeLessThanOrEqual(122);expect(ribbons()).toHaveLength(0);layer.dispose();
   });
 
   it.each([true,false])("keeps later impacts bounded and avoids off-camera effects (low=%s)",low=>{

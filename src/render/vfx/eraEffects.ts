@@ -1,4 +1,5 @@
 import { Frustum, Matrix4, Sphere, type Box3, type Group, type Camera } from "three";
+import { SCALE } from "../../sim/math/fixed";
 import { EntityFlag } from "../../sim/worldState";
 import type { EraProfile } from "../../sim/data/presentation";
 import type { RenderCatalog, SnapshotBuilding } from "../types";
@@ -10,6 +11,10 @@ import { buildingSurface,unitArt,type StructureSurface } from "../combatArt";
 import { rubbleFor } from "./contactArt";
 import { FlightBatch } from "./flightBatch";
 import { DirectContacts } from "./directContacts";
+import { motionSignature,type VisualSignatureProfile } from "../motionSignatures";
+import { SignatureEffects } from "./signatureEffects";
+import { MotifEffects } from "../signatures/motifEffects";
+import { ANIM_BIT_ATTACKING } from "../../sim/world/siteDisplay";
 
 interface Envelope extends EraProfile {
   top:number;
@@ -39,6 +44,10 @@ export class EraEffects {
   readonly clinic:number;
   readonly clinicRadius:number;
   private readonly fired=new Set<number>();
+  private readonly signatureFired=new Set<number>();
+  readonly visualSignatures:(VisualSignatureProfile|undefined)[];
+  signatureLayer?:SignatureEffects;
+  motifLayer?:MotifEffects;
   private readonly lens=new Frustum();
   private readonly projection=new Matrix4();
   private readonly previousView=new Matrix4();
@@ -53,7 +62,7 @@ export class EraEffects {
     private readonly particles:ParticlePool,
     private readonly debris:BuildingDebris,
     private readonly low:boolean,
-    group?:Group,
+    private readonly group?:Group,
   ) {
     this.flights=new FlightBatch(particles,debris,low,group);
     this.direct=new DirectContacts(catalog,this,particles,debris,low);
@@ -61,6 +70,7 @@ export class EraEffects {
       const profile=profiles.get(id);
       return profile && envelope(profile);
     });
+    this.visualSignatures=catalog.unitIdByTypeIndex.map(id=>motionSignature(id)?.visual);
     this.buildings=catalog.buildingIdByTypeIndex.map(id=>profiles.get(id));
     this.clinic=catalog.buildingIdByTypeIndex.indexOf("field_clinic");
     this.clinicRadius=this.buildings[this.clinic]?.range??0;
@@ -103,12 +113,15 @@ export class EraEffects {
   reset():void {
     this.ready=false;
     this.flights.reset();
+    this.signatureLayer?.reset();
+    this.motifLayer?.reset();
     this.beginTick();
   }
 
   beginTick():void {
     this.direct.clear();
     this.fired.clear();
+    this.signatureFired.clear();
     this.allowance=this.low?122:326;
     this.wakes=0;
   }
@@ -174,12 +187,64 @@ export class EraEffects {
     this.particles.scatter("recovery",x,this.units[type]?.body??1.1,z,0,0,count,seed,.942);
   }
 
+  /** Local decorative source cue only from the existing visible native
+   * release observer. Direct receiver evidence has its own independent cue;
+   * neither can fabricate a trajectory, target, inferred contact or damage. */
+  private signatureSource(swing:Swing,seed:number):void {
+    const actor=swing.source,profile=this.visualSignatures[actor.typeIndex],body=this.units[actor.typeIndex];
+    if(!profile||!body||this.signatureFired.has(actor.slot)||(actor.animBits!==undefined&&!(actor.animBits&ANIM_BIT_ATTACKING))||
+       (actor.flags&EntityFlag.Stealthed)||!this.nearby(swing.x,swing.z))return;
+    this.signatureFired.add(actor.slot);
+    if(profile.shape==="motif"&&profile.recipe){
+      if(profile.anchor==="receiver")return;
+      const recipe=profile.recipe,count=recipe.elements.length+(recipe.particle?1:0);
+      if(!this.reserve(count))return;
+      this.motifLayer??=new MotifEffects(this.group,this.low);
+      const scale=Math.max(.60,Math.min(1.40,body.top/1.8));
+      if(this.motifLayer.emit(recipe,swing.x,body.body,swing.z,scale,actor.facing/SCALE)&&recipe.particle)
+        this.particles.scatter(recipe.particle,swing.x,body.body,swing.z,0,0,1,seed,.62);
+    }else if(profile.shape==="dustFan"){
+      if(this.reserve(3))this.particles.scatter("chalk",swing.x,.19,swing.z,0,0,3,seed,.92*profile.scale);
+    }else if(profile.shape==="wisp"){
+      if(this.reserve(2)){
+        this.particles.scatter("flash",swing.x,body.body,swing.z,0,0,1,seed,.42*profile.scale);
+        this.particles.scatter("soot",swing.x,body.body,swing.z,0,0,1,seed,.57*profile.scale);
+      }
+    }else if(this.reserve(profile.shape==="crescent"?1:2)){
+      this.signatureLayer??=new SignatureEffects(this.group,this.low);
+      const height=profile.shape==="upperHalo"?Math.max(body.body,body.top*.53):body.body;
+      if(this.signatureLayer.emit(profile,swing.x,height,swing.z,actor.facing/SCALE)){
+        if(profile.shape==="seam")this.particles.scatter("ion",swing.x,height,swing.z,0,0,1,seed,.58);
+        else if(profile.shape==="upperHalo")this.particles.scatter("violetGlow",swing.x,height,swing.z,0,0,1,seed,.52);
+      }
+    }
+  }
+
+  /** Invoked only for an existing paired, visible, HP-confirmed recipient. */
+  signatureRecipient(profile:VisualSignatureProfile|undefined,x:number,y:number,z:number,seed:number):void {
+    if(!profile||profile.anchor==="source"||!this.nearby(x,z))return;
+    if(profile.shape==="motif"&&profile.recipe){
+      const recipe=profile.recipe,count=recipe.elements.length+(recipe.particle?1:0);
+      if(!this.reserve(count))return;
+      this.motifLayer??=new MotifEffects(this.group,this.low);
+      if(this.motifLayer.emit(recipe,x,y,z,Math.max(.66,Math.min(1.20,y)))&&recipe.particle)
+        this.particles.scatter(recipe.particle,x,y,z,0,0,1,seed,.54);
+      return;
+    }
+    if(!this.reserve(1))return;
+    if(profile.shape==="dustFan")this.particles.scatter("chalk",x,y,z,0,0,1,seed,.85);
+    else if(profile.shape==="seam")this.particles.scatter("ion",x,y,z,0,0,1,seed,.51);
+    else if(profile.shape==="upperHalo")this.particles.scatter("violetGlow",x,y,z,0,0,1,seed,.48);
+  }
+
   /** A single reset can damage several occupants. Spend one trace per visible
    * attacker, and let each distinct confirmed victim take its own response. */
   private exposure(swing:Swing|undefined,x:number,y:number,z:number,seed:number):void {
     if(!swing || this.fired.has(swing.source.slot))return;
     const source=this.units[swing.source.typeIndex];
     if(!source || source.strike==="none" || source.strike==="heal")return;
+    const local=this.visualSignatures[swing.source.typeIndex]?.shape;
+    if(local==="seam"||local==="upperHalo"||local==="motif"&&(source.strike==="beam"||source.strike==="arc"||source.strike==="pulse"))return;
     // Short-range battering engines hit the wall directly. A low pass by
     // a bomber is still an aerial strike even with a very short range.
     const strike=source.travel==="fly" && source.strike==="blade" ? "shell" : source.strike;
@@ -243,8 +308,11 @@ export class EraEffects {
   /** A proven native release may not have a visible damage destination.
    * In that case show only a tiny local launch cue, never invent a target,
    * trajectory or damage. Confirmed impact traces retain their old budget. */
-  release(swing:Swing,seed:number):void {
+  release(swing:Swing,seed:number,signatureContinuity=false):void {
     const source=this.units[swing.source.typeIndex];
+    if(signatureContinuity)this.signatureSource(swing,seed);
+    const local=this.visualSignatures[swing.source.typeIndex]?.shape;
+    if(local==="seam"||local==="upperHalo"||local==="motif"&&source&&(source.strike==="beam"||source.strike==="arc"||source.strike==="pulse"))return;
     if(this.direct.fired.has(swing.source.slot)||this.allowance<=0||!source || (swing.source.flags & EntityFlag.Stealthed) ||
       source.strike==="none" || source.strike==="heal" || source.strike==="blade" && source.travel!=="fly" ||
       source.strike==="siege" && source.range<=2)return;
