@@ -34,7 +34,7 @@ function releaseChannel(z:number):boolean {
   // lights and moving vents. Those must never stand in for the release.
   if((z>=-79 && z<=-75) || z<=-115)return false;
   return z<0 || (z>40 && z<=80) || z===ARM_MOTION.bracer || (z>=84 && z<=90) ||
-    z===ARM_MOTION.gauntlet || z===ARM_MOTION.floatRecoil;
+    z===ARM_MOTION.gauntlet || z===ARM_MOTION.floatRecoil || z===101;
 }
 
 describe("later-unit motion bindings at every level of detail",()=>{

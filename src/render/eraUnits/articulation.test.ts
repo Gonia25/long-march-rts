@@ -40,7 +40,7 @@ describe("authored later-age articulation",()=>{
    f.fit(0,1.17);const g=f.geometry(),a=g.getAttribute("marchMotion");expect(a.getZ(0)).toBe(mode==="rotor"?110:-112);g.dispose();
   }
  });
- it.each([["bastion_swordsman",84],["legionary",84],["hero_a2",84],["cuirassier",84],["bastion_knight",85],["flint_spearman",85],["heavy_crossbow",88],["line_musketeer",89],["exo_trooper",89],["singularity_avatar",90]] as const)(
+ it.each([["bastion_swordsman",84],["legionary",84],["hero_a2",84],["cuirassier",84],["bastion_knight",85],["flint_spearman",85],["heavy_crossbow",88],["line_musketeer",89],["exo_trooper",89],["singularity_avatar",101]] as const)(
   "retains articulated held equipment and arms at close and combat tiers for %s",(id,tag)=>{
    const kit=buildEraUnitKit(id);for(const g of [kit.close,kit.combat]){const data=g.getAttribute("marchMotion");let tagged=0;for(let i=0;i<data.count;i++)if(data.getZ(i)===tag)tagged++;expect(tagged,id).toBeGreaterThan(10);g.dispose();}kit.strategic.dispose();
   });

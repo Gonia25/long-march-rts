@@ -90,6 +90,21 @@ export function uploadSignatureRange(attr:BufferAttribute,start:number,end:numbe
 export const SIGNATURE_VERTEX = /* glsl */`
 #ifdef MARCH_SIGNATURE
   if(dot(abs(instanceSignature),vec4(1.))>.00001 && instanceMarch.w>=0.) {
+    #ifdef MARCH_AVATAR_RHYTHM
+    if(instanceSignature.z==-2.){
+      // Avatar-only local counterbalance follows the six hand poses.
+      float level=instanceSignature.x+instanceSignature.y;
+      mat2 lean=marchTurn(.048*level);
+      mat2 twist=marchTurn(instanceSignature.w);
+      vec2 local=transformed.yz-vec2(1.40,0.);
+      transformed.yz=lean*local+vec2(1.40,0.);
+      transformed.xz=twist*transformed.xz;
+      posedNormal.yz=lean*posedNormal.yz;
+      posedNormal.xz=twist*posedNormal.xz;
+      transformed.y-=.028*level;
+    }else
+    #endif
+    {
     float held=float(marchMotion.z>=82. && marchMotion.z<=100.);
     float kind=floor(instanceMarch.w*.5);
     // Whole hull/air/hover bodies keep their authored local base and do
@@ -112,6 +127,7 @@ export const SIGNATURE_VERTEX = /* glsl */`
       posedNormal.xy=armOpen*posedNormal.xy;
     }
     transformed.y-=instanceSignature.x*upper;
+    }
   }
 #endif
 `;

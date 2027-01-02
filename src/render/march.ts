@@ -140,12 +140,12 @@ export function marchSheetBytes(material:THREE.ShaderMaterial):number {
   return material.uniforms.uSurface?.value ? SWATCH_BYTES : 0;
 }
 
-export function marchMaterial(hearth: THREE.ShaderMaterial, stealth: boolean, foot = false, signature = false): THREE.ShaderMaterial {
+export function marchMaterial(hearth: THREE.ShaderMaterial, stealth: boolean, foot = false, signature = false, avatar = false): THREE.ShaderMaterial {
   const sheet = sheets.get(hearth) ?? {value:null, users:0};
   sheet.users++;
   sheets.set(hearth,sheet);
   const material = new THREE.ShaderMaterial({
-    defines: {...(foot?{MARCH_FOOT:1}:{}),...(signature?{MARCH_SIGNATURE:1}:{})},
+    defines: {...(foot?{MARCH_FOOT:1}:{}),...(signature?{MARCH_SIGNATURE:1}:{}),...(avatar?{MARCH_AVATAR_RHYTHM:1}:{})},
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
       uMarchTime: {value: 0},
@@ -171,7 +171,7 @@ export function marchMaterial(hearth: THREE.ShaderMaterial, stealth: boolean, fo
     }
   };
   material.addEventListener("dispose",release);
-  material.name = (stealth ? "March · concealed" : foot ? "March · infantry" : "March · daylight")+(signature?" · signature":"");
+  material.name = (stealth ? "March · concealed" : foot ? "March · infantry" : "March · daylight")+(signature?" · signature":"")+(avatar?" · avatar":"");
   return material;
 }
 
@@ -180,13 +180,14 @@ export function marchMaterial(hearth: THREE.ShaderMaterial, stealth: boolean, fo
  * fall, with the same per-frame uniform and no additional shadow pass. */
 export function marchDepthMaterial(daylight:THREE.ShaderMaterial):THREE.MeshDepthMaterial {
   const depth=new THREE.MeshDepthMaterial({colorWrite:false});
-  const foot=!!daylight.defines.MARCH_FOOT,signature=!!daylight.defines.MARCH_SIGNATURE;
-  depth.name=(foot?"March · infantry depth":"March · depth")+(signature?" · signature":"");
+  const foot=!!daylight.defines.MARCH_FOOT,signature=!!daylight.defines.MARCH_SIGNATURE,avatar=!!daylight.defines.MARCH_AVATAR_RHYTHM;
+  depth.name=(foot?"March · infantry depth":"March · depth")+(signature?" · signature":"")+(avatar?" · avatar":"");
   depth.customProgramCacheKey=()=>depth.name;
   depth.onBeforeCompile=shader=>{
     shader.uniforms.uMarchTime=daylight.uniforms.uMarchTime!;
     if(foot)shader.vertexShader="#define MARCH_FOOT 1\n"+shader.vertexShader;
     if(signature)shader.vertexShader="#define MARCH_SIGNATURE 1\n"+shader.vertexShader;
+    if(avatar)shader.vertexShader="#define MARCH_AVATAR_RHYTHM 1\n"+shader.vertexShader;
     shader.vertexShader=shader.vertexShader.replace("#include <common>",`
       #include <common>
       attribute vec3 marchMotion;

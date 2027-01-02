@@ -14,6 +14,15 @@ import { walkerProfile } from "./walkerProfiles";
 /** Keep the gripping shoulder and the business end of the silhouette.
  * A seated rider reuses the same socket transform as the combat mesh. */
 function equipment(f:Form,l:Look,role:Costume,mounted=false):void {
+  if(l.id==="singularity_avatar"){
+    for(const s of SIDES){
+      const start=f.mark;
+      const shoulder:[number,number,number]=[s*.214,1.232,.042];
+      f.shaft(shoulder,[s*.531,1.058,.362],.141,l.shell,0,l.glass,3,OPEN);
+      f.avatarArticulate(start,shoulder);
+    }
+    return;
+  }
   const grip=f.mark;
   // A staff or bow can be farther from the body than the width of
   // the far silhouette. Keep a visible sleeve attached during the arc.

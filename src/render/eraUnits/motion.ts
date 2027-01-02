@@ -1,3 +1,4 @@
+import { AVATAR_ARTICULATION } from "./avatarRhythm";
 import { ORNAMENT_MOTION } from "./ornamentMotion";
 import { WALKER_STEP } from "./walkerProfiles";
 
@@ -51,12 +52,16 @@ export const MARCH_VERTEX = /* glsl */ `
   float swing = action*action*action-prep;
   float tag = marchMotion.z;
   vec2 travel = marchMotion.xy * (1.0/64.0);
-  bool arm = (tag>=82. && tag<=90.) || (tag>=96. && tag<=100.);
+  bool avatarArm=false;
+  #ifdef MARCH_AVATAR_RHYTHM
+    avatarArm=tag==101.;
+  #endif
+  bool arm = (tag>=82. && tag<=90.) || (tag>=96. && tag<=100.) || avatarArm;
   bool hound = tag==81.;
   bool plated = kind==0. && variant==1.;
   bool stable = walker && (variant==5. || variant==6.);
   #ifndef MARCH_FOOT
-  if (tag>100.) {
+  if (tag>100. && !avatarArm) {
     mat2 spin=marchTurn(uMarchTime*23.+phase);
     vec2 swept=spin*travel-travel;
     if (tag>120.) {
@@ -69,7 +74,7 @@ export const MARCH_VERTEX = /* glsl */ `
     transformed.z-=.06*action;
   } else
   #endif
-  if (arm) {
+  if (arm && !avatarArm) {
     // All points on a held object and its gripping hand share a shoulder
     // transform. A mounted rider keeps a steadier seat than a runner.
     float pump=(kind==1.?.47:plated?.72:1.)*stride*(1.-.77*abs(gesture));
@@ -137,6 +142,9 @@ export const MARCH_VERTEX = /* glsl */ `
     }
     if (legs) transformed.yz+=vec2(.047*rise,.07*action);
     else if (tag==90. || tag==99.) transformed.z-=.06*action;
+  #ifdef MARCH_AVATAR_RHYTHM
+  ${AVATAR_ARTICULATION}
+  #endif
   #ifndef MARCH_FOOT
   } else if (tag==91. || tag==94.) {
     // Stagger the stroke along a bank of oars. Derive a shared phase

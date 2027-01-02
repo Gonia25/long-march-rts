@@ -213,7 +213,8 @@ function arms(f:Form,l:Look,role:Costume,grip:Grip,c:Cut):void {
       f.surface=Surface.Grain;
       f.shaft(point(.341),point(.579),.105*breadth,IVORY,.097*breadth,0xe5ce9e,4,OPEN);
     }
-    if(mode) f.articulate(armStart,mode,shoulder[1],shoulder[2]);
+    if(l.id==="singularity_avatar")f.avatarArticulate(armStart,shoulder);
+    else if(mode) f.articulate(armStart,mode,shoulder[1],shoulder[2]);
     if(f.close && shell){
       yoke(f,l,shell,s,c.weight);
       continue;

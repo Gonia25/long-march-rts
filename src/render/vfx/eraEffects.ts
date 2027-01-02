@@ -14,6 +14,7 @@ import { DirectContacts } from "./directContacts";
 import { motionSignature,OBSERVED_SIGNATURE_RECIPES,type VisualSignatureProfile } from "../motionSignatures";
 import type {LocalSignatureRecipe} from "../signatures/signatureRecipe";
 import {observedSignatureContinuity,observedSignatureSignal} from "../signatures/observedSignals";
+import { AvatarEchoEffects } from "./avatarEchoEffects";
 import { SignatureEffects } from "./signatureEffects";
 import { MotifEffects } from "../signatures/motifEffects";
 import { ANIM_BIT_ATTACKING } from "../../sim/world/siteDisplay";
@@ -49,6 +50,7 @@ export class EraEffects {
   private readonly signatureFired=new Set<number>();
   readonly visualSignatures:(VisualSignatureProfile|undefined)[];
   signatureLayer?:SignatureEffects;
+  avatarEchoes?:AvatarEchoEffects;
   motifLayer?:MotifEffects;
   private readonly observedRoles:(LocalSignatureRecipe|undefined)[];
   private readonly sourceHistory=new Map<number,{row:SnapshotEntity;tick:number;lastGain:number}>();
@@ -119,7 +121,7 @@ export class EraEffects {
   reset():void {
     this.ready=false;
     this.flights.reset();
-    this.signatureLayer?.reset();
+    this.signatureLayer?.reset();this.avatarEchoes?.reset();
     this.motifLayer?.reset();this.sourceHistory.clear();this.sourceTick=-1;
     this.beginTick();
   }
@@ -201,6 +203,8 @@ export class EraEffects {
     if(!profile||!body||this.signatureFired.has(actor.slot)||(actor.animBits!==undefined&&!(actor.animBits&ANIM_BIT_ATTACKING))||
        (actor.flags&EntityFlag.Stealthed)||!this.nearby(swing.x,swing.z))return;
     this.signatureFired.add(actor.slot);
+    // The local fallback remains for visible releases lacking a resolved pair.
+    if(this.catalog.unitIdByTypeIndex[actor.typeIndex]==="singularity_avatar"&&this.avatarEchoes?.hasSource(actor.slot))return;
     if(profile.shape==="motif"&&profile.recipe){
       if(profile.anchor==="receiver")return;
       const recipe=profile.recipe,count=recipe.elements.length+(recipe.particle?1:0);
@@ -224,6 +228,14 @@ export class EraEffects {
         else if(profile.shape==="upperHalo")this.particles.scatter("violetGlow",swing.x,height,swing.z,0,0,1,seed,.52);
       }
     }
+  }
+
+  avatarContact(tick:number,source:SnapshotEntity,target:SnapshotEntity|SnapshotBuilding,
+    x:number,y:number,z:number,gone:boolean):boolean {
+    if(this.catalog.unitIdByTypeIndex[source.typeIndex]!=="singularity_avatar" ||
+      !this.nearby(source.posX/SCALE,source.posY/SCALE)||!this.nearby(x,z)||!this.reserve(8))return false;
+    this.avatarEchoes??=new AvatarEchoEffects(this.group,this.low);
+    return this.avatarEchoes.admit(tick,source,target,{x,y,z},gone);
   }
 
   /** Source-only cast/haul accents from consecutive filtered native rows.
