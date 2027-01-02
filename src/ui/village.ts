@@ -1,9 +1,11 @@
-import { planCrew,crewPreview } from "../input/crews";
+import { planCrew,crewPreview,idleWorkKey,smartCrewPreview,validIdleWork } from "../input/crews";
 import { isCivilianType } from "../input/classify";
 import type { InputController } from "../input/InputController";
 import type { InputWorldView } from "../input/types";
 import type { DataRegistry } from "../sim/data/registry";
 import { costLine } from "./hearth";
+import type {IdleWorkJob,IdleWorkPreview} from "../sim/systems/autoGather";
+export interface IdleWorkTransport {request:()=>number;read:()=>IdleWorkPreview|undefined}
 
 /** Reconstruct the local workforce without consulting hidden map sites. A unit
  * returning a full load is still assigned to the resource it will return to. */
@@ -50,7 +52,7 @@ export function villageReport(registry:DataRegistry, world:InputWorldView) {
 /** A live view of this settlement. Keep every touch target mounted while stock
  * and production change. Looking at a team never issues an order. */
 export function openVillage(root:HTMLElement,registry:DataRegistry,controller:InputController,
-  getWorld:()=>InputWorldView): (world:InputWorldView)=>boolean {
+  getWorld:()=>InputWorldView,idleWork?:IdleWorkTransport): (world:InputWorldView)=>boolean {
   const doc=root.ownerDocument;
   const shade=doc.createElement("div");
   shade.className="lm-village-shade";
@@ -108,14 +110,31 @@ export function openVillage(root:HTMLElement,registry:DataRegistry,controller:In
     return {id,site,workers,load,income,stock};
   });
   const tip=doc.createElement("footer");
+  // Only fresh-capability solo views receive this local query transport.
+  // Never send work simply because a plan arrived or the village was opened.
+  let shown:IdleWorkJob[]|undefined,waiting:number|undefined,confirming:string|undefined;
+  let requestedAt=0,changed=false;
+  const ask=(key?:string)=>{
+    if(!idleWork)return;
+    confirming=key; waiting=idleWork.request(); requestedAt=performance.now();
+  };
+  const emit=(jobs:readonly Pick<IdleWorkJob,"workerSlot"|"siteId">[])=>{
+    for(const {workerSlot,siteId} of jobs)controller.hudAction({type:"assignIdle",workerSlot,siteId});
+    close();
+  };
   const send=button("dispatch","",()=>{
     if(send.disabled)return;
     const world=getWorld();
+    if(idleWork){
+      // A stale proposal is never silently replaced after the user's tap.
+      // Ask the native world again; only the identical exact pairs may run.
+      ask(shown?.length&&validIdleWork(registry,world,shown)?idleWorkKey(shown):undefined);
+      send.disabled=true;return;
+    }
     const jobs=planCrew(registry,world,villageReport(registry,world).count);
     if(!jobs.length||crewPreview(jobs)!==preview.textContent)return;
     send.disabled=true;
-    for(const {workerSlot,siteId} of jobs)controller.hudAction({type:"assignIdle",workerSlot,siteId});
-    close();
+    emit(jobs);
   });
   const preview=doc.createElement("span");
   const order=doc.createElement("b");
@@ -129,7 +148,10 @@ export function openVillage(root:HTMLElement,registry:DataRegistry,controller:In
   let tick=-1;
   const refresh=(world:InputWorldView)=>{
     if(!shade.parentNode)return false;
-    if(world.tick===tick)return true;
+    const response=idleWork?.read();
+    const arrived=response!==undefined&&response.requestId===waiting&&response.tick<=world.tick;
+    const timedOut=waiting!==undefined&&performance.now()-requestedAt>5000;
+    if(world.tick===tick&&!arrived&&!timedOut)return true;
     tick=world.tick;
     const report=villageReport(registry,world);
     const visible=new Set(world.resources.filter(r=>r.alive && r.remaining>0).map(r=>r.resourceId));
@@ -147,6 +169,35 @@ export function openVillage(root:HTMLElement,registry:DataRegistry,controller:In
       set(row.load,String(report.cargo[id]??0));
       set(row.income,"+"+(world.incomePerMin[id]??0));
       set(row.stock,String(world.stocks[id]??0));
+    }
+    if(idleWork){
+      const idles=report.count("idle");
+      if(arrived&&response){
+        waiting=undefined;
+        const valid=validIdleWork(registry,world,response.jobs);
+        if(confirming!==undefined&&valid&&response.jobs.length&&idleWorkKey(response.jobs)===confirming){
+          confirming=undefined;emit(response.jobs);return false;
+        }
+        changed=confirming!==undefined||!valid;
+        confirming=undefined;
+        shown=valid?response.jobs:[];
+      }else if(timedOut){
+        waiting=undefined;confirming=undefined;shown=[];changed=true;
+      }
+      if(!idles){shown=undefined;confirming=undefined;}
+      else if(waiting===undefined&&shown===undefined)ask();
+      else if(waiting===undefined&&shown?.length&&!validIdleWork(registry,world,shown)){
+        shown=[];changed=true;
+      }
+      const jobs=shown??[];
+      send.hidden=!idles;
+      send.disabled=waiting!==undefined;
+      hint.hidden=waiting!==undefined||(!changed&&jobs.length>0);
+      set(hint,!idles?report.tip:changed?"Work changed. Review or check again.":"No safe reachable work nearby.");
+      set(order,waiting!==undefined?"Checking nearby work…":jobs.length===1?"Send 1 idle worker":jobs.length?"Send "+jobs.length+" idle workers":"Check for work again");
+      const remainder=Math.max(0,idles-jobs.length);
+      set(preview,smartCrewPreview(registry,jobs)+(remainder&&jobs.length?" · "+remainder+" remain idle":""));
+      return true;
     }
     const jobs=report.count("idle")?planCrew(registry,world,report.count):[];
     send.hidden=!jobs.length;

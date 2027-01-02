@@ -13,9 +13,9 @@ import { statsFromBuilding } from "../pathing/rules";
 import { FOG_VISIBLE, fogAt, tryGetCombatPathing } from "../pathing/session";
 import { costAmount, parseFootprint } from "../world/dataAccess";
 import { QUEUE_SLOT_CAP } from "../world/matchState";
-import { isCivilian, SiteKind, type EconomySession } from "../world/session";
+import { isCivilian, OrderKind, SiteKind, type EconomySession } from "../world/session";
 import { concealedFrom } from "../world/visibility";
-import { getPlayerStock } from "../worldState";
+import { EntityFlag, getPlayerStock } from "../worldState";
 import { availableSite, computeDeliveredLoad, dropoffAccepts, gatherRateFx, siteCivilianCap } from "./gather";
 import { workPoint } from "./workPositions";
 
@@ -70,7 +70,7 @@ function visibleThreats(session:EconomySession,owner:number):Threat[] {
  * fixed resource ratio. Paid queues already debited stock; research already
  * completed/queued is not demanded a second time. Categories are normalized
  * independently so a large late-age catalogue cannot drown food/building needs. */
-function resourceNeeds(session:EconomySession,owner:number):number[] {
+function resourceNeeds(session:EconomySession,owner:number,planned?:ReadonlyMap<number,number>):number[] {
  const {world,registry}=session,{buildings:b,entities:e}=world;
  const age=world.players.age[owner]!,config=getLobbyMatch(world)?.config;
  const prerequisiteAge=ageBuildingPrerequisiteAge(registry,age);
@@ -82,6 +82,10 @@ function resourceNeeds(session:EconomySession,owner:number):number[] {
   const site=session.assignedSite[i]!;
   const channel=site>=0&&world.resourceSites.alive[site]?world.resourceSites.resourceIndex[site]:undefined;
   if(channel!==undefined&&assigned[channel]!==undefined)assigned[channel]!++;
+ }
+ if(planned)for(const [site,count] of planned){
+  const channel=world.resourceSites.resourceIndex[site];
+  if(channel!==undefined&&assigned[channel]!==undefined)assigned[channel]!+=count;
  }
  const completed=new Set<string>(),allBuildings=new Map<string,number>(),available=new Set<string>(),queuedTech=new Set<string>();
  let ageBuildings=0;
@@ -155,7 +159,7 @@ function resourceNeeds(session:EconomySession,owner:number):number[] {
  });
 }
 
-export function chooseAutoGatherSite(session:EconomySession,entitySlot:number):number|undefined {
+export function chooseAutoGatherSite(session:EconomySession,entitySlot:number,planned?:ReadonlyMap<number,number>):number|undefined {
  const {world,registry}=session,{entities:e,buildings:b,resourceSites:sites}=world;
  if(!e.alive[entitySlot]||!isCivilian(session,entitySlot))return;
  const owner=e.owner[entitySlot]!;
@@ -178,7 +182,7 @@ export function chooseAutoGatherSite(session:EconomySession,entitySlot:number):n
    banks.push({slot:i,...p});
  }
  if(!banks.length)return;
- const needs=resourceNeeds(session,owner),candidates:Candidate[]=[];
+ const needs=resourceNeeds(session,owner,planned),candidates:Candidate[]=[];
  const load=registry.resources.carry_load_base;
  const speed=registry.unitsById.get("civilian")?.speed_tiles_s??1;
  for(let i=0;i<sites.count;i++){
@@ -190,7 +194,7 @@ export function chooseAutoGatherSite(session:EconomySession,entitySlot:number):n
   // be in the actual player vision plane, not merely in world memory.
   if(kind!==SiteKind.Farm&&kind!==SiteKind.Well&&fogAt(path,owner,p.x,p.y)!==FOG_VISIBLE)continue;
   const box=availableSite(session,i,owner);if(!box)continue;
-  const crowd=sites.gatherers[i]!,cap=siteCivilianCap(session,i);
+  const crowd=sites.gatherers[i]!+(planned?.get(i)??0),cap=siteCivilianCap(session,i);
   if(crowd>=cap)continue;
   // A nearly exhausted patch shared by several workers is poor work.
   const sustainability=Math.min(1,sites.remaining[i]!/(load*(crowd+1)*2));
@@ -216,4 +220,55 @@ export function chooseAutoGatherSite(session:EconomySession,entitySlot:number):n
   if(rim&&!threatened({x:fxFloorToInt(rim.x),y:fxFloorToInt(rim.y)},hazards))return candidate.slot;
  }
  return undefined;
+}
+
+export interface IdleWorkJob {workerSlot:number;siteId:number;resource:string;tileX:number;tileY:number;siteKind:number}
+export interface IdleWorkPreview {requestId:number;tick:number;jobs:IdleWorkJob[]}
+const MANUAL_CREW_LIMIT=6;
+const MAX_MANUAL_CANDIDATES=12;
+
+/** Explicit Village request only. Bounded work for at most 12 eligible actors
+ * and six orders; a player can request another crew deliberately. Virtual
+ * reservations affect the proposal (both site capacity and economic share)
+ * without touching the actual world or existing workers' jobs. */
+export function planIdleGatherSites(session:EconomySession,owner:number):IdleWorkJob[] {
+ const {world,registry}=session,e=world.entities;
+ if(world.players.defeated[owner])return [];
+ const jobs:IdleWorkJob[]=[],planned=new Map<number,number>();
+ // Remote idle scouts/workers with old low slot numbers must not starve
+ // useful local workers. Cheap nearest-owned-bank filtering scans actors
+ // once; only twelve best local candidates run the expensive native policy.
+ const banks:Point[]=[],b=world.buildings;
+ for(let i=0;i<b.count;i++){
+  if(!b.alive[i]||b.owner[i]!==owner||!session.buildingComplete[i]||
+     !registry.resources.types.some((_,r)=>dropoffAccepts(session,i,r)))continue;
+  const def=registry.buildings[b.typeIndex[i]!];if(!def)continue;
+  const fp=parseFootprint(def.footprint);
+  banks.push(centre(buildingBox(world,i,fp.w,fp.h)));
+ }
+ if(!banks.length)return jobs;
+ const nearby:{workerSlot:number;bankDistance:number}[]=[];
+ for(let workerSlot=0;workerSlot<e.count;workerSlot++){
+  if(!e.alive[workerSlot]||e.owner[workerSlot]!==owner||!isCivilian(session,workerSlot)||
+     !(e.stateFlags[workerSlot]!&EntityFlag.Idle)||e.orderType[workerSlot]!==OrderKind.None||
+     session.assignedSite[workerSlot]!>=0||session.carryAmount[workerSlot]!>0)continue;
+  const p={x:fxFloorToInt(e.posX[workerSlot]!),y:fxFloorToInt(e.posY[workerSlot]!)};
+  let bankDistance=MAX_WORK_TRAVEL+MAX_BANK_TRAVEL+1;
+  for(const bank of banks)bankDistance=Math.min(bankDistance,distance(p,bank));
+  if(bankDistance>MAX_WORK_TRAVEL+MAX_BANK_TRAVEL)continue;
+  if(nearby.length===MAX_MANUAL_CANDIDATES && bankDistance>=nearby[nearby.length-1]!.bankDistance)continue;
+  nearby.push({workerSlot,bankDistance});
+  nearby.sort((a,b)=>a.bankDistance-b.bankDistance||a.workerSlot-b.workerSlot);
+  if(nearby.length>MAX_MANUAL_CANDIDATES)nearby.pop();
+ }
+ for(const {workerSlot} of nearby){
+  if(jobs.length>=MANUAL_CREW_LIMIT)break;
+  const siteId=chooseAutoGatherSite(session,workerSlot,planned);
+  if(siteId===undefined)continue;
+  const resource=registry.resources.types[world.resourceSites.resourceIndex[siteId]!]?.id;
+  if(!resource)continue;
+  planned.set(siteId,(planned.get(siteId)??0)+1);
+  jobs.push({workerSlot,siteId,resource,tileX:world.resourceSites.tileX[siteId]!,tileY:world.resourceSites.tileY[siteId]!,siteKind:session.siteKind[siteId]!});
+ }
+ return jobs;
 }

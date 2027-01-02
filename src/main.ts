@@ -36,6 +36,7 @@ import type { RenderCatalog, RenderSnapshot, SlingRelease } from "./render/types
 import { DataRegistry } from "./sim/data/registry";
 import { SCALE } from "./sim/math/fixed";
 import { SIM_TICK_MS, type HudPayload } from "./sim/simWorker";
+import type {IdleWorkPreview} from "./sim/systems/autoGather";
 import type { PlayerCommand } from "./sim/types";
 import { compactLobby } from "./sim/serialization/lobbySettings";
 import { canRecover, clearRecovery, consumeLaunch, lastMatch, matchClock, reloadGame, saveMatch, type LocalMatch } from "./ui/singlePlayer";
@@ -879,7 +880,15 @@ async function boot(): Promise<void> {
     if(!planning||!api.bootReady||ended||input.getState().pausedMenu||document.querySelector("dialog[open]"))return;
     planning.toggle();
   };
+  let idleWorkRequest=0,idleWorkResponse:IdleWorkPreview|undefined;
+  const requestIdleWork=()=>{
+    const requestId=++idleWorkRequest;
+    worker.postMessage({type:"idleWorkPreview",requestId});
+    return requestId;
+  };
   const gameHud = new GameHUD({
+    ...(options.lobby.gameplayRulesVersion===2&&options.lobby.homeOrdersVersion===1&&options.lobby.endAge>1
+      ?{idleWorkPreview:{request:requestIdleWork,read:()=>idleWorkResponse}}:{}),
     ...(planning?{onPlan:togglePlanning}:{}),
     registry,
     controller: input,
@@ -1028,6 +1037,11 @@ async function boot(): Promise<void> {
 
   worker.onmessage = (event: MessageEvent<Record<string, unknown>>) => {
     const message = event.data;
+    if(message["type"]==="idleWorkPreview"){
+      const preview=message["preview"] as IdleWorkPreview|undefined;
+      if(preview?.requestId===idleWorkRequest&&Array.isArray(preview.jobs))idleWorkResponse=preview;
+      return;
+    }
     if(message["type"]==="placementRisk"){
       placementWarningOpen=true;
       feedback=[];
