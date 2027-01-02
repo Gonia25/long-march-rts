@@ -9,7 +9,7 @@ describe("first additional authored land signatures",()=>{
   it("preserves all ten independently authored fitted release profiles; leaves the pilot unchanged",()=>{
     expect(Object.keys(LAND_SIGNATURE_RECIPES).sort()).toEqual([...ids].sort());
     expect(ids.every(id=>RELEASE_RECIPES.active[id]===LAND_SIGNATURE_RECIPES[id])).toBe(true);
-    expect(Object.keys(PHASE_ONE_SIGNATURES)).toHaveLength(5);expect(motionSignature("main_battle_tank")).toBeUndefined();
+    expect(Object.keys(PHASE_ONE_SIGNATURES)).toHaveLength(5);expect(motionSignature("field_medic")).toBeUndefined();
   });
   it("has distinct motif geometry and local pose phases for every unit, not color-only variants",()=>{
     const motifs=[],gestures=[],out=new Float32Array(4);

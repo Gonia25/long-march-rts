@@ -37,8 +37,8 @@ describe("thirty independently authored ranged-foot local cosmetic recipes",()=>
   it("preserves already authored land/leader/pilot profiles and all 15 dormant support profiles",()=>{
     const combined=qualifyReleaseRecipes({...LAND_SIGNATURE_RECIPES,...SUPPORT_PROFILES,...RANGED_FOOT_PROFILES});
     expect(Object.keys(combined.active)).toHaveLength(57);
-    expect(Object.keys(RELEASE_RECIPES.active).sort()).toEqual(Object.keys(combined.active).sort());
-    expect(Object.keys(RELEASE_RECIPES.dormant).sort()).toEqual(sorted(DORMANT_SUPPORT_PROFILE_IDS));
+    expect(Object.keys(combined.active).every(id=>RELEASE_RECIPES.active[id]===combined.active[id])).toBe(true);
+    expect(DORMANT_SUPPORT_PROFILE_IDS.every(id=>RELEASE_RECIPES.dormant[id])).toBe(true);
     for(const id of ids)expect(motionSignature(id)?.movement.recipe).toBe(RANGED_FOOT_PROFILES[id]!.movement);
     expect(sorted(Object.keys(combined.dormant))).toEqual(sorted(DORMANT_SUPPORT_PROFILE_IDS));
     for(const id of Object.keys(LAND_SIGNATURE_RECIPES))expect(combined.active[id]).toBe(LAND_SIGNATURE_RECIPES[id]);

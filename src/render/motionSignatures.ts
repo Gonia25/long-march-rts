@@ -1,5 +1,8 @@
-import { sampleLocalPose,type LocalPoseRecipe,type VisualMotifRecipe,type MotifPalette,type SignatureBody } from "./signatures/signatureRecipe";
+import { sampleLocalPose,type LocalPoseRecipe,type LocalSignatureRecipe,type VisualMotifRecipe,type MotifPalette,type SignatureBody } from "./signatures/signatureRecipe";
 import { RELEASE_RECIPES } from "./signatures/recipeRegistry";
+import { SUPPORT_PROFILES } from "./signatures/supportProfiles";
+import { NAVAL_WORK_PROFILES } from "./signatures/navalProfiles";
+import { qualifyObservedSignatureRecipes } from "./signatures/observedSignatureRecipes";
 import type { BufferAttribute } from "three";
 /** Authored presentation profiles. Only mapped IDs opt in. No game rules,
  * command fields, simulation timing or authored model geometry are involved. */
@@ -14,6 +17,7 @@ export interface VisualSignatureProfile {
 export interface MotionSignatureProfile {
   name:string;kind:MotionSignatureKind;bodyFamily:SignatureBody;
   recipe?:LocalPoseRecipe;
+  observed?:LocalSignatureRecipe;
   /** Small visual-only variation in local pose, not unit displacement. */ amplitude:number;
   /** Fraction of the already observed recovery used to weight settling. */ settle:number;
   asymmetry:number;
@@ -30,7 +34,12 @@ const EXTENDED_SIGNATURES:Readonly<Record<string,SignatureProfile>>=Object.freez
   visual:{name:r.visual.name,shape:"motif",anchor:r.visual.anchor,palette:r.visual.elements[0]!.palette,scale:1,recipe:r.visual},
   movement:{name:r.movement.name,kind:"recipe",bodyFamily:r.movement.bodyFamily,amplitude:1,settle:r.movement.settleFraction,asymmetry:0,recipe:r.movement},
 } satisfies SignatureProfile])));
-export function motionSignature(id:string):SignatureProfile|undefined {return PHASE_ONE_SIGNATURES[id]??EXTENDED_SIGNATURES[id];}
+export const OBSERVED_SIGNATURE_RECIPES=qualifyObservedSignatureRecipes({...SUPPORT_PROFILES,...NAVAL_WORK_PROFILES}).active;
+const OBSERVED_SIGNATURES:Readonly<Record<string,SignatureProfile>>=Object.freeze(Object.fromEntries(Object.entries(OBSERVED_SIGNATURE_RECIPES).map(([id,r])=>[id,{
+  visual:{name:r.visual.name,shape:"motif",anchor:"source",palette:r.visual.elements[0]!.palette,scale:1,recipe:r.visual},
+  movement:{name:r.movement.name,kind:"recipe",bodyFamily:r.movement.bodyFamily,amplitude:1,settle:r.movement.settleFraction,asymmetry:0,recipe:r.movement,observed:r},
+} satisfies SignatureProfile])));
+export function motionSignature(id:string):SignatureProfile|undefined {return PHASE_ONE_SIGNATURES[id]??EXTENDED_SIGNATURES[id]??OBSERVED_SIGNATURES[id];}
 const clamp=(v:number)=>Math.max(0,Math.min(1,v));
 const smooth=(v:number)=>{v=clamp(v);return v*v*(3-2*v);};
 /** Evaluate four bounded additional local-pose channels (dip, torso twist,

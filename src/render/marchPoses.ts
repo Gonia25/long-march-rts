@@ -8,6 +8,9 @@ import { MARCH_KIND, FOOT_RIG, marchPhase, type MarchRig } from "./marchRig";
 import type { SnapshotEntity } from "./types";
 import { isPoseDiscontinuity } from "./poseContinuity";
 import { sampleMotionSignature,setSignatureValues,type MotionSignatureProfile } from "./motionSignatures";
+import type {LocalSignatureRecipe} from "./signatures/signatureRecipe";
+import {observedSignatureContinuity,observedSignatureSignal} from "./signatures/observedSignals";
+import {sampleObservedSignaturePose} from "./signatures/observedSignatureRecipes";
 
 export type MarchActionStyle = "legacy" | "melee" | "ranged" | "work" | "support";
 const TAU=2*Math.PI;
@@ -48,6 +51,7 @@ interface Pose {
   driveX:number;
   driveY:number;
   gesture:number;
+  observed?:{row:SnapshotEntity;tick:number;cue:number;lastGain:number};
 }
 
 interface Fall {
@@ -190,7 +194,7 @@ export class MarchPoses {
   }
 
   /** Observe every filtered packet, even when several precede a paint. */
-  observe(input:SnapshotEntity,rig:MarchRig=FOOT_RIG):Pose {
+  observe(input:SnapshotEntity,rig:MarchRig=FOOT_RIG,observedRecipe?:LocalSignatureRecipe):Pose {
     const {slot,typeIndex,owner,posX,posY,facing,hp,hpMax,cooldownTicks=0,animBits=0,carryAmount=0}=input;
     const tick=this.tick;
     let p=this.live[slot];
@@ -205,9 +209,23 @@ export class MarchPoses {
         hp,hpMax,hit:-100,severity:0,carry:carryAmount,work:-100,haul:-100,cast:-100,
         drawn:-100,driveX:0,driveY:0,gesture:0,
       };
+      if(observedRecipe)p.observed={row:input,tick,cue:-100,lastGain:-100};
       return p;
     }
     if (p.tick===tick) return p;
+    // Only the explicit raw native observer supplies a recipe. Interpolated
+    // fallback rows cannot manufacture or extend a source cue.
+    if(observedRecipe){
+      const history=p.observed,signal=observedRecipe.signal;
+      if(!history||!observedSignatureContinuity(history.row,input,history.tick,tick))p.observed={row:input,tick,cue:-100,lastGain:-100};
+      else {
+        if((signal==="cast"||signal==="work")&&observedSignatureSignal(history.row,input,history.tick,tick,signal)){
+          if(signal==="cast"||tick-history.lastGain>=14)history.cue=tick;
+          history.lastGain=tick;
+        }
+        history.row=input;history.tick=tick;
+      }
+    }else if(p.observed)delete p.observed;
     p.span=tick-p.tick;
     const moving=!!(animBits & ANIM_BIT_MOVING);
     const dx=posX-p.x, dz=posY-p.z;
@@ -332,7 +350,10 @@ export class MarchPoses {
     const behind=Math.max(0,Math.min(1,(p.tick-frame)/p.span));
     const weight=p.weight+(p.priorWeight-p.weight)*behind;
     const ordinal=p.gesture<0?p.releaseOrdinal+1:p.releaseOrdinal;
-    sampleMotionSignature(profile,p.gesture,p.releaseOrdinal?frame-p.contact:Infinity,recovery,weight,ordinal,this.signatureScratch);
+    if(profile.observed){
+      const history=p.observed;
+      sampleObservedSignaturePose(profile.observed,p.gesture,history&&history.tick===this.tick?frame-history.cue:Infinity,profile.observed.signal==="cast"?16:14,weight,ordinal,this.signatureScratch);
+    }else sampleMotionSignature(profile,p.gesture,p.releaseOrdinal?frame-p.contact:Infinity,recovery,weight,ordinal,this.signatureScratch);
     const v=this.signatureScratch;return setSignatureValues(attr,index,v[0]!,v[1]!,v[2]!,v[3]!);
   }
 

@@ -66,27 +66,28 @@ const tank=unit("medium_ap_tank",2,6,1);
 describe("Later-age contact feedback",()=>{
   it.each([
     ["heavy_crossbow","bow",2],["trebuchet","siege",1],["trench_rifleman","rifle",1],
-    ["medium_ap_tank","shell",1],["combat_walker","pulse",0],["singularity_avatar","beam",2],
+    ["medium_ap_tank","shell",1],["combat_walker","pulse",0],["singularity_avatar","beam",0],
   ] as const)("exposes local %s release without inventing target traces; confirmed damage only once",(id,kind,count)=>{
     const {layer,render,parts,ribbons,shadows}=setup();
-    const a=unit(id,1,1);
+    const a=unit(id,1,1),era=(layer as unknown as {era:EraEffects}).era;
     expect(profiles.get(id)?.strike).toBe(kind);
     render(frame(0,[a,tank]));
     render(frame(1,[{...a,cooldownTicks:14},tank]));
     expect(parts.count).toBeGreaterThan(0);
     expect(ribbons()).toHaveLength(0);
+    if(id==="singularity_avatar")expect(era.motifLayer?.activeCount).toBeGreaterThan(0);
     render(frame(2,[a,tank]));
     const next=frame(3,[{...a,cooldownTicks:14},{...tank,hp:78}]);
     render(next,170);
     expect(ribbons()).toHaveLength(count);
     expect(ribbons(-1).length).toBeGreaterThan(0);
     expect(shadows.count).toBe(0);
-    render(next);
-    expect(ribbons()).toHaveLength(count);
+    const active=era.motifLayer?.activeCount??0;render(next);
+    expect(ribbons()).toHaveLength(count);expect(era.motifLayer?.activeCount??0).toBe(active);
     layer.update(150,camera);
     expect(ribbons()).toHaveLength(0);
     layer.resetPlayback();
-    expect(layer.liveParticleCount()).toBe(0);
+    expect(layer.liveParticleCount()).toBe(0);expect(era.motifLayer?.activeCount??0).toBe(0);
     layer.dispose();
   });
 
@@ -357,18 +358,22 @@ describe("Later-age contact feedback",()=>{
   });
 
   it("aims at the current flight bounds and leaves no ground wreck at altitude",()=>{
-    const {layer,render,ribbons,parts}=setup();
+    const {layer,render,ribbons}=setup();
     const id="supersonic_jet",enemy=unit(id,4,5,1),a=unit("singularity_avatar",1,1);
     layer.setUnitBounds(id,new Box3(new Vector3(-.7,2.8,-1),new Vector3(.7,3.2,1)));
-    render(frame(0,[a,enemy]));
-    render({...frame(1,[{...a,cooldownTicks:21}]),confirmedDeaths:new Set([4])});
-    expect(ribbons()).toHaveLength(2);
-    expect(parts.instanceMatrix.array[ribbons()[0]!*16+13]).toBeCloseTo(3.068);
-    expect(ribbons(-6)).toHaveLength(0);
-    render(frame(0,[tank]));
-    render({...frame(1,[]),confirmedDeaths:new Set([tank.slot])});
-    expect(ribbons(-6)).toHaveLength(1);
-    layer.dispose();
+    const scatter=vi.spyOn(ParticlePool.prototype,"scatter");
+    try{
+      render(frame(0,[a,enemy]));scatter.mockClear();
+      render({...frame(1,[{...a,cooldownTicks:21}]),confirmedDeaths:new Set([4])});
+      // Avatar's authored source-local motif replaces the connecting ribbon;
+      // the actual confirmed recipient material remains at the fitted height.
+      expect(ribbons()).toHaveLength(0);
+      expect(scatter.mock.calls.some(([,x,y,z])=>x>3&&x<6&&Math.abs(z-1)<.1&&Math.abs(y-3.068)<.001)).toBe(true);
+      expect(ribbons(-6)).toHaveLength(0);
+      render(frame(0,[tank]));
+      render({...frame(1,[]),confirmedDeaths:new Set([tank.slot])});
+      expect(ribbons(-6)).toHaveLength(1);
+    }finally{scatter.mockRestore();layer.dispose();}
   });
 
   it.each(["temple_oracle","field_medic","nano_medic","singularity_harmonizer"])(

@@ -2,7 +2,7 @@ import { Frustum, Matrix4, Sphere, type Box3, type Group, type Camera } from "th
 import { SCALE } from "../../sim/math/fixed";
 import { EntityFlag } from "../../sim/worldState";
 import type { EraProfile } from "../../sim/data/presentation";
-import type { RenderCatalog, SnapshotBuilding } from "../types";
+import type { RenderCatalog, RenderSnapshot, SnapshotBuilding, SnapshotEntity } from "../types";
 import type { DustEvent, Swing } from "./detect";
 import type { ParticlePool } from "./particles";
 import type { BuildingDebris, DebrisMaterial } from "./debris";
@@ -11,7 +11,9 @@ import { buildingSurface,unitArt,type StructureSurface } from "../combatArt";
 import { rubbleFor } from "./contactArt";
 import { FlightBatch } from "./flightBatch";
 import { DirectContacts } from "./directContacts";
-import { motionSignature,type VisualSignatureProfile } from "../motionSignatures";
+import { motionSignature,OBSERVED_SIGNATURE_RECIPES,type VisualSignatureProfile } from "../motionSignatures";
+import type {LocalSignatureRecipe} from "../signatures/signatureRecipe";
+import {observedSignatureContinuity,observedSignatureSignal} from "../signatures/observedSignals";
 import { SignatureEffects } from "./signatureEffects";
 import { MotifEffects } from "../signatures/motifEffects";
 import { ANIM_BIT_ATTACKING } from "../../sim/world/siteDisplay";
@@ -48,6 +50,9 @@ export class EraEffects {
   readonly visualSignatures:(VisualSignatureProfile|undefined)[];
   signatureLayer?:SignatureEffects;
   motifLayer?:MotifEffects;
+  private readonly observedRoles:(LocalSignatureRecipe|undefined)[];
+  private readonly sourceHistory=new Map<number,{row:SnapshotEntity;tick:number;lastGain:number}>();
+  private sourceTick=-1;
   private readonly lens=new Frustum();
   private readonly projection=new Matrix4();
   private readonly previousView=new Matrix4();
@@ -70,7 +75,8 @@ export class EraEffects {
       const profile=profiles.get(id);
       return profile && envelope(profile);
     });
-    this.visualSignatures=catalog.unitIdByTypeIndex.map(id=>motionSignature(id)?.visual);
+    this.visualSignatures=catalog.unitIdByTypeIndex.map(id=>{const p=motionSignature(id);return p?.movement.observed?undefined:p?.visual;});
+    this.observedRoles=catalog.unitIdByTypeIndex.map(id=>OBSERVED_SIGNATURE_RECIPES[id]);
     this.buildings=catalog.buildingIdByTypeIndex.map(id=>profiles.get(id));
     this.clinic=catalog.buildingIdByTypeIndex.indexOf("field_clinic");
     this.clinicRadius=this.buildings[this.clinic]?.range??0;
@@ -114,7 +120,7 @@ export class EraEffects {
     this.ready=false;
     this.flights.reset();
     this.signatureLayer?.reset();
-    this.motifLayer?.reset();
+    this.motifLayer?.reset();this.sourceHistory.clear();this.sourceTick=-1;
     this.beginTick();
   }
 
@@ -218,6 +224,36 @@ export class EraEffects {
         else if(profile.shape==="upperHalo")this.particles.scatter("violetGlow",swing.x,height,swing.z,0,0,1,seed,.52);
       }
     }
+  }
+
+  /** Source-only cast/haul accents from consecutive filtered native rows.
+   * This separate observer never enters the release/receiver contact path. */
+  observeSourceRoles(snapshot:RenderSnapshot):void {
+    const tick=snapshot.tick;if(tick===this.sourceTick)return;
+    if(tick<this.sourceTick||tick-this.sourceTick>4)this.sourceHistory.clear();
+    const previousTick=this.sourceTick;this.sourceTick=tick;
+    for(const actor of snapshot.nativeEntities??snapshot.entities){
+      const recipe=this.observedRoles[actor.typeIndex],body=this.units[actor.typeIndex];
+      if(!recipe||!body||snapshot.confirmedDeaths?.has(actor.slot))continue;
+      const before=this.sourceHistory.get(actor.slot),signal=recipe.signal;
+      let lastGain=-100;
+      if(before&&before.tick===previousTick&&observedSignatureContinuity(before.row,actor,before.tick,tick)){
+        lastGain=before.lastGain;
+        if((signal==="cast"||signal==="work")&&observedSignatureSignal(before.row,actor,before.tick,tick,signal)){
+          const show=signal==="cast"||tick-lastGain>=14;lastGain=tick;
+          const x=actor.posX/SCALE,z=actor.posY/SCALE,visual=recipe.visual;
+          if(show&&this.nearby(x,z)&&this.reserve(visual.elements.length+(visual.particle?1:0))){
+            this.motifLayer??=new MotifEffects(this.group,this.low);
+            const scale=Math.max(.60,Math.min(1.40,body.top/1.8));
+            if(this.motifLayer.emit(visual,x,body.body,z,scale,actor.facing/SCALE)&&visual.particle)
+              this.particles.scatter(visual.particle,x,body.body,z,0,0,1,tick+actor.slot*37,.62);
+          }
+        }
+      }
+      if(before){before.row=actor;before.tick=tick;before.lastGain=lastGain;}
+      else this.sourceHistory.set(actor.slot,{row:actor,tick,lastGain});
+    }
+    for(const [slot,state] of this.sourceHistory)if(state.tick!==tick)this.sourceHistory.delete(slot);
   }
 
   /** Invoked only for an existing paired, visible, HP-confirmed recipient. */

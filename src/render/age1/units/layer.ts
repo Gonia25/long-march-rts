@@ -4,6 +4,7 @@
  */
 
 import { ClubmanMotion, fallDuration, travelClip, usesStrikeTiming } from "./clubmanMotion";
+import {primalRamCompression,observedPrimalResourceTransfer} from "./primalSignatures";
 import { Workwear, enableWorkwear } from "./workwear";
 import { LOADS, LoadMesh, type Load } from "./loads";
 import { PoseBlend, HearthTriage, WorkSites, isWork, settleWeight, workDirection } from "./poseBlend";
@@ -100,6 +101,7 @@ interface LivePose {
   seen: number;
   nativeTick: number;
   nativeEntity: SnapshotEntity;
+  resourceCue?:number;
   movingHint: boolean;
   gameMeat: boolean;
   workwear: number;
@@ -238,6 +240,7 @@ export class Age1UnitLayer {
     private readonly workImpact?: (clip: Age1Clip, x: number, z: number) => void,
     private readonly quality: GraphicsQualityPreset = "high",
     private readonly radiance?: HearthFireLayer["radiance"],
+    private readonly resourceImpact?: (resource:number,x:number,y:number,z:number)=>void,
   ) {
     this.scene = scene;
     this.contacts.mesh.material.uniforms.uFoot!.value = quality === "low" ? 0 : .036;
@@ -373,13 +376,13 @@ export class Age1UnitLayer {
       // A repeated render may lag behind the current packet. Compare only
       // original visible native positions on a new packet, not blend offsets.
       const nativeRows=snapshot.nativeEntities;
-      let native=pose?.nativeEntity??entity;
+      let native=pose?.nativeEntity??entity, nativeFound=!nativeRows;
       if (!pose || pose.nativeTick!==snapshot.tick || pose.unitId!==unitId || pose.owner!==owner) {
         native=entity;
         if(nativeRows) {
           while(nativeCursor<nativeRows.length && nativeRows[nativeCursor]!.slot<slot)nativeCursor++;
-          native=nativeRows[nativeCursor]?.slot===slot ? nativeRows[nativeCursor]! :
-            nativeRows.find(row=>row.slot===slot)??entity;
+          const row=nativeRows[nativeCursor]?.slot===slot?nativeRows[nativeCursor]:nativeRows.find(row=>row.slot===slot);
+          nativeFound=!!row;native=row??entity;
         }
       }
       const differentBody=!pose || pose.unitId!==unitId || pose.owner!==owner;
@@ -394,6 +397,10 @@ export class Age1UnitLayer {
         this.live.set(slot, pose);
       }
       pose.seen = serial;
+      if(snapshot.tick>pose.nativeTick){
+        delete pose.resourceCue;
+        if(unitId==="civilian"&&nativeFound){const cue=observedPrimalResourceTransfer(pose.nativeEntity,native,pose.nativeTick,snapshot.tick);if(cue!==undefined)pose.resourceCue=cue;}
+      }
       pose.nativeTick=snapshot.tick;pose.nativeEntity=native;
       if(unitId==="civilian") pose.workwear=this.workwear.forOwner(owner,entity);
       pose.entity = entity;
@@ -818,6 +825,7 @@ export class Age1UnitLayer {
       const trim=pose.trailing??={time:this.elapsed,direction:facing,turn:0,lift:0};
       variationKey=drapeKey(trim,this.elapsed,facing,clip===Age1Clip.Walk || clip===Age1Clip.Run);
     }
+    if(unitId==="spiked_ram_cart"&&clip===Age1Clip.AttackMelee&&normalized!==undefined)this.dummy.scale.y*=primalRamCompression(normalized);
     // The fitted shoes use the same grounded pose sampler as the court
     // model. The chassis alone needs clearance for its moving suspension.
     this.dummy.position.set(pose.x, batch.vat.hearth ? (unitId === "spiked_ram_cart" ? .065 : .005) : 0, pose.z);
@@ -826,6 +834,14 @@ export class Age1UnitLayer {
     if (recoil) this.dummy.rotateX(-recoil);
     if (bank) this.dummy.rotateZ(bank);
     this.dummy.updateMatrix();
+    if(pose.resourceCue!==undefined){
+      const grip=batch.vat.hearth?.grip,range=batch.vat.hearth?.clips[clip],resource=pose.resourceCue;delete pose.resourceCue;
+      if(!stealthed&&!impostor&&grip&&range&&this.resourceImpact){
+        const row=range.start+(normalized??0)*(range.frames-1);
+        const socket=grip.carry(row,from,weight);const point=new THREE.Vector3().setFromMatrixPosition(socket).applyMatrix4(this.dummy.matrix);
+        this.resourceImpact(resource,point.x,point.y,point.z);
+      }
+    }
     const mesh = this.distanceModel(batch) ? (stealthed ? batch.impostorStealth : batch.impostorOpaque) : stealthed ? batch.stealth : batch.opaque;
     if (!reserveInstance(mesh)) return;
     const anim = instanceAnim(mesh);

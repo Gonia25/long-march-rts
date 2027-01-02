@@ -10,6 +10,7 @@ import * as THREE from "three";
 import { buildingStyle } from "../era2/buildingStyle";
 import { selectionBand } from "./selectionBand";
 import { EraEffects } from "./eraEffects";
+import {PrimalSignatureEffects} from "../age1/units/primalSignatureEffects";
 import type { EraProfile } from "../../sim/data/presentation";
 import { SCALE } from "../../sim/math/fixed";
 import { canGiveSupport } from "../visibleSnapshot";
@@ -127,6 +128,7 @@ export class VfxLayer {
   private readonly lowQuality: boolean;
   private slingerIndex = -1;
   private era?: EraEffects;
+  private primalSignatures?:PrimalSignatureEffects;
   private priorSites=new Map<number,SnapshotBuilding>();
   private sites=new Map<number,SnapshotBuilding>();
   private prior=new Map<number,SnapshotEntity>();
@@ -288,6 +290,7 @@ export class VfxLayer {
   }
 
   setCatalog(catalog: RenderCatalog): void {
+    this.primalSignatures?.dispose();this.primalSignatures=new PrimalSignatureEffects(catalog,this.group,this.lowQuality,this.particles);
     this.catalog = catalog;
     this.slingerIndex = catalog.unitIdByTypeIndex.indexOf("rock_slinger");
   }
@@ -310,7 +313,7 @@ export class VfxLayer {
     this.overlayDirty=false;
     this.contacts.clear();
     this.priorSites.clear();this.sites.clear();
-    this.era?.reset();this.prior.clear();this.living.clear();
+    this.era?.reset();this.primalSignatures?.reset();this.prior.clear();this.living.clear();
     this.arrivals.clear();
     this.strides.clear();this.healed.clear();this.recoveryCue.clear();this.careSources.clear();this.healBars.clear();
     this.pendingMarkers.length=this.liveMarkers.length=0;
@@ -398,6 +401,7 @@ export class VfxLayer {
         const shift = offset(hit.target);
         const x = hit.x + shift.dx, z = hit.z + shift.dz;
         const stone = this.arrivals.get(hit.target.slot);
+        if(stone&&isAge1RenderedUnit(catalog?.unitIdByTypeIndex[hit.target.typeIndex]??""))this.particles.scatter("chalk",x,.58,z,0,0,1,snapshot.tick+hit.target.slot*37,.42);
         const source = catalog?.unitIdByTypeIndex[hit.sourceType];
         const cart = catalog?.unitIdByTypeIndex[hit.target.typeIndex] === "spiked_ram_cart";
         if(this.era?.impact(hit.target.typeIndex,x,z,stone?undefined:hit.swing,snapshot.tick+hit.target.slot*37))continue;
@@ -451,6 +455,10 @@ export class VfxLayer {
         if(this.era?.motion(step,snapshot.tick+step.entity.slot*37))continue;
         this.particles.spawn("dust", step.x, 0.11, step.z, 1, 0.12);
       }
+      // Source-only work/cast decoration is budgeted after established visible
+      // combat/recovery cues. The observer consumes native rows once per tick.
+      this.era?.observeSourceRoles(snapshot);
+      this.primalSignatures?.observe(this.previousTick,snapshot,this.prior,this.living);
       this.previousTick = snapshot;
     }
 
@@ -501,6 +509,7 @@ export class VfxLayer {
     if(snap)this.era?.flights.step(snap.displayTick??snap.tick);
     this.era?.signatureLayer?.step(dt,camera);
     this.era?.motifLayer?.step(dt,camera);
+    this.primalSignatures?.step(dt,camera);
     this.particles.step(dt);
     this.debris.step(dt);
     this.stepGhosts(dt);
@@ -512,6 +521,7 @@ export class VfxLayer {
     this.era?.flights.dispose();
     this.era?.signatureLayer?.dispose();
     this.era?.motifLayer?.dispose();
+    this.primalSignatures?.dispose();
     this.particles.dispose();
     this.debris.dispose();
     for (const mesh of [this.rings, this.bars, this.barFill, this.heals, this.markers, this.scaffold, this.shots, this.stoneShadows, this.ghosts]) {
@@ -879,6 +889,8 @@ export class VfxLayer {
     this.particles.spawn("splinter",x,.36,z,this.lowQuality?2:6,.65);
   }
 
+  primalResourceTransfer(resource:number,x:number,y:number,z:number):void{this.primalSignatures?.resourceTransfer(resource,x,y,z);}
+
   workImpact(clip: Age1Clip, x: number, z: number): void {
     if (clip === Age1Clip.Water) {
       this.particles.spawn("droplet", x, .15, z, this.lowQuality ? 3 : 7, .23);
@@ -954,7 +966,9 @@ export class VfxLayer {
         : projectileArc(shot.t, shot.fromX, shot.fromZ, shot.toX, shot.toZ, shot.stone ? 1.4 : .9);
       if (shot.sling && shot.t > 0) {
         const tail = slingPose(shot.t - .12, shot.fromX, shot.fromZ, shot.toX, shot.toZ, .88);
-        this.particles.trace(pose, tail);
+        // The same existing visible stone exposure, with a different authored
+        // tint only for the actual native release. No additional stone or trail.
+        this.particles.trace(pose, tail, !!flight);
       }
       this.dummy.position.set(pose.x, pose.y, pose.z);
       if (shot.sling) this.dummy.scale.set(.75, .65, .69);

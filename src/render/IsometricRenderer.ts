@@ -234,6 +234,7 @@ export class IsometricRenderer {
   private readonly marchRigs:MarchRig[];
   private readonly marchTracking:boolean;
   private readonly marchEligible:Uint8Array;
+  private readonly observedRecipes:(NonNullable<MotionSignatureProfile["observed"]>|undefined)[];
   private readonly hearthActors:RenderSnapshot["entities"]=[];
   private readonly inks = Array.from({length:8}, (_,i)=>teamColorRgb(i));
   private contacts?: GroundContacts;
@@ -306,6 +307,7 @@ export class IsometricRenderer {
     const profiles=this.registry&&this.marchTracking?presentation(this.registry):undefined;
     if(profiles)this.vfx.setProfiles(profiles);
     this.marchRigs=this.catalog.unitIdByTypeIndex.map(marchRig);
+    this.observedRecipes=this.catalog.unitIdByTypeIndex.map(id=>motionSignature(id)?.movement.observed);
     this.marchStyles=this.catalog.unitIdByTypeIndex.map(id=>{
       const profile=profiles?.get(id);
       if(profile?.strike==="heal")return "support";
@@ -354,7 +356,7 @@ export class IsometricRenderer {
     this.scene.add(this.celebrations.group);
     this.colorGrade = this.quality === "low" || this.renderer === null ? null : new ColorGrade(this.width, this.height,this.quality==="high"||this.quality==="auto_ipad");
     this.colorGrade?.setSize(this.width,this.height,this.dpr);
-    this.age1Units = new Age1UnitLayer(this.scene, (clip, x, z) => this.vfx.workImpact(clip, x, z), this.quality, this.hearthFire.radiance);
+    this.age1Units = new Age1UnitLayer(this.scene, (clip, x, z) => this.vfx.workImpact(clip, x, z), this.quality, this.hearthFire.radiance,(resource,x,y,z)=>this.vfx.primalResourceTransfer(resource,x,y,z));
     this.ensureCatalogBatches(!!options.hearthOnly);
     // Decode the single masonry sheet alongside the opening on multi-age maps.
     if(!options.hearthOnly && typeof Image!=="undefined")this.eraMaterial();
@@ -386,7 +388,7 @@ export class IsometricRenderer {
     // a worker packet arrived between displayed frames.
     if(this.marchTracking){
       this.poses.begin(snapshot.tick);
-      for(const entity of snapshot.entities)if(this.marchEligible[entity.typeIndex])this.poses.observe(entity,this.marchRigs[entity.typeIndex]);
+      for(const entity of snapshot.entities)if(this.marchEligible[entity.typeIndex])this.poses.observe(entity,this.marchRigs[entity.typeIndex],snapshot.confirmedDeaths?.has(entity.slot)?undefined:this.observedRecipes[entity.typeIndex]);
     }
     this.environment.observeTraffic(snapshot);
     this.vfx.ingest(snapshot,false);
