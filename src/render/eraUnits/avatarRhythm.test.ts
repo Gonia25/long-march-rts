@@ -16,7 +16,7 @@ import {motionSignature} from "../motionSignatures";
 import {marchRig} from "../marchRig";
 import {marchMaterial,marchDepthMaterial} from "../march";
 import {buildEraUnitKit} from ".";
-import {AVATAR_ARM_TAG,AVATAR_BEAT_TICKS,AVATAR_FINISH_TICK,AVATAR_SIGNATURE_MARKER,AVATAR_SHOULDER_X,AVATAR_SHOULDER_Y,avatarPalmLocal,sampleAvatarRhythm} from "./avatarRhythm";
+import {AVATAR_ARM_TAG,AVATAR_BEAT_TICKS,AVATAR_FINISH_TICK,AVATAR_SIGNATURE_MARKER,AVATAR_SHOULDER_X,AVATAR_SHOULDER_Y,avatarPalmLocal,sampleAvatarRhythm,avatarConductorAngles,avatarConductorPalmLocal} from "./avatarRhythm";
 import type {SnapshotEntity} from "../types";
 const id="singularity_avatar",rig=marchRig(id),profile=motionSignature(id)!.movement;
 const source=(fields:Partial<SnapshotEntity>={}):SnapshotEntity=>({slot:9,owner:0,typeIndex:24,flags:EntityFlag.Alive,hp:1950,hpMax:1950,posX:20*SCALE,posY:20*SCALE,facing:0,orderType:ORDER_ATTACK,animBits:0,cooldownTicks:0,...fields});
@@ -73,6 +73,32 @@ describe("Avatar's six independent native-cycle cosmetic arm poses",()=>{
     sampleAvatarRhythm(AVATAR_FINISH_TICK,0,out);expect(Array.from(out)).toEqual([0,0,0,0]);
     sampleAvatarRhythm(-.2,.7,out);expect(out[0]).toBeLessThan(.06);expect(out[0]).toBe(out[1]);
     console.log("AVATAR_CRESTS",JSON.stringify({stages,palms:[avatarPalmLocal(1,1),avatarPalmLocal(-1,1)]}));
+  });
+  it("traces an asymmetric continuous two-axis conductor loop, blends out at every confirmed crest, and does not add idle release weight",()=>{
+    const period=2*Math.PI/1.65,phase=17;
+    for(const side of [1,-1] as const){
+      const pos=Array.from({length:361},(_,i)=>avatarConductorPalmLocal(side,period*i/360,phase));
+      for(let j=0;j<3;j++)expect(pos[360]![j]).toBeCloseTo(pos[0]![j]!,9);
+      let maxJump=0;for(let i=1;i<pos.length;i++)maxJump=Math.max(maxJump,Math.hypot(...pos[i]!.map((n,j)=>n-pos[i-1]![j]!)));
+      expect(maxJump).toBeLessThan(.02);
+      const ranges=[0,1,2].map(j=>Math.max(...pos.map(p=>p[j]!))-Math.min(...pos.map(p=>p[j]!)));
+      expect(ranges[1]).toBeGreaterThan(.13);expect(ranges[2]).toBeGreaterThan(.07);
+      console.log("AVATAR_CONDUCTOR",JSON.stringify({side,maxJump,ranges}));
+      for(let i=0;i<36;i++){
+        expect(avatarConductorAngles(side,i/20,phase,1,0)).toEqual([0,0,0]);
+        expect(avatarConductorAngles(side,i/20,phase,0,1)).toEqual([0,0,0]);
+        const idle=avatarConductorAngles(side,i/20,phase),moving=avatarConductorAngles(side,i/20,phase,0,0,1);
+        moving.forEach((v,j)=>expect(v).toBeCloseTo(.3*idle[j]!,10));
+      }
+    }
+    let asym=0;for(let i=0;i<60;i++){
+      const l=avatarConductorAngles(1,i/20,phase),r=avatarConductorAngles(-1,i/20,phase);asym+=Math.abs(l[0]+r[0]);
+    }
+    expect(asym/60).toBeGreaterThan(.1);
+    expect(avatarConductorAngles(1,NaN,phase)).toEqual([0,0,0]);
+    const d=driver(),idle=source({orderType:0});d.observe(idle,10);
+    for(let i=0;i<20;i++)expect(d.paint(idle,10+i/20)).toEqual([0,0,AVATAR_SIGNATURE_MARKER,0]);
+    const hidden=source({flags:EntityFlag.Alive|EntityFlag.Stealthed,orderType:0});d.observe(hidden,11);expect(d.paint(hidden,11)).toEqual([0,0,0,0]);
   });
   it("does not cue after click/guard, interpolation-only input, concealed or replaced identity, missing packet, rewind, delayed event or stop",()=>{
     const start=source(),released=source({cooldownTicks:20,animBits:ANIM_BIT_ATTACKING}),moving=source({cooldownTicks:18,animBits:ANIM_BIT_MOVING,orderType:ORDER_MOVE,posX:start.posX+100});

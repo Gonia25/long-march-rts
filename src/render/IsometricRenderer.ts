@@ -52,6 +52,7 @@ import { motionSignature,setSignatureValues,uploadSignatureRange,type MotionSign
 import { SIM_TICK_HZ } from "../sim/world/clock";
 import { teamColorRgb } from "./teamColors";
 import { VfxLayer, type OrderMarker, type VfxSelection } from "./vfx/index";
+import { AvatarHelices, visibleAvatarHelix } from "./vfx/avatarHelices";
 import { AgeCelebration } from "./vfx/ageCelebration";
 import {
   age1ConstructionKey,
@@ -264,6 +265,7 @@ export class IsometricRenderer {
   private readonly budget;
   private readonly registry: DataRegistry | undefined;
   private readonly vfx: VfxLayer;
+  private avatarHelices?:AvatarHelices;
   private readonly age1Units: Age1UnitLayer;
 
   private readonly shroud=new Shroud();
@@ -371,6 +373,7 @@ export class IsometricRenderer {
   resetPlayback():void {
     this.poses.begin(-1);
     this.vfx.resetPlayback();
+    this.avatarHelices?.reset();
     this.celebrations.reset();
     this.age1Units.resetPlayback();
     this.staticTick=-1;
@@ -580,6 +583,7 @@ export class IsometricRenderer {
     this.hearthFire.dispose();
     this.colorGrade?.dispose();
     this.vfx.dispose();
+    this.avatarHelices?.dispose();
     this.celebrations.dispose();
     this.age1Units.dispose();
   }
@@ -955,6 +959,8 @@ export class IsometricRenderer {
     // Keep source order, including off-camera and injured actors. Skip
     // three redundant scans of every later unit during Hearth animation.
     this.hearthActors.length=0;
+    const lowHelix=this.quality==="low"||this.quality==="auto_ipad";
+    this.avatarHelices?.begin(lowHelix);
     for (const entity of snap.entities) {
       const type=entity.typeIndex;
       if(this.marchEligible[type]===0){
@@ -1000,6 +1006,16 @@ export class IsometricRenderer {
           if(stealthed)batch.stealthRootEnd=mesh.count+1;
           else batch.opaqueRootEnd=mesh.count+1;
         }
+        // The Avatar's living light follows exactly the same visible body
+        // placement and pose. No additional scan and nothing for hidden,
+        // housed, fallen or off-camera actors.
+        if(rig?.avatarRhythm && visibleAvatarHelix(true,entity.flags,entity.hp,this.unitFrustum.intersectsSphere(this.sceneryBounds.set(this.dummy.position.set(x,1.3,z),2)))){
+          const sig=mesh.geometry.getAttribute("instanceSignature");
+          if(sig){
+            if(!this.avatarHelices){this.avatarHelices=new AvatarHelices(this.scene);this.avatarHelices.begin(lowHelix);}
+            this.avatarHelices.add({seconds:frame/SIM_TICK_HZ,x,z,facing:this.poses.facingRad,packedDrive:attr.getY(mesh.count),bank:attr.getX(mesh.count),gesture:attr.getZ(mesh.count),state:attr.getW(mesh.count),left:sig.getX(mesh.count),right:sig.getY(mesh.count)});
+          }
+        }
         if (!stealthed) {
           if (!this.contacts) {
             this.contacts=new GroundContacts(MAX_INSTANCES);
@@ -1039,6 +1055,7 @@ export class IsometricRenderer {
       if(signature&&setSignatureValues(signature as THREE.BufferAttribute,i,0,0,0,0)){batch.opaqueSignatureStart=Math.min(batch.opaqueSignatureStart,i);batch.opaqueSignatureEnd=i+1;}
       if (rig.kind<4) this.contacts?.addFallen(f.x,f.z,f.facing,t,1-t,rig.kind!==0);
     }
+    this.avatarHelices?.flush();
     this.contacts?.flush();
     for (const batch of this.unitBatches.values()) {
       if (batch.opaque.count) uploadActors(batch.opaque,batch.opaqueTeam,batch.opaqueRootEnd,batch.opaqueTintChanged,batch.opaqueSignatureStart,batch.opaqueSignatureEnd);
