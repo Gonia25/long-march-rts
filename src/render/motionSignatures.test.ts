@@ -23,7 +23,7 @@ describe("authored extra local pose signatures",()=>{
     expect(new Set(ids.map(id=>motionSignature(id)!.visual.shape)).size).toBe(5);
     expect(new Set(ids.map(id=>motionSignature(id)!.movement.kind)).size).toBe(5);
     expect(catalog.unitIdByTypeIndex.filter(id=>PHASE_ONE_SIGNATURES[id])).toHaveLength(5);
-    expect(catalog.unitIdByTypeIndex.filter(id=>motionSignature(id))).toHaveLength(145);
+    expect(catalog.unitIdByTypeIndex.filter(id=>motionSignature(id))).toHaveLength(157);
   });
   it("has distinct bounded motion, no fabricated positive release, attenuation in travel and alternating asymmetry",()=>{
     const out=new Float32Array(4),responses=[];
@@ -71,7 +71,7 @@ describe("authored extra local pose signatures",()=>{
       present(1,[...pilot.map(u=>({...u,cooldownTicks:24,animBits:ANIM_BIT_ATTACKING})),plain]);
       const b=batch("bastion_swordsman"),attr=b.opaque.geometry.getAttribute("instanceSignature") as BufferAttribute;
       expect(b.opaque.count).toBe(42);expect(attr.version).toBeGreaterThan(0);expect(attr.count).toBeGreaterThanOrEqual(42);expect(magnitude(attr.array.slice(0,4))).toBeGreaterThan(0);
-      expect(batch("field_medic").opaque.geometry.hasAttribute("instanceSignature")).toBe(false);expect(b.opaque.customDepthMaterial?.name).toContain("signature");
+      const medic=batch("field_medic").opaque.geometry.getAttribute("instanceSignature") as BufferAttribute;expect(medic).toBeDefined();expect(magnitude(medic.array.slice(0,4))).toBe(0);expect(motionSignature("log_ferry")).toBeUndefined();expect(b.opaque.customDepthMaterial?.name).toContain("signature");
       r.cameraController.setZoomTiles(68);present(2,[...pilot.map(u=>({...u,cooldownTicks:23,animBits:ANIM_BIT_ATTACKING})),plain]);
       expect(b.opaque.geometry.getAttribute("instanceSignature")).toBe(attr);expect(b.stealth.geometry.hasAttribute("instanceSignature")).toBe(true);
       present(3,[plain],new Set(pilot.map(e=>e.slot)));expect(b.opaque.count).toBeGreaterThan(0);

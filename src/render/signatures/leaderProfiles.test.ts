@@ -1,4 +1,5 @@
 import {describe,expect,it} from "vitest";
+import {SUPPORT_ARRIVAL_PROFILES} from "./supportArrival";
 import {SUPPORT_PROFILES,DORMANT_SUPPORT_PROFILE_IDS} from "./supportProfiles";
 import {qualifyReleaseRecipes,RELEASE_RECIPES} from "./recipeRegistry";
 import {LAND_SIGNATURE_RECIPES} from "./landProfiles";
@@ -42,7 +43,7 @@ describe("individually authored later leader presentation profiles",()=>{
     expect(Object.keys(combined.active).every(id=>RELEASE_RECIPES.active[id]===combined.active[id])).toBe(true);
     expect(DORMANT_SUPPORT_PROFILE_IDS.every(id=>RELEASE_RECIPES.dormant[id])).toBe(true);
     for(const id of leaders)expect(motionSignature(id)?.movement.recipe).toBe(SUPPORT_PROFILES[id]!.movement);
-    for(const id of DORMANT_SUPPORT_PROFILE_IDS){const r=SUPPORT_PROFILES[id]!;if(r.signal==="cast")expect(motionSignature(id)?.movement.observed).toBe(r);else expect(motionSignature(id)).toBeUndefined();}
+    for(const id of DORMANT_SUPPORT_PROFILE_IDS){const r=SUPPORT_PROFILES[id]!;if(r.signal==="cast")expect(motionSignature(id)?.movement.observed).toBe(r);else if(id!=="hearth_shaman"&&SUPPORT_ARRIVAL_PROFILES[id])expect(motionSignature(id)?.movement.observed).toBe(SUPPORT_ARRIVAL_PROFILES[id]);else expect(motionSignature(id)).toBeUndefined();}
     for(const id of Object.keys(LAND_SIGNATURE_RECIPES))expect(combined.active[id]).toBe(LAND_SIGNATURE_RECIPES[id]);
     for(const id of Object.keys(PHASE_ONE_SIGNATURES))expect(SUPPORT_PROFILES[id]).toBeUndefined();
     expect(Object.keys(PHASE_ONE_SIGNATURES)).toHaveLength(5);

@@ -3,6 +3,7 @@ import {SCALE} from "../../../sim/math/fixed";
 import type {RenderCatalog,RenderSnapshot,SnapshotEntity} from "../../types";
 import {MotifEffects} from "../../signatures/motifEffects";
 import {PRIMAL_DORMANT_PROFILES} from "../../signatures/primalProfiles";
+import {SUPPORT_ARRIVAL_PROFILES,supportArrivalSignal} from "../../signatures/supportArrival";
 import {SUPPORT_PROFILES} from "../../signatures/supportProfiles";
 import {MACHINE_PROFILES} from "../../signatures/machineProfiles";
 import {observedSignatureContinuity} from "../../signatures/observedSignals";
@@ -19,10 +20,11 @@ const profiles:Readonly<Record<string,LocalSignatureRecipe>>={
 export const PRIMAL_CONTACT_SIGNATURE_IDS=Object.freeze(Object.keys(profiles));
 export class PrimalSignatureEffects {
   private readonly recipes:(LocalSignatureRecipe|undefined)[];
+  private readonly shamanIndex:number;
   private readonly lens=new Frustum();private readonly projection=new Matrix4();private readonly previousProjection=new Matrix4();private readonly sphere=new Sphere();private ready=false;
   private readonly fired=new Set<number>();private readonly received=new Set<number>();private lastTick=-1;
   layer:MotifEffects|undefined;
-  constructor(catalog:RenderCatalog,private readonly group:Group,private readonly low:boolean,private readonly particles:ParticlePool){this.recipes=catalog.unitIdByTypeIndex.map(id=>profiles[id]);}
+  constructor(catalog:RenderCatalog,private readonly group:Group,private readonly low:boolean,private readonly particles:ParticlePool){this.recipes=catalog.unitIdByTypeIndex.map(id=>profiles[id]);this.shamanIndex=catalog.unitIdByTypeIndex.indexOf("hearth_shaman");}
   private nearby(x:number,z:number){if(!this.ready)return true;this.sphere.center.set(x,.8,z);this.sphere.radius=3;return this.lens.intersectsSphere(this.sphere);}
   private emit(profile:LocalSignatureRecipe,actor:SnapshotEntity,source:boolean):boolean {
     const x=actor.posX/SCALE,z=actor.posY/SCALE;if(!this.nearby(x,z))return false;
@@ -35,7 +37,10 @@ export class PrimalSignatureEffects {
   }
   observe(previous:RenderSnapshot|null,current:RenderSnapshot,prior:ReadonlyMap<number,SnapshotEntity>,living:ReadonlyMap<number,SnapshotEntity>):void {
     const tick=current.tick;if(tick===this.lastTick)return;this.lastTick=tick;
-    if(!previous||previous.nativeEntities||current.nativeEntities||!current.contacts||tick!==previous.tick+1)return;
+    if(!previous||previous.nativeEntities||current.nativeEntities||tick!==previous.tick+1)return;
+    for(const actor of current.entities)if(actor.typeIndex===this.shamanIndex&&!current.confirmedDeaths?.has(actor.slot)&&supportArrivalSignal(prior.get(actor.slot),actor,previous.tick,tick))
+      this.emit(SUPPORT_ARRIVAL_PROFILES.hearth_shaman!,actor,true);
+    if(!current.contacts)return;
     this.fired.clear();this.received.clear();
     for(let i=0;i+1<current.contacts.length;i+=2){
       const from=current.contacts[i]!,to=current.contacts[i+1]!;if(from<0)continue;

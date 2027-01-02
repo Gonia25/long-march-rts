@@ -6,7 +6,7 @@ import {primalSignatureClip,primalSignatureClips} from "./primalSignatures";
 import {HEARTH_ASSETS,motionRows,secondStrike} from "./hearth";
 const cases=[
   ["clubman","attack",.5],["trail_scout","attack",.5],["rock_slinger","throw",9/16],
-  ["hero_a1","attack",.5],["civilian","gather",9/16],["civilian_f","mine",9/16],["hearth_shaman","heal",.5],
+  ["hero_a1","attack",.5],["civilian","gather",9/16],["civilian_f","mine",9/16],["hearth_shaman","heal",.5],["hearth_shaman","walk",.5],
 ] as const;
 async function actualClips(role:string){
   const root=(await new NodeIO().readBinary(readFileSync("public/assets/age1/units/"+HEARTH_ASSETS[role]!))).getRoot();
@@ -38,7 +38,7 @@ describe("actual authored Primal GLB local motion variation",()=>{
       if(Array.from(b.values).some((v,j)=>v!==a.values[j]))altered++;
     }
     expect(altered).toBeGreaterThan(0);
-    const modified=primalSignatureClips(all,role);expect(motionRows(modified).rows).toBe(motionRows(all).rows);expect(modified.find(c=>c.name==="walk")).toBe(all.find(c=>c.name==="walk"));
+    const modified=primalSignatureClips(all,role);expect(motionRows(modified).rows).toBe(motionRows(all).rows);if(role==="hearth_shaman")expect(modified.find(c=>c.name==="walk")).not.toBe(all.find(c=>c.name==="walk"));else expect(modified.find(c=>c.name==="walk")).toBe(all.find(c=>c.name==="walk"));
     if(role==="clubman"||role==="hero_a1"||role==="trail_scout"||role==="rock_slinger"){
       const originalAlteration=secondStrike(clip,role),alteredTake=secondStrike(result,role);
       for(let i=0;i<clip.tracks.length;i++){

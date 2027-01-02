@@ -10,7 +10,7 @@ import { isPoseDiscontinuity } from "./poseContinuity";
 import { sampleMotionSignature,setSignatureValues,type MotionSignatureProfile } from "./motionSignatures";
 import type {LocalSignatureRecipe} from "./signatures/signatureRecipe";
 import {observedSignatureContinuity,observedSignatureSignal} from "./signatures/observedSignals";
-import {sampleObservedSignaturePose} from "./signatures/observedSignatureRecipes";
+import {sampleObservedSignaturePose,sampleReconTravelPose} from "./signatures/observedSignatureRecipes";
 
 export type MarchActionStyle = "legacy" | "melee" | "ranged" | "work" | "support";
 const TAU=2*Math.PI;
@@ -219,10 +219,11 @@ export class MarchPoses {
       const history=p.observed,signal=observedRecipe.signal;
       if(!history||!observedSignatureContinuity(history.row,input,history.tick,tick))p.observed={row:input,tick,cue:-100,lastGain:-100};
       else {
-        if((signal==="cast"||signal==="work")&&observedSignatureSignal(history.row,input,history.tick,tick,signal)){
-          if(signal==="cast"||tick-history.lastGain>=14)history.cue=tick;
+        if((signal==="cast"||signal==="work"||signal==="travel"||signal==="supportArrival")&&observedSignatureSignal(history.row,input,history.tick,tick,signal)){
+          if(signal==="cast"||signal==="supportArrival"||tick-history.lastGain>=14)history.cue=tick;
           history.lastGain=tick;
         }
+        if(signal==="supportArrival"&&(animBits&ANIM_BIT_MOVING))history.cue=-100;
         history.row=input;history.tick=tick;
       }
     }else if(p.observed)delete p.observed;
@@ -345,14 +346,16 @@ export class MarchPoses {
    * an opted-in kit. Slot continuity/fog reset remains the existing observer. */
   writeSignature(input:SnapshotEntity,frame:number,attr:BufferAttribute,index:number,profile:MotionSignatureProfile,rig:MarchRig):boolean {
     const p=this.live[input.slot];
-    if(!p||p.tick!==this.tick||p.owner!==input.owner||p.type!==input.typeIndex||p.gesture===0)return setSignatureValues(attr,index,0,0,0,0);
+    if(!p||p.tick!==this.tick||p.owner!==input.owner||p.type!==input.typeIndex||(p.gesture===0&&profile.observed?.signal!=="travel"&&profile.observed?.signal!=="supportArrival"))return setSignatureValues(attr,index,0,0,0,0);
     const recovery=Math.min(rig.recovery??10,p.period*.68);
     const behind=Math.max(0,Math.min(1,(p.tick-frame)/p.span));
     const weight=p.weight+(p.priorWeight-p.weight)*behind;
     const ordinal=p.gesture<0?p.releaseOrdinal+1:p.releaseOrdinal;
     if(profile.observed){
       const history=p.observed;
-      sampleObservedSignaturePose(profile.observed,p.gesture,history&&history.tick===this.tick?frame-history.cue:Infinity,profile.observed.signal==="cast"?16:14,weight,ordinal,this.signatureScratch);
+      const age=history&&history.tick===this.tick?frame-history.cue:Infinity;
+      if(profile.observed.signal==="travel")sampleReconTravelPose(profile.observed,age,weight,this.signatureScratch);
+      else sampleObservedSignaturePose(profile.observed,p.gesture,age,profile.observed.signal==="cast"?16:14,weight,ordinal,this.signatureScratch);
     }else sampleMotionSignature(profile,p.gesture,p.releaseOrdinal?frame-p.contact:Infinity,recovery,weight,ordinal,this.signatureScratch);
     const v=this.signatureScratch;return setSignatureValues(attr,index,v[0]!,v[1]!,v[2]!,v[3]!);
   }

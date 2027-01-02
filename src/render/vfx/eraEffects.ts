@@ -239,8 +239,8 @@ export class EraEffects {
       let lastGain=-100;
       if(before&&before.tick===previousTick&&observedSignatureContinuity(before.row,actor,before.tick,tick)){
         lastGain=before.lastGain;
-        if((signal==="cast"||signal==="work")&&observedSignatureSignal(before.row,actor,before.tick,tick,signal)){
-          const show=signal==="cast"||tick-lastGain>=14;lastGain=tick;
+        if((signal==="cast"||signal==="work"||signal==="travel"||signal==="supportArrival")&&observedSignatureSignal(before.row,actor,before.tick,tick,signal)){
+          const show=signal==="cast"||signal==="supportArrival"||tick-lastGain>=14;lastGain=tick;
           const x=actor.posX/SCALE,z=actor.posY/SCALE,visual=recipe.visual;
           if(show&&this.nearby(x,z)&&this.reserve(visual.elements.length+(visual.particle?1:0))){
             this.motifLayer??=new MotifEffects(this.group,this.low);

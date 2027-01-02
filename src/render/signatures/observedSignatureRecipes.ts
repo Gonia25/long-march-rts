@@ -1,3 +1,4 @@
+import {SUPPORT_ARRIVAL_IDS,sampleSupportArrivalPose} from "./supportArrival";
 import {marchRig} from "../marchRig";
 import {hasEraUnit} from "../eraUnits/wardrobe";
 import type {SnapshotEntity} from "../types";
@@ -8,15 +9,18 @@ import {sampleLocalPose,validLocalSignature,type LocalSignatureRecipe,type Signa
  * support treatment, civilian, transport or other unproven role by fallback. */
 export const OBSERVED_CAST_IDS=Object.freeze(["storm_caller","elder_prophet","weather_controller","singularity_harbinger"] as const);
 export const OBSERVED_FISHING_IDS=Object.freeze(["fishing_raft","fishing_boat","steam_trawler","auto_harvester_ship"] as const);
+export const OBSERVED_RECON_TRAVEL_IDS=Object.freeze(["scout_hound","obs_balloon","sensor_drone","recon_satellite"] as const);
 const expected = new Map<string,ObservedSignatureSignal>([
   ...OBSERVED_CAST_IDS.map(id=>[id,"cast"] as const),
   ...OBSERVED_FISHING_IDS.map(id=>[id,"work"] as const),
+  ...OBSERVED_RECON_TRAVEL_IDS.map(id=>[id,"travel"] as const),
+  ...SUPPORT_ARRIVAL_IDS.filter(id=>id!=="hearth_shaman").map(id=>[id,"supportArrival"] as const),
 ]);
 const rigs:readonly SignatureBody[]=["foot","horse","walker","rolling","vessel","air","hover"];
 
 /** Source-only candidate selection from independently authored recipes and
  * actual fitted rigs, with no registry activation or shared renderer change.
- * Only the eight exact known event adapters may qualify. */
+ * Only the exact explicitly observed adapters may qualify. */
 export function qualifyObservedSignatureRecipes(recipes:Readonly<Record<string,LocalSignatureRecipe>>){
   const active:Record<string,LocalSignatureRecipe>=Object.create(null),dormant:Record<string,string>=Object.create(null);
   const shapes=new Set<string>(),gestures=new Set<string>();
@@ -58,9 +62,21 @@ export function sampleObservedSignaturePose(
   recipe:LocalSignatureRecipe,gesture:number,observedAge:number,recovery:number,
   travelWeight:number,ordinal:number,out:Float32Array,
 ):void{
+  if(recipe.signal==="supportArrival"){sampleSupportArrivalPose(recipe,observedAge,travelWeight,ordinal,out);return;}
   out.fill(0);
   if(expected.get(recipe.id)!==recipe.signal || (recipe.signal!=="cast"&&recipe.signal!=="work") ||
     !Number.isFinite(observedAge)||!Number.isFinite(recovery)||recovery<=0||observedAge< -1||observedAge>=recovery||
     !Number.isFinite(gesture)||gesture<=0||!Number.isFinite(travelWeight))return;
   sampleLocalPose(recipe.movement,gesture,observedAge,recovery,travelWeight,ordinal,out);
+}
+
+/** Motion is solely a local body variation within a verified departure window.
+ * Interpolation may precede the cue by a fraction of a tick; no cue is drawn
+ * until its actual observed timestamp has arrived. */
+export function sampleReconTravelPose(recipe:LocalSignatureRecipe,age:number,travelWeight:number,out:Float32Array):void {
+  out.fill(0);
+  if(expected.get(recipe.id)!=="travel" || recipe.signal!=="travel" || !Number.isFinite(age) ||
+    age<0 || age>=16 || !Number.isFinite(travelWeight))return;
+  const gesture=Math.sin(Math.PI*(age+1)/17);
+  sampleLocalPose(recipe.movement,gesture,age,16,travelWeight,1,out);
 }

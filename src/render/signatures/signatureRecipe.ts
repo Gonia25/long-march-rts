@@ -2,7 +2,7 @@
  * only; never game-world speed, range, HP, targeting or attack mechanics.
  * Unsupported events/recipes stay dormant until their actual observer and
  * corresponding native render rig are qualified. */
-export type SignatureSignal="release"|"support"|"cast"|"work";
+export type SignatureSignal="release"|"support"|"cast"|"work"|"travel"|"supportArrival";
 export type SignatureBody="foot"|"horse"|"rolling"|"walker"|"vessel"|"air"|"hover";
 export type MotifKind="arc"|"bar"|"facet";
 export type MotifPalette="steel"|"warmMetal"|"wood"|"earth"|"stone"|"cyan"|"violet"|"cloth";

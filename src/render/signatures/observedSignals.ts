@@ -3,9 +3,10 @@ import { isPoseDiscontinuity } from "../poseContinuity";
 import { EntityFlag, RESOURCE_CHANNEL_COUNT } from "../../sim/worldState";
 import { MAX_PLAYERS } from "../../sim/world/capacity";
 import { NavalOrder } from "../../sim/world/navalOrders";
-import { ANIM_BIT_CAST } from "../../sim/world/siteDisplay";
+import { SCALE } from "../../sim/math/fixed";
+import { ANIM_BIT_CAST, ANIM_BIT_HIT, ANIM_BIT_MOVING, ANIM_BIT_ATTACKING } from "../../sim/world/siteDisplay";
 
-export type ObservedSignatureSignal = "cast" | "work";
+export type ObservedSignatureSignal = "cast" | "work" | "travel" | "supportArrival";
 
 /** A pure renderer-side cue predicate over consecutive *raw visible* actor
  * rows. Caller must supply visible membership for both snapshots, drop known
@@ -46,6 +47,11 @@ export function observedSignatureSignal(
   // not a guard or a cooldown heuristic. Repeated/coalesced held bit = omit.
   if (signal === "cast") return previous.animBits !== undefined && current.animBits !== undefined &&
     !(previous.animBits & ANIM_BIT_CAST) && !!(current.animBits & ANIM_BIT_CAST);
+  // Recon departure is actual native movement, not a sensor or detection event.
+  if (signal === "travel") return previous.animBits !== undefined && current.animBits !== undefined &&
+    !(previous.animBits & ANIM_BIT_MOVING) && !!(current.animBits & ANIM_BIT_MOVING) &&
+    (previous.posX !== current.posX || previous.posY !== current.posY);
+  if (signal === "supportArrival") return supportArrivalSignal(previous,current,previousTick,tick);
   if (signal !== "work") return false;
 
   // A fishing catch is actual positive carried cargo. Native fishing changes
@@ -60,4 +66,17 @@ export function observedSignatureSignal(
       (before > 0 && previous.carryResource !== resource)) return false;
   return current.orderType === NavalOrder.Fishing ||
     (previous.orderType === NavalOrder.Fishing && current.orderType === NavalOrder.FishDropoff);
+}
+
+/** Require two consecutive raw visible snapshots; while input switches from
+ * native moving to stationary the location is unchanged to fixed-point
+ * tolerance. Ignore damage/release/cast transitions and invalid/reused rows.
+ * This only records the visibly stopped actor and never guesses why. */
+export function supportArrivalSignal(previous:SnapshotEntity|undefined,current:SnapshotEntity,previousTick:number,tick:number):boolean {
+  if(!previous||tick-previousTick!==1||!observedSignatureContinuity(previous,current,previousTick,tick))return false;
+  const before=previous.animBits,after=current.animBits;
+  if(before===undefined||after===undefined||!(before&ANIM_BIT_MOVING)||(after&ANIM_BIT_MOVING)||
+      ((before|after)&(ANIM_BIT_HIT|ANIM_BIT_CAST|ANIM_BIT_ATTACKING))||current.hp!==previous.hp)return false;
+  const dx=current.posX-previous.posX,dz=current.posY-previous.posY;
+  return dx*dx+dz*dz<=(SCALE*.025)**2;
 }
