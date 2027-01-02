@@ -259,7 +259,7 @@ export class ScenarioEditorScreen implements ScreenMount {
     const shareLabel=this.doc.createElement("p");shareLabel.textContent="Optional: share a map with a friend or import one. Files are not needed to design or play.";
     const eraseStart=createButton(this.doc,"Erase selected start",{testId:"editor-erase-start"});eraseStart.addEventListener("click",()=>{const owner=this.startPlayer;if(this.scenario.actors?.some(a=>a.playerId===owner)){this.notice("Erase that player’s authored assets before removing the starting location.",true);return;}if(!this.scenario.starts.some(s=>s.playerId===owner))return;this.terrainUndo.push({tiles:new Map(),sites:this.scenario.sites,starts:this.scenario.starts});if(this.terrainUndo.length>20)this.terrainUndo.shift();this.scenario.starts=this.scenario.starts.filter(s=>s.playerId!==owner);undoTerrain.disabled=false;this.refreshActorOwners();this.draw();this.notice("Selected starting location removed. Place it again or undo.");});
     const exportBtn = createButton(this.doc, "Export JSON", { testId: "editor-export" });
-    exportBtn.addEventListener("click", () => {
+    const exportDesign=():void=>{
       const blob = new Blob([exportScenarioJson(this.scenario)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const link = this.doc.createElement("a");
@@ -269,6 +269,34 @@ export class ScenarioEditorScreen implements ScreenMount {
       // Chromium touch/pointer interactions can defer download dispatch.
       this.doc.body.appendChild(link);link.click();link.remove();
       setTimeout(()=>URL.revokeObjectURL(url),1200);
+    };
+    // Chromium can suppress the compatibility click immediately after a
+    // captured touch stroke, even when the next button tap has genuine
+    // pointerdown/up events. Complete an intentional touch tap directly on
+    // its trusted pointerup; retain ordinary keyboard/mouse click handling.
+    let exportTouch:{id:number;x:number;y:number}|undefined;
+    let handledTouchClick=false;
+    exportBtn.addEventListener("pointerdown",event=>{
+      handledTouchClick=false;exportTouch=undefined;
+      if(event.isTrusted&&event.pointerType==="touch"&&event.isPrimary&&event.button===0)
+        exportTouch={id:event.pointerId,x:event.clientX,y:event.clientY};
+    });
+    exportBtn.addEventListener("pointermove",event=>{
+      if(exportTouch?.id===event.pointerId&&Math.hypot(event.clientX-exportTouch.x,event.clientY-exportTouch.y)>12)
+        exportTouch=undefined;
+    });
+    exportBtn.addEventListener("pointercancel",()=>{exportTouch=undefined;});
+    exportBtn.addEventListener("pointerup",event=>{
+      const touch=exportTouch;exportTouch=undefined;
+      if(!touch||!event.isTrusted||event.pointerId!==touch.id||event.pointerType!=="touch"||
+        Math.hypot(event.clientX-touch.x,event.clientY-touch.y)>12)return;
+      const rect=exportBtn.getBoundingClientRect();
+      if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)return;
+      handledTouchClick=true;exportDesign();
+    });
+    exportBtn.addEventListener("click",event=>{
+      if(handledTouchClick&&event.detail>0){handledTouchClick=false;return;}
+      handledTouchClick=false;exportDesign();
     });
     const importInput = this.doc.createElement("input");
     importInput.type = "file";
