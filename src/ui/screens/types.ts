@@ -227,6 +227,9 @@ export interface OptionsValues {
   leftHandedHud: boolean;
   lassoDefault: boolean;
   showPerformance?: boolean;
+  dynamicShadows?: boolean;
+  treeShadows?: boolean;
+  cinematicColorGrade?: boolean;
 }
 
 export interface OptionsEvents {

@@ -112,8 +112,8 @@ describe("commander inspection",()=>{
       portrait!.addEventListener("dispose",release);
       expect(place(18,4).lodSource).toBe(batch.kit.close);
       expect(place(7,12).lodSource).toBe(portrait);
-      expect(place(30).lodSource).toBe(batch.kit.combat);
-      expect(place(55).lodSource).toBe(batch.kit.strategic);
+      expect(place(30).lodSource).toBe(batch.kit.close);
+      expect(place(55).lodSource).toBe(batch.kit.combat);
       expect(place(10).lodSource).toBe(portrait);
       expect(batch.opaque.geometry.getAttribute("instanceMarch")).toBe(stream);
       expect(release).not.toHaveBeenCalled();

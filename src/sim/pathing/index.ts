@@ -45,7 +45,7 @@ import {
   isStealthed,
   type CombatPathingSession,
 } from "./session";
-import {usesCorrectedGameplayRules} from "../serialization/matchRules";
+import {usesCorrectedGameplayRules,usesCrowdNavigationRules} from "../serialization/matchRules";
 import { friendlySupportMask } from "../world/friendlySupport";
 import { heroSpeedFactorFx } from "../systems/heroes";
 import { mercenarySpeedFactorFx } from "../systems/mercenaries";
@@ -280,6 +280,8 @@ export function stepPathing(world: SimWorld, terrainReady = false): void {
   const nearby = indexUnits(world,collisionBody);
   const contacts = ContactPoints.begin(session);
   const corrected=usesCorrectedGameplayRules(world);
+  const crowdNavigation=usesCrowdNavigationRules(world);
+  const crowdStride=Math.max(3,Math.ceil(e.count/48));
   const historicalRiver=isHistoricalRiverViewer(world);
 
   for (let slot = 0; slot < e.count; slot++) {
@@ -357,6 +359,17 @@ export function stepPathing(world: SimWorld, terrainReady = false): void {
       if(avoided.x*vx+avoided.y*vy < (vx*vx+vy*vy)/3){
         avoided=cornerDetour(world,slot,step,goal.x,goal.y,(x,y,nx,ny)=>clearRoute(grid,owner,x,y,nx,ny),nearby,collisionBody)??avoided;
       }
+    }
+    // A unit with a real, nonzero requested movement may be physically
+    // trapped by a nearby body. Re-use the general local pocket search
+    // around its existing route waypoint (never change order or target).
+    // In small scenes the established steering is already adequate. Only
+    // admit the extra search in larger crowds, and stagger it by slot/tick
+    // to cap its CPU cost without changing the existing small-scene motion.
+    if(crowdNavigation && e.count>=96 && len>step*2 && (slot+world.tick)%crowdStride===0 &&
+      (avoided.x*avoided.x+avoided.y*avoided.y) < step*step/100){
+      const recovery=cornerDetour(world,slot,step,waypoint.x,waypoint.y,(x,y,nx,ny)=>clearRoute(grid,owner,x,y,nx,ny),nearby,collisionBody,true);
+      if(recovery)avoided=recovery;
     }
     const clamped = clampToSpeed(avoided.x, avoided.y, step);
     const nextX = clampWorld(fxAdd(px, clamped.x), session.grid.width);

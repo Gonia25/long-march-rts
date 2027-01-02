@@ -31,6 +31,9 @@ export class OptionsScreen implements ScreenMount {
       leftHandedHud: preferences.leftHanded,
       lassoDefault: preferences.lasso,
       showPerformance: preferences.showPerformance,
+      dynamicShadows: preferences.dynamicShadows,
+      treeShadows: preferences.treeShadows,
+      cinematicColorGrade: preferences.cinematicColorGrade,
     };
   }
 
@@ -82,6 +85,37 @@ export class OptionsScreen implements ScreenMount {
     });
     gfx.append(gfxLabel, gfxSelect, gfxDetail);
     fields.append(gfx);
+
+    const graphics = this.doc.createElement("fieldset");
+    graphics.className = "lm-graphics-controls";
+    graphics.dataset.testid = "options-graphics-controls";
+    const heading = this.doc.createElement("legend");
+    heading.textContent = "Fine graphics controls";
+    graphics.append(heading);
+    const rows = this.doc.createElement("div");
+    rows.className = "lm-graphics-grid";
+    const dynamic = this.toggle("Dynamic shadows", "options-dynamic-shadows", this.values.dynamicShadows!==false, (on) => {
+      this.values.dynamicShadows = on;
+      refresh();
+    });
+    const trees = this.toggle("Tree shadows", "options-tree-shadows", this.values.treeShadows!==false, (on) => {
+      this.values.treeShadows = on;
+    });
+    const grade = this.toggle("Atmospheric color grading", "options-color-grade", this.values.cinematicColorGrade!==false, (on) => {
+      this.values.cinematicColorGrade = on;
+    });
+    const note=this.doc.createElement("p");
+    note.id="lm-graphics-options-detail";
+    note.textContent="Changes apply immediately in an active match. Low quality already disables dynamic shadows and grading. Turn off tree shadows first if dense forests are expensive; units, terrain and gameplay remain unchanged.";
+    const refresh=()=>{
+      trees.disabled=this.values.dynamicShadows===false;
+      trees.title=trees.disabled?"Enable dynamic shadows first; your tree-shadow preference is retained.":"Toggle tree shadows independently.";
+    };
+    for (const button of [dynamic,trees,grade]) button.setAttribute("aria-describedby",note.id);
+    rows.append(dynamic,trees,grade);
+    graphics.append(rows,note);
+    fields.append(graphics);
+    refresh();
 
     fields.append(this.slider("Master volume", "options-master", this.values.masterVolume, (v) => {
       this.values.masterVolume = v;

@@ -240,9 +240,11 @@ export function tileCenter(tile: number): Fixed {
  * constrain every edge; the route never pushes through a stopped rank. */
 export function cornerDetour(world:SimWorld, slot:number, step:Fixed,
   goalX:Fixed, goalY:Fixed, walkEdge:(x:Fixed,y:Fixed,nx:Fixed,ny:Fixed)=>boolean,
-  nearby?:NearbyUnits,collisionBody?: (id:number)=>boolean):{x:Fixed;y:Fixed}|undefined {
+  nearby?:NearbyUnits,collisionBody?: (id:number)=>boolean,largePocket=false):{x:Fixed;y:Fixed}|undefined {
   const e=world.entities, x=e.posX[slot]!,y=e.posY[slot]!;
-  const resolution=Math.max(1,step>>1),depth=8,radius=depth*resolution+BODY;
+  // New ordinary locomotion recovery can see around a nearby body, not
+  // just the next half-step. It is still bounded and every edge is checked.
+  const resolution=largePocket?Math.max(step,fxFromInt(1)>>3):Math.max(1,step>>1),depth=largePocket?7:8,radius=depth*resolution+BODY;
   const count=nearby?.collect(x,y,radius)??e.count;
   const neighbors:{x:Fixed;y:Fixed;clearance:number}[]=[];
   const core=BODY*BODY*9/16;
@@ -274,7 +276,18 @@ export function cornerDetour(world:SimWorld, slot:number, step:Fixed,
       if(!walkEdge(px,py,nx,ny))continue;
       // Do not increase an existing close overlap. Every new overlap of
       // the body core is rejected, including diagonals past a neighbour.
-      if(neighbors.some(a=>(a.x-nx)**2+(a.y-ny)**2<a.clearance || (a.x-(px+nx)/2)**2+(a.y-(py+ny)/2)**2<a.clearance))continue;
+      if(largePocket){
+        // Test the swept edge in a tight loop. Its direction/length are
+        // invariant for every nearby body; avoid closure and duplicate work.
+        const ex=nx-px,ey=ny-py,den=ex*ex+ey*ey;
+        let blocked=false;
+        for(const a of neighbors){
+          const ox=a.x-px,oy=a.y-py;
+          const t=Math.max(0,Math.min(1,(ox*ex+oy*ey)/den));
+          if((ox-ex*t)**2+(oy-ey*t)**2<a.clearance){blocked=true;break;}
+        }
+        if(blocked)continue;
+      }else if(neighbors.some(a=>(a.x-nx)**2+(a.y-ny)**2<a.clearance || (a.x-(px+nx)/2)**2+(a.y-(py+ny)/2)**2<a.clearance))continue;
       seen[k]=1;
       const firstX=p.d?p.firstX:dx,firstY=p.d?p.firstY:dy;
       const d=p.d+1;

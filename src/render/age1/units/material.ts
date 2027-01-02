@@ -374,7 +374,7 @@ void main() {
     #endif
     // Lift the value of indigo and madder where a sash catches sunlight.
     // Retain creases and wear in the cloth when it is overdyed.
-    float tint = min(.355, .070 + dot(dyed, vec3(.319,.36,.205)));
+    float tint = min(.48, .135 + dot(dyed, vec3(.319,.36,.205)));
     vec3 bandDye = vTeamColor * tint;
     base = mix(base, bandDye + vec3(.002,.002,.006), strap);
     if (vTeamMask > 1.5) {

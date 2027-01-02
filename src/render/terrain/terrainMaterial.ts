@@ -7,6 +7,8 @@ import * as THREE from "three";
 import { sunFilter } from "../lighting/sunFilter";
 import { environmentFog } from "./environmentFog";
 import type { TerrainTextureSet } from "./textures";
+import type { TerrainThemeId } from "../../terrainThemes";
+import { registerGroundTerrainTheme, styleHighGroundShader } from "./groundThemes";
 
 export interface TerrainMaterialHandles {
   material: THREE.MeshLambertMaterial;
@@ -19,7 +21,7 @@ export interface TerrainMaterialHandles {
   };
 }
 
-export function createTerrainMaterial(textures: TerrainTextureSet, mapWidth: number, mapHeight: number): TerrainMaterialHandles {
+export function createTerrainMaterial(textures: TerrainTextureSet, mapWidth: number, mapHeight: number, theme:TerrainThemeId="original"): TerrainMaterialHandles {
   const uniforms: TerrainMaterialHandles["uniforms"] = {
     uSplat0: { value: null },
     uSplat1: { value: null },
@@ -31,7 +33,8 @@ export function createTerrainMaterial(textures: TerrainTextureSet, mapWidth: num
   const material = new THREE.MeshLambertMaterial({
     color: 0xffffff,
   });
-  material.customProgramCacheKey = () => "age1-terrain-splat-lambert-v12";
+  const groundTheme=registerGroundTerrainTheme(material,textures.groundDetail,theme);
+  material.customProgramCacheKey = () => groundTheme.id==="original"?"age1-terrain-splat-lambert-v12":"age1-terrain-splat-themed-v1";
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = environmentFog(shader.fragmentShader).replace("#include <shadowmap_pars_fragment>", sunFilter);
     shader.uniforms.uSplat0 = uniforms.uSplat0;
@@ -42,7 +45,7 @@ export function createTerrainMaterial(textures: TerrainTextureSet, mapWidth: num
     shader.uniforms.uField = { value: textures.field };
     shader.uniforms.uGrassNor = { value: textures.grassNor };
     shader.uniforms.uGrain = { value: textures.grain };
-    shader.uniforms.uGroundDetail = { value: textures.groundDetail };
+    shader.uniforms.uGroundDetail = groundTheme.detail;
 
     shader.vertexShader = shader.vertexShader.replace(
       "#include <common>",
@@ -174,6 +177,7 @@ export function createTerrainMaterial(textures: TerrainTextureSet, mapWidth: num
       `#include <normal_fragment_maps>
       normal = normalize(mat3(viewMatrix)*vec3(terrainSlope.x,1.,terrainSlope.y));`,
     );
+    styleHighGroundShader(shader,groundTheme);
   };
 
   return { material, uniforms };

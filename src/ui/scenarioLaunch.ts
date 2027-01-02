@@ -63,6 +63,8 @@ export function prepareScenarioLaunch(registry:DataRegistry,text:string,restart?
   }
   const normalized={...scenario,starts};
   const lobby=defaultSkirmishLobbyConfig(registry,scenario.seed);
+  lobby.crowdNavigationVersion=1;
+  lobby.terrainTheme="auto_age";
   // A queued restart reconstructs authored geometry but retains every
   // compatibility marker, including absence, across default activation
   // and rollback. A new editor launch still uses fresh-game defaults.
@@ -74,6 +76,10 @@ export function prepareScenarioLaunch(registry:DataRegistry,text:string,restart?
     }
     if(restart.homeOrdersVersion===undefined)delete lobby.homeOrdersVersion;
     else lobby.homeOrdersVersion=restart.homeOrdersVersion;
+    if(restart.terrainTheme===undefined)delete lobby.terrainTheme;
+    else lobby.terrainTheme=restart.terrainTheme;
+    if(restart.crowdNavigationVersion===undefined)delete lobby.crowdNavigationVersion;
+    else lobby.crowdNavigationVersion=restart.crowdNavigationVersion;
   }
   lobby.mapTypeId=scenario.typeId;
   lobby.mapSizeId=scenario.sizeId;

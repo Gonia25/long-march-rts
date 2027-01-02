@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { hash2, valueNoise } from "./noise";
 import { environmentFog } from "./environmentFog";
 import type { TerrainTextureSet } from "./textures";
+import type { TerrainThemeId } from "../../terrainThemes";
+import { registerGroundTerrainTheme, styleLightGroundShader } from "./groundThemes";
 import { sampleWaterField, SPLAT_SCALE as S } from "./splatMap";
 import { TerrainId, type TerrainMapView } from "./types";
 
@@ -35,14 +37,16 @@ export function lightGround(view: TerrainMapView): Uint8Array {
 /** One two-triangle surface for the low preset. Reuse the grass, relief,
  * gravel and shared noise maps for a readable bank, ford and moving water. */
 export function createLightMaterial(textures: TerrainTextureSet, width: number, height: number,
-  mask: THREE.IUniform<THREE.Texture | null>, clock: THREE.IUniform<number>): THREE.MeshLambertMaterial {
+  mask: THREE.IUniform<THREE.Texture | null>, clock: THREE.IUniform<number>, theme:TerrainThemeId="original"): THREE.MeshLambertMaterial {
   const material = new THREE.MeshLambertMaterial({map:textures.grain});
+  const groundTheme=registerGroundTerrainTheme(material,textures.groundDetail,theme);
+  material.customProgramCacheKey=()=>groundTheme.id==="original"?"age1-light-ground-original-v1":"age1-light-ground-themed-v1";
   material.onBeforeCompile = shader => {
     shader.uniforms.uGround = mask;
     shader.uniforms.uClock = clock;
     shader.uniforms.uMapSize = {value:new THREE.Vector2(width,height)};
     shader.uniforms.uField = {value:textures.field};
-    shader.uniforms.uGroundDetail = {value:textures.groundDetail};
+    shader.uniforms.uGroundDetail = groundTheme.detail;
     shader.fragmentShader = `
       uniform sampler2D uGround;
       uniform sampler2D uField;
@@ -97,6 +101,7 @@ export function createLightMaterial(textures: TerrainTextureSet, width: number, 
       }
       diffuseColor.rgb = land*mix(vec3(.20,.218,.242),vec3(1.108,1.061,1.025),smoothstep(.098,.97,ground.a));
     `);
+    styleLightGroundShader(shader,groundTheme);
   };
   return material;
 }

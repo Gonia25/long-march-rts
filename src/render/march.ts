@@ -67,7 +67,11 @@ void main(){
   float value = dot(paint, vec3(.28,.56,.16));
   float finish = mod(floor(teamMask*255.+.5),4.);
   float mask = teamMask - finish*(1./255.);
-  vec3 base = mix(paint,dye*(.31+value*.69),mask*mask);
+  // The top six bits are the authored faction panel: don't dilute
+  // twice (coverage is already selected by the artist). The bottom
+  // two bits encode surface finish, never owner pigment.
+  float ownerCoverage = smoothstep(.10,.64,mask);
+  vec3 base = mix(paint,dye*(.58+value*.42),ownerCoverage);
   // A soft key on the camera side of the face keeps the eyes legible
   // under a brim. Cool satin on plate and a warm, narrower polished edge
   // help distinguish a lapel from a pauldron at ordinary camera distance.
@@ -90,7 +94,7 @@ void main(){
   vec3 metal = mix(vec3(.152,.186,.245),vec3(.345,.174,.057),brass);
   vec3 edge = mix(vec3(.038,.044,.067),metal,polished);
   float shine = rim*rim+polished*line*line;
-  vSky = (base*sky+edge*shine)*ao;
+  vSky = (base*sky+edge*shine+dye*ownerCoverage*.11)*ao;
   float highlight=spec*spec;
   highlight=mix(highlight,highlight*highlight,brass);
   vSun = (base*light + (.014+value*.056+polished*.25+brass*.147)*highlight)*vec3(1.29,1.116,.884)*ao;

@@ -1,0 +1,22 @@
+import {expect,test} from "@playwright/test";
+import {attachConsoleGuards,assertNoBrowserErrors} from "./helpers";
+test("landscape style is selectable independently and preserved on a real save/load",async({page})=>{
+  const sink=attachConsoleGuards(page),get=(name:string)=>page.getByTestId(name);
+  await page.goto("./");
+  await get("menu-skirmish").click();
+  const theme=get("lobby-terrain-theme");
+  await expect(theme).toHaveValue("auto_age");
+  await expect(theme.locator("option")).toHaveCount(10);
+  await get("lobby-map-size").selectOption("tiny");
+  await theme.selectOption("mars");
+  await expect(get("lobby-terrain-theme-detail")).toContainText("Oxide-red");
+  await get("lobby-start").click();
+  await page.waitForFunction(()=>window.__LONG_MARCH__?.bootReady===true,undefined,{timeout:45000});
+  await expect.poll(()=>page.evaluate(()=>window.__LONG_MARCH__!.inspect!().terrainTheme)).toBe("mars");
+  await get("hud-menu").click();await get("pause-save").click();
+  await expect(get("save-status")).toContainText("Saved on this device");
+  await page.reload();await get("menu-continue").click();
+  await page.waitForFunction(()=>window.__LONG_MARCH__?.bootReady===true,undefined,{timeout:45000});
+  await expect.poll(()=>page.evaluate(()=>window.__LONG_MARCH__!.inspect!().terrainTheme)).toBe("mars");
+  assertNoBrowserErrors(sink);
+});

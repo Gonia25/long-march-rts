@@ -37,6 +37,15 @@ describe("versioned browser one-shot launch",()=>{
   expect(consumeLaunch()).toMatchObject({lobby:{gameplayRulesVersion:2,homeOrdersVersion:1},resume:true});
   expect(consumeLaunch()).toBeNull();
  });
+ it("isolates fresh crowd navigation from all older launch lanes",()=>{
+  const {values}=globals();
+  reloadGame({...lobby(2),homeOrdersVersion:1},undefined,true);expect(values.has(home)).toBe(true);
+  const crowd="long-march-next-game-crowd-navigation-v1";
+  reloadGame({...lobby(2),homeOrdersVersion:1,crowdNavigationVersion:1},undefined,true);
+  expect(values.has(legacy)).toBe(false);expect(values.has(marked)).toBe(false);expect(values.has(home)).toBe(false);expect(values.has(crowd)).toBe(true);
+  expect(consumeLaunch()).toMatchObject({lobby:{gameplayRulesVersion:2,homeOrdersVersion:1,crowdNavigationVersion:1},resume:true});
+  expect(consumeLaunch()).toBeNull();
+ });
  it("keeps the marked key isolated in history fallback and leaves unrelated navigation state intact",()=>{
   const {navigation}=globals(true);
   reloadGame(lobby(2),undefined,true);

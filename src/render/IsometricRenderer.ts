@@ -9,8 +9,10 @@ import { isHerdSite } from "../sim/world/siteDisplay";
 import * as THREE from "three";
 import { SCALE } from "../sim/math/fixed";
 import { EntityFlag } from "../sim/worldState";
+import type { TerrainThemeId } from "../terrainThemes";
 import { IsometricCameraController } from "./IsometricCameraController";
 import { lodTierForZoom, usesBillboardImpostors } from "./lod";
+import { eraUnitLods, type EraUnitLodBatch } from "./eraUnitLod";
 import {
   buildBuildingMesh,
   buildResourceMesh,
@@ -79,6 +81,9 @@ import type {
 // Most archetypes have a handful of visible instances or none. Reserving
 // a pair of 4,096-matrix buffers per archetype costs hundreds of MB on iPad.
 const INITIAL_INSTANCES = 16;
+// Only the directional shadow camera can see this layer. Main-camera
+// colour, selection and contact streams remain on the ordinary layer.
+const UNIT_SHADOW_LAYER = 1;
 
 interface Batch {
   key: string;
@@ -86,6 +91,7 @@ interface Batch {
   lodSource: THREE.BufferGeometry;
   commander?: string;
   portrait?: THREE.BufferGeometry;
+  shadowProxy?: THREE.InstancedMesh;
   unitBounds: THREE.Box3|null;
   structure: THREE.Box3|null;
   opaque: THREE.InstancedMesh;
@@ -188,8 +194,34 @@ export class IsometricRenderer {
   private readonly colorGrade: ColorGrade | null;
   private elapsedSec = 0;
   private showSigns=true;
+  private treeShadows=true;
+  private dynamicShadows=true;
+  private cinematicColorGrade=true;
+  private crowdShadowProxy=false;
 
   get hasLightingPresets():boolean{return this.colorGrade!==null;}
+
+  setTreeShadows(enabled:boolean):void {
+    this.treeShadows=enabled;this.environment.setTreeShadows(enabled);
+  }
+
+  setDynamicShadows(enabled:boolean):void {
+    this.dynamicShadows=enabled;
+    const active=enabled && this.budget.shadowMapSize>0;
+    this.lighting.sun.castShadow=active;
+    if(this.renderer)this.renderer.shadowMap.enabled=active;
+    // Contact shadows and conservative view bounds must refresh even on a
+    // paused camera, without changing any simulation or visibility packet.
+    if(this.snapshot)this.placeUnits(this.snapshot);
+  }
+
+  setCinematicColorGrade(enabled:boolean):void { this.cinematicColorGrade=enabled; }
+
+  getDisplaySettings():{dynamicShadows:boolean;treeShadows:boolean;cinematicColorGrade:boolean} {
+    const dynamicShadows=this.dynamicShadows && this.budget.shadowMapSize>0;
+    return {dynamicShadows,treeShadows:dynamicShadows && this.treeShadows && this.quality!=="low",
+      cinematicColorGrade:this.cinematicColorGrade && this.colorGrade!==null};
+  }
 
   // Photo mode sleeps between camera gestures. Repaint once if a deferred
   // sculpt arrives while the camera is still and the clock is paused.
@@ -243,6 +275,7 @@ export class IsometricRenderer {
   private serial = 0;
   private groundMap?:TerrainMapView;
   private surveyed:Uint8Array|undefined;
+  private civicSurveyed:Uint8Array|undefined;
   private readonly resourceBatches = new Map<string, Batch>();
   private readonly resourceLayout:number[]=[];
   private readonly opaqueMaterial: THREE.ShaderMaterial;
@@ -344,6 +377,7 @@ export class IsometricRenderer {
       quality: this.quality,
       shadowMapSize: this.budget.shadowMapSize,
     });
+    this.lighting.sun.shadow.camera.layers.enable(UNIT_SHADOW_LAYER);
     this.environment = new Age1Environment(this.mapWidthTiles, this.mapHeightTiles, this.quality);
     this.environment.onTimberImpact=(x,z)=>this.vfx.timberImpact(x,z);
     this.scene.add(this.environment.group);
@@ -379,12 +413,14 @@ export class IsometricRenderer {
     this.staticTick=-1;
     this.placements.reset();
     this.snapshot=null;
+    this.civicSurveyed=undefined;
     this.hearthActors.length=0;
     if (this.contacts) this.contacts.mesh.count=0;
   }
 
   /** Ingest every simulation tick even if multiple packets precede a draw. */
   observeTick(snapshot:RenderSnapshot,fog?:Uint8Array):void {
+    if(fog)this.civicSurveyed=fog;
     if(fog && (snapshot.tick<3 || snapshot.tick%3===0)) this.shroud.observe(fog,this.mapWidthTiles,this.mapHeightTiles);
     // Tile changes arrive every fourth tick, before the next visibility sample.
     if(snapshot.tick%4===0)this.surveyed=fog;
@@ -417,6 +453,13 @@ export class IsometricRenderer {
     this.vfx.pushMarker(marker);
   }
 
+  /** Presentation-only landscape identity; the native terrain and map
+   * data, occupancy, terrain costs, simulation and replay remain untouched. */
+  getTerrainTheme():TerrainThemeId {return this.environment.getTerrainTheme();}
+  setTerrainTheme(theme:TerrainThemeId):void {
+    this.environment.setTerrainTheme(theme);
+  }
+
   setMapSize(widthTiles: number, heightTiles: number): void {
     this.mapWidthTiles = Math.max(1, widthTiles);
     this.mapHeightTiles = Math.max(1, heightTiles);
@@ -428,6 +471,7 @@ export class IsometricRenderer {
     this.mapWidthTiles = Math.max(1, view.width);
     this.mapHeightTiles = Math.max(1, view.height);
     this.groundMap=view;
+    this.civicSurveyed=undefined;
     this.environment.setMapView(view);
     this.age1Props.setMapView(view);
     this.villageDressing.setMapView(view);
@@ -467,7 +511,7 @@ export class IsometricRenderer {
       frameTimeMs: this.lastFrameTimeMs,
       lodTier: this.lodTier,
       zoomTiles: this.cameraController.getZoomTiles(),
-      shadowMapSize: this.budget.shadowMapSize,
+      shadowMapSize: this.getDisplaySettings().dynamicShadows?this.budget.shadowMapSize:0,
       instanceCount: this.liveInstanceCount(),
     };
   }
@@ -546,7 +590,7 @@ export class IsometricRenderer {
       this.renderer.setPixelRatio(this.dpr);
       this.colorGrade?.setSize(this.width,this.height,this.dpr);
     }
-    if (this.colorGrade !== null) {
+    if (this.colorGrade !== null && this.cinematicColorGrade) {
       this.colorGrade.project(corners,this.elapsedSec);
       this.colorGrade.render(this.renderer, this.scene, this.cameraController.camera);
     } else {
@@ -691,6 +735,7 @@ export class IsometricRenderer {
     batch.opaque.dispose();
     batch.stealth.dispose();
     batch.portrait?.dispose();
+    if(batch.shadowProxy){batch.shadowProxy.removeFromParent();batch.shadowProxy.geometry.dispose();batch.shadowProxy.dispose();}
     for (const g of new Set([batch.kit.close,batch.kit.combat,batch.kit.strategic])) g.dispose();
   }
 
@@ -812,6 +857,37 @@ export class IsometricRenderer {
     return next;
   }
 
+  /** On crowded tablet views keep the painted colour pass, not the pale
+   * proxy. Its far silhouette is useful in the directional depth pass,
+   * where tiny trim has no perceptible benefit. Reuse the live matrix and
+   * pose buffers: this is one replacement shadow draw, no visible draw,
+   * no new pose calculation or per-unit shadow instance upload. */
+  private syncUnitShadow(batch:Batch,useProxy:boolean):void {
+    const opaque=batch.opaque;
+    if(!useProxy || !opaque.count){
+      if(batch.shadowProxy){batch.shadowProxy.count=0;batch.shadowProxy.visible=false;}
+      return;
+    }
+    let proxy=batch.shadowProxy;
+    if(!proxy){
+      const geo=instanceGeometry(batch.kit.strategic);
+      proxy=new THREE.InstancedMesh(geo,batch.material,opaque.instanceMatrix.count);
+      proxy.layers.set(UNIT_SHADOW_LAYER);proxy.frustumCulled=false;proxy.castShadow=true;proxy.receiveShadow=false;
+      proxy.name="Era field shadow · "+batch.key;
+      if(opaque.customDepthMaterial)proxy.customDepthMaterial=opaque.customDepthMaterial;
+      batch.shadowProxy=proxy;this.scene.add(proxy);
+    }
+    // Opaque capacity can grow and the painted LOD can replace its VAO.
+    // Keep references synchronized without copying even on those frames.
+    proxy.instanceMatrix=opaque.instanceMatrix;
+    for(const name of ["instanceMarch","instancePlanar","instanceSignature","instanceTeamColor"]){
+      const attribute=opaque.geometry.getAttribute(name);
+      if(attribute && proxy.geometry.getAttribute(name)!==attribute)proxy.geometry.setAttribute(name,attribute);
+    }
+    proxy.count=opaque.count;proxy.visible=true;
+    opaque.castShadow=false;
+  }
+
   private applyLodGeometry(): void {
     // The regular camera stops at 18 tiles. Let a few commanders show
     // their full cut there, even without a paused inspection camera.
@@ -828,10 +904,28 @@ export class IsometricRenderer {
       inspect=leaders<=(zoom<=12 ? 12 : 3);
     }
     const impostor=usesBillboardImpostors(zoom,this.catalog.lod);
+    // Terrain keeps its cheap strategic tier at normal zoom. Painted,
+    // articulated actors retain their real meshes as long as their screen
+    // footprint and the explicit unit triangle allowance justify it. CSS
+    // pixels are used deliberately: the dynamic resolution governor must
+    // not cause a second abrupt costume/geometry change when DPR falls.
+    const rows:EraUnitLodBatch[]=[];
+    for(const batch of this.unitBatches.values()) {
+      const count=batch.opaque.count+batch.stealth.count;
+      if(!batch.animated||!count)continue;
+      const previous=batch.lodSource===batch.kit.strategic?"strategic":batch.lodSource===batch.kit.combat?"combat":"close";
+      rows.push({id:batch.key,count,previous,triangles:{close:batch.trianglesClose,combat:batch.trianglesCombat,strategic:batch.trianglesStrategic}});
+    }
+    const army=this.snapshot?.entities.length??0;
+    this.crowdShadowProxy=this.quality!=="high" && this.budget.shadowMapSize>0 &&
+      army>(this.crowdShadowProxy?110:160);
+    const share=this.quality==="high"?.46:this.budget.shadowMapSize===0?.73:this.crowdShadowProxy?.70:.43;
+    const allowance=Math.floor(this.budget.maxVisibleTriangles*share);
+    const eraTiers=eraUnitLods(rows,this.width/zoom,allowance);
     const apply = (batch: Batch): void => {
       // A later age or camera pan can reveal a previously dormant batch.
       // Refresh newly visible batches even if the zoom tier is unchanged.
-      if (!batch.opaque.count && !batch.stealth.count) return;
+      if (!batch.opaque.count && !batch.stealth.count) { this.syncUnitShadow(batch,false);return; }
       if (batch.structure) {
         const geo=this.buildingTier==="close" ? batch.kit.close : batch.kit.combat;
         if (batch.lodSource !== geo) {
@@ -839,10 +933,10 @@ export class IsometricRenderer {
           batch.opaque.geometry=geo;
           batch.lodSource=geo;
         }
-        batch.opaque.castShadow=this.lodTier!=="strategic";
+        batch.opaque.castShadow=this.budget.shadowMapSize>0;
         return;
       }
-      const tier = batch.material === this.age1Material && this.lodTier === "strategic" ? "combat" : this.lodTier;
+      const tier = eraTiers.get(batch.key) ?? (batch.material === this.age1Material && this.lodTier === "strategic" ? "combat" : this.lodTier);
       const source = inspect && batch.commander
         ? (batch.portrait??=buildHeroPortrait(batch.commander))
         : geometryForTier(batch.kit,tier);
@@ -864,8 +958,9 @@ export class IsometricRenderer {
         batch.stealth.geometry = stealthGeo;
         batch.lodSource=source;
       }
-      batch.opaque.castShadow = !impostor;
+      batch.opaque.castShadow = this.budget.shadowMapSize>0 && (batch.animated || !impostor);
       batch.stealth.castShadow = false;
+      this.syncUnitShadow(batch,this.crowdShadowProxy && batch.animated && this.dynamicShadows);
     };
     for (const batch of this.unitBatches.values()) apply(batch);
     for (const batch of this.buildingBatches.values()) apply(batch);
@@ -908,7 +1003,7 @@ export class IsometricRenderer {
     const sceneryChanged=!deferred || this.staticTick!==snap.tick;
     this.staticTick=snap.tick;
     if (sceneryChanged) {
-      this.environment.applySnapshot(snap, this.catalog);
+      this.environment.applySnapshot(snap, this.catalog,this.civicSurveyed);
       this.age1Props.applySnapshot(snap, this.catalog);
       this.environment.setPropLayout(this.age1Props.bakedLayout());
       for(const [owner,index] of snap.playerCivIndex.entries()){
@@ -944,8 +1039,8 @@ export class IsometricRenderer {
     this.unitFrustum.setFromProjectionMatrix(this.unitView);
     // Preserve offscreen cast shadows. Use the same conservative shadow
     // projection as the scenery layer; no simulation or fog state is changed.
-    const shadow=this.lighting.sun.castShadow &&
-      !usesBillboardImpostors(this.cameraController.getZoomTiles(),this.catalog.lod) ? this.lighting.sunDirection : null;
+    const shadow=this.lighting.sun.castShadow ? this.lighting.sunDirection : null;
+    const impostor=usesBillboardImpostors(this.cameraController.getZoomTiles(),this.catalog.lod);
     for (const batch of this.unitBatches.values()) {
       batch.opaque.count = 0;
       batch.stealth.count = 0;
@@ -986,7 +1081,7 @@ export class IsometricRenderer {
         this.byUnitType[type]=batch;
       }
       const stealthed = (entity.flags & EntityFlag.Stealthed) !== 0;
-      if(batch.unitBounds && !translatedStructureInView(this.unitFrustum,batch.unitBounds,x,z,stealthed?null:shadow))continue;
+      if(batch.unitBounds && !translatedStructureInView(this.unitFrustum,batch.unitBounds,x,z,stealthed||(!batch.animated&&impostor)?null:shadow))continue;
       batch.lastUsed=this.serial;
       const animated=batch.animated;
       const mesh=this.instanceSlot(batch,stealthed);
@@ -1324,12 +1419,7 @@ export class IsometricRenderer {
   private estimateTriangles(): number {
     let tris = 2 + this.mapWidthTiles * this.mapHeightTiles * 2 + this.environment.civicPaverCount*2 + this.celebrations.count*384;
     const add = (batch: Batch): void => {
-      const per = batch.structure || batch.lodSource===batch.portrait ? geometryTriangleCount(batch.opaque.geometry) :
-        this.lodTier === "close"
-          ? batch.trianglesClose
-          : this.lodTier === "combat"
-            ? batch.trianglesCombat
-            : batch.trianglesStrategic;
+      const per=geometryTriangleCount(batch.opaque.geometry);
       tris += per * (batch.opaque.count + batch.stealth.count);
     };
     for (const batch of this.unitBatches.values()) add(batch);

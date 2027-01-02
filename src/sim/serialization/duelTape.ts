@@ -64,6 +64,7 @@ export class DuelCapture {
         (data.header.mapLayoutVersion??data.header.lobby?.mapLayoutVersion??1)!==(lobby.mapLayoutVersion??1) ||
         (data.header.lobby?.gameplayRulesVersion??1)!==(lobby.gameplayRulesVersion??1) ||
         data.header.lobby?.homeOrdersVersion!==lobby.homeOrdersVersion ||
+        data.header.lobby?.crowdNavigationVersion!==lobby.crowdNavigationVersion ||
         lobby.slots.some((s,i)=>s.civId!==data.header.lobby?.slots[i]?.civId))return;
       for(const row of data.commands)tape.commands.push(row);
       for(const n of prior.late)tape.late.push(n);
