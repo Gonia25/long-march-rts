@@ -229,7 +229,19 @@ export const UNIT_DEATH_POLISH4_ART={
  pulse_vanguard:["Pulse Extinction","Fine electric cutoff to non-melodic glassy extinction and one armored settlement.","spark","glass","echo",0.66,0.47,false],
  civilian:["Fallen Basket","Light basket grain texture, soft fabric fold and ground touch; no harsh cry.","grain","silk","fold",0.46,0.34,true],
 } as const satisfies Record<string,DeathArt>;
-export const UNIT_DEATH_ART={...UNIT_DEATH_ART_V2,...UNIT_DEATH_POLISH_ART,...UNIT_DEATH_POLISH2_ART,...UNIT_DEATH_POLISH3_ART,...UNIT_DEATH_POLISH4_ART} as const satisfies Record<string,DeathArt>;
+export const UNIT_DEATH_POLISH5_ART={
+ mobile_sam:["Raised Frame Rest","Dry equipment movement abruptly quiets into a muted plate rest; no launch.","rattle","clack","cut",0.74,0.35,false],
+ steam_transport:["Transport Hull Quiet","Low wet metal resonance followed by a quiet trailing steam exhale and a late soft hull rest.","ring","steam","echo",0.97,0.72,false],
+ spiked_ram_cart:["Oak Axle Rest","Dry uneven axle creak narrows to a late wooden frame rest.","grain","wood","rattle",0.83,0.56,false],
+ cataphract:["Armored Saddle Down","Weighty leather slack, a restrained metal tack resonance and late grounded body rest.","hide","ring","weight",0.85,0.58,false],
+ drone_carrier:["Carrier Lattice Silence","Low synthetic tone dissipates into fine linked shimmer and one late floating-hull settlement.","hum","shimmer","slow",1.01,0.7,false],
+ biplane_fighter:["Canvas Wing Quiet","A light descending flutter narrows into a quiet airy hush, no ground crash inferred.","flutter","hush","descending",0.68,0.72,false],
+ horse_archer:["Quiver and Saddle Rest","Subdued tack flap and small carried wooden touch, soft dusty settlement.","hide","wood","quiet",0.55,0.37,false],
+ gunboat_destroyer:["Compact Hull Fade","Compact damp hull body and close metallic texture dissolve into a short water ripple.","clack","ripple","slide",0.84,0.45,false],
+ rail_sniper:["Glass Edge Quiet","Fine non-melodic crystalline electronic extinction and restrained kit weight.","glass","spark","cut",0.55,0.37,false],
+ field_chaplain:["Silent Linen","Soft cloth and a tiny carried satchel clasp contact, then one quiet padded settlement.","silk","clack","split",0.48,0.18,false],
+} as const satisfies Record<string,DeathArt>;
+export const UNIT_DEATH_ART={...UNIT_DEATH_ART_V2,...UNIT_DEATH_POLISH_ART,...UNIT_DEATH_POLISH2_ART,...UNIT_DEATH_POLISH3_ART,...UNIT_DEATH_POLISH4_ART,...UNIT_DEATH_POLISH5_ART} as const satisfies Record<string,DeathArt>;
 export function unitDeathArt(id:string|undefined,version?:"v2"):DeathArt|undefined {
   const table=version==="v2"?UNIT_DEATH_ART_V2:UNIT_DEATH_ART;
   return id&&Object.hasOwn(table,id)?table[id as keyof typeof table]:undefined;

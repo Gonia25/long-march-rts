@@ -983,6 +983,9 @@ export class VfxLayer {
     this.particles.spawn("splinter",x,.36,z,this.lowQuality?2:6,.65);
   }
 
+  primalFittedPending(actor:SnapshotEntity,tick:number):boolean{return this.primalSignatures?.pendingFitted(actor,tick)??false;}
+  primalFittedSource(actor:SnapshotEntity,tick:number,x:number,y:number,z:number):boolean{return this.primalSignatures?.emitFitted(actor,tick,x,y,z)??false;}
+  finishPrimalFitted(tick:number):void{this.primalSignatures?.finishFitted(tick);}
   primalResourceTransfer(resource:number,x:number,y:number,z:number,phase?:PeacefulPhase):void{
     this.primalSignatures?.resourceTransfer(resource,x,y,z);
     if(phase&&this.era?.nearby(x,z)&&this.era.reserve(this.lowQuality?4:8))
