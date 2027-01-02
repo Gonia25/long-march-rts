@@ -188,6 +188,8 @@ export interface RenderSnapshot {
   /** Worker-authoritative support permissions, including eliminated seats.
    * Presentation only; old binary snapshots fall back to same-owner care. */
   friendlySupportMasks?: readonly number[];
+  /** Sparse observer-filtered building activity triples; absent on legacy frames. */
+  buildingActivity?: Int32Array;
 }
 
 export interface IsometricRendererOptions {

@@ -1,3 +1,4 @@
+import { recordBuildingDeposit } from "../world/buildingActivity";
 /**
  * Naval logistics uses the existing orders, fixed-point cargo fields and
  * real map. Both ends of a crossing must be reachable. A passenger keeps
@@ -521,6 +522,7 @@ function fish(session: EconomySession, slot: number, routes: () => NavGrid): voi
     if (amount > 0) {
       const load = computeDeliveredLoad(session, dock, tileOf(m.lastSiteX[slot]!), tileOf(m.lastSiteY[slot]!), amount);
       addStock(session, owner, food, load, dock);
+      recordBuildingDeposit(world,dock,food,load);
       m.carryAmount[slot] = 0;
       m.carryResource[slot] = -1;
     }

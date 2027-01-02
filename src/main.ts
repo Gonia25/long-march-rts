@@ -1156,6 +1156,7 @@ async function boot(): Promise<void> {
     if (typeof message["tickInterval"]==="number" && message["tickInterval"]>0) tickInterval=message["tickInterval"];
     const frame=decodeRenderSnapshot(buffer);
     if(Array.isArray(message["friendlySupportMasks"]))frame.friendlySupportMasks=message["friendlySupportMasks"] as number[];
+    if(message["buildingActivity"] instanceof Int32Array)frame.buildingActivity=message["buildingActivity"];
     if(message["contacts"] instanceof Int32Array)frame.contacts=message["contacts"];
     frame.slingReleases=(message["slingReleases"] as SlingRelease[] | undefined)??[];
     curr = applyFogToSnapshot(frame, fog, mapWidth, 0, prev);

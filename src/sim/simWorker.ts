@@ -1,6 +1,7 @@
 import { PausedTickClock } from "./pausedTickClock";
 import {placementRisk} from "./world/placementRisk";
 import { DEFAULT_MAP_LAYOUT_VERSION } from "./world/maps/types";
+import { visibleBuildingActivity,clearBuildingActivity } from "./world/buildingActivity";
 import { visibleContacts,clearContacts } from "./world/visibleContacts";
 import { fieldEvents,resetFieldEvents,type ImpactEvent } from "./world/fieldEvents";
 import { enjoysWonder } from "./world/wonderBenefits";
@@ -150,6 +151,7 @@ export interface SnapshotPacket {
   hashHi: number;
   snapshot: ArrayBuffer;
   friendlySupportMasks: number[];
+  buildingActivity: Int32Array;
   contacts:Int32Array;
   events: Uint8Array;
   hud: HudPayload;
@@ -634,6 +636,8 @@ export function serializeSnapshot(runtime: DawnRuntime): SnapshotPacket {
     hashHi,
     snapshot: encodeLmr1Snapshot(runtime.world, 0),
     friendlySupportMasks: friendlySupportMasks(runtime.world),
+    buildingActivity: visibleBuildingActivity(runtime.world,0,fogPlane(runtime.world.match,0),
+      runtime.registry.buildings.findIndex(b=>b.id==="power_plant"),getModernSim(runtime.world)?.powerGenerated[0]??0),
     contacts: visibleContacts(runtime.world,0,fogPlane(runtime.world.match,0)),
     events: Uint8Array.from(runtime.pendingEvents),
     hud: hudPayload(runtime),
@@ -733,6 +737,7 @@ export function restoreDawnGame(runtime: DawnRuntime, save: ArrayBuffer, history
   loadWorldBinary(save, world, runtime.registry,usesHomeOrdersRules(world));
   clearLaterObjectiveReport(world);
   clearContacts(world);
+  clearBuildingActivity(world);
   resetFieldEvents(world); // Only discard active presentation effects after a valid load.
   resetResidentReleases(world);
   if (watch) runtime.economy.prologue = copyPrologue(watch);
@@ -874,6 +879,7 @@ export function startWorkerLoop(scope = globalThis as unknown as {
           hashHi: packet.hashHi,
           snapshot: packet.snapshot,
           friendlySupportMasks: packet.friendlySupportMasks,
+          buildingActivity: packet.buildingActivity,
           contacts: packet.contacts,
           events,
           fog,
