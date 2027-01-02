@@ -26,7 +26,9 @@ describe("native building physical activity",()=>{
    // Airfield lighting is a real colour change, and the same apron
    // shutters rise visibly. Other cases move pinned physical parts.
    expect(matrices(a)).not.toEqual(matrices(b));
-   expect(a.instanceCount()).toBe(b.instanceCount());
+   if(i===2)expect(a.instanceCount()-b.instanceCount()).toBe(4);
+   else if(i===3)expect(a.instanceCount()-b.instanceCount()).toBe(1);
+   else expect(a.instanceCount()).toBe(b.instanceCount());
   }finally{a.dispose();b.dispose();}
  });
  it.each([5,6,7,9,10,11,12,13,14,15,16])("retained age-18 building %i keeps meaningful native activity through its actual variant",i=>{

@@ -17,7 +17,7 @@ import type { DisplayContactNotice } from "./displayContact";
 import { DirectContacts } from "./directContacts";
 import { motionSignature,OBSERVED_SIGNATURE_RECIPES,type VisualSignatureProfile } from "../motionSignatures";
 import type {LocalSignatureRecipe,VisualMotifRecipe} from "../signatures/signatureRecipe";
-import {observedSignatureContinuity,observedSignatureSignal} from "../signatures/observedSignals";
+import {observedContinuousTransportMotion,observedSignatureContinuity,observedSignatureSignal} from "../signatures/observedSignals";
 import { AvatarEchoEffects } from "./avatarEchoEffects";
 import { SignatureEffects } from "./signatureEffects";
 import { MotifEffects,type MotifSurfaceNormal } from "../signatures/motifEffects";
@@ -342,16 +342,18 @@ export class EraEffects {
       let lastGain=-100;
       if(before&&before.tick===previousTick&&observedSignatureContinuity(before.row,actor,before.tick,tick)){
         lastGain=before.lastGain;
-        if((signal==="cast"||signal==="work"||signal==="travel"||signal==="supportArrival")&&observedSignatureSignal(before.row,actor,before.tick,tick,signal)){
-          const show=signal==="cast"||signal==="supportArrival"||tick-lastGain>=14;lastGain=tick;
+        if((signal!=="transportArrival"||lastGain===tick-1)&&
+           (signal==="cast"||signal==="work"||signal==="travel"||signal==="supportArrival"||signal==="transportArrival")&&observedSignatureSignal(before.row,actor,before.tick,tick,signal)){
+          const show=signal==="cast"||signal==="supportArrival"||signal==="transportArrival"||tick-lastGain>=14;lastGain=tick;
           const x=actor.posX/SCALE,z=actor.posY/SCALE,visual=recipe.visual;
-          if(show&&this.nearby(x,z)&&this.reserve(visual.elements.length+(visual.particle?1:0))){
+          if(show&&signal!=="transportArrival"&&this.nearby(x,z)&&this.reserve(visual.elements.length+(visual.particle?1:0))){
             this.motifLayer??=new MotifEffects(this.group,this.low);
             const scale=Math.max(.60,Math.min(1.40,body.top/1.8));
             if(this.motifLayer.emit(visual,x,body.body,z,scale,actor.facing/SCALE)&&visual.particle)
               this.particles.scatter(visual.particle,x,body.body,z,0,0,1,tick+actor.slot*37,.62);
           }
         }
+        if(signal==="transportArrival")lastGain=observedContinuousTransportMotion(before.row,actor,before.tick,tick)?tick:-100;
       }
       if(before){before.row=actor;before.tick=tick;before.lastGain=lastGain;}
       else this.sourceHistory.set(actor.slot,{row:actor,tick,lastGain});

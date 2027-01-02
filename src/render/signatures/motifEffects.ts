@@ -49,7 +49,8 @@ void main(){
     float strata=pow(.5+.5*cos(p.x*23.-p.y*10.),5.);
     float energy=pow(.5+.5*cos(p.y*9.+p.x*10.),7.);
     vec3 pearl=vec3(1.,.96,.85),ink=tint.rgb;
-    float style=vStyle>4.5?vStyle-4.:vStyle;
+    float rich=step(8.5,vStyle);
+    float style=vStyle>8.5?vStyle-8.:vStyle>4.5?vStyle-4.:vStyle;
     if(style<1.5)tint.rgb=mix(ink*(.65+.25*grain),pearl,.35+.45*ridge);
     else if(style<2.5)tint.rgb=mix(ink*.65,vec3(.85,1.,1.),.38+.48*strata);
     else if(style<3.5)tint.rgb=mix(ink*(.54+.16*grain),vec3(.9,.98,1.),.32+.54*energy);
@@ -75,8 +76,23 @@ void main(){
       fracture=(1.-smoothstep(.035,tapered,sliver))*smoothstep(-.30,.31,cos(q.x*21.+q.y*13.)*.63+grain*.25);
 #endif
       float glints=pow(max(0.,ridge*strata),4.);
-      tint.a*=.08+.91*max(fracture,glints*.78);
+      // Exact separately reviewed dense-grain accents retain irregular
+      // edges but have a readable layered material body at strategic zoom.
+      // Do not increase the opacity of other receiving, source or field art.
+      float dense=0.;
+      if(rich>.5){
+#ifdef MOTIF_ARC
+      dense=(1.-smoothstep(.31,.49,abs(q.y-.49+.05*sin(q.x*29.))))
+        *(.38+.62*pow(.5+.5*cos(q.x*34.+grain),2.));
+#else
+      dense=(1.-smoothstep(.14,.37,sliver))*(.36+.64*pow(.5+.5*cos(q.x*16.-q.y*42.+grain),2.));
+#endif
+      }
+      float materialBody=max(fracture,glints*.78);
+      if(rich>.5)materialBody=max(materialBody,dense*.72);
+      tint.a*=.08+.91*materialBody;
       tint.rgb=mix(ink*.61,mix(tint.rgb,pearl,.28),.53+.47*max(fracture,glints));
+      if(rich>.5)tint.rgb=mix(tint.rgb,ink*.92+vec3(.21,.17,.12),dense*.24);
     }
   }
   gl_FragColor=tint;
@@ -90,7 +106,7 @@ export class MotifEffects {
   private readonly batches=new Map<MotifKind,Batch>();
   private readonly dummy=new THREE.Object3D();
   private readonly right=new THREE.Vector3();private readonly up=new THREE.Vector3();
-  private readonly turn=new THREE.Quaternion();private readonly axis=new THREE.Vector3(0,0,1);
+  private readonly turn=new THREE.Quaternion();private readonly axis=new THREE.Vector3(0,0,1);private readonly foldAxis=new THREE.Vector3(0,1,0);
   private readonly surfaceNormal=new THREE.Vector3();private readonly surfaceRight=new THREE.Vector3();private readonly surfaceUp=new THREE.Vector3();private readonly surfaceMatrix=new THREE.Matrix4();
   private readonly receiptScratch=new Float32Array(6);
   private count=0;private elementCount=0;
@@ -142,6 +158,19 @@ export class MotifEffects {
       this.surfaceRight.set(1,0,0).applyQuaternion(e.surfaceQuaternion);this.surfaceUp.set(0,1,0).applyQuaternion(e.surfaceQuaternion);
       this.dummy.position.addScaledVector(this.surfaceRight,element.offset[0]*offsetScale).addScaledVector(this.surfaceUp,localY);
       this.dummy.quaternion.copy(e.surfaceQuaternion);
+      if(e.recipe?.receiptRichMaterial&&e.recipe.receiptRelief){
+        // Local embossed petal folds: use the actual observed surface basis,
+        // never the viewing direction, and retain the same receipt center.
+        // Opposite small tilts and a minute surface-normal relief make a
+        // thin facet visible at glancing angles without a billboard or a
+        // second contact. No extra geometry, event lifetime or pool use.
+        const lift=Math.min(.65,Math.max(0,e.recipe.receiptRelief));
+        const progress=Math.max(0,Math.min(1,t));
+        const side=ordinal%2===0?-1:1,fold=lift*Math.sin(Math.PI*Math.min(1,progress+.16))*side;
+        this.surfaceNormal.set(0,0,1).applyQuaternion(e.surfaceQuaternion);
+        this.dummy.position.addScaledVector(this.surfaceNormal,Math.abs(fold)*.028*e.scale);
+        this.dummy.quaternion.multiply(this.turn.setFromAxisAngle(this.foldAxis,fold));
+      }
     }else if(e.facing!==undefined){const yaw=Math.PI/2-e.facing;
       this.dummy.position.x+=Math.cos(yaw)*element.offset[0]*offsetScale;
       this.dummy.position.z-=Math.sin(yaw)*element.offset[0]*offsetScale;
@@ -155,7 +184,7 @@ export class MotifEffects {
     const bloom=1+.09*t;this.dummy.scale.set(element.scale[0]*e.scale*bloom*local[0]!,element.scale[1]*e.scale*bloom*local[1]!,1);
     this.dummy.updateMatrix();b.mesh.setMatrixAt(i,this.dummy.matrix);
     const style=e.recipe?.receiptMaterial,baseMaterial=style==="facet"?1:style==="glass"?2:style==="wet"?3:style==="hologram"?4:0;
-    const material=e.recipe?.receiptMicrograin&&baseMaterial?baseMaterial+4:baseMaterial;
+    const material=e.recipe?.receiptMicrograin&&baseMaterial?baseMaterial+(e.recipe.receiptRichMaterial?8:4):baseMaterial;
     const alpha=element.opacity*(e.receiptFinish==="soft"?.80:e.receiptFinish==="wet"?.95:1)*(choreography?local[5]!:(material?Math.min(1,.85+t*8)*(1-t)*(1-t):Math.min(1,.35+t*10)*(1-t)*(1-t)));
     b.params.setXYZW(i,element.start,element.span,element.width+material,alpha);
     const color=PALETTE[element.palette];

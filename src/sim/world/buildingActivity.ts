@@ -1,3 +1,4 @@
+import type { GateRecord } from "../pathing/navgrid";
 import type { SimWorld } from "../worldState";
 import { SCALE } from "../math/fixed";
 import { QueueKindCode, queueOffset } from "./matchState";
@@ -39,16 +40,22 @@ export function clearBuildingActivity(world:SimWorld):void { deposits.delete(wor
  * state is read, never written. The generator is an already-computed
  * native player power total plus catalogue plant type (if available). */
 export function visibleBuildingActivity(world:SimWorld,observer:number,fog:Uint8Array,
-  plantType=-1, generated=0):Int32Array {
+  plantType=-1, generated=0, nativeGates?:readonly GateRecord[]):Int32Array {
   const {buildings:b,match:m}=world;
   const frame=deposits.get(world), actual=frame?.tick===world.tick ? frame.rows : undefined;
+  // The actual public decorative state lives in the native navigation grid.
+  // The historical hashed match array is not written by native opening logic.
+  const openGates=new Map<number,GateRecord>();
+  for(const gate of nativeGates??[])if(gate.open)openGates.set(gate.slot,gate);
   let output:number[]|undefined;
   for(let slot=0;slot<b.count;slot++){
     if(!b.alive[slot] || b.buildProgress[slot]!<SCALE || b.hp[slot]!<=0)continue;
     const owner=b.owner[slot]!, own=owner===observer;
     const seen=own || fog[b.tileY[slot]!*m.mapWidth+b.tileX[slot]!]===2;
     if(!seen)continue;
-    let cues=m.gateOpen[slot] ? BuildingActivity.GateOpen : 0, resources=0;
+    const gate=openGates.get(slot);
+    const gateOpen=nativeGates===undefined?!!m.gateOpen[slot]:!!gate&&gate.owner===owner&&gate.tiles[0]===b.tileY[slot]!*m.mapWidth+b.tileX[slot]!;
+    let cues=gateOpen ? BuildingActivity.GateOpen : 0, resources=0;
     if(own && !world.players.defeated[owner]){
       if(b.queueCount[slot]){
         const off=queueOffset(slot,0), kind=m.queueKind[off];

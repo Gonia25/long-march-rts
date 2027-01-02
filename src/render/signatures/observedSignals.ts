@@ -6,7 +6,7 @@ import { NavalOrder } from "../../sim/world/navalOrders";
 import { SCALE } from "../../sim/math/fixed";
 import { ANIM_BIT_CAST, ANIM_BIT_HIT, ANIM_BIT_MOVING, ANIM_BIT_ATTACKING } from "../../sim/world/siteDisplay";
 
-export type ObservedSignatureSignal = "cast" | "work" | "travel" | "supportArrival";
+export type ObservedSignatureSignal = "cast" | "work" | "travel" | "supportArrival" | "transportArrival";
 
 /** A pure renderer-side cue predicate over consecutive *raw visible* actor
  * rows. Caller must supply visible membership for both snapshots, drop known
@@ -51,7 +51,7 @@ export function observedSignatureSignal(
   if (signal === "travel") return previous.animBits !== undefined && current.animBits !== undefined &&
     !(previous.animBits & ANIM_BIT_MOVING) && !!(current.animBits & ANIM_BIT_MOVING) &&
     (previous.posX !== current.posX || previous.posY !== current.posY);
-  if (signal === "supportArrival") return supportArrivalSignal(previous,current,previousTick,tick);
+  if (signal === "supportArrival" || signal === "transportArrival") return supportArrivalSignal(previous,current,previousTick,tick);
   if (signal !== "work") return false;
 
   // A fishing catch is actual positive carried cargo. Native fishing changes
@@ -79,4 +79,14 @@ export function supportArrivalSignal(previous:SnapshotEntity|undefined,current:S
       ((before|after)&(ANIM_BIT_HIT|ANIM_BIT_CAST|ANIM_BIT_ATTACKING))||current.hp!==previous.hp)return false;
   const dx=current.posX-previous.posX,dz=current.posY-previous.posY;
   return dx*dx+dz*dz<=(SCALE*.025)**2;
+}
+
+/** Transport-only arming: a visible continuous native moving step, not a
+ * reposition or a held moving bit. A subsequent stop must be consecutive. */
+export function observedContinuousTransportMotion(previous:SnapshotEntity|undefined,current:SnapshotEntity,previousTick:number,tick:number):boolean {
+  if(!previous||tick-previousTick!==1||!observedSignatureContinuity(previous,current,previousTick,tick))return false;
+  const before=previous.animBits,after=current.animBits;
+  return before!==undefined&&after!==undefined&&!!(after&ANIM_BIT_MOVING)&&
+    !((before|after)&(ANIM_BIT_HIT|ANIM_BIT_CAST|ANIM_BIT_ATTACKING))&&previous.hp===current.hp&&
+    (previous.posX!==current.posX||previous.posY!==current.posY);
 }

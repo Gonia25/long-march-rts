@@ -52,8 +52,7 @@ export function atlasEarlyTrim(f:Form,id:string,range:{body:[number,number];arm?
      if(far)fit(range.body,[[0,.78],[0,.9]],[p(0xccb579,[-.09,.025],[.09,.025],[0,-.05])]);
      else fit(range.body,[[0,.72],[0,.78],[0,.85]],hem);}
    break;}
-  case 'field_medic': // Only on the real carried bag; never pretend the far body is that bag.
-   if(!f.close&&range.equipment)fit(range.equipment,[[.37,.78],[.37,.74]], [p(0xffefd5,[-.066,.038],[.066,.038],[.066,-.025],[-.066,-.025])]);
+  case 'field_medic': // Physical roll in equipment.ts at close/combat; no fictional far bag.
    break;
   case 'storm_caller': // Full twig crown close/combat; simplify ribbon shapes on existing far crest.
    if(far&&!fit(range.head,[[0,1.58],[0,1.55]],crown))
