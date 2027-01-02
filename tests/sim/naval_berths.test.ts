@@ -23,6 +23,7 @@ function make(spec:Spec|typeof safe,version?:2){
  Object.assign(lobby,{mapTypeId:spec.map,mapSizeId:"tiny",startAge:2,endAge:2,wonders:false});
  // Legacy fixtures explicitly carry no new marker, even after B activation.
  delete lobby.navalBerthVersion;if(version)lobby.navalBerthVersion=version;
+ delete lobby.gameplayRulesVersion; // Isolate historical v3/v4 naval rules.
  const game=createDawnRuntime(registry,spec.seed,2,{lobby}),{world,economy}=game,{entities:e,buildings:b,match:m}=world;
  const commands:PlayerCommand[]=[];
  const send=(c:PlayerCommand)=>{expect(enqueueCommand(world,c).ok).toBe(true);commands.push(c);};
@@ -121,7 +122,7 @@ describe("Versioned naval launch berths on natural generated maps",()=>{
     expect(()=>decodeReplay(mislabeled)).toThrow(/naval berth/i);
    }
   }
-  const lobby=defaultSkirmishLobbyConfig(registry,1);lobby.endAge=1;lobby.navalBerthVersion=2;
+  const lobby=defaultSkirmishLobbyConfig(registry,1);lobby.endAge=1;lobby.navalBerthVersion=2;delete lobby.gameplayRulesVersion;
   const bytes=encodeReplay({header:{seed:1,playerCount:2,mapTypeId:lobby.mapTypeId,mapSizeId:lobby.mapSizeId,popCap:lobby.populationCap,durationTicks:1,lobby},commands:[]});
   expect(new DataView(bytes).getUint16(4,true)).toBe(3);
   expect(decodeReplay(bytes).header.lobby?.navalBerthVersion).toBe(2);

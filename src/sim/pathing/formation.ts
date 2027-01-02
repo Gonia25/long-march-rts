@@ -4,6 +4,7 @@ import { indexUnits, tileCenter, tileOf } from "./avoidance";
 import { arePlayersAllied, usesCorrectedGameplayRules } from "../serialization/matchRules";
 import { landingCell, regionAt } from "./regions";
 import { clearRoute } from "./route";
+import { isHistoricalRiverViewer } from "./historicalRiverReplay";
 import { ORDER_NONE, ORDER_HOLD, ORDER_MOVE, ORDER_ATTACK_MOVE, ORDER_PATROL, ORDER_PERSIST_MOVE, STANCE_HOLD, STANCE_STAND_GROUND, type CombatPathingSession } from "./session";
 
 type Member = { id: number; rank: number; side: number; depth: number };
@@ -101,6 +102,7 @@ function layout(
 
   const places: { index: number; depth: number; side: number; cost: number }[] = [];
   const overflow: typeof places=[];
+  const historicalRiver=isHistoricalRiverViewer(world);
   const tx = tileOf(x), ty = tileOf(y);
   const visit=(i:number,j:number)=>{
     if(!grid.isWalkable(i,j,owner))return;
@@ -108,7 +110,7 @@ function layout(
     if(match.occupied[index] || (area && area.labels[index]!==area.tag))return;
     const u=tileCenter(i)-x,v=tileCenter(j)-y;
     const depth=u*ax+v*ay,side=v*ax-u*ay;
-    (reserved.has(index)?overflow:places).push({index,depth,side,cost:5*depth*depth+side*side});
+    (!historicalRiver&&reserved.has(index)?overflow:places).push({index,depth,side,cost:5*depth*depth+side*side});
   };
   // Visit only each square's perimeter, in exactly the original row-major
   // order. Large formations used to test every inner square repeatedly

@@ -205,6 +205,7 @@ export function defaultSkirmishLobbyConfig(registry: DataRegistry, seed = 1): Sk
     mapSizeId: defaultSize?.id ?? "",
     mapLayoutVersion: DEFAULT_MAP_LAYOUT_VERSION,
     navalBerthVersion: 2,
+    gameplayRulesVersion: 2,
     populationCap: parsed.populationDefault,
     startAge: parsed.startAge.default,
     endAge: parsed.endAge.default,
