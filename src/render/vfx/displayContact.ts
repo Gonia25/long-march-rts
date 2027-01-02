@@ -3,7 +3,7 @@ import type { Surface } from "../combatArt";
  * paired contact. This is not a new game event, collision, hit or trajectory.
  * Native tick and signed source/recipient handles identify the original pair. */
 export interface DisplayContactNotice {
-  phase:"admitted"|"arrived"|"discarded"|"fallback";
+  phase:"admitted"|"arrived"|"discarded"|"fallback"|"sling-source";
   tick:number;
   source:number;
   recipient:number;

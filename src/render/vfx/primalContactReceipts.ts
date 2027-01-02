@@ -10,6 +10,7 @@ import {isAge1RenderedUnit} from "../age1/units/meshes";
 import {contactRadius} from "./contact";
 import {structureSurfaceAnchor,unitSurfaceAnchor,type ContactAnchor} from "./interactionAnchor";
 import type {EraEffects} from "./eraEffects";
+import type {DisplayContactNotice} from "./displayContact";
 import type {ParticlePool} from "./particles";
 import {PRIMAL_RECEIPT_SIGNATURES,paintPrimalReceipt,type PrimalReceiptId} from "./primalContactArt";
 export interface PrimalSlingIdentity{
@@ -23,7 +24,7 @@ const center=(actor:SnapshotEntity,id:string)=>{
 };
 export function paintPrimalContacts(previous:RenderSnapshot,current:RenderSnapshot,catalog:RenderCatalog,era:EraEffects,
     pool:ParticlePool,low:boolean,prior:ReadonlyMap<number,SnapshotEntity>,living:ReadonlyMap<number,SnapshotEntity>,
-    previousSites:ReadonlyMap<number,SnapshotBuilding>,sites:ReadonlyMap<number,SnapshotBuilding>,arrivals:ReadonlyMap<number,PrimalArrival>):void{
+    previousSites:ReadonlyMap<number,SnapshotBuilding>,sites:ReadonlyMap<number,SnapshotBuilding>,arrivals:ReadonlyMap<number,PrimalArrival>,sourceNotice?:(notice:DisplayContactNotice)=>void):void{
   if(previous.nativeEntities||current.nativeEntities||current.tick!==previous.tick+1||current.contacts===undefined||(!current.contacts.length&&!arrivals.size))return;
   // Respect existing one-per-recipient budget; never create a new event.
   const received=new Set<number>(),fired=new Set<number>();
@@ -72,6 +73,10 @@ export function paintPrimalContacts(previous:RenderSnapshot,current:RenderSnapsh
       if(!anchor)anchor=unitSurfaceAnchor(point,{...c,y},target.facing/SCALE,body?body.girth*1.17:contactRadius(cart),
         body?body.depth:primal&&cart?1.03:contactRadius(cart));
     }
+    // Existing exact native retained arrival can color the existing audio
+    // hit; never synthesize an impact or replace a terminal loss sound.
+    if(stone&&victim&&anchor)sourceNotice?.({phase:"sling-source",tick:current.tick,source:from,recipient:to,sourceId:id,
+      sourceOwner:source.owner,recipientOwner:old.owner,x:anchor.x,y:anchor.y,z:anchor.z,surface});
     if(!anchor||!era.nearby(anchor.x,anchor.z)||!era.reserve(low?4:8))continue;
     const d=Math.hypot(point.x-anchor.x,point.z-anchor.z);if(d<=.0001)continue;
     const loss=victim?(old.hp-victim.hp)/Math.max(1,old.hpMax):1;

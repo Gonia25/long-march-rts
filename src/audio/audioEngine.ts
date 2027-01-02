@@ -1,4 +1,4 @@
-import {DisplayContactAudioTiming,type DisplayContactAudioNotice} from "./displayContactTiming";
+import {DisplayContactAudioTiming,SlingSourceContactTiming,type DisplayContactAudioNotice} from "./displayContactTiming";
 import {buttonFeedback,uiFeedback} from "./uiFeedback";
 import { CityAmbience } from "./cityActivity";
 import { SpectacleFoley } from "./spectacleSonic";
@@ -43,6 +43,7 @@ export class AudioEngine {
   private period = new PeriodFoley();
   private unitSfx = new UnitSfx(cue=>{this.lastCue=cue;});
   private displayContacts = new DisplayContactAudioTiming();
+  private slingSourceContacts = new SlingSourceContactTiming();
   private spectacle = new SpectacleFoley();
   private cityAmbience = new CityAmbience();
   private sonicBudget = new SonicWindowBudget();
@@ -93,7 +94,7 @@ export class AudioEngine {
     saveMixerLevels(this.levels);
     this.mix?.applyLevels(this.levels);
     if (!this.levels.voice || !this.levels.master) this.pending = undefined;
-    if(!this.levels.sfx||!this.levels.master){this.spectacle.clearPending();this.displayContacts.clear();this.unitSfx.cancelColdDeaths();}
+    if(!this.levels.sfx||!this.levels.master){this.spectacle.clearPending();this.displayContacts.clear();this.slingSourceContacts.clear();this.unitSfx.cancelColdDeaths();}
   }
 
   setCatalog(catalog: ObserverCatalog): void {
@@ -103,7 +104,7 @@ export class AudioEngine {
   setPaused(paused: boolean): void {
     if (paused === this.paused || this.score.ended) return;
     this.paused = paused;
-    if(paused){this.spectacle.clearPending();this.displayContacts.clear();this.unitSfx.cancelColdDeaths();}
+    if(paused){this.spectacle.clearPending();this.displayContacts.clear();this.slingSourceContacts.clear();this.unitSfx.cancelColdDeaths();}
     this.mix?.setPaused(paused);
     if (!paused) this.sync();
   }
@@ -111,7 +112,7 @@ export class AudioEngine {
   endMatch(won: boolean | "draw"): void {
     this.pending = undefined;
     this.spectacle.clearPending();
-    this.displayContacts.clear();
+    this.displayContacts.clear();this.slingSourceContacts.clear();
     this.unitSfx.cancelColdDeaths();
     this.score.finish(won, this.mix);
   }
@@ -147,7 +148,7 @@ export class AudioEngine {
     this.period = new PeriodFoley();
     this.unitSfx.reset();
     this.spectacle.reset();
-    this.displayContacts.clear();
+    this.displayContacts.clear();this.slingSourceContacts.clear();
     this.cityAmbience.reset();
     this.sonicBudget = new SonicWindowBudget();
   }
@@ -309,6 +310,7 @@ export class AudioEngine {
   observeDisplayContact(notice:DisplayContactAudioNotice):void {
     const mix=this.ready();
     const enabled=!!mix&&this.levels.master>0&&this.levels.sfx>0;
+    if(notice.phase==="sling-source"){if(enabled)this.slingSourceContacts.notice(notice);return;}
     const cue=this.displayContacts.notice(notice,enabled);
     if(cue&&mix)this.playWorldCues(mix,[cue],this.lastSnapshot?.tick??notice.tick);
   }
@@ -345,7 +347,7 @@ export class AudioEngine {
       if(!previous)this.spectacle.prepare(mix);
     }
     if (!mix || !previous || previous.tick === snapshot.tick) return;
-    const cues = cuesFromSnapshots(previous, snapshot, this.catalog, localPlayer, this.strides, this.village, arrivals, this.camera);
+    const cues = this.slingSourceContacts.color(cuesFromSnapshots(previous, snapshot, this.catalog, localPlayer, this.strides, this.village, arrivals, this.camera),snapshot.tick);
     if(this.levels.sfx&&this.levels.master)this.cityAmbience.observe(cues,snapshot,this.time,this.camera);
     let contacts = 0;
     let threat = false;

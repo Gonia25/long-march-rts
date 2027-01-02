@@ -34,6 +34,17 @@ describe("uniquely authored fictional support art with actual successful native 
     if(e.hp[recipient]!>hp){expect(Array.from(snap.treatmentPairs??[])).toEqual(expect.arrayContaining([source,recipient]));hit=true;break;}
    }
    expect(hit).toBe(true);expect(own()).toEqual(expected);expect(beads()).toHaveLength(ribbonCount);
+   if(id==="nano_medic"){
+     const petals=emit.mock.calls.filter(c=>c[0].shapeId.startsWith("origami_crown_"));
+     expect(petals.flatMap(c=>c[0].elements)).toHaveLength(6);expect(petals.flatMap(c=>c[0].elements).map(e=>e.kind)).toEqual(["facet","arc","facet","arc","facet","arc"]);expect(petals.map(c=>c[0].receiptChoreography?.mode)).toEqual(["rosette","fold"]);
+     for(const c of petals){expect(c[0].receiptMaterial).toBe("glass");expect(c[0].receiptMicrograin).toBeUndefined();expect(c[1]).toBeCloseTo(e.posX[recipient]!/SCALE,4);expect(c[3]).toBeCloseTo(e.posY[recipient]!/SCALE,4);}
+   }
+   if(id==="bio_restorer"||id==="singularity_harmonizer"){
+     const name=id==="bio_restorer"?"glass_knot":"harmonic_watermark",call=emit.mock.calls.find(c=>c[0].shapeId===name)!;
+     expect(call[0].anchor).toBe("source");expect(call[0].receiptChoreography).toBeDefined();
+     expect(call[1]).toBeCloseTo(e.posX[source]!/SCALE,4);expect(call[3]).toBeCloseTo(e.posY[source]!/SCALE,4);expect(call[5]).toBeCloseTo(e.facing[source]!/SCALE,4);
+     for(const c of emit.mock.calls.filter(c=>c[0].shapeId.startsWith(`machine_contact_${id}_`))){expect(c[0].anchor).toBe("receiver");expect(c[1]).toBeCloseTo(e.posX[recipient]!/SCALE,4);expect(c[3]).toBeCloseTo(e.posY[recipient]!/SCALE,4);}
+   }
    const receipts=()=>emit.mock.calls.map(c=>c[0].shapeId).filter(x=>x.startsWith("machine_contact_"));
    expect(receipts()).toEqual([`machine_contact_${id}_1`,`machine_contact_${id}_2`]);
    render(snapshot());expect(own()).toEqual(expected);expect(beads()).toHaveLength(ribbonCount);expect(receipts()).toHaveLength(2);

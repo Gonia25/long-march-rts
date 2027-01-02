@@ -39,8 +39,15 @@ export const ORNAMENT_MOTION = /* glsl */ `
     transformed.y+=.008*local;
   } else if (tag<=-101. && tag>=-108.) {
     // Walker's bespoke fitted panel artwork. The packed XY offset is in model space; only observed pose is consumed.
-    float p=sin(uMarchTime*(1.9+.08*(-tag-100.))+position.x*5.2+position.y*3.1);
-    if (tag==-101.) { transformed.xy+=travel*(.18*action+.027*p-.075*prep); transformed.z+=.021*action; }
+    if (tag==-101.) {
+      // Clockwork Orchard: the three fitted gold chest shapes open with
+      // slightly different native envelopes, then return to their case.
+      float leaf=clamp(abs(travel.x)*6.,0.,1.);
+      float open=falling?0.:smoothstep(.07+leaf*.18,.41+leaf*.23,action);
+      mat2 orchard=marchTurn(sign(travel.x)*(.13+.12*leaf)*open);
+      transformed.xy+=orchard*travel-travel+travel*.13*open;
+      posedNormal.xy=orchard*posedNormal.xy;transformed.z+=.013*open;
+    }
     else if (tag==-102.) {
       // Close the fitted ankle horseshoe inward through the already-rendered
       // brace/recovery, not a stamp on the terrain or a detached extra part.
@@ -50,12 +57,51 @@ export const ORNAMENT_MOTION = /* glsl */ `
       transformed.y+=.083*rise;transformed.z+=-.115*stride+.011*local;
       transformed.xy+=travel*.029*local;
     }
-    else if (tag==-103.) { transformed.x-=travel.x*(.27*action+.14*prep); transformed.z+=.028*action; }
-    else if (tag==-104.) { mat2 vane=marchTurn(.17*prep-.32*action+.048*p); transformed.xy+=vane*travel-travel; posedNormal.xy=vane*posedNormal.xy; }
-    else if (tag==-105.) { transformed.xy+=travel*(.093*prep-.16*action+.018*p); transformed.z+=.012*action*(.5+.5*p); }
-    else if (tag==-106.) { mat2 dial=marchTurn(.28*action+.035*p-.11*prep); transformed.xy+=dial*travel-travel; posedNormal.xy=dial*posedNormal.xy; }
-    else if (tag==-107.) { transformed.y+=travel.y*(.14*prep-.10*action)+.012*p; transformed.z+=.018*action; }
-    else { transformed.xy+=travel*(.21*prep-.30*action+.024*p); transformed.z+=.024*action; }
+    else if (tag==-103.) {
+      // Basalt Bellows: pleated chest facets compress with staggered
+      // center-to-edge travel instead of one shared blinking plate.
+      float stripe=clamp(abs(travel.x)*4.3,0.,1.);
+      float press=falling?0.:smoothstep(.08+stripe*.15,.49+stripe*.19,action);
+      transformed.x-=travel.x*(.35*press+.075*prep);
+      transformed.y+=travel.y*.064*press;transformed.z+=.022*press;
+    }
+    else if (tag==-104.) {
+      // Blueglass Vane: a fitted translucent shoulder vane folds once,
+      // following its own local pivot and returning flush at rest.
+      float fold=falling?0.:smoothstep(.13,.78,action);
+      mat2 vane=marchTurn(.12*prep-.39*fold);
+      transformed.xy+=vane*travel-travel;posedNormal.xy=vane*posedNormal.xy;
+    }
+    else if (tag==-105.) {
+      // Petal Hive Lock: five nonidentical amber fragments draw inward
+      // in a staggered sequence, without spawning any new objects.
+      float leaf=clamp(.24+abs(travel.x)*2.5+travel.y*.85,0.,1.);
+      float fold=falling?0.:smoothstep(.10+leaf*.14,.45+leaf*.24,action);
+      mat2 hive=marchTurn(-.12*sign(travel.x)*fold);
+      transformed.xy+=hive*travel-travel-travel*.23*fold+travel*.06*prep;
+      posedNormal.xy=hive*posedNormal.xy;transformed.z+=.011*fold;
+    }
+    else if (tag==-106.) {
+      // Tripod Sundial: the existing three-spoke graphic twists across
+      // its own casing, with unequal arms following separate envelopes.
+      float spoke=clamp(.50+2.2*travel.x-1.6*travel.y,0.,1.);
+      float turn=falling?0.:smoothstep(.08+spoke*.15,.51+spoke*.19,action);
+      mat2 dial=marchTurn(.31*turn-.08*prep);
+      transformed.xy+=dial*travel-travel;posedNormal.xy=dial*posedNormal.xy;
+    }
+    else if (tag==-107.) {
+      // Stellar Cathedral Window: existing arched narrow panes briefly
+      // lift and return to the same fitted torso fan in staggered groups.
+      float pane=clamp(abs(travel.x)*4.5,0.,1.);
+      float open=falling?0.:smoothstep(.10+pane*.16,.51+pane*.21,action);
+      transformed.x-=travel.x*.105*open;transformed.y+=travel.y*(.11*prep-.16*open);
+      transformed.z+=.016*open;
+    }
+    else {
+      // Existing approved Colossus crown motion, exactly unchanged.
+      float p=sin(uMarchTime*(1.9+.08*(-tag-100.))+position.x*5.2+position.y*3.1);
+      transformed.xy+=travel*(.21*prep-.30*action+.024*p); transformed.z+=.024*action;
+    }
     transformed.yz+=vec2(.047*rise,.07*action);
   } else if (tag<=-115. && tag>=${NET_RIM}.) {
     bool airframe=kind==5.;
@@ -147,7 +193,32 @@ export const ORNAMENT_LIGHT = /* glsl */ `
       float stripe=clamp(floor((.06-marchMotion.y/64.)/.15),0.,2.);
       float local=instanceMarch.w<0.?0.:smoothstep(.07+stripe*.16,.41+stripe*.16,max(0.,instanceMarch.z));
       vSky+=base*(.13+.61*local);
-    } else if (marchMotion.z<=-101. && marchMotion.z>=-108.) {
+    } else if (marchMotion.z==-101.) {
+      float leaf=clamp(abs(marchMotion.x/64.)*6.,0.,1.);
+      float a=instanceMarch.w<0.?0.:smoothstep(.07+leaf*.18,.41+leaf*.23,max(0.,instanceMarch.z));
+      vSky+=base*(.11+.58*a);
+    } else if (marchMotion.z==-103.) {
+      float stripe=clamp(abs(marchMotion.x/64.)*4.3,0.,1.);
+      float a=instanceMarch.w<0.?0.:smoothstep(.08+stripe*.15,.49+stripe*.19,max(0.,instanceMarch.z));
+      vSky+=base*(.09+.56*a*(1.-.24*stripe));
+    } else if (marchMotion.z==-104.) {
+      float edge=clamp(.56+marchMotion.y/64.*3.,0.,1.);
+      float a=instanceMarch.w<0.?0.:smoothstep(.13+edge*.14,.68+edge*.15,max(0.,instanceMarch.z));
+      vSky+=base*(.12+.47*a*(.55+.45*edge));
+    } else if (marchMotion.z==-105.) {
+      float leaf=clamp(.24+abs(marchMotion.x/64.)*2.5+marchMotion.y/64.*.85,0.,1.);
+      float a=instanceMarch.w<0.?0.:smoothstep(.10+leaf*.14,.45+leaf*.24,max(0.,instanceMarch.z));
+      vSky+=base*(.10+.59*a*(1.-.54*a));
+    } else if (marchMotion.z==-106.) {
+      float spoke=clamp(.50+2.2*marchMotion.x/64.-1.6*marchMotion.y/64.,0.,1.);
+      float a=instanceMarch.w<0.?0.:smoothstep(.08+spoke*.15,.51+spoke*.19,max(0.,instanceMarch.z));
+      vSky+=base*(.10+.47*a*(.75+.25*spoke));
+    } else if (marchMotion.z==-107.) {
+      float pane=clamp(abs(marchMotion.x/64.)*4.5,0.,1.);
+      float a=instanceMarch.w<0.?0.:smoothstep(.10+pane*.16,.51+pane*.21,max(0.,instanceMarch.z));
+      vSky+=base*(.13+.64*a*(1.-.21*pane));
+    } else if (marchMotion.z==-102. || marchMotion.z==-108.) {
+      // Preserve approved crown and already-qualified ankle light exactly.
       float cue=max(0.,instanceMarch.z);
       float echo=.5+.5*sin(uMarchTime*2.15+position.x*6.8+position.y*4.2);
       vSky+=base*(.07+.08*echo+.42*cue);

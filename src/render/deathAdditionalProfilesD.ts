@@ -3,7 +3,7 @@ import type {AdditionalDeathProfile} from './deathAdditionalProfiles';
  * are archive-unverified native visible losses; model geometry, rig and
  * staged visual program are checked, not yet native-render accepted. */
 export const ADDITIONAL_DEATH_PROFILES_D={
- siege_breacher_wagon:{code:73,kind:3,duration:1.75,turn:0,name:'Canvas wagon offset corner and slow wheel settle',release:[.04,.26],fold:[.20,.69],settle:[.63,.93],body:[-.23,.16,.089,.29],knee:[0,0,0],rebound:.047,local:[]},
+ siege_breacher_wagon:{code:73,kind:3,duration:1.75,turn:0,name:'Canvas wagon offset corner and slow wheel settle',release:[.04,.26],fold:[.20,.69],settle:[.63,.93],body:[-.52,.24,.15,.29],knee:[0,0,0],rebound:.058,local:[{tags:[92],amount:-.36,side:1,window:[.07,.35]},{tags:[-79],amount:.57,side:0,window:[.21,.67]},{tags:[-76],amount:.48,side:0,window:[.39,.82]}]},
  flint_spearman:{code:74,kind:0,duration:1.34,turn:.09,name:'Long shaft relaxes into low diagonal fold',release:[.02,.21],fold:[.15,.59],settle:[.52,.86],body:[.77,-.96,-.11,0],knee:[.27,.15,.13],rebound:.029,local:[{tags:[85],amount:-.39,side:0,window:[.02,.31]},{tags:[86],amount:-.19,side:0,window:[.24,.56]}]},
  fishing_boat:{code:75,kind:4,duration:1.66,turn:0,name:'Narrow fishing bow dips before gentle heel',release:[.04,.24],fold:[.15,.59],settle:[.52,.91],body:[.35,.24,.21,.20],knee:[0,0,0],rebound:.052,local:[]},
  log_ferry:{code:76,kind:4,duration:1.59,turn:0,name:'Broad log platform corner-low settling',release:[.03,.22],fold:[.15,.55],settle:[.48,.88],body:[-.25,.12,.17,.20],knee:[0,0,0],rebound:.059,local:[]},
