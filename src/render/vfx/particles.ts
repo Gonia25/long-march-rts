@@ -8,7 +8,7 @@ import * as THREE from "three";
 type ContactKind = "fibre" | "wood" | "fleck" | "powder" | "grit" | "alloy" | "mortar" |
   "halo" | "violetGlow" | "chalk" | "slag" | "soot" | "spray" | "ion" | "flash" | "plasma" | "recovery";
 export type RibbonKind = "glint" | "exhaust" | "violet" | "streak" | "bolt" | "scree" | "pulse" | "beam" | "filament" | "wake" | "track" | "scuff";
-export type ParticleKind = "fire" | "smoke" | "dust" | "spark" | "blood" | "ember" | "heal" | "splinter" | "droplet" | "chaff" | "trace" | ContactKind | RibbonKind;
+export type ParticleKind = "fire" | "smoke" | "dust" | "spark" | "blood" | "ember" | "heal" | "splinter" | "droplet" | "chaff" | "trace" | "pebbleTrace" | ContactKind | RibbonKind;
 
 interface Particle {
   alive: boolean;
@@ -60,6 +60,7 @@ const STYLE: Record<ParticleKind, ParticleStyle> = {
   plasma: { color: [.257, 1.297, 2.377], opacity: 1, size: .416, life: .174, motion:"cloud" },
   recovery: { color: [.136, 1.077, .531], opacity: .67, size: .256, life: .484, motion:"cloud" },
   trace: { color: [.95, .83, .64], opacity: .58, size: .12, life: 1 },
+  pebbleTrace: { color: [.66,.74,.79], opacity:.72,size:.105,life:1 },
   fibre: { color: [.87, .58, .28], opacity: .94, size: .102, life: .26 },
   wood: { color: [.91, .51, .185], opacity: .98, size: .145, life: .44 },
   fleck: { color: [.26, .033, .012], opacity: .78, size: .080, life: .22 },
@@ -220,10 +221,10 @@ export class ParticlePool {
 
   /** A single-frame tapered blur. Both endpoints are on the same simulated
    * trajectory. No history accumulates behind a stopped or hidden target. */
-  trace(head: THREE.Vector3Like, tail: THREE.Vector3Like): void {
+  trace(head: THREE.Vector3Like, tail: THREE.Vector3Like, pebbled=false): void {
     const p = this.alloc();
     p.alive = true;
-    p.kind = "trace";
+    p.kind = pebbled?"pebbleTrace":"trace";
     p.life = p.scale = 1;
     p.x = head.x; p.y = head.y; p.z = head.z;
     p.vx = head.x - tail.x; p.vy = head.y - tail.y; p.vz = head.z - tail.z;
@@ -288,7 +289,7 @@ export class ParticlePool {
     // burst, without visiting any of the unused reserve.
     for (let i=0;i<limit;i++) {
       const p=this.particles[i]!;
-      const trace = p.kind === "trace";
+      const trace = p.kind === "trace" || p.kind === "pebbleTrace";
       const style = STYLE[p.kind];
       const ribbon = style.ribbon;
       const chip = p.kind === "wood" || p.kind === "fibre" || p.kind === "fleck" || style.motion==="chip";

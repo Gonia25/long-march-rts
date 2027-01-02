@@ -4,6 +4,11 @@ import { validLocalSignature,type LocalSignatureRecipe,type SignatureBody } from
 import { LAND_SIGNATURE_RECIPES } from "./landProfiles";
 import { SUPPORT_PROFILES } from "./supportProfiles";
 import { RANGED_FOOT_PROFILES } from "./rangedFootProfiles";
+import { MACHINE_PROFILES } from "./machineProfiles";
+import { AIR_PROFILES } from "./airProfiles";
+import { NAVAL_PROFILES } from "./navalProfiles";
+import { MOUNTED_PROFILES } from "./mountedProfiles";
+import { COVERT_PROFILES } from "./covertProfiles";
 const rigs:readonly SignatureBody[]=["foot","horse","walker","rolling","vessel","air","hover"];
 /** Deliberately opt-in activation: source data can describe additional work,
  * support or cast cues, but those stay dormant until their actual observer
@@ -24,4 +29,4 @@ export function qualifyReleaseRecipes(recipes:Readonly<Record<string,LocalSignat
 }
 // Explicitly merge only independently qualified family modules here. Source
 // preparation for the other 158 authored profiles never activates a fallback.
-export const RELEASE_RECIPES=qualifyReleaseRecipes({...LAND_SIGNATURE_RECIPES,...SUPPORT_PROFILES,...RANGED_FOOT_PROFILES});
+export const RELEASE_RECIPES=qualifyReleaseRecipes({...LAND_SIGNATURE_RECIPES,...SUPPORT_PROFILES,...RANGED_FOOT_PROFILES,...MACHINE_PROFILES,...AIR_PROFILES,...NAVAL_PROFILES,...MOUNTED_PROFILES,...COVERT_PROFILES});

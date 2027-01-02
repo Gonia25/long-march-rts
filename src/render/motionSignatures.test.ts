@@ -23,7 +23,7 @@ describe("authored extra local pose signatures",()=>{
     expect(new Set(ids.map(id=>motionSignature(id)!.visual.shape)).size).toBe(5);
     expect(new Set(ids.map(id=>motionSignature(id)!.movement.kind)).size).toBe(5);
     expect(catalog.unitIdByTypeIndex.filter(id=>PHASE_ONE_SIGNATURES[id])).toHaveLength(5);
-    expect(catalog.unitIdByTypeIndex.filter(id=>motionSignature(id))).toHaveLength(62);
+    expect(catalog.unitIdByTypeIndex.filter(id=>motionSignature(id))).toHaveLength(145);
   });
   it("has distinct bounded motion, no fabricated positive release, attenuation in travel and alternating asymmetry",()=>{
     const out=new Float32Array(4),responses=[];
@@ -66,12 +66,12 @@ describe("authored extra local pose signatures",()=>{
     const present=(tick:number,entities:SnapshotEntity[],confirmedDeaths?:Set<number>)=>{const s:RenderSnapshot={tick,entities,buildings:[],resources:[],playerCivIndex:[0],...(confirmedDeaths?{confirmedDeaths}:{})};r.observeTick(s);r.applySnapshot(s,true);r.render(16);};
     try{
       r.cameraController.jumpToWorld(48,48);r.cameraController.setZoomTiles(18);
-      const pilot=Array.from({length:42},(_,slot)=>unit("bastion_swordsman",slot)),plain=unit("main_battle_tank",100);
+      const pilot=Array.from({length:42},(_,slot)=>unit("bastion_swordsman",slot)),plain=unit("field_medic",100);
       present(0,[...pilot,plain]);const idle=batch("bastion_swordsman").opaque.geometry.getAttribute("instanceSignature") as BufferAttribute;expect(idle.version).toBe(0);
       present(1,[...pilot.map(u=>({...u,cooldownTicks:24,animBits:ANIM_BIT_ATTACKING})),plain]);
       const b=batch("bastion_swordsman"),attr=b.opaque.geometry.getAttribute("instanceSignature") as BufferAttribute;
       expect(b.opaque.count).toBe(42);expect(attr.version).toBeGreaterThan(0);expect(attr.count).toBeGreaterThanOrEqual(42);expect(magnitude(attr.array.slice(0,4))).toBeGreaterThan(0);
-      expect(batch("main_battle_tank").opaque.geometry.hasAttribute("instanceSignature")).toBe(false);expect(b.opaque.customDepthMaterial?.name).toContain("signature");
+      expect(batch("field_medic").opaque.geometry.hasAttribute("instanceSignature")).toBe(false);expect(b.opaque.customDepthMaterial?.name).toContain("signature");
       r.cameraController.setZoomTiles(68);present(2,[...pilot.map(u=>({...u,cooldownTicks:23,animBits:ANIM_BIT_ATTACKING})),plain]);
       expect(b.opaque.geometry.getAttribute("instanceSignature")).toBe(attr);expect(b.stealth.geometry.hasAttribute("instanceSignature")).toBe(true);
       present(3,[plain],new Set(pilot.map(e=>e.slot)));expect(b.opaque.count).toBeGreaterThan(0);

@@ -8,6 +8,7 @@ import { workPanel } from "./workwear";
 import { appendFormation } from "./formation";
 import { drawPins, fastenPin } from "./costume";
 import { watchfulGuard } from "./bearing";
+import {primalSignatureClips} from "./primalSignatures";
 import { GripTrack } from "./grip";
 import { readCuts, type Cuts } from "./distancePaint";
 import { drawWeave } from "./loom";
@@ -258,6 +259,7 @@ export function secondStrike(source: THREE.AnimationClip, role: string): THREE.A
 const half = THREE.DataUtils.toHalfFloat;
 export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationClip[], targetHeight: number, role?: string) {
   if (role) fastenPin(root, role);
+  animations=primalSignatureClips(animations,role);
   const parts: Surface[] = [];
   root.traverse(obj => { if (obj instanceof THREE.Mesh && obj.visible) parts.push(obj as Surface); });
   if (!parts.length) throw new Error("Empty Hearth character");
