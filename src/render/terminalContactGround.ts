@@ -149,7 +149,7 @@ export const TERMINAL_CONTACT_GROUND:Readonly<Record<string,readonly [readonly [
   merc_void_corsair:[[0.251, 0.411, 0.048, 1],[0.146, 0.091, 0.051, 1]],
   merc_void_saboteur:[[0.4075, 0.44, 0.371, 1],[-0.2128, 0, -0.2466, 1]],
   bio_restorer:[[0, 0.2029, 0, 1],[-0.2718, -0.2293, 0, 1]],
-  stellar_siege_titan:[[0.7114, 0.8118, 0.7246, 1],[0.2072, 0.2053, 0.2877, 1]],
+  stellar_siege_titan:[[0.683,0.552,0.441,1],[-0.070,-0.129,-0.207,1]],
   orbital_pd_skimmer:[[0, 0, 0, 1],[0, 0, 0, 1]],
   plasma_sea_fortress:[[0, 0, 0, 1],[0, 0, 0, 1]],
   relativistic_cannon:[[0, 0.2761, 0.3277, 1],[0, 0.2761, 0.3331, 1]],

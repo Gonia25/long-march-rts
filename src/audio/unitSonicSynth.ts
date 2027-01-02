@@ -1,3 +1,6 @@
+import {SOURCE_POLISH7_ART,sourcePolish7Enabled} from "./sourcePolish7Art";
+import {SOURCE_POLISH6_ART,sourcePolish6Enabled} from "./sourcePolish6Art";
+import {SOURCE_POLISH5_ART,sourcePolish5Enabled} from "./sourcePolish5Art";
 import {SOURCE_POLISH4_ART,sourcePolish4Enabled} from "./sourcePolish4Art";
 import {SOURCE_POLISH3_ART,sourcePolish3Enabled} from "./sourcePolish3Art";
 import {SOURCE_POLISH2_ART,sourcePolish2Enabled} from "./sourcePolish2Art";
@@ -18,7 +21,7 @@ export interface SonicRecipe {
   /** Historical bank generation only; runtime uses current authored loss. */
   deathVersion?:"v2";
   /** Original bank generation or explicit canonical polished source pack only. */
-  sourceVersion?:"v2"|"polish1"|"polish2"|"polish3"|"polish4";
+  sourceVersion?:"v2"|"polish1"|"polish2"|"polish3"|"polish4"|"polish5"|"polish6"|"polish7";
 }
 const SR=22050;
 const TAU=Math.PI*2;
@@ -280,7 +283,7 @@ function roleSound(r:SonicRecipe,s:SampleState):number {
 /** Ten source-only aesthetic signatures; one existing native presentation event. */
 function polishedSourceColor(r:SonicRecipe,s:SampleState):number {
   const b=broad(s),m=r.stage==="release"?1:.75;
-  if(!sourcePolishEnabled(r)&&!sourcePolish2Enabled(r)&&!sourcePolish3Enabled(r)&&!sourcePolish4Enabled(r))return 0;
+  if(!sourcePolishEnabled(r)&&!sourcePolish2Enabled(r)&&!sourcePolish3Enabled(r)&&!sourcePolish4Enabled(r)&&!sourcePolish5Enabled(r)&&!sourcePolish6Enabled(r)&&!sourcePolish7Enabled(r))return 0;
   switch(r.id){
     case "siege_breacher_wagon":return m*(.58*shiftedAccent("wood",s,.025)+.37*accent("hollow",s)*b+.28*accent("grain",s)*b);
     case "biplane_bomber":return m*(.55*accent("flutter",s)*b+.35*accent("swish",s)+.24*s.high*b);
@@ -322,6 +325,36 @@ function polishedSourceColor(r:SonicRecipe,s:SampleState):number {
     case "war_galleon":return m*(.75*accent("flutter",s)*b+.45*accent("surf",s)*b+.25*shiftedAccent("wood",s,.045));
     case "hero_a7":return r.stage==="release"?.82*accent("hush",s)*b+.58*accent("ring",s)*b+.30*accent("cloth",s):m*(.68*accent("hide",s)+.51*accent("strap",s)*b+.24*accent("cloth",s));
     case "railgun_cruiser":return m*(.70*accent("shimmer",s)*b+.46*accent("surf",s)*b+.22*accent("crystal",s));
+    case "merc_shock_flamer":return m*(.76*accent("steam",s)*b+.44*accent("cloth",s)+.30*shiftedAccent("hush",s,.035));
+    case "orbital_corvette":return m*(.76*accent("ripple",s)*b+.45*accent("silk",s)*b+.24*accent("surf",s));
+    case "orbital_gunship":return m*(.77*accent("crystal",s)*b+.47*accent("glass",s)+.24*shiftedAccent("shimmer",s,.036));
+    case "assault_grenadier":return r.stage==="contact"?m*(.95*accent("hide",s)*b+.66*shiftedAccent("strap",s,.033)+.38*accent("grain",s)):m*(.73*accent("cloth",s)*b+.49*accent("hide",s)+.26*shiftedAccent("strap",s,.025));
+    case "copper_war_cart":return r.stage==="release"?1.07*accent("ring",s)*b+.55*accent("hollow",s)*b+.24*shiftedAccent("wood",s,.028):m*(.81*accent("ring",s)*b+.44*accent("wood",s)+.25*shiftedAccent("grain",s,.028));
+    case "relativistic_cannon":return m*(.78*accent("void",s)*b+.48*accent("ripple",s)*b+.35*accent("swell",s)*b);
+    case "at_rifleman":return r.stage==="release"?.92*accent("hollow",s)*b+.43*accent("wood",s)+.35*shiftedAccent("grain",s,.028):m*(.76*accent("hush",s)*b+.49*accent("hollow",s)*b+.31*shiftedAccent("cloth",s,.023));
+    case "heavy_mg":return m*(.74*accent("rattle",s)*b+.51*accent("grain",s)+.26*accent("clack",s)*b);
+    case "hero_a5":return m*(.70*accent("hide",s)+.48*accent("strap",s)*b+.30*accent("bone",s));
+    case "hero_a6":return r.stage==="release"?1.10*accent("ring",s)*b+.51*shiftedAccent("bone",s,.037)+.45*accent("grain",s):m*(.76*accent("ring",s)*b+.49*accent("swish",s)+.31*shiftedAccent("clack",s,.033));
+    case "de_aa_squad":return r.stage==="contact"?m*(.95*accent("crystal",s)*b+.62*shiftedAccent("glass",s,.037)+.37*accent("hush",s)):m*(.76*accent("glass",s)*b+.46*accent("hush",s)+.29*accent("silk",s)*b);
+    case "railgun_tank":return m*(.78*accent("hum",s)*b+.49*accent("clack",s)+.27*accent("hollow",s)*b);
+    case "pulse_vanguard":return m*(.77*accent("crystal",s)*b+.51*accent("ripple",s)+.24*accent("silk",s));
+    case "supersonic_jet":return r.stage==="release"?1.0*accent("hush",s)*b+.58*accent("hum",s)*b+.40*shiftedAccent("swish",s,.045):m*(.78*accent("swish",s)*b+.51*accent("flutter",s)*b+.30*accent("hum",s));
+    case "plasma_artillery":return m*(.76*accent("swell",s)*b+.51*accent("grain",s)+.29*accent("glass",s)*b);
+    case "plasma_sea_fortress":return m*(.77*accent("void",s)*b+.49*accent("surf",s)*b+.28*accent("ripple",s));
+    case "matchlock_gunner":return r.stage==="contact"?m*(.92*accent("wood",s)+.58*shiftedAccent("hush",s,.029)+.38*accent("grain",s)*b):m*(.77*accent("wood",s)*b+.46*accent("hollow",s)*b+.30*shiftedAccent("cloth",s,.025));
+    case "hero_a15":return m*(.78*accent("chime",s)*b+.49*accent("shimmer",s)*b+.27*accent("hollow",s));
+    case "hero_a4":return r.stage==="contact"?m*(.93*accent("clack",s)+.56*shiftedAccent("ring",s,.037)+.35*accent("hide",s)*b):m*(.75*accent("ring",s)*b+.50*accent("strap",s)+.28*accent("cloth",s));
+    case "merc_rogue_exo":return r.stage==="release"?1.0*accent("clack",s)+.65*accent("spark",s)*b+.38*accent("cloth",s):m*(.77*accent("spark",s)*b+.49*accent("hush",s)+.27*shiftedAccent("cloth",s,.026));
+    case "dragoon":return m*(.76*accent("hide",s)*b+.49*accent("cloth",s)+.30*shiftedAccent("strap",s,.035));
+    case "aa_gun_squad":return r.stage==="release"?.85*accent("spark",s)*b+.72*accent("ring",s)*b+.30*accent("hush",s):m*(.88*accent("glass",s)*b+.64*accent("clack",s)+.34*accent("swish",s));
+    case "gatling_team":return r.stage==="release"?1.03*accent("clack",s)+.55*accent("wood",s)*b+.38*accent("grain",s):m*(.78*accent("wood",s)*b+.47*accent("rattle",s)+.32*accent("cloth",s));
+    case "merc_phantom_saboteur":return m*(.79*accent("ripple",s)*b+.49*accent("silk",s)+.29*shiftedAccent("hush",s,.028));
+    case "plasma_suppressor":return m*(.79*accent("crystal",s)*b+.51*accent("hum",s)*b+.26*accent("glass",s));
+    case "hero_a17":return m*(.77*accent("swell",s)*b+.51*accent("void",s)*b+.28*accent("hollow",s));
+    case "hover_dreadnought":return m*(.76*accent("ripple",s)*b+.50*accent("hollow",s)*b+.29*accent("hum",s));
+    case "void_interceptor":return m*(.83*accent("void",s)*b+.47*accent("crystal",s)*b+.31*shiftedAccent("silk",s,.03));
+    case "alloy_phalanx":return r.stage==="release"?.94*accent("clack",s)+.60*shiftedAccent("ring",s,.048)+.38*accent("cloth",s)*b:m*(.76*accent("ring",s)*b+.48*accent("grain",s)+.29*shiftedAccent("wood",s,.023));
+    case "merc_sellsword_pike":return r.stage==="release"?1.0*shiftedAccent("wood",s,.047)+.66*accent("bone",s)*b+.42*accent("cloth",s):m*(.81*accent("wood",s)+.49*accent("hide",s)*b+.28*accent("bone",s));
     default:return 0;
   }
 }
@@ -368,13 +401,32 @@ export function renderSonicClip(r:SonicRecipe):Float32Array {
     out[i]=v;peak=Math.max(peak,Math.abs(v));
   }
   const target=r.stage==="death"?.53+.25*body:r.stage==="travel"?.71:r.stage==="role"?.76:r.stage==="status"?.60:.84;
-  const art=sourcePolishEnabled(r)?SOURCE_POLISH_ART[r.id]:sourcePolish2Enabled(r)?SOURCE_POLISH2_ART[r.id]:sourcePolish3Enabled(r)?SOURCE_POLISH3_ART[r.id]:sourcePolish4Enabled(r)?SOURCE_POLISH4_ART[r.id]:undefined;
+  const art=sourcePolishEnabled(r)?SOURCE_POLISH_ART[r.id]:sourcePolish2Enabled(r)?SOURCE_POLISH2_ART[r.id]:sourcePolish3Enabled(r)?SOURCE_POLISH3_ART[r.id]:sourcePolish4Enabled(r)?SOURCE_POLISH4_ART[r.id]:sourcePolish5Enabled(r)?SOURCE_POLISH5_ART[r.id]:sourcePolish6Enabled(r)?SOURCE_POLISH6_ART[r.id]:sourcePolish7Enabled(r)?SOURCE_POLISH7_ART[r.id]:undefined;
   // Source-local artistic mix still respects the material of the observed
   // receiver: the very dense Titan bloom has a smaller stone layer and
   // a slightly stronger machine layer to avoid drowning the native sound.
   const contextual=r.id==="stellar_siege_titan"&&r.stage==="contact"&&sourcePolish3Enabled(r)?r.surface==="stone"?-1.9:r.surface==="machine"?.9:0:0;
   const canonicalTrim=sourcePolish4Enabled(r)&&r.stage==="contact"&&!r.source?(r.id==="war_galleon"?-.9:r.id==="railgun_cruiser"?-.3:0):0;
-  const trim=art?10**(((r.stage==="release"?art[1]:art[2])+contextual+canonicalTrim)/20):1;
+  const art5MaterialTrim=sourcePolish5Enabled(r)&&r.stage==="contact"?
+    !r.source?({relativistic_cannon:-1.3,merc_shock_flamer:-1.7,orbital_gunship:-1.1,hero_a6:-.3,at_rifleman:-.6} as Record<string,number>)[r.id]??0:
+    r.id==="orbital_corvette"?(r.surface==="stone"?-1.6:r.surface==="machine"||r.surface==="metalHull"?1.6:r.surface==="mounted"?-.5:0):
+    r.id==="relativistic_cannon"?(r.surface==="machine"||r.surface==="metalHull"?0:r.surface==="air"?0:-1.8):
+    r.id==="hero_a6"?-2.2:r.id==="at_rifleman"?-.6:0:0;
+  const art6MaterialTrim=sourcePolish6Enabled(r)&&r.stage==="contact"?
+    !r.source?({hero_a15:-1.0,pulse_vanguard:-1.3,plasma_artillery:-.5,supersonic_jet:-2.9,de_aa_squad:-1.4} as Record<string,number>)[r.id]??0:
+    r.id==="hero_a15"?(r.surface==="machine"||r.surface==="metalHull"||r.surface==="armor"?0:r.surface==="cloth"?-2.2:-1.5):
+    r.id==="pulse_vanguard"?(r.surface==="machine"||r.surface==="metalHull"?0:-1.4):
+    r.id==="supersonic_jet"?(r.surface==="machine"||r.surface==="metalHull"||r.surface==="air"?-1.6:-3.3):
+    r.id==="plasma_artillery"?(r.surface==="machine"||r.surface==="metalHull"?0:-.9):
+    r.id==="plasma_sea_fortress"?(r.surface==="machine"||r.surface==="air"?.7:0):
+    r.id==="de_aa_squad"?-1.2:r.id==="matchlock_gunner"&&(r.surface==="machine"||r.surface==="armor")?-1.3:r.id==="hero_a4"&&r.surface==="guard"?.3:0:0;
+  const art7MaterialTrim=sourcePolish7Enabled(r)&&r.stage==="contact"?
+    !r.source?({merc_phantom_saboteur:-2.2,hero_a17:-1.1,hover_dreadnought:-.8,void_interceptor:-1.1} as Record<string,number>)[r.id]??0:
+    r.id==="merc_phantom_saboteur"?(r.surface==="machine"||r.surface==="metalHull"||r.surface==="armor"?0:r.surface==="air"?-1.0:-2.8):
+    r.id==="hero_a17"?(r.surface==="machine"||r.surface==="metalHull"||r.surface==="armor"||r.surface==="air"?0:-1.2):
+    r.id==="hover_dreadnought"?(r.surface==="machine"||r.surface==="metalHull"||r.surface==="armor"?1.2:0):
+    r.id==="void_interceptor"&&(r.surface==="stone"||r.surface==="mounted")?-.6:0:0;
+  const trim=art?10**(((r.stage==="release"?art[1]:art[2])+contextual+canonicalTrim+art5MaterialTrim+art6MaterialTrim+art7MaterialTrim)/20):1;
   const gain=(peak>1e-6?Math.min(3.0,target/peak):1)*trim;
   for(let i=0;i<length;i++)out[i]!*=gain;
   return out;

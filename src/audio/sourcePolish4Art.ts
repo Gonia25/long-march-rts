@@ -11,4 +11,4 @@ export const SOURCE_POLISH4_ART:Readonly<Record<string,readonly [name:string,rel
  hero_a7:["Muted personal resonance and soft leather",-0.5,-0.8],
  railgun_cruiser:["Fictional light shimmer above dark marine hum",-1.2,-1.4],
 };
-export function sourcePolish4Enabled(r:{id:string;stage:string;sourceId?:string;sourceVersion?:"v2"|"polish1"|"polish2"|"polish3"|"polish4"}):boolean {return !!SOURCE_POLISH4_ART[r.id]&&r.sourceVersion!=="v2"&&(r.stage==="release"||(r.stage==="contact"&&(r.sourceVersion==="polish4"||r.sourceId===r.id)));}
+export function sourcePolish4Enabled(r:{id:string;stage:string;sourceId?:string;sourceVersion?:"v2"|"polish1"|"polish2"|"polish3"|"polish4"|"polish5"|"polish6"|"polish7"}):boolean {return !!SOURCE_POLISH4_ART[r.id]&&r.sourceVersion!=="v2"&&(r.stage==="release"||(r.stage==="contact"&&(r.sourceVersion==="polish4"||r.sourceId===r.id)));}

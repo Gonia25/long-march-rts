@@ -11,6 +11,6 @@ export const SOURCE_POLISH3_ART:Readonly<Record<string,readonly [name:string,rel
  rail_lance_inf:["Thin bright grain-breath crystalline texture",-.9,-1.4],
  stellar_siege_titan:["Dark bowed harmonic bloom and luminous feathering",-1.3,-1.8],
 };
-export function sourcePolish3Enabled(r:{id:string;stage:string;sourceId?:string;sourceVersion?:"v2"|"polish1"|"polish2"|"polish3"|"polish4"}):boolean {
+export function sourcePolish3Enabled(r:{id:string;stage:string;sourceId?:string;sourceVersion?:"v2"|"polish1"|"polish2"|"polish3"|"polish4"|"polish5"|"polish6"|"polish7"}):boolean {
  return !!SOURCE_POLISH3_ART[r.id]&&r.sourceVersion!=="v2"&&(r.stage==="release"||(r.stage==="contact"&&(r.sourceVersion==="polish3"||r.sourceId===r.id)));
 }

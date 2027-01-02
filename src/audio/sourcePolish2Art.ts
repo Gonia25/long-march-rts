@@ -11,6 +11,6 @@ export const SOURCE_POLISH2_ART:Readonly<Record<string,readonly [name:string,rel
  rock_slinger:["Rounded grain flutter and soft cord texture",-.4,-.8],
  line_musketeer:["Dark theatrical air and cloth decay",-.8,-1.3],
 };
-export function sourcePolish2Enabled(r:{id:string;stage:string;sourceId?:string;sourceVersion?:"v2"|"polish1"|"polish2"|"polish3"|"polish4"}):boolean {
+export function sourcePolish2Enabled(r:{id:string;stage:string;sourceId?:string;sourceVersion?:"v2"|"polish1"|"polish2"|"polish3"|"polish4"|"polish5"|"polish6"|"polish7"}):boolean {
  return !!SOURCE_POLISH2_ART[r.id]&&r.sourceVersion!=="v2"&&(r.stage==="release"||(r.stage==="contact"&&(r.sourceVersion==="polish2"||r.sourceId===r.id)));
 }
