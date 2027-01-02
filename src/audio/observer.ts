@@ -682,9 +682,20 @@ export function cuesFromSnapshots(
 
   // Only react to sites present in BOTH views. Losing visibility must not
   // sound like felling a tree or spooking a deer in the fog.
-  const previousSites = indexBySlot(prev.resources);
+  // Native resource rows are emitted by ascending slot and fog filtering
+  // preserves that order. Merge the two visible streams without a per-tick
+  // Map; old or hand-authored duplicate/unsorted rows keep last-wins lookup.
+  const orderedSites=resourceSlotsAscending(prev.resources)&&resourceSlotsAscending(curr.resources);
+  const previousSites=orderedSites?undefined:indexBySlot(prev.resources);
+  let previousSiteCursor=0;
   for (const site of curr.resources) {
-    const old = previousSites.get(site.slot);
+    let old:SnapshotResource|undefined;
+    if(previousSites)old=previousSites.get(site.slot);
+    else{
+      while(previousSiteCursor<prev.resources.length&&prev.resources[previousSiteCursor]!.slot<site.slot)previousSiteCursor++;
+      const candidate=prev.resources[previousSiteCursor];
+      if(candidate?.slot===site.slot)old=candidate;
+    }
     if (!old || old.resourceIndex !== site.resourceIndex) continue;
     if (old.tileX !== site.tileX || old.tileY !== site.tileY) {
       const at = { x: old.tileX + .5, y: old.tileY + .5 };
@@ -705,6 +716,12 @@ export function cuesFromSnapshots(
     cues.push({ at, sfx: hunting ? "spear_impact" : gatherSfxForResource(resource), group: "work", resource, hunting });
   }
   return cues;
+}
+
+function resourceSlotsAscending(rows:readonly SnapshotResource[]):boolean {
+  let previous=-Infinity;
+  for(const row of rows){if(!(row.slot>previous))return false;previous=row.slot;}
+  return true;
 }
 
 function indexBySlot<T extends { slot: number }>(items: readonly T[]): Map<number, T> {

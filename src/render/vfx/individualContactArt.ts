@@ -94,6 +94,15 @@ export function paintIndividualContact(pool:ParticlePool,low:boolean,id:Individu
         mark("scree",-.04,-.05,.08,.28,.31,.26,1.08);
         if(!low)mark("scree",-.03,.01,.09,.19,-.23,-.025,.73);
       }
+      if(recipe.receiver==="masonry"){
+        // Falling Dust Scallop: soft-grained stone flour opens at the exact
+        // confirmed exterior and an uneven denser dust fold descends.
+        // Only this receiving material, preserve native contact/timing.
+        base(chip,.02,low?1:2,7,1.12,.34);
+        pool.scatter("trebuchetStoneFlour",x+nx*.12,py+.09,z+nz*.12,nx,nz,1,seed+13,1.22);
+        if(!low)pool.scatter("trebuchetDustCurtain",x+nx*.16+tx*.14,py-.05,z+nz*.16+tz*.14,nx*.7-tx*.22,nz*.7-tz*.22,1,seed+17,.90);
+        return;
+      }
       // Falling Dust Scallop: a separate shallow asymmetric bent lip below
       // the rising split, visible even at low detail. No enlarged field.
       mark(wet?"wake":earth?"scuff":"scree",.025,-.28,-.015,.15,.035,-.065,.88);

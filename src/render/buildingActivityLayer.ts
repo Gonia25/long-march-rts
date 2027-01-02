@@ -7,7 +7,7 @@ type Shape="box"|"pin"|"ring";
 type Vec=readonly [number,number,number];
 interface Actor {
   slot:number; id:string; age:number; owner:number; x:number; z:number; yaw:number; seenTick:number; lastUpdateAt:number;
-  cues:number; strength:number; resourceMask:number; depositAt:number; workAt:number; depositTick:number; workTick:number; powerAngle:number; powerRate:number;
+  cues:number; strength:number; dockOpen:number; resourceMask:number; depositAt:number; workAt:number; depositTick:number; workTick:number; powerAngle:number; powerRate:number;
 }
 interface Batch { mesh:THREE.InstancedMesh; geo:THREE.BufferGeometry; count:number }
 const wood=0xb88651, flax=0xddc28c, dark=0x5d422c, bronze=0xb47c3d, iron=0x525b62, steel=0x879ba3;
@@ -82,7 +82,7 @@ export class BuildingActivityLayer {
       let a=this.actor.get(b.slot);
       if(!a||a.id!==id||a.age!==age||a.owner!==b.owner||a.x!==x||a.z!==z){
         a={slot:b.slot,id,age,owner:b.owner,x,z,seenTick:this.tick,lastUpdateAt:this.elapsed,
-          yaw:id==="home_base"?.79:0,cues:0,strength:0,resourceMask:0,depositAt:-Infinity,workAt:-Infinity,
+          yaw:id==="home_base"?.79:0,cues:0,strength:0,dockOpen:0,resourceMask:0,depositAt:-Infinity,workAt:-Infinity,
           depositTick:-Infinity,workTick:-Infinity,powerAngle:.35,powerRate:0};
         this.actor.set(b.slot,a);this.dirty=true;
       }
@@ -130,7 +130,8 @@ export class BuildingActivityLayer {
           this.part(a,"pin",[x,1.52,z],[.042,.17,.042],flax,[0,0,p]);
           this.part(a,"box",[x+.14*Math.sin(p),1.365,z],[.112,.18,.042],wood,[0,0,p]);
           this.part(a,"pin",[x+.17*Math.sin(p),1.28,z],[.062,.07,.062],bronze,[0,0,p]);
-        }break;
+        }
+        break;
       }
       case "supply_outpost":{
         // Six existing coloured sorting compartments each collect their
@@ -344,7 +345,18 @@ export class BuildingActivityLayer {
         const t=(f+d)*.70*Math.sin(phase*2.2),x=1.19,y=.44,z=a.age===2?.66:1.20;
         this.part(a,"box",[x,y-.12,z],[.23,.25,.21],a.age<9?wood:iron);
         this.part(a,"pin",[x,y,z],[.16,.21,.16],a.age<9?bronze:steel,[Math.PI*.5,0,0]);
-        this.part(a,"box",[x+.15*Math.cos(t),y+.15*Math.sin(t),z+.10],[.32,.055,.05],bronze,[0,0,t]);break;
+        this.part(a,"box",[x+.15*Math.cos(t),y+.15*Math.sin(t),z+.10],[.32,.055,.05],bronze,[0,0,t]);
+        // Fitted louvres on the existing dock lantern, opened only by
+        // paid boat preparation or an actual food delivery.
+        const ancient=a.age===2,bx=ancient?.979:.967,bz=ancient?.167:-.431,by=ancient?1.87:1.805;
+        const r=ancient?.158:.289,w=ancient?.105:.175,h=ancient?.185:.235;
+        const turn=Math.max(a.dockOpen,(a.resourceMask&1)?d:0)*.85;
+        for(const s of [-1,1]){
+          const px=bx+s*r*.82,pz=bz+r+.018,angle=s*turn,lx=-s*w*.5;
+          const xx=px+lx*Math.cos(angle),zz=pz-lx*Math.sin(angle);
+          this.part(a,"box",[xx,by,zz],[w,h,.035],a.age<9?0xa4763c:a.age<13?iron:steel,[0,angle,0]);
+          this.part(a,"box",[xx+.024*Math.sin(angle),by+.02,zz+.024*Math.cos(angle)],[w*.67,h*.48,.012],a.age<9?0xffd184:a.age<13?0xdda56c:0x79d5c9,[0,angle,0]);
+        }break;
       }
       case "corral_stables":{
         // An existing stall/preparation rail carries a pivoting latch.
@@ -386,11 +398,12 @@ export class BuildingActivityLayer {
       const span=Math.min(.2,this.elapsed-a.lastUpdateAt);a.lastUpdateAt=this.elapsed;
       const target=a.cues&(a.id==="war_crucible"?BuildingActivity.Research:working)?1:0;
       a.strength+=Math.max(-span*6,Math.min(span*6,target-a.strength));
+      if(a.id==="dockyard"){const desired=a.cues&BuildingActivity.Training?1:0;a.dockOpen+=Math.max(-span*6,Math.min(span*6,desired-a.dockOpen));}
       const rate=a.cues&BuildingActivity.Power?2.8:0;
       a.powerRate+=Math.max(-span*7,Math.min(span*7,rate-a.powerRate));
       a.powerAngle=(a.powerAngle+a.powerRate*span)%TAU;
       this.art(a,this.elapsed);
-      if(a.strength>0||Math.max(this.elapsed-a.depositAt,(this.tick-a.depositTick)/20)<.9||Math.max(this.elapsed-a.workAt,(this.tick-a.workTick)/20)<1||a.id==="home_base"||a.id==="sanctuary"||
+      if(a.strength>0||a.dockOpen>0||Math.max(this.elapsed-a.depositAt,(this.tick-a.depositTick)/20)<.9||Math.max(this.elapsed-a.workAt,(this.tick-a.workTick)/20)<1||a.id==="home_base"||a.id==="sanctuary"||
           a.id==="power_plant"&&(a.cues&BuildingActivity.Power||a.powerRate>0))this.dynamic=true;
     }
     for(const b of Object.values(this.batch)){

@@ -6,7 +6,7 @@
 import * as THREE from "three";
 
 type ContactKind = "fibre" | "wood" | "fleck" | "powder" | "grit" | "alloy" | "mortar" |
-  "halo" | "violetGlow" | "chalk" | "slag" | "soot" | "spray" | "ion" | "flash" | "plasma" | "recovery" | "crownContactOuter" | "crownContactCore" | "crownContactSpark" | "crownContactWisp";
+  "halo" | "violetGlow" | "chalk" | "slag" | "soot" | "spray" | "ion" | "flash" | "plasma" | "recovery" | "crownContactOuter" | "crownContactCore" | "crownContactSpark" | "crownContactWisp" | "trebuchetStoneFlour" | "trebuchetDustCurtain";
 export type RibbonKind = "glint" | "exhaust" | "violet" | "streak" | "bolt" | "scree" | "pulse" | "beam" | "filament" | "wake" | "track" | "scuff" | "crownVeil" | "crownCore" | "treatmentMint" | "treatmentPearl" | "treatmentJade" | "crownFracture";
 export type ParticleKind = "fire" | "smoke" | "dust" | "spark" | "blood" | "ember" | "heal" | "splinter" | "droplet" | "chaff" | "trace" | "pebbleTrace" | ContactKind | RibbonKind;
 
@@ -50,6 +50,10 @@ const STYLE: Record<ParticleKind, ParticleStyle> = {
   crownCore: {color:[1.62,2.03,2.38],opacity:.96,size:.16,life:.27,ribbon:-3},
   // Miniature textured fantasy fire, kept near the exact native contact.
   // Layering is purely decorative and resolves in under one second.
+  // Local fictional masonry material art, requested only by the existing
+  // confirmed Trebuchet receiving-stone decoration. No new event or break.
+  trebuchetStoneFlour:{color:[.86,.81,.72],opacity:.84,size:1.28,life:.63,motion:"cloud"},
+  trebuchetDustCurtain:{color:[.64,.57,.46],opacity:.71,size:.94,life:.83,motion:"cloud"},
   crownContactOuter:{color:[2.26,.18,.025],opacity:.98,size:1.04,life:.62},
   crownContactCore:{color:[2.72,1.02,.29],opacity:1,size:.73,life:.45},
   crownContactSpark:{color:[2.36,.77,.17],opacity:.98,size:.084,life:.53,motion:"chip"},
@@ -149,7 +153,23 @@ export class ParticlePool {
         void main() {
           float coverage = 1.0 - smoothstep(vCore < 0. ? .48 : min(.97,vCore), 1.0, length(vLocal));
           vec3 artTint=vTint.rgb;
-          if(vCore>2.2){
+          if(vCore>4.0){
+            // An uneven, locally layered stone-colored material fold, not
+            // fire, a flash, a decal or an enlarged gameplay impact area.
+            float curtain=step(4.5,vCore);
+            float age=clamp(1.-vTint.a/mix(.84,.71,curtain),0.,1.);
+            vec2 q=vLocal;
+            q.y+=mix(-.12,.18,curtain)*age;
+            q.x+=.10*sin(q.y*4.+age*4.);
+            float n=fireNoise(q*vec2(4.3,5.4)+vec2(age*.4,-age*1.6))*.63+fireNoise(q*vec2(10.2,12.4)+5.7)*.37;
+            float edgeNoise=fireNoise(q*vec2(6.6,4.4)+vec2(2.7,-age*2.2));
+            float r=length(q*mix(vec2(.95,1.15),vec2(1.48,.76),curtain));
+            float silhouette=1.-smoothstep(.42+.24*edgeNoise,.72+.18*edgeNoise,r);
+            float grain=smoothstep(.22,.66,n);
+            float core=1.-smoothstep(.15,.80,r);
+            coverage=silhouette*(.38+.62*grain)*(.72+.28*core);
+            artTint=mix(vTint.rgb*.60,vTint.rgb*1.22,n)*(.85+.15*core);
+          } else if(vCore>2.2){
             // Deliberately miniature, layered textured orange-red fire.
             // Only Colossus's existing visible confirmed pair can request
             // these styles. A small lopsided field curls and fades; no
@@ -318,6 +338,8 @@ export class ParticlePool {
       p.vz = Math.sin(angle) * speed;
       p.vy = cloud ? .12 + roll() * .33 : (roll() * 2.76 - .73) * force;
       if(kind==="spray")p.vy=Math.abs(p.vy)+.94;
+      if(kind==="trebuchetStoneFlour")p.vy=.30+.12*roll();
+      if(kind==="trebuchetDustCurtain")p.vy=-.27-.10*roll();
       p.scale = (.72 + roll() * .56) * Math.sqrt(force);
       p.life = STYLE[kind].life;
     }
@@ -403,7 +425,7 @@ export class ParticlePool {
         sy=size * 1.85 * p.scale;
       } else if (cloud) {
         sx=style.size * p.scale * (1.65 - 1.05 * fade);
-        sy=sx * (p.kind === "grit" ? .48 : .84);
+        sy=sx*(p.kind==="trebuchetStoneFlour"?.72:p.kind==="trebuchetDustCurtain"?1.12:p.kind==="grit"?.48:.84);
       } else if (p.kind === "dust") {
         sx=style.size * (1.35 - 0.55 * fade); sy=sx*.6;
       } else if (p.kind === "droplet" || p.kind === "chaff" || p.kind === "splinter") {
@@ -421,7 +443,7 @@ export class ParticlePool {
         matrix[at+14]=p.z+p.vx*offset;
       }
       colors[written*3]=style.color[0];colors[written*3+1]=style.color[1];colors[written*3+2]=style.color[2];
-      const edge=p.kind==="halo" ? 2 : p.kind==="crownContactOuter" ? 2.5 : p.kind==="crownContactCore" ? 3.1 : p.kind==="crownContactWisp" ? 3.7 : trace ? -2 : chip ? -1 : p.kind === "droplet" ? .66 :
+      const edge=p.kind==="trebuchetStoneFlour"?4.2:p.kind==="trebuchetDustCurtain"?4.7:p.kind==="halo" ? 2 : p.kind==="crownContactOuter" ? 2.5 : p.kind==="crownContactCore" ? 3.1 : p.kind==="crownContactWisp" ? 3.7 : trace ? -2 : chip ? -1 : p.kind === "droplet" ? .66 :
         p.kind === "spark" || p.kind === "ember" || p.kind === "splinter" ? .48 : 0;
       const reveal=p.kind==="crownFracture"?Math.min(1,(1-fade)*4.5):1;
       this.edge.setXY(written,style.opacity*fade*reveal,ribbon??edge);

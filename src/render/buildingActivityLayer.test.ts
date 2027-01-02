@@ -60,4 +60,16 @@ describe("native building physical activity",()=>{
     expect(a.instanceCount()).toBe(12);expect(a.drawCalls()).toBe(2);expect(a.triangles()).toBeLessThan(400);
   }finally{a.dispose();}
  });
+ it.each([2,5,9,13,18])("dock age %i louvres only on ship queue or credited food",age=>{
+  const a=new BuildingActivityLayer(),c=lens(),row={...building(14),ownerAge:age};
+  const parts=()=>{const m=a.group.children.find(x=>x.name==="Building activity/box") as THREE.InstancedMesh;return Array.from(m.instanceMatrix.array.slice((m.count-4)*16,m.count*16));};
+  try{a.observe(snapshot(1,[row]),catalog);step(a,c);const idle=parts(),n=a.instanceCount();
+   a.observe(snapshot(2,[row],[14,BuildingActivity.Research,0]),catalog);step(a,c);expect(parts()).toEqual(idle);
+   a.observe(snapshot(3,[row],[14,BuildingActivity.Deposit,4]),catalog);step(a,c,4);expect(parts()).toEqual(idle);
+   a.observe(snapshot(4,[row],[14,BuildingActivity.Training,0]),catalog);step(a,c,5);expect(parts()).not.toEqual(idle);expect(a.instanceCount()).toBe(n);
+   a.observe(snapshot(5,[row]),catalog);step(a,c,25);expect(parts()).toEqual(idle);
+   a.observe(snapshot(6,[row],[14,BuildingActivity.Deposit,1]),catalog);step(a,c,4);expect(parts()).not.toEqual(idle);
+   step(a,c,25);expect(parts()).toEqual(idle);expect(a.drawCalls()).toBeLessThanOrEqual(3);
+  }finally{a.dispose();}
+ });
 });

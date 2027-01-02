@@ -91,6 +91,12 @@ describe("readable paired receiving silhouettes under the unchanged low-detail b
           for(const [nx,nz] of [[1,0],[0,-1]] as const){
             art.paintIndividualContact(pool,low,id,r,3,1,6,nx,nz,.7,outcome,41);
             expect(pool.liveCount(),id).toBeLessThanOrEqual(low?4:8);
+            if(id==="trebuchet"&&r.receiver==="masonry"){
+              expect(ribbon.mock.calls).toHaveLength(low?1:2);
+              expect(scatter.mock.calls.map(c=>c[0])).toEqual(low?[r.chips,"trebuchetStoneFlour"]:[r.chips,"trebuchetStoneFlour","trebuchetDustCurtain"]);
+              for(const c of scatter.mock.calls.slice(1))expect(Math.hypot(c[1]-3,c[3]-6)).toBeLessThan(.25);
+              pool.step(3);ribbon.mockClear();scatter.mockClear();continue;
+            }
             expect(ribbon.mock.calls.length,id).toBeGreaterThanOrEqual(2);
             expect(scatter.mock.calls).toHaveLength(low?2:3);
             expect(scatter.mock.calls.map(c=>String(c[0]))).not.toContain("blood");

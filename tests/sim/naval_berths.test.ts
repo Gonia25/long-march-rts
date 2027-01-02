@@ -1,3 +1,8 @@
+import * as THREE from "three";
+import {BuildingActivity,visibleBuildingActivity} from "../../src/sim/world/buildingActivity";
+import {BuildingActivityLayer} from "../../src/render/buildingActivityLayer";
+import {catalogFromRegistry} from "../../src/render/renderConfig";
+import {SCALE} from "../../src/sim/math/fixed";
 import {readFileSync} from "node:fs";
 import {describe,expect,it} from "vitest";
 import {DATA_FILE_NAMES,DataRegistry,type DataBundleInput} from "../../src/sim/data/registry";
@@ -126,5 +131,28 @@ describe("Versioned naval launch berths on natural generated maps",()=>{
   const bytes=encodeReplay({header:{seed:1,playerCount:2,mapTypeId:lobby.mapTypeId,mapSizeId:lobby.mapSizeId,popCap:lobby.populationCap,durationTicks:1,lobby},commands:[]});
   expect(new DataView(bytes).getUint16(4,true)).toBe(3);
   expect(decodeReplay(bytes).header.lobby?.navalBerthVersion).toBe(2);
+ });
+ it("opens fitted dock lantern only during an actual paid native boat queue",()=>{
+  const a=make(safe,2),{world,economy}=a,cat=catalogFromRegistry(registry),layer=new BuildingActivityLayer();
+  const camera=new THREE.OrthographicCamera(-12,12,12,-12,.1,100);camera.position.set(safe.x,18,safe.y+18);camera.lookAt(safe.x,0,safe.y);camera.updateMatrixWorld(true);
+  const stepArt=(n=5)=>{for(let i=0;i<n;i++)layer.update(.05,camera)};
+  const louvres=()=>{const m=layer.group.children.find(x=>x.name==="Building activity/box") as THREE.InstancedMesh;return Array.from(m.instanceMatrix.array.slice((m.count-4)*16,m.count*16));};
+  const fog=new Uint8Array(world.match.mapWidth*world.match.mapHeight).fill(2);
+  a.send({type:"build",tick:world.tick,playerId:0,entityIds:[0],buildingId:"dockyard",x:fxFromInt(safe.x),y:fxFromInt(safe.y)});
+  expect(a.wait(()=>a.dock()!==undefined&&economy.buildingComplete[a.dock()!]===1)).toBe(true);
+  const slot=a.dock()!,b=world.buildings;
+  const observe=()=>{
+   const signal=visibleBuildingActivity(world,0,fog);
+   layer.observe({tick:world.tick,buildings:[{slot,typeIndex:b.typeIndex[slot]!,owner:0,ownerAge:2,tileX:b.tileX[slot]!,tileY:b.tileY[slot]!,hp:b.hp[slot]!,hpMax:b.hpMax[slot]!,flags:0,buildProgress:SCALE}],entities:[],resources:[],playerCivIndex:[0,1],buildingActivity:signal},cat);
+   return signal;
+  };
+  try{const before=observe();expect([...before]).not.toContain(BuildingActivity.Training);stepArt();const idle=louvres(),stock=a.stock();
+   a.send({type:"train",tick:world.tick,playerId:0,buildingSlot:slot,unitId:"log_ferry"});a.step();
+   expect(a.stock()).not.toEqual(stock);const hash=computeSimStateHash64(world),bytes=saveWorldBinary(world);
+   expect([...observe()]).toEqual(expect.arrayContaining([slot,BuildingActivity.Training,0]));stepArt();expect(louvres()).not.toEqual(idle);expect(layer.drawCalls()).toBeLessThanOrEqual(3);
+   expect(computeSimStateHash64(world)).toBe(hash);expect(saveWorldBinary(world)).toEqual(bytes);
+   expect(a.wait(()=>a.ferry()!==undefined)).toBe(true);expect([...observe()]).not.toContain(BuildingActivity.Training);stepArt(25);expect(louvres()).toEqual(idle);
+   console.log("DOCK_NATIVE_LANTERN",JSON.stringify({slot,tick:world.tick,boat:a.ferry(),hash:hash.toString()}));
+  }finally{layer.dispose()}
  });
 });

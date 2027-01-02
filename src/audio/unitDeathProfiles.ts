@@ -253,7 +253,35 @@ export const UNIT_DEATH_POLISH6_ART={
  halberdier:["Mailed Pole Rest","Muted mail-like resonance and heavy cloth settle into one delayed grounded weight.","ring","cloth","weight",0.7,0.62,false],
  field_medic:["Satchel Settle","Soft folded satchel fabric and quiet late padded rest, no treatment sound.","cloth","hush","fold",0.49,0.67,false],
 } as const satisfies Record<string,DeathArt>;
-export const UNIT_DEATH_ART={...UNIT_DEATH_ART_V2,...UNIT_DEATH_POLISH_ART,...UNIT_DEATH_POLISH2_ART,...UNIT_DEATH_POLISH3_ART,...UNIT_DEATH_POLISH4_ART,...UNIT_DEATH_POLISH5_ART,...UNIT_DEATH_POLISH6_ART} as const satisfies Record<string,DeathArt>;
+/** Seventh measured group of original defeat Foley, focused on historical
+ * and everyday noncombat identities. One native loss remains one sound. */
+export const UNIT_DEATH_POLISH7_ART={
+ troop_galley:["Oars at Rest","Uneven low wooden oar texture separates into a broad soft-water ripple and one late indirect hull rest, no passenger loss implied.","wood","ripple","split",.92,.62,false],
+ merc_silenced_hitman:["Muted Cloth Fall","A small close strap slack falls into a fine fabric hush and a very short soft grounded rest, no shot or graphic cue.","strap","hush","single",.42,.19,false],
+ heavy_howitzer:["Heavy Frame at Rest","Heavy dry restrained metal texture recedes into a low hollow frame resonance and one late broad equipment settlement, without a blast.","clack","hollow","slow",1.02,.78,false],
+ gatling_team:["Rolling Kit at Rest","Uneven dry wooden kit chatter narrows into a restrained metal touch and one grounded frame settlement, not a firing sequence.","wood","clack","rattle",.65,.36,false],
+ elder_prophet:["Ash Cloth Rest","Soft ceremonial fabric folds into one muted low chime-like ornament decay and gentle quiet ground settlement, no prayer, spell or extra action.","silk","chime","cut",.61,.39,false],
+ scout_hound:["Padded Paw Quiet","A small soft pad and leather-like brush gives way to a short gentle hush and one barely weighted rest, no distress vocalization.","hide","hush","cut",.41,.25,false],
+ fishing_boat:["Woven Boat Rest","Quiet wooden basket-weave-like creak and soft watery ripple settle into a light floating craft texture, no passenger loss implied.","wood","ripple","quiet",.74,.56,false],
+ fishing_raft:["Quiet Raft Drift","Soft rope-like slack and gentle water texture fade in an especially quiet little floating raft rest, no violent impact.","strap","surf","hush",.66,.53,false],
+ dragoon:["Mounted Kit Quiet","A short heavy tack-and-coat fold separates into faint cloth echo and a restrained one-time resting weight, no separate mount outcome.","strap","cloth","echo",.64,.42,false],
+ heavy_quadrireme:["Heavy Deck Rest","Layered weighty timber resonance grows briefly into one broad wet wooden hull settlement and a low receding maritime texture, no further boat or occupant loss.","wood","surf","weight",.96,.69,false],
+} as const satisfies Record<string,DeathArt>;
+/** Eighth measured group of original defeat Foley. Native confirmed loss
+ * remains the only event; no additional hits, support cues or casualties. */
+export const UNIT_DEATH_POLISH8_ART={
+ fleet_carrier:["Deck Mass Quiet","A long low hollow deck-body tone settles into one late muted metallic ring and a broadly receding quiet maritime texture, no aircraft or passenger outcome.","hollow","ring","weight",1.07,.72,false],
+ hover_dreadnought:["Hover Bastion Silence","Vast dark levitation-like resonance narrows into fine fading shimmer, then one late immense restrained shell settlement, not another strike.","void","shimmer","slow",1.10,.75,false],
+ plasma_suppressor:["Oscillation Shutdown","Fine electronic texture extinguishes into a soft narrowing ripple and one compact articulated-frame rest, never a repeated pulse.","spark","ripple","weight",.73,.47,false],
+ singularity_harmonizer:["Pearlescent Silence","A gentle non-melodic pearly chime dwindles over a broad softer harmonic body and one quiet resting weight, no healing or treatment cue.","chime","swell","drift",.78,.64,false],
+ aa_gun_squad:["Stand and Kit Rest","A muted compact grain-and-metal equipment touch settles in one short grounded resting sound, without any report.","ring","grain","single",.68,.47,false],
+ recon_jeep:["Light Chassis Rest","A little dry vehicle-wheel texture rattles into one compact restrained metal resonance and sudden body rest, no repeated impact.","rattle","ring","cut",.56,.42,false],
+ stealth_fighter:["Muted Edge Flight Ends","A fine soft airlike hush narrows into a restrained non-melodic shimmer and one muted shell rest, no additional ground crash.","hush","shimmer","cut",.68,.51,false],
+ nuclear_sub:["Deep Hull Rest","A deep cavernous hull body narrows into a gently muffled ripple and one late broad submerged settlement, no explosion implied.","hollow","ripple","slow",1.02,.76,false],
+ weather_controller:["Cloudwork Shutdown","A quiet mechanical breath separates into faint airy shimmer and a compact frame resting sound, no weather event or field effect repeated.","steam","shimmer","echo",.80,.60,false],
+ trench_stormtrooper:["Mud-Soft Kit","Restrained worn coat folds and small uneven equipment texture cut off into one compact quiet cloth-and-ground settlement, no graphic detail or report.","cloth","rattle","hush",.59,.31,false],
+} as const satisfies Record<string,DeathArt>;
+export const UNIT_DEATH_ART={...UNIT_DEATH_ART_V2,...UNIT_DEATH_POLISH_ART,...UNIT_DEATH_POLISH2_ART,...UNIT_DEATH_POLISH3_ART,...UNIT_DEATH_POLISH4_ART,...UNIT_DEATH_POLISH5_ART,...UNIT_DEATH_POLISH6_ART,...UNIT_DEATH_POLISH7_ART,...UNIT_DEATH_POLISH8_ART} as const satisfies Record<string,DeathArt>;
 export function unitDeathArt(id:string|undefined,version?:"v2"):DeathArt|undefined {
   const table=version==="v2"?UNIT_DEATH_ART_V2:UNIT_DEATH_ART;
   return id&&Object.hasOwn(table,id)?table[id as keyof typeof table]:undefined;
