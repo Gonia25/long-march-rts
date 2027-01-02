@@ -2,7 +2,7 @@
  * only; never game-world speed, range, HP, targeting or attack mechanics.
  * Unsupported events/recipes stay dormant until their actual observer and
  * corresponding native render rig are qualified. */
-export type SignatureSignal="release"|"support"|"cast"|"work"|"travel"|"supportArrival";
+export type SignatureSignal="release"|"support"|"cast"|"work"|"travel"|"supportArrival"|"transportArrival";
 export type SignatureBody="foot"|"horse"|"rolling"|"walker"|"vessel"|"air"|"hover";
 export type MotifKind="arc"|"bar"|"facet";
 export type MotifPalette="steel"|"warmMetal"|"wood"|"earth"|"stone"|"cyan"|"violet"|"cloth"|"pearl"|"whiteGold"|"jade"|"indigo"|"orchid"|"midnight";
@@ -30,6 +30,10 @@ export interface VisualMotifRecipe {
   receiptDelay?:number;
   /** Only the explicitly authored premium machine surfaces use broken local material grain. */
   receiptMicrograin?:boolean;
+  /** Select the richer broken-material core only for individually reviewed local motifs. */
+  receiptRichMaterial?:boolean;
+  /** Optional small local material-fold angle in radians, not a trajectory. */
+  receiptRelief?:number;
   receiptChoreography?:ReceiptChoreography;
 }
 export interface LocalPoseRecipe {

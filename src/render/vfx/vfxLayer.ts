@@ -114,6 +114,8 @@ export class VfxLayer {
   private readonly barFill: THREE.InstancedMesh;
   private readonly barFillRatio=new Float32Array(MAX_BARS);
   private readonly barOrientation=new THREE.Matrix4();
+  private readonly lastBarFacing=new THREE.Quaternion();
+  private barFaceDirty=true;
   private readonly heals: THREE.InstancedMesh;
   private readonly healed = new Map<number,number>();
   private readonly recoveryCue = new Map<number,number>();
@@ -329,6 +331,7 @@ export class VfxLayer {
   resetPlayback():void {
     this.prev=this.previousTick=this.overlay=null;
     this.overlayDirty=false;
+    this.barFaceDirty=true;
     this.contacts.clear();
     this.priorSites.clear();this.sites.clear();
     this.era?.reset();this.primalSignatures?.reset();this.prior.clear();this.living.clear();
@@ -798,6 +801,7 @@ export class VfxLayer {
   }
 
   private rebuildOverlays(snapshot: RenderSnapshot): void {
+    this.barFaceDirty=true;
     const selectedUnits = new Set(this.selection.units);
     const selectedBuildings = new Set(this.selection.buildings);
     let ringN = 0;
@@ -930,6 +934,11 @@ export class VfxLayer {
   }
 
   private faceBars(camera: THREE.Camera): void {
+    // Centers, heal age and fill ratios are rebuilt together. With an
+    // unchanged exact camera basis, preserve pending GPU writes and the
+    // existing matrices rather than resubmitting every visible sign.
+    if(!this.barFaceDirty&&this.lastBarFacing.equals(camera.quaternion))return;
+    this.lastBarFacing.copy(camera.quaternion);this.barFaceDirty=false;
     this.heals.count=0;
     // Every sign has the same camera basis. Build its rotation once, then
     // offset the fill in local right / forward and the recovery cross in up.

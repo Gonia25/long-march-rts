@@ -604,6 +604,11 @@ export function equipment(f:Form,l:Look,role:Costume,mounted:boolean):Grip {
           f.surface=clinic?Surface.Palmette:Surface.Wings;
           f.panel([[.495,.703,.197],[.495,.703,.047],[.489,.833,.048],[.489,.833,.196]],tint(ink,1.37));
         }
+      } else if(l.id==="field_medic"&&f.triangleCount+8<=150) {
+        // The carried period medical bag retains its actual pale rolled
+        // bandage at ordinary gameplay detail. Same animated guard hand.
+        f.surface=Surface.Canvas;
+        f.shaft([.275,.915,.127],[.471,.915,.127],.049,0xdbc7a1,.051,0xfff5dc,3);
       }
       rig(bag,"guard");break;
     }

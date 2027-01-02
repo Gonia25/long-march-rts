@@ -23,7 +23,10 @@ describe("authored extra local pose signatures",()=>{
     expect(new Set(ids.map(id=>motionSignature(id)!.visual.shape)).size).toBe(5);
     expect(new Set(ids.map(id=>motionSignature(id)!.movement.kind)).size).toBe(5);
     expect(catalog.unitIdByTypeIndex.filter(id=>PHASE_ONE_SIGNATURES[id])).toHaveLength(5);
-    expect(catalog.unitIdByTypeIndex.filter(id=>motionSignature(id))).toHaveLength(157);
+    // Exact carrier source-only arrival joins the previously admitted roster.
+    expect(motionSignature("hover_carrier")?.movement.observed?.signal).toBe("transportArrival");
+    expect(catalog.unitIdByTypeIndex.filter(id=>!motionSignature(id))).toEqual(["civilian","clubman","rock_slinger","spiked_ram_cart","trail_scout","hearth_shaman","log_ferry","troop_galley","steam_transport","hero_a1"]);
+    expect(catalog.unitIdByTypeIndex.filter(id=>motionSignature(id))).toHaveLength(158);
   });
   it("has distinct bounded motion, no fabricated positive release, attenuation in travel and alternating asymmetry",()=>{
     const out=new Float32Array(4),responses=[];

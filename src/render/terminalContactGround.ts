@@ -107,7 +107,7 @@ export const TERMINAL_CONTACT_GROUND:Readonly<Record<string,readonly [readonly [
   merc_sellsword_pike:[[0.44, 0.44, 0.3463, 1],[-0.2548, -0.2134, -0.2032, 1]],
   merc_desert_raider:[[0, -0.229, -0.285, 1],[-0.2931, -0.2382, -0.5603, 1]],
   merc_privateer_sapper:[[0.3734, 0.3726, 0.3054, 1],[-0.2437, -0.2299, -0.2511, 1]],
-  merc_shock_flamer:[[0.2353, 0.2483, 0, 1],[0, 0, 0, 1]],
+  merc_shock_flamer:[[0.3646, 0.3286, 0.3354, 1], [0.048, 0.0699, 0.1316, 1]],
   weather_controller:[[0, 0, 0.2716, 1],[0, 0, 0.2782, 1]],
   sensor_drone:[[0, 0, 0, 1],[0, 0, 0, 1]],
   merc_bionanite_saboteur:[[0.2846, 0.282, 0.2182, 1],[0, 0, -0.2158, 1]],

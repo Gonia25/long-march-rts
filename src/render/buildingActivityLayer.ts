@@ -12,7 +12,7 @@ interface Actor {
 interface Batch { mesh:THREE.InstancedMesh; geo:THREE.BufferGeometry; count:number }
 const wood=0xb88651, flax=0xddc28c, dark=0x5d422c, bronze=0xb47c3d, iron=0x525b62, steel=0x879ba3;
 const resourcePaint=[0xd77842,0x528cc4,0xbda176,0x979b9f,0xe6bc4f,0xc97948] as const;
-const selected=new Set(["home_base","supply_outpost","granary_silo","timber_yard","farm_plot","war_camp","sling_grounds","cartwright_pit","sanctuary","armor_foundry","airfield","power_plant","cyber_foundry","research_hall","dockyard","corral_stables","mercenary_guild"]);
+const selected=new Set(["home_base","supply_outpost","granary_silo","timber_yard","farm_plot","war_camp","war_crucible","sling_grounds","cartwright_pit","sanctuary","armor_foundry","airfield","power_plant","cyber_foundry","research_hall","dockyard","corral_stables","mercenary_guild"]);
 const TAU=Math.PI*2;
 const ease=(t:number)=>{const a=Math.max(0,Math.min(1,t));return a*a*(3-2*a);};
 const pulse=(age:number,hold=.31)=>ease(age/.14)*(1-ease((age-hold)/.45));
@@ -20,7 +20,7 @@ const working=BuildingActivity.Training|BuildingActivity.Research|BuildingActivi
 const profile=(id:string,age:number)=>selected.has(id)&&(
   (id==="home_base" ? age<=3 : id==="sanctuary"?age===1 :
    id==="farm_plot"?age<=8 : id==="power_plant"||id==="armor_foundry"||id==="airfield"?age>=10 :
-   id==="cyber_foundry"?age>=14:id==="research_hall"||id==="mercenary_guild"?age>=4:
+   id==="cyber_foundry"?age>=14:id==="research_hall"||id==="mercenary_guild"||id==="war_crucible"?age>=4:
    id==="dockyard"?age>=2:id==="corral_stables"?age>=3:true));
 
 /** Visible physical attachments. Native signals move only the appropriate
@@ -36,6 +36,7 @@ export class BuildingActivityLayer {
   private readonly dummy=new THREE.Object3D();
   private readonly offset=new THREE.Vector3();
   private readonly color=new THREE.Color();
+  private readonly highlightColor=new THREE.Color();
   private readonly frustum=new THREE.Frustum();
   private readonly proj=new THREE.Matrix4();
   private readonly oldView=new THREE.Matrix4();
@@ -94,7 +95,7 @@ export class BuildingActivityLayer {
     }
     for(const [slot,a] of this.actor)if(a.seenTick!==this.tick){this.actor.delete(slot);this.dirty=true;}
   }
-  private part(a:Actor,shape:Shape,p:Vec,size:Vec,color:number,rotation:Vec=[0,0,0]){
+  private part(a:Actor,shape:Shape,p:Vec,size:Vec,color:number,rotation:Vec=[0,0,0],localRoll=0){
     const b=this.batch[shape];
     if(b.count>=b.mesh.instanceMatrix.count){
       const old=b.mesh,mesh=this.newMesh(shape,b.geo,old.instanceMatrix.count*2);
@@ -105,6 +106,7 @@ export class BuildingActivityLayer {
     this.offset.set(p[0],p[1],p[2]).applyAxisAngle(THREE.Object3D.DEFAULT_UP,a.yaw);
     this.dummy.position.set(a.x+this.offset.x,this.offset.y,a.z+this.offset.z);
     this.dummy.rotation.set(rotation[0],rotation[1]+a.yaw,rotation[2],"YXZ");
+    if(localRoll)this.dummy.rotateY(localRoll);
     this.dummy.scale.set(size[0],size[1],size[2]);this.dummy.updateMatrix();
     b.mesh.setMatrixAt(b.count,this.dummy.matrix);
     b.mesh.setColorAt(b.count++,this.color.setHex(color));
@@ -149,6 +151,14 @@ export class BuildingActivityLayer {
         const h=old?.51:.43,z=old?.752:.83;
         this.hinge(a,0,h,z,.29,.16,.22+d*.93,a.age<9?wood:steel);
         this.part(a,"box",[.207,h-.034,z+.04],[.047,.18,.05],dark,[0,0,-.3*d]);
+        // Four tiny dry grain flecks follow the actual exposed delivery
+        // chute, *only* for credited food, never a resource amount readout.
+        if(a.age<=8&&(a.resourceMask&1)&&d>0){
+          const elapsed=Math.max(t-a.depositAt,(this.tick-a.depositTick)/20);
+          for(let i=0;i<4;i++){const u=(elapsed-i*.05)/.49;if(u<=0||u>=1)continue;
+            const travel=u*u;this.part(a,"pin",[(i%2?.052:-.052)*(.8+.2*u),h-(old?.34:.24)*travel,z+.04+(old?.17:.12)*travel],
+              [.043,.06,.044],i%2?0xf0cd75:0xcb9245,[.25,0,.29+i*.42]);}
+        }
         break;
       }
       case "timber_yard":{
@@ -158,6 +168,12 @@ export class BuildingActivityLayer {
         this.part(a,"box",[x,y+.13,z],[.09,.26,.09],old?wood:iron);
         this.part(a,"box",[x+.18*Math.cos(tilt),y+.24+.18*Math.sin(tilt),z],[.39,.06,.073],old?flax:steel,[0,0,tilt]);
         this.part(a,"pin",[x,y+.24,z],[.12,.09,.12],old?dark:bronze,[Math.PI*.5,0,0]);
+        // A single short log rolls into the visible pile on one genuine
+        // wood unload. It is an accent, never a stock count or simulated load.
+        if(a.age<=8&&(a.resourceMask&4)&&d>0){const u=Math.min(1,Math.max(0,Math.max(t-a.depositAt,(this.tick-a.depositTick)/20)/.68));
+          const q=ease(u);if(u<1){const px=old?-.63+.34*q:-.72+.35*q,py=old?.14+.08*q:.18+.09*q,pz=old?1.06-.30*q:.85-.30*q;
+            this.part(a,"pin",[px,py,pz],[.19,.43,.19],old?wood:0xa57441,[Math.PI*.5,old?.701:0,0],u*3.2);}
+        }
         break;
       }
       case "farm_plot":{
@@ -170,6 +186,18 @@ export class BuildingActivityLayer {
         }else{
           this.part(a,"box",[.72,.19,-.84],[.16,.22,.11],wood);
           this.part(a,"box",[.66,.25+work*.08,-.84],[.27,.047,.067],bronze,[0,0,work*.38]);
+        }break;
+      }
+      case "war_crucible":{
+        // Warm inset workshop seam, beside the actual central display.
+        // Native Research alone drives it; training and cancellation do
+        // not claim a finished manufacture. Existing statue stays in place.
+        const metal=a.age<13?0x9b6239:0x6888a0;
+        for(const s of [-1,1]){
+          const p=.76+.24*Math.sin(phase*2.2+s),amp=f*p;
+          const ink=this.color.setHex(metal).lerp(this.highlightColor.setHex(a.age<13?0xffbe64:0x71e6e9),amp).getHex();
+          this.part(a,"box",[s*.99,.69,.553],[.31,.042,.026],ink);
+          this.part(a,"box",[s*.42,.436,.272],[.08,.054,.035],ink,[0,0,s*.12*f]);
         }break;
       }
       case "war_camp":{
@@ -356,7 +384,7 @@ export class BuildingActivityLayer {
     // frame. Actual cue/layout changes and a pan rebuild this cull list.
     for(const a of this.visible){
       const span=Math.min(.2,this.elapsed-a.lastUpdateAt);a.lastUpdateAt=this.elapsed;
-      const target=a.cues&working?1:0;
+      const target=a.cues&(a.id==="war_crucible"?BuildingActivity.Research:working)?1:0;
       a.strength+=Math.max(-span*6,Math.min(span*6,target-a.strength));
       const rate=a.cues&BuildingActivity.Power?2.8:0;
       a.powerRate+=Math.max(-span*7,Math.min(span*7,rate-a.powerRate));

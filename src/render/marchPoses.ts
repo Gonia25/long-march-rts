@@ -14,7 +14,7 @@ import type { SnapshotEntity } from "./types";
 import { isPoseDiscontinuity } from "./poseContinuity";
 import { sampleMotionSignature,setSignatureValues,type MotionSignatureProfile } from "./motionSignatures";
 import type {LocalSignatureRecipe} from "./signatures/signatureRecipe";
-import {observedSignatureContinuity,observedSignatureSignal} from "./signatures/observedSignals";
+import {observedContinuousTransportMotion,observedSignatureContinuity,observedSignatureSignal} from "./signatures/observedSignals";
 import {sampleObservedSignaturePose,sampleReconTravelPose} from "./signatures/observedSignatureRecipes";
 
 export type MarchActionStyle = "legacy" | "melee" | "ranged" | "work" | "support";
@@ -257,11 +257,14 @@ export class MarchPoses {
       const history=p.observed,signal=observedRecipe.signal;
       if(!history||!observedSignatureContinuity(history.row,input,history.tick,tick))p.observed={row:input,tick,cue:-100,lastGain:-100};
       else {
-        if((signal==="cast"||signal==="work"||signal==="travel"||signal==="supportArrival")&&observedSignatureSignal(history.row,input,history.tick,tick,signal)){
+        if(signal==="transportArrival"){
+          if(history.lastGain===tick-1&&observedSignatureSignal(history.row,input,history.tick,tick,signal))history.cue=tick;
+          history.lastGain=observedContinuousTransportMotion(history.row,input,history.tick,tick)?tick:-100;
+        }else if((signal==="cast"||signal==="work"||signal==="travel"||signal==="supportArrival")&&observedSignatureSignal(history.row,input,history.tick,tick,signal)){
           if(signal==="cast"||signal==="supportArrival"||tick-history.lastGain>=14)history.cue=tick;
           history.lastGain=tick;
         }
-        if(signal==="supportArrival"&&(animBits&ANIM_BIT_MOVING))history.cue=-100;
+        if((signal==="supportArrival"||signal==="transportArrival")&&(animBits&ANIM_BIT_MOVING))history.cue=-100;
         history.row=input;history.tick=tick;
       }
     }else if(p.observed)delete p.observed;
@@ -419,7 +422,7 @@ export class MarchPoses {
       // without changing per-frame attribute bytes or native cue weights.
       return setSignatureValues(attr,index,v[0]!,v[1]!,AVATAR_SIGNATURE_MARKER,v[3]!);
     }
-    if(!p||p.tick!==this.tick||p.owner!==input.owner||p.type!==input.typeIndex||(p.gesture===0&&profile.observed?.signal!=="travel"&&profile.observed?.signal!=="supportArrival"))return setSignatureValues(attr,index,0,0,0,0);
+    if(!p||p.tick!==this.tick||p.owner!==input.owner||p.type!==input.typeIndex||(p.gesture===0&&profile.observed?.signal!=="travel"&&profile.observed?.signal!=="supportArrival"&&profile.observed?.signal!=="transportArrival"))return setSignatureValues(attr,index,0,0,0,0);
     const recovery=Math.min(rig.recovery??10,p.period*.68);
     const behind=Math.max(0,Math.min(1,(p.tick-frame)/p.span));
     const weight=p.weight+(p.priorWeight-p.weight)*behind;

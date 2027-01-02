@@ -5,8 +5,8 @@ import {createDawnRuntime,restoreDawnGame,serializeSnapshot,stepDawnRuntime} fro
 import {defaultSkirmishLobbyConfig} from "../../src/sim/serialization/lobbySettings";
 import {computeSimStateHash64,createSimWorld,enqueueCommand,serializeSimWorld} from "../../src/sim/worldState";
 import {BuildingActivity,visibleBuildingActivity} from "../../src/sim/world/buildingActivity";
-import {attachCombatPathing,spawnCatalogUnit} from "../../src/sim/pathing";
-import {fxFromJsonNumber as fx} from "../../src/sim/math/fixed";
+import {attachCombatPathing,spawnCatalogUnit,spawnCatalogBuilding} from "../../src/sim/pathing";
+import {fxFromJsonNumber as fx,SCALE} from "../../src/sim/math/fixed";
 import {stepMatch} from "../../src/sim/step";
 import {completeBuilding,placeBuildingFoundation} from "../../src/sim/world/placement";
 import {wrapEconomySession} from "../../src/sim/world/session";
@@ -23,6 +23,50 @@ function fixture(){
 }
 function rows(packet:Int32Array){const m=new Map<number,[number,number]>();for(let i=0;i<packet.length;i+=3)m.set(packet[i]!,[packet[i+1]!,packet[i+2]!]);return m;}
 describe("observer-safe building activity sideband",()=>{
+ it("exposes only the actual native gate opening along ordinary friendly travel without changing state",()=>{
+   const {rt,world}=fixture(),grid=rt.session.grid,m=world.match;
+   // Find a genuinely walkable quiet patch of this generated map. Starting
+   // scenario entities are fixtures; the movement and gate state are native.
+   let x=0,y=0;
+   outer:for(let yy=8;yy<grid.height-8;yy++)for(let xx=8;xx<grid.width-8;xx++){
+    if(!Array.from({length:9},(_,i)=>yy+i-4).every(ty=>[xx,xx+1,xx+2].every(tx=>grid.isWalkable(tx,ty,0))))continue;
+    if(Array.from({length:world.entities.count},(_,i)=>i).some(i=>world.entities.alive[i]&&Math.abs(world.entities.posX[i]!/SCALE-xx)<8&&Math.abs(world.entities.posY[i]!/SCALE-yy)<8))continue;
+    x=xx;y=yy;break outer;
+   }
+   expect(x).toBeGreaterThan(0);
+   const slot=spawnCatalogBuilding(rt.session,{owner:0,contentId:"wall_gate",tileX:x,tileY:y});
+   completeBuilding(rt.economy,slot);
+   const actor=spawnCatalogUnit(rt.session,{owner:0,contentId:"clubman",x:fx(x+1.5),y:fx(y-3.5)});
+   const gate=()=>grid.gates.find(g=>g.slot===slot)!;
+   expect(gate().open).toBe(false);
+   expect(enqueueCommand(world,{type:"move",tick:world.tick,playerId:0,entityIds:[actor],x:fx(x+1.5),y:fx(y+3.5)}).ok).toBe(true);
+   const full=new Uint8Array(m.mapWidth*m.mapHeight).fill(2),hidden=new Uint8Array(full.length);
+   const observed:boolean[]=[];let wasOpen=false;
+   for(let i=0;i<150;i++){
+    stepDawnRuntime(rt,"none");
+    const opened=gate().open;
+    const before=computeSimStateHash64(world);
+    const packet=rows(serializeSnapshot(rt).buildingActivity).get(slot);
+    expect(!!(packet?.[0]&&packet[0]&BuildingActivity.GateOpen)).toBe(opened);
+    expect(rows(visibleBuildingActivity(world,1,hidden,-1,0,grid.gates)).has(slot)).toBe(false);
+    expect(!!(rows(visibleBuildingActivity(world,1,full,-1,0,grid.gates)).get(slot)?.[0])).toBe(opened);
+    expect(computeSimStateHash64(world)).toBe(before);
+    if(!observed.length||observed.at(-1)!==opened)observed.push(opened);
+    if(opened)wasOpen=true;
+    if(wasOpen&&!opened&&world.entities.posY[actor]!>fx(y+2))break;
+   }
+   expect(observed).toEqual([false,true,false]);
+   expect(world.entities.posY[actor]!).toBeGreaterThan(fx(y+2));
+   expect(rows(visibleBuildingActivity(world,0,full,-1,0,[])).has(slot)).toBe(false);
+   const hostile=spawnCatalogUnit(rt.session,{owner:1,contentId:"clubman",x:fx(x+1.5),y:fx(y-.5)});
+   expect(hostile).toBeGreaterThanOrEqual(0);
+   for(let i=0;i<5;i++){stepDawnRuntime(rt,"none");expect(gate().open).toBe(false);expect(rows(serializeSnapshot(rt).buildingActivity).has(slot)).toBe(false);}
+   // Stale record with wrong owner/tile never gives a visible opening.
+   expect(rows(visibleBuildingActivity(world,0,full,-1,0,[{...gate(),owner:1,open:true}])).has(slot)).toBe(false);
+   expect(rows(visibleBuildingActivity(world,0,full,-1,0,[{...gate(),tiles:[0],open:true}])).has(slot)).toBe(false);
+   console.log("NATIVE_GATE_OPEN_CLOSE",{slot,sequence:observed,hostileClosed:!gate().open,hash:String(computeSimStateHash64(world))});
+ });
+
  it("a genuinely paid training queue displays work, then real native unload displays exactly the credited resource",()=>{
   const {rt,world,home,lobby}=fixture();
   const cmd=(c:Parameters<typeof enqueueCommand>[1])=>{expect(enqueueCommand(world,c).ok).toBe(true);stepDawnRuntime(rt,"none");};

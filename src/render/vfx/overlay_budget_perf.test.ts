@@ -34,3 +34,20 @@ describe("exact overlay budget short-circuit",()=>{
     } finally {layer.dispose();}
   });
 });
+
+
+describe("unchanged camera-aligned overlay uploads",()=>{
+ it("keeps exact sign matrices and skips only redundant uploads, with camera, heal and empty rebuild invalidation",()=>{
+  const layer=new VfxLayer(false),catalog={unitIdByTypeIndex:["clubman"],units:[{id:"clubman"}],buildingIdByTypeIndex:[],buildings:[]} as unknown as RenderCatalog;
+  layer.setCatalog(catalog);const camera=new THREE.OrthographicCamera(-12,12,12,-12,.1,80);camera.position.set(6,10,8);camera.lookAt(1,0,1);camera.updateMatrixWorld();
+  const entities:SnapshotEntity[]=Array.from({length:512},(_,slot)=>({slot,owner:0,typeIndex:0,posX:(slot%40)*SCALE,posY:Math.floor(slot/40)*SCALE,hp:30,hpMax:100,facing:0,flags:0}));
+  const frame:RenderSnapshot={tick:1,entities,buildings:[],resources:[],playerCivIndex:[]};
+  const bars=layer.group.children[3] as THREE.InstancedMesh,fill=layer.group.children[4] as THREE.InstancedMesh;
+  const state=()=>[bars,fill].map(m=>({data:Array.from(m.instanceMatrix.array.slice(0,m.count*16)),version:m.instanceMatrix.version,count:m.count,ranges:m.instanceMatrix.updateRanges.map(x=>({...x}))}));
+  try{layer.ingest(frame);layer.update(0,camera);const original=state();for(let i=0;i<60;i++)layer.update(0,camera);expect(state()).toEqual(original);
+   camera.position.set(8,10,6);camera.lookAt(1,0,1);camera.updateMatrixWorld();layer.update(0,camera);const turned=state();expect(turned[0]!.version).toBe(original[0]!.version+1);expect(turned[0]!.data).not.toEqual(original[0]!.data);layer.update(0,camera);expect(state()).toEqual(turned);
+   layer.ingest({...frame,tick:2,entities:entities.map((e,i)=>i===0?{...e,hp:70}:e)});layer.update(0,camera);const healed=state();expect(healed[1]!.data).not.toEqual(turned[1]!.data);layer.update(0,camera);expect(state()).toEqual(healed);
+   layer.resetPlayback();layer.ingest({...frame,tick:3,entities:[]});layer.update(0,camera);expect([bars.count,fill.count]).toEqual([0,0]);
+  }finally{layer.dispose();}
+ });
+});

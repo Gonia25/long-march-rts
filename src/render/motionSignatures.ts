@@ -1,6 +1,7 @@
 import { sampleLocalPose,type LocalPoseRecipe,type LocalSignatureRecipe,type VisualMotifRecipe,type MotifPalette,type SignatureBody } from "./signatures/signatureRecipe";
 import { RELEASE_RECIPES } from "./signatures/recipeRegistry";
 import { SUPPORT_ARRIVAL_PROFILES } from "./signatures/supportArrival";
+import { TRANSPORT_ARRIVAL_PROFILES } from "./signatures/transportArrival";
 import { SUPPORT_PROFILES } from "./signatures/supportProfiles";
 import { NAVAL_WORK_PROFILES } from "./signatures/navalProfiles";
 import { RECON_TRAVEL_PROFILES } from "./signatures/reconTravelProfiles";
@@ -36,7 +37,7 @@ const EXTENDED_SIGNATURES:Readonly<Record<string,SignatureProfile>>=Object.freez
   visual:{name:r.visual.name,shape:"motif",anchor:r.visual.anchor,palette:r.visual.elements[0]!.palette,scale:1,recipe:r.visual},
   movement:{name:r.movement.name,kind:"recipe",bodyFamily:r.movement.bodyFamily,amplitude:1,settle:r.movement.settleFraction,asymmetry:0,recipe:r.movement},
 } satisfies SignatureProfile])));
-export const OBSERVED_SIGNATURE_RECIPES=qualifyObservedSignatureRecipes({...SUPPORT_PROFILES,...NAVAL_WORK_PROFILES,...RECON_TRAVEL_PROFILES,...SUPPORT_ARRIVAL_PROFILES}).active;
+export const OBSERVED_SIGNATURE_RECIPES=qualifyObservedSignatureRecipes({...SUPPORT_PROFILES,...NAVAL_WORK_PROFILES,...RECON_TRAVEL_PROFILES,...SUPPORT_ARRIVAL_PROFILES,...TRANSPORT_ARRIVAL_PROFILES}).active;
 const OBSERVED_SIGNATURES:Readonly<Record<string,SignatureProfile>>=Object.freeze(Object.fromEntries(Object.entries(OBSERVED_SIGNATURE_RECIPES).map(([id,r])=>[id,{
   visual:{name:r.visual.name,shape:"motif",anchor:"source",palette:r.visual.elements[0]!.palette,scale:1,recipe:r.visual},
   movement:{name:r.movement.name,kind:"recipe",bodyFamily:r.movement.bodyFamily,amplitude:1,settle:r.movement.settleFraction,asymmetry:0,recipe:r.movement,observed:r},
