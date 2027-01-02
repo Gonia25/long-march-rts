@@ -80,12 +80,12 @@ export class UnitSfx {
     if(this.browser&&!result)return;
     this.responseAt=mix.ctx.currentTime+.22;return `unit:${id}:response`;
   }
-  play(mix:HearthMix,cues:readonly AudioCue[],camera:Listener|undefined,budget:SonicWindowBudget,legacyContact=false):string|undefined {
+  play(mix:HearthMix,cues:readonly AudioCue[],camera:Listener|undefined,budget:SonicWindowBudget,legacyContact=false,excluded:(cue:AudioCue)=>boolean=()=>false):string|undefined {
     const now=mix.ctx.currentTime;let capacity=budget.available(now);if(!capacity)return;
     const best=new Map<string,Choice>();
     const reachSq=camera?audibleRadius(camera)**2:Infinity;
     for(const cue of cues){
-      if(!cue.at||!unitSonicOwns(cue))continue;
+      if(!cue.at||excluded(cue)||!unitSonicOwns(cue))continue;
       if(camera&&(cue.at.x-camera.x)**2+(cue.at.y-camera.y)**2>=reachSq)continue;
       if(this.browser){const probe=recipeForCue(cue,0)!;this.bank.prepareRecipe(mix.ctx,probe);if(!this.canSound(cue))continue;}
       const r=recipeForCue(cue,0)!;const k=lane(r);if(now<(this.next.get(k)??0))continue;

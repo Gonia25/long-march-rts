@@ -20,6 +20,7 @@ export class DirectContacts {
   readonly fired = new Set<number>();
   readonly primal = new Map<number,Swing>();
   private readonly bySource = new Map<number,Swing>();
+  private readonly spectacleTargets = new Set<number>();
 
   constructor(private readonly catalog:RenderCatalog, private readonly era:EraEffects,
     private readonly pool:ParticlePool, private readonly rubble:BuildingDebris, private readonly low:boolean){}
@@ -29,6 +30,7 @@ export class DirectContacts {
     this.fired.clear();
     this.primal.clear();
     this.bySource.clear();
+    this.spectacleTargets.clear();
   }
 
   paint(now:RenderSnapshot, strikes:readonly Swing[],
@@ -139,6 +141,14 @@ export class DirectContacts {
     const first=!this.handled.has(to);
     this.handled.add(to);
     this.fired.add(from);
+    // Independently bounded decorative art for an already-verified contact.
+    // A prior ordinary contact on the same actor cannot hide a bomber cue.
+    // Still show only one major depiction per recipient on this native tick.
+    if(era.spectacle && !this.spectacleTargets.has(to) && (id==="stealth_bomber"||id==="orbital_bomber")){
+      this.spectacleTargets.add(to);
+      const size="tileX" in target ? Math.max(catalog.buildings[target.typeIndex]!.footprintW,catalog.buildings[target.typeIndex]!.footprintH)*.75 : Math.max(.85,era.units[target.typeIndex]?.girth??.85);
+      era.spectacle.start({kind:id==="orbital_bomber"?"orbital":"stealth",x:X,z:Z,reach:size,seed});
+    }
     if(!era.reserve(first?(this.low?7:13):3))return;
     if(first) surfaceContact(this.pool,this.rubble,this.low,profile,surface,X,Y,Z,nx,nz,severity,seed,violet);
     // Avatar's cinematic alternating light echoes decorate exactly this

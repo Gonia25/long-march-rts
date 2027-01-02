@@ -5,6 +5,7 @@
  */
 
 import { buildingSurface } from "../combatArt";
+import { SpectacleLayer } from "./spectacle";
 import { fieldImpact } from "./fieldEvents";
 import * as THREE from "three";
 import { buildingStyle } from "../era2/buildingStyle";
@@ -93,6 +94,7 @@ function ringGeometry(): THREE.BufferGeometry {
 export class VfxLayer {
   onMarchFall?: (actor:SnapshotEntity,tick:number)=>void;
   readonly group = new THREE.Group();
+  private readonly spectacle: SpectacleLayer;
   private readonly particles: ParticlePool;
   private readonly debris: BuildingDebris;
   private readonly contacts: ContactEffects;
@@ -155,7 +157,7 @@ export class VfxLayer {
     this.era?.flights.dispose();
     this.era?.signatureLayer?.dispose();this.era?.avatarEchoes?.dispose();
     this.era?.motifLayer?.dispose();
-    if(this.catalog)this.era=new EraEffects(this.catalog,definitions,this.particles,this.debris,this.lowQuality,this.group);
+    if(this.catalog)this.era=new EraEffects(this.catalog,definitions,this.particles,this.debris,this.lowQuality,this.group,this.spectacle);
   }
 
   constructor(qualityLow: boolean) {
@@ -264,6 +266,7 @@ export class VfxLayer {
     this.ghosts.count = 0;
 
     this.group.add(this.rings, this.bars, this.barFill, this.heals, this.markers, this.scaffold, this.shots, this.stoneShadows, this.ghosts);
+    this.spectacle = new SpectacleLayer(this.group,qualityLow);
 
     this.shotPool = Array.from({ length: MAX_SHOTS }, () => ({
       alive: false,
@@ -320,6 +323,7 @@ export class VfxLayer {
     for(const shot of this.shotPool)shot.alive=false;
     for(const ghost of this.ghostPool)ghost.alive=false;
     this.fireAcc=0;
+    this.spectacle.reset();
     this.particles.step(30);
     this.debris.step(30);
   }
@@ -348,8 +352,10 @@ export class VfxLayer {
           // earlier event must not hide a later event in the actual view.
           // Include the full authored field radius and a cosmetic margin.
           if(!this.era.nearby(hit.x,hit.y,Math.max(3,hit.radius+2)))continue;
-          fieldImpact(this.particles,hit);
-          if(--budget===0)break;
+          if(budget>0){fieldImpact(this.particles,hit);budget--;}
+          // The separate four-slot spectacle budget must not be hidden by
+          // earlier ordinary, already-observed field effects in this packet.
+          if(hit.kind==="warhead" || hit.kind==="flare")this.spectacle.start({kind:hit.kind==="warhead"?"silo":"harbinger",x:hit.x,z:hit.y,reach:hit.radius,seed:hit.tick*7477+Math.floor(hit.x*971+hit.y*103)});
         }
       }
       // The previous worker packet was already indexed. Swap instead of
@@ -512,6 +518,7 @@ export class VfxLayer {
     if(snap)this.era?.avatarEchoes?.step(snap.displayTick??snap.tick);
     this.era?.motifLayer?.step(dt,camera);
     this.primalSignatures?.step(dt,camera);
+    this.spectacle.step(dt,camera);
     this.particles.step(dt);
     this.debris.step(dt);
     this.stepGhosts(dt);
@@ -524,6 +531,7 @@ export class VfxLayer {
     this.era?.signatureLayer?.dispose();this.era?.avatarEchoes?.dispose();
     this.era?.motifLayer?.dispose();
     this.primalSignatures?.dispose();
+    this.spectacle.dispose();
     this.particles.dispose();
     this.debris.dispose();
     for (const mesh of [this.rings, this.bars, this.barFill, this.heals, this.markers, this.scaffold, this.shots, this.stoneShadows, this.ghosts]) {
