@@ -1,3 +1,4 @@
+import {sampleSourceGrip} from "./sourceGrip";
 import {corpseVisible,deathSignature} from "../../deathSignatures";
 /**
  * Age 1 instanced VAT unit layer: sim-driven clips, team rings, carry props,
@@ -235,6 +236,7 @@ export class Age1UnitLayer {
   private gltfReady = false;
   private royalDetail?: Promise<void>;
   onCourtReady: (()=>void) | undefined;
+  private readonly sourcePoint=new THREE.Vector3();
   readonly loaded: Promise<void>;
   textureBytes = 0;
 
@@ -244,6 +246,7 @@ export class Age1UnitLayer {
     private readonly quality: GraphicsQualityPreset = "high",
     private readonly radiance?: HearthFireLayer["radiance"],
     private readonly resourceImpact?: (resource:number,x:number,y:number,z:number,phase?:PeacefulPhase)=>void,
+    private readonly sourceImpact?:{pending:(actor:SnapshotEntity,tick:number)=>boolean;emit:(actor:SnapshotEntity,tick:number,x:number,y:number,z:number)=>boolean},
   ) {
     this.scene = scene;
     this.contacts.mesh.material.uniforms.uFoot!.value = quality === "low" ? 0 : .036;
@@ -872,6 +875,10 @@ export class Age1UnitLayer {
     if (batch.vat.hearth) mesh.geometry.getAttribute("instancePoseMix").setXYZW(mesh.count, from, weight, variationKey,
       this.dressWorker(batch,entity.owner,pose.workwear));
     this.writePose(batch, anim, mesh.count, clip, 1, entity.slot * 0.17, normalized, rowStart);
+    const sourceGrip=batch.vat.hearth?.sourceGrip;
+    if(sourceGrip&&!stealthed&&!impostor&&clip===Age1Clip.AttackMelee&&this.sourceImpact?.pending(pose.nativeEntity,pose.nativeTick)&&sampleSourceGrip(sourceGrip,anim.getX(mesh.count)+anim.getY(mesh.count),from,weight,this.dummy.matrix,this.sourcePoint)){
+      const {x,y,z}=this.sourcePoint;this.sourceImpact.emit(pose.nativeEntity,pose.nativeTick,x,y,z);
+    }
     mesh.count += 1;
     (stealthed ? batch.stealthOwners : batch.opaqueOwners).push(entity.owner);
 

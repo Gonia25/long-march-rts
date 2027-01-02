@@ -6,7 +6,7 @@ import {createDawnRuntime,serializeSnapshot,stepDawnRuntime} from "../../../sim/
 import {defaultSkirmishLobbyConfig} from "../../../sim/serialization/lobbySettings";
 import {spawnCatalogUnit} from "../../../sim/pathing";
 import {enqueueCommand} from "../../../sim/worldState";
-import {fxFromJsonNumber as fx} from "../../../sim/math/fixed";
+import {fxFromJsonNumber as fx,SCALE} from "../../../sim/math/fixed";
 import {decodeRenderSnapshot} from "../../snapshot";
 import {catalogFromRegistry} from "../../renderConfig";
 import {VfxLayer} from "../../vfx/vfxLayer";
@@ -27,7 +27,17 @@ describe("actual native Primal contact-only cosmetic signatures",()=>{
     const layer=new VfxLayer(false);layer.setCatalog(catalog);layer.setUnitRanges([...registry.units,...registry.mercenaries].map(u=>u.range_tiles));
     // No EraEffects dependency: the standard pure-Primal renderer uses this path.
     const spy=vi.spyOn(MotifEffects.prototype,"emit"),ownCue=()=>spy.mock.calls.filter(call=>call[0]===recipes[id]!.visual).length;
-    const display=()=>{const p=serializeSnapshot(rt),snap={...decodeRenderSnapshot(p.snapshot),contacts:p.contacts};layer.ingest(snap,false);layer.ingest(snap);layer.update(16,camera);const count=ownCue();layer.ingest(snap);layer.update(0,camera);expect(ownCue()).toBe(count);return p.contacts;};
+    const display=()=>{const p=serializeSnapshot(rt),snap={...decodeRenderSnapshot(p.snapshot),contacts:p.contacts};layer.ingest(snap,false);layer.ingest(snap);layer.update(16,camera);
+      // The exact clubman source is deferred to its actual visible draw. A
+      // pure VfxLayer harness can only verify the admission/one-shot contract.
+      const actor=snap.entities.find(x=>x.slot===own);
+      if(id==="clubman"&&actor&&layer.primalFittedPending(actor,snap.tick)){
+        expect(layer.primalFittedPending({...actor,owner:1},snap.tick)).toBe(false);
+        expect(layer.primalFittedPending(actor,snap.tick+1)).toBe(false);
+        expect(layer.primalFittedSource(actor,snap.tick,actor.posX/ SCALE,.9,actor.posY/SCALE)).toBe(true);
+        expect(layer.primalFittedSource(actor,snap.tick,actor.posX/SCALE,.9,actor.posY/SCALE)).toBe(false);
+      }
+      const count=ownCue();layer.ingest(snap);layer.update(0,camera);expect(ownCue()).toBe(count);return p.contacts;};
     try{
       display();expect(ownCue()).toBe(0);
       enqueueCommand(world,{type:"attack",tick:world.tick,playerId:0,entityIds:[own],targetId:other,targetKind:"unit"});

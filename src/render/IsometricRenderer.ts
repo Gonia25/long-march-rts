@@ -414,7 +414,7 @@ export class IsometricRenderer {
     this.scene.add(this.celebrations.group);
     this.colorGrade = this.quality === "low" || this.renderer === null ? null : new ColorGrade(this.width, this.height,this.quality==="high"||this.quality==="auto_ipad");
     this.colorGrade?.setSize(this.width,this.height,this.dpr);
-    this.age1Units = new Age1UnitLayer(this.scene, (clip, x, z) => this.vfx.workImpact(clip, x, z), this.quality, this.hearthFire.radiance,(resource,x,y,z,phase)=>this.vfx.primalResourceTransfer(resource,x,y,z,phase));
+    this.age1Units = new Age1UnitLayer(this.scene, (clip, x, z) => this.vfx.workImpact(clip, x, z), this.quality, this.hearthFire.radiance,(resource,x,y,z,phase)=>this.vfx.primalResourceTransfer(resource,x,y,z,phase),{pending:(a,t)=>this.vfx.primalFittedPending(a,t),emit:(a,t,x,y,z)=>this.vfx.primalFittedSource(a,t,x,y,z)});
     this.ensureCatalogBatches(!!options.hearthOnly);
     // Decode the single masonry sheet alongside the opening on multi-age maps.
     if(!options.hearthOnly && typeof Image!=="undefined")this.eraMaterial();
@@ -602,6 +602,7 @@ export class IsometricRenderer {
     );
     if (this.snapshot !== null) this.age1Units.applySnapshot(this.snapshot, this.catalog,
       this.marchTracking ? this.hearthActors : this.snapshot.entities);
+    if(this.snapshot!==null)this.vfx.finishPrimalFitted(this.snapshot.tick);
     const target = this.cameraController.getTarget();
     const corners = this.cameraController.groundCorners();
     this.lighting.follow(target.x, target.z, this.cameraController.getZoomTiles(), corners);

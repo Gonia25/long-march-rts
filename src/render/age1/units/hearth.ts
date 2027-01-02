@@ -29,6 +29,7 @@ export interface HearthFrames {
   atlas: THREE.CanvasTexture;
   court?: THREE.DataTexture;
   grip?: GripTrack;
+  sourceGrip?:Float32Array;
   alternateStrike?: number;
   alternateGuard?: number;
   confirmedDeath?: number;
@@ -304,6 +305,10 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
   const sampler = poseSampler(samples);
   const left = root.getObjectByName("HandL"), right = root.getObjectByName("HandR");
   const tool = root.getObjectByName("ToolPivot");
+  // This authored club rig names its actual hand-attached socket WarClub.
+  const sourceSocket=role==="clubman"?root.getObjectByName("WarClub"):undefined;
+  const sourceGrip=sourceSocket?new Float32Array(rows*3):undefined;
+  const gripPoint=new THREE.Vector3();
   const king = geo.hasAttribute("regalia") ? root.getObjectByName("Fitted") : undefined;
   const court = king instanceof THREE.SkinnedMesh && tool
     ? courtPalette(king,root.getObjectByName("Head")!,tool,rows) : undefined;
@@ -351,6 +356,7 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
       // Plant the lower foot throughout the stride. Rigid tool tips must not
       // raise the actor during a strike. The grounded death clip is authored.
       const ground = Number.isFinite(minY) ? source===signature ? minY*THREE.MathUtils.smoothstep(frame/(range.frames-1),.16,.65) : !/death/i.test(source.name) ? minY : 0 : 0;
+      if(sourceGrip&&sourceSocket){gripPoint.setFromMatrixPosition(sourceSocket.matrixWorld).multiplyScalar(scale);gripPoint.y-=ground;gripPoint.toArray(sourceGrip,(range.start+frame)*3);}
       court?.bake(range.start+frame,scale,ground);
       for (let v = 0; v < samples.length; v++) pos[base + v * 4 + 1] = half(heights[v]! - ground);
     }
@@ -367,6 +373,7 @@ export function compileHearth(root: THREE.Object3D, animations: THREE.AnimationC
   if (alternateGuard!==undefined) vat.hearth!.alternateGuard=alternateGuard;
   if (confirmedDeath!==undefined) vat.hearth!.confirmedDeath=confirmedDeath;
   if (grip) vat.hearth!.grip = grip;
+  if(sourceGrip)vat.hearth!.sourceGrip=sourceGrip;
   return { geo, vat, formation, cuts:role ? readCuts(parts) : undefined };
 }
 
