@@ -22,7 +22,7 @@ export class Interior {
     this.solids.push({matrix,start,end,x,y,z,w:w*.5,h,d:d*.5,dx,dz,dw:(W-w)*.5,dd:(D-d)*.5,round});
   }
 
-  prune(pos:number[],finish:number[],faces:number[]):Uint16Array|undefined {
+  prune(pos:number[],finish:number[],faces:number[],gateSides?:readonly number[]):Uint16Array|undefined {
     // Reserve 0xffff for dropped vertices. Larger external kits retain
     // their whole mesh instead of overflowing either scratch table.
     if(!this.solids.length || finish.length/2>=0xffff || faces.length/3>=0xffff)return;
@@ -35,7 +35,7 @@ export class Interior {
       const a=faces[i]!,j=i/3,tile=finish[a*2]!;
       // Each face carries a single finish. Cloth and animated fittings
       // can leave the volume after baking, so always keep them.
-      if(tile>=64 || tile===S.Banner || tile===S.Weave || tile===S.Nucleus)continue;
+      if(gateSides?.[a] || tile>=64 || tile===S.Banner || tile===S.Weave || tile===S.Nucleus)continue;
       const bin=level(pos[a*3+1]!);
       next[j]=head[bin]!;
       head[bin]=j+1;

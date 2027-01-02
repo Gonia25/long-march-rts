@@ -46,28 +46,27 @@ export function gateway(m:Masonry,a:number):void {
   const p=periods[a]!;
   const h=a<9?1.683+a*.048:a<13?2.234-(a-9)*.081:1.961+(a-13)*.103;
   const leaf=a<9?oak:a<13?iron:p.wall;
-  // The snapshot exposes no independent panel-open state. Keep the two
-  // leaves and split lock registered to their piers, including the seam.
+  // The two fitted leaves and their split lock are one rigid group each.
   for(const s of sides){
     const x=1.084*s;
     m.block(x,.017,0,.802,h-.374,.859,p.wall,.644,.641,0,0,p.frame);
     m.block(x,h-.41,0,.657,.42,.657,p.pane);
     hood(m,a,x,h,.781);
     m.drape(x,h-.333,.374,.363,.736);
-    m.rail(.358*s,0,0,.691,1.596,.198,leaf);
     m.block(.714*s,.013,0,.129,1.788,.416,p.frame);
-    m.panel(.354*s,.271,.123,.578,1.073,a<9?S.Wood:a<13?S.Tin:p.pane);
-    if(a>=13 || m.fine){
-      m.seam([s*.041,.309,.165],[s*.658,1.348,.165],.067,a<9?p.frame:p.accent);
-      m.move(Motion.Breeze,()=>m.block(s*.724,1.226,.289,.096,.264,.127,a<13?lantern:p.accent));
-    }
+    m.gateLeaf(s,()=>{
+      m.gateRail(.358*s,0,0,.691,1.596,.198,leaf);
+      m.panel(.354*s,.271,.123,.578,1.073,a<9?S.Wood:a<13?S.Tin:p.pane);
+      if(a>=13 || m.fine)m.seam([s*.041,.309,.165],[s*.658,1.348,.165],.067,a<9?p.frame:p.accent);
+      m.gateRail(s*.35675,.138,0,.7135,.126,.286,p.frame);
+      m.gateSealHalf(s,.839,.197,.389,.354,.132,m.fine?12:6,p.frame,a<14?S.Guard:S.Stars);
+      m.panel(s*.009,.471,.341,.018,.731,ebony);
+    });
+    if(a>=13 || m.fine)m.move(Motion.Breeze,()=>m.block(s*.724,1.226,.289,.096,.264,.127,a<13?lantern:p.accent));
     if(m.fine)m.at(x,0,0,s*Math.PI/2,()=>m.panel(0,.682,.38,.237,.549,p.pane,.213,-.021));
   }
   m.rail(0,1.537,0,1.671,.193,.496,team(p.frame,.58));
-  m.rail(0,.138,0,1.427,.126,.286,p.frame);
   if(a>=9)m.panel(0,1.564,.259,1.273,.117,a<13?S.Chevron:p.accent);
-  m.at(0,.839,.197,0,()=>m.drum(0,0,0,.389,.132,p.frame,.354,m.fine?12:6,a<14?S.Guard:S.Stars),Math.PI/2);
-  m.panel(0,.471,.341,.036,.731,ebony);
 }
 
 function lookout(m:Masonry,a:number,guarded:boolean):void {

@@ -5,7 +5,7 @@ export interface MotifSurfaceNormal {nx:number;ny:number;nz:number}
 export type MotifReceiptFinish="soft"|"wet"|"hard";
 interface Event {alive:boolean;recipe:VisualMotifRecipe|null;x:number;y:number;z:number;scale:number;age:number;life:number;facing:number|undefined;surface:boolean;surfaceQuaternion:THREE.Quaternion;receiptFinish:MotifReceiptFinish|undefined}
 interface Batch {mesh:THREE.InstancedMesh;params:THREE.InstancedBufferAttribute;tint:THREE.InstancedBufferAttribute}
-const PALETTE:Record<MotifPalette,THREE.Color>={steel:new THREE.Color(0xc3d0d5),warmMetal:new THREE.Color(0xd7b67f),wood:new THREE.Color(0xb49571),earth:new THREE.Color(0xab997f),stone:new THREE.Color(0xb2b1aa),cyan:new THREE.Color(0x87cecf),violet:new THREE.Color(0x9989c7),cloth:new THREE.Color(0xd0c7ad),pearl:new THREE.Color(0xf1eee5),whiteGold:new THREE.Color(0xffe6a8),jade:new THREE.Color(0x67bd91),indigo:new THREE.Color(0x7183cc),orchid:new THREE.Color(0xd4b2ec),midnight:new THREE.Color(0x514b72)};
+const PALETTE:Record<MotifPalette,THREE.Color>={steel:new THREE.Color(0xc3d0d5),warmMetal:new THREE.Color(0xd7b67f),wood:new THREE.Color(0xb49571),earth:new THREE.Color(0xab997f),stone:new THREE.Color(0xb2b1aa),cyan:new THREE.Color(0x87cecf),violet:new THREE.Color(0x9989c7),cloth:new THREE.Color(0xd0c7ad),pearl:new THREE.Color(0xf1eee5),whiteGold:new THREE.Color(0xffe6a8),jade:new THREE.Color(0x67bd91),indigo:new THREE.Color(0x7183cc),orchid:new THREE.Color(0xd4b2ec),midnight:new THREE.Color(0x514b72),swarmAmethyst:new THREE.Color(0x913cf2),swarmAmber:new THREE.Color(0xffa93c)};
 function motifGeometry(kind:MotifKind):THREE.BufferGeometry {
   const points:number[]=[];
   if(kind==="arc")for(let i=0;i<24;i++){
@@ -49,8 +49,9 @@ void main(){
     float strata=pow(.5+.5*cos(p.x*23.-p.y*10.),5.);
     float energy=pow(.5+.5*cos(p.y*9.+p.x*10.),7.);
     vec3 pearl=vec3(1.,.96,.85),ink=tint.rgb;
-    float rich=step(8.5,vStyle);
-    float style=vStyle>8.5?vStyle-8.:vStyle>4.5?vStyle-4.:vStyle;
+    float lattice=step(12.5,vStyle),grainLattice=step(16.5,vStyle);
+    float rich=step(8.5,vStyle)*(1.-lattice);
+    float style=vStyle>16.5?vStyle-16.:vStyle>12.5?vStyle-12.:vStyle>8.5?vStyle-8.:vStyle>4.5?vStyle-4.:vStyle;
     if(style<1.5)tint.rgb=mix(ink*(.65+.25*grain),pearl,.35+.45*ridge);
     else if(style<2.5)tint.rgb=mix(ink*.65,vec3(.85,1.,1.),.38+.48*strata);
     else if(style<3.5)tint.rgb=mix(ink*(.54+.16*grain),vec3(.9,.98,1.),.32+.54*energy);
@@ -93,6 +94,29 @@ void main(){
       tint.a*=.08+.91*materialBody;
       tint.rgb=mix(ink*.61,mix(tint.rgb,pearl,.28),.53+.47*max(fracture,glints));
       if(rich>.5)tint.rgb=mix(tint.rgb,ink*.92+vec3(.21,.17,.12),dense*.24);
+      if(lattice>.5){
+        // Exact Swarm receiving art: irregular saturated crystalline veins
+        // inside each existing small petal/grain, not a uniform translucent
+        // plaque or a new radius. No other material uses this shader path.
+        float edge=.5-abs(q.x)-abs(q.y);
+        float inset=smoothstep(.005,.031,edge);
+        float curve=.075*sin(q.y*8.6+.38)+.025*sin(q.y*22.);
+        float spine=1.-smoothstep(.035,.145,abs(q.x-curve));
+        float rib=pow(.5+.5*cos(q.y*29.-abs(q.x-curve)*18.+grain*.62),5.);
+        float cracks=smoothstep(.04,.58,.48+.40*cos(q.y*36.+q.x*18.+grain*.57));
+        float ribs=clamp(rib*(.52+.48*cracks),0.,1.);
+        float body=max(spine*.98,ribs*.82);
+        if(grainLattice>.5){
+          float bead=1.-smoothstep(.05,.35,length(q*vec2(1.05,.72)));
+          body=max(bead*.85,spine*.54)*(.62+.38*cracks);
+        }
+        // The narrow vein is hot ivory; the adjoining broken ribs retain
+        // the individually authored orchid, indigo and warm gold palette.
+        vec3 hue=max(vec3(.015),ink*1.08+vec3(.14,.035,.01));
+        vec3 hot=mix(vec3(1.,.72,.24),vec3(.95,.90,1.),smoothstep(.24,.75,ink.b));
+        tint.rgb=mix(hue*.93,hot,.58*spine+.25*ribs);
+        tint.a=vTint.a*inset*(.19+.81*body);
+      }
     }
   }
   gl_FragColor=tint;
@@ -158,17 +182,21 @@ export class MotifEffects {
       this.surfaceRight.set(1,0,0).applyQuaternion(e.surfaceQuaternion);this.surfaceUp.set(0,1,0).applyQuaternion(e.surfaceQuaternion);
       this.dummy.position.addScaledVector(this.surfaceRight,element.offset[0]*offsetScale).addScaledVector(this.surfaceUp,localY);
       this.dummy.quaternion.copy(e.surfaceQuaternion);
-      if(e.recipe?.receiptRichMaterial&&e.recipe.receiptRelief){
+      if((e.recipe?.receiptRichMaterial||e.recipe?.receiptLattice)&&e.recipe?.receiptRelief){
         // Local embossed petal folds: use the actual observed surface basis,
         // never the viewing direction, and retain the same receipt center.
         // Opposite small tilts and a minute surface-normal relief make a
         // thin facet visible at glancing angles without a billboard or a
         // second contact. No extra geometry, event lifetime or pool use.
-        const lift=Math.min(.65,Math.max(0,e.recipe.receiptRelief));
+        const petal=e.recipe.receiptLattice==="petal";
+        const lift=Math.min(petal?1.12:.65,Math.max(0,e.recipe.receiptRelief));
         const progress=Math.max(0,Math.min(1,t));
         const side=ordinal%2===0?-1:1,fold=lift*Math.sin(Math.PI*Math.min(1,progress+.16))*side;
         this.surfaceNormal.set(0,0,1).applyQuaternion(e.surfaceQuaternion);
-        this.dummy.position.addScaledVector(this.surfaceNormal,Math.abs(fold)*.028*e.scale);
+        this.dummy.position.addScaledVector(this.surfaceNormal,Math.abs(fold)*(petal?.054:.028)*e.scale);
+        // Central lattice petal curls about its own horizontal rib; the
+        // side petals fold around the surface upright in opposite directions.
+        this.foldAxis.set(petal&&ordinal===1?1:0,petal&&ordinal===1?0:1,0);
         this.dummy.quaternion.multiply(this.turn.setFromAxisAngle(this.foldAxis,fold));
       }
     }else if(e.facing!==undefined){const yaw=Math.PI/2-e.facing;
@@ -184,7 +212,7 @@ export class MotifEffects {
     const bloom=1+.09*t;this.dummy.scale.set(element.scale[0]*e.scale*bloom*local[0]!,element.scale[1]*e.scale*bloom*local[1]!,1);
     this.dummy.updateMatrix();b.mesh.setMatrixAt(i,this.dummy.matrix);
     const style=e.recipe?.receiptMaterial,baseMaterial=style==="facet"?1:style==="glass"?2:style==="wet"?3:style==="hologram"?4:0;
-    const material=e.recipe?.receiptMicrograin&&baseMaterial?baseMaterial+(e.recipe.receiptRichMaterial?8:4):baseMaterial;
+    const material=e.recipe?.receiptMicrograin&&baseMaterial?baseMaterial+(e.recipe.receiptLattice==="petal"?12:e.recipe.receiptLattice==="grain"?16:e.recipe.receiptRichMaterial?8:4):baseMaterial;
     const alpha=element.opacity*(e.receiptFinish==="soft"?.80:e.receiptFinish==="wet"?.95:1)*(choreography?local[5]!:(material?Math.min(1,.85+t*8)*(1-t)*(1-t):Math.min(1,.35+t*10)*(1-t)*(1-t)));
     b.params.setXYZW(i,element.start,element.span,element.width+material,alpha);
     const color=PALETTE[element.palette];

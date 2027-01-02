@@ -217,7 +217,19 @@ export const UNIT_DEATH_POLISH3_ART={
  stellar_siege_titan:["Abyssal Titan Extinction","Vast dark low body, brief crystalline extinction and distinctly late structural weight.","crystal","void","collapse",1.16,0.74,false],
  recon_gun_truck:["Loose Chassis Quiet","Uneven light chassis chatter descends into a late stone-like wheel settlement.","rattle","stone","descending",0.76,0.62,false],
 } as const satisfies Record<string,DeathArt>;
-export const UNIT_DEATH_ART={...UNIT_DEATH_ART_V2,...UNIT_DEATH_POLISH_ART,...UNIT_DEATH_POLISH2_ART,...UNIT_DEATH_POLISH3_ART} as const satisfies Record<string,DeathArt>;
+export const UNIT_DEATH_POLISH4_ART={
+ merc_desert_raider:["Desert Tack Quiet","Leather tack softly creaks then a low gritty slide settles; no separate animal outcome.","hide","grain","slide",0.72,0.58,false],
+ storm_caller:["Wind Breath Ends","A solemn thin cloth flutter resolves to a muted airy hush and one delayed grounded rest.","flutter","hush","quiet",0.56,0.67,false],
+ exo_breacher:["Silent Exoframe","Dense articulated frame rest and brief dimming electronic texture.","clack","crystal","weight",0.75,0.39,false],
+ line_musketeer:["Muster Ends","Worn wool fold, a small dry kit click and late quiet padded rest, no new action.","cloth","clack","fold",0.57,0.62,false],
+ trail_scout:["Leather Trail Ends","Small leather fold and early dry foot-like hush; light and brief.","hide","swish","cut",0.41,0.29,false],
+ steam_trawler:["Steam Pier Quiet","Soft steam fades into a damp hollow timber shell weight, followed by a low receding hush.","steam","hollow","slow",0.92,0.74,false],
+ missile_destroyer:["Long Deck Silence","Low broad metallic hull resonance under receding water, single damped deck-weight settle.","ring","surf","collapse",0.9,0.62,false],
+ stealth_gunship:["Low Rotor Silence","Quiet dark airlike flutter narrows into muted compact chassis rest.","flutter","void","cut",0.8,0.58,false],
+ pulse_vanguard:["Pulse Extinction","Fine electric cutoff to non-melodic glassy extinction and one armored settlement.","spark","glass","echo",0.66,0.47,false],
+ civilian:["Fallen Basket","Light basket grain texture, soft fabric fold and ground touch; no harsh cry.","grain","silk","fold",0.46,0.34,true],
+} as const satisfies Record<string,DeathArt>;
+export const UNIT_DEATH_ART={...UNIT_DEATH_ART_V2,...UNIT_DEATH_POLISH_ART,...UNIT_DEATH_POLISH2_ART,...UNIT_DEATH_POLISH3_ART,...UNIT_DEATH_POLISH4_ART} as const satisfies Record<string,DeathArt>;
 export function unitDeathArt(id:string|undefined,version?:"v2"):DeathArt|undefined {
   const table=version==="v2"?UNIT_DEATH_ART_V2:UNIT_DEATH_ART;
   return id&&Object.hasOwn(table,id)?table[id as keyof typeof table]:undefined;
