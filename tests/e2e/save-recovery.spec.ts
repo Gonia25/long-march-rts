@@ -12,7 +12,7 @@ test("a truncated newer slot cannot hide a valid legacy manual save or recovery"
  const registry=DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(name=>[
   name.slice(0,-5),JSON.parse(readFileSync("data/"+name,"utf8"))])) as unknown as DataBundleInput);
  const lobby=defaultSkirmishLobbyConfig(registry,13579);
- lobby.mapSizeId="tiny";lobby.mapLayoutVersion=1;
+ lobby.mapSizeId="tiny";lobby.mapLayoutVersion=1;delete lobby.gameplayRulesVersion;delete lobby.homeOrdersVersion;
  const rt=createDawnRuntime(registry,lobby.seed,2,{lobby});
  const data={version:1,run:"good",savedAt:1,lobby,tick:rt.world.tick,age:1,
   camera:{x:rt.homeTileX,z:rt.homeTileY,yaw:45,zoom:25},deposits:[],
@@ -56,7 +56,7 @@ test("a real aborted background IndexedDB checkpoint retries and becomes durable
   const put=IDBObjectStore.prototype.put;
   IDBObjectStore.prototype.put=function(value:unknown,key?:IDBValidKey){
    const req=put.call(this,value,key);
-   if(this.name==="matches"&&(key==="recovery-layout-v2"||key==="recovery-rules-v2")){
+   if(this.name==="matches"&&(key==="recovery-layout-v2"||key==="recovery-rules-v2"||key==="recovery-home-orders-v1")){
     state.key=key;
     state.attempts++;
     if(state.attempts===1){state.aborts++;this.transaction.abort();}
@@ -87,7 +87,7 @@ test("a real aborted background IndexedDB checkpoint retries and becomes durable
  // came from the retried worker save and must match its native tick.
  const observed=await proof.jsonValue();
  expect(observed.attempts).toBe(2);expect(observed.aborts).toBe(1);
- expect(["recovery-layout-v2","recovery-rules-v2"]).toContain(observed.key);
+ expect(observed.key).toBe("recovery-home-orders-v1");
  const saved=await page.evaluate(async key=>{
   const db=await new Promise<IDBDatabase>((resolve,reject)=>{const req=indexedDB.open("long-march-games",1);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
   const v=await new Promise<{tick:number;binary:ArrayBuffer}>((resolve,reject)=>{
@@ -108,7 +108,7 @@ test("marked rules use independent browser save slots and retain older slot byte
  const registry=DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(name=>[
   name.slice(0,-5),JSON.parse(readFileSync("data/"+name,"utf8"))])) as unknown as DataBundleInput);
  const oldLobby=defaultSkirmishLobbyConfig(registry,13579);
- delete oldLobby.gameplayRulesVersion;oldLobby.mapSizeId="tiny";oldLobby.startAge=oldLobby.endAge=1;
+ delete oldLobby.gameplayRulesVersion;delete oldLobby.homeOrdersVersion;oldLobby.mapSizeId="tiny";oldLobby.startAge=oldLobby.endAge=1;
  const rt=createDawnRuntime(registry,oldLobby.seed,2,{lobby:oldLobby});
  const old={version:1,run:"old-slot",savedAt:1,lobby:oldLobby,tick:rt.world.tick,age:1,
   camera:{x:rt.homeTileX,z:rt.homeTileY,yaw:45,zoom:25},deposits:[],binary:Array.from(new Uint8Array(serializeSimWorld(rt.world))),history:saveHistory(rt)};

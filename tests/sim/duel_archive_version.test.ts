@@ -9,7 +9,7 @@ const registry=DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(na
  name.slice(0,-5),JSON.parse(readFileSync("data/"+name,"utf8"))])) as unknown as DataBundleInput);
 function fixture(version:2|3|4|5,finalState:string){
  const lobby=compactLobby(hearthDuel(registry));
- delete lobby.gameplayRulesVersion;
+ delete lobby.gameplayRulesVersion;delete lobby.homeOrdersVersion;
  lobby.mapLayoutVersion=version===2?1:2;
  if(version===4){lobby.navalBerthVersion=2;lobby.endAge=2;}
  if(version===5)lobby.gameplayRulesVersion=2;

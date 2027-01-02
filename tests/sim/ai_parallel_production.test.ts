@@ -17,7 +17,7 @@ const registry=DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(na
 function twoFactories(mode:"deathmatch"|"standard",raid=false,version:1|2|undefined=2){
   const match=createHeadlessMatch(registry,15);
   const {world,runtime,dawn}=match;
-  const lobby=defaultSkirmishLobbyConfig(registry,15);
+  const lobby=defaultSkirmishLobbyConfig(registry,15);delete lobby.homeOrdersVersion;
   if(version!==undefined)lobby.gameplayRulesVersion=version;lobby.startAge=14;lobby.endAge=18;lobby.gameModeId=mode;
   bindLobbyMatch(world,lobby);world.players.age[0]=14;
   const home=perceiveWorld(world,0).ownBuildings.find(i=>registry.buildings[world.buildings.typeIndex[i]!]!.id==="home_base")!;

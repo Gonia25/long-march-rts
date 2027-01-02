@@ -27,7 +27,7 @@ it('Easy late start suppresses distant raids, permits local defense and civilian
  const original=structuredClone(ctx.commands);paceEasyLateStart(ctx);expect(ctx.commands).toEqual([original[1],original[3]]);
  ctx.commands=structuredClone(original);ctx.difficulty='normal';paceEasyLateStart(ctx);expect(ctx.commands).toEqual(original);
  ctx.difficulty='hard';paceEasyLateStart(ctx);expect(ctx.commands).toEqual(original);
- ctx.difficulty='easy';for(const version of [undefined,1] as const){if(version===undefined)delete lobby.gameplayRulesVersion;else lobby.gameplayRulesVersion=version;bindLobbyMatch(world,lobby);ctx.commands=structuredClone(original);paceEasyLateStart(ctx);expect(ctx.commands).toEqual(original);}
+ ctx.difficulty='easy';delete lobby.homeOrdersVersion;for(const version of [undefined,1] as const){if(version===undefined)delete lobby.gameplayRulesVersion;else lobby.gameplayRulesVersion=version;bindLobbyMatch(world,lobby);ctx.commands=structuredClone(original);paceEasyLateStart(ctx);expect(ctx.commands).toEqual(original);}
  lobby.gameplayRulesVersion=2;bindLobbyMatch(world,lobby);world.match.mapTypeId='inland_sea';ctx.commands=structuredClone(original);paceEasyLateStart(ctx);expect(ctx.commands).toEqual([original[1],original[3]]);
  for(const map of ['large_islands','archipelago','twin_continents']){world.match.mapTypeId=map;ctx.commands=structuredClone(original);paceEasyLateStart(ctx);expect(ctx.commands).toEqual(original);}
 });

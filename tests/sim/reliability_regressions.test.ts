@@ -24,7 +24,7 @@ describe("Match-rule reliability",()=>{
    const lobby=defaultSkirmishLobbyConfig(registry,7);
    Object.assign(lobby,{mapTypeId:"great_plains",mapSizeId:"tiny",startAge:18,endAge:18,startingUnits:"Skirmish Army (Base + 6 Civs + 8 Soldiers)"});
    const legacyLobby={...lobby,startingArmyRosterVersion:1 as const};
-   delete legacyLobby.gameplayRulesVersion;
+   delete legacyLobby.gameplayRulesVersion;delete legacyLobby.homeOrdersVersion;
    const old=recordHeadlessMatch(registry,7,3,{lobby:legacyLobby});
    // Old replay format carried the lobby but no roster marker.
    delete old.replay.header.lobby!.startingArmyRosterVersion;

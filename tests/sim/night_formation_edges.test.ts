@@ -15,7 +15,7 @@ function field(corrected=true){
  const w=createSimWorld({registry,seed:901,playerCount:2,populationCap:1200});
  const session=attachCombatPathing(w,registry,{width:96,height:96,docs});w.players.age.fill(6);w.players.popCap.fill(1200);
  const lobby=defaultSkirmishLobbyConfig(registry,901);lobby.startAge=6;lobby.endAge=18;lobby.populationCap=1200;
- if(corrected)lobby.gameplayRulesVersion=2;else delete lobby.gameplayRulesVersion;bindLobbyMatch(w,lobby);
+ delete lobby.homeOrdersVersion;if(corrected)lobby.gameplayRulesVersion=2;else delete lobby.gameplayRulesVersion;bindLobbyMatch(w,lobby);
  const unit=(x:number,y:number,owner=0)=>spawnCatalogUnit(session,{contentId:"bastion_swordsman",owner,x:fx(x),y:fx(y)});
  const move=(ids:number[],x:number,y:number)=>expect(enqueueCommand(w,{type:"move",playerId:0,tick:w.tick,entityIds:ids,x:fx(x),y:fx(y)}).ok).toBe(true);
  const tick=()=>{stepAttackMove(w);stepPathing(w);w.tick++;};
