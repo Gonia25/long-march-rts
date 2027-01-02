@@ -1,4 +1,5 @@
 import type { AudioCue } from "./observer";
+import {SOURCE_POLISH_ART,sourcePolishEnabled} from "./sourcePolishArt";
 import {unitDeathArt,type DeathArt} from "./unitDeathProfiles";
 import type { ContactProfile, Surface } from "../render/combatArt";
 import { unitSonicProfile, type SonicTuple, type ReleaseArt, type MotionArt, type AccentArt } from "./unitSonicProfiles";
@@ -6,22 +7,28 @@ import { unitSonicProfile, type SonicTuple, type ReleaseArt, type MotionArt, typ
 /** Individual original fictional sound art, emitted only for an already
  * observed native event. No gameplay, firing, damage, timing, path, targeting
  * or visibility mechanics. A waveform's extra texture is never an extra hit. */
-export type SonicStage = "release"|"travel"|"prep"|"contact"|"fall"|"death"|"role"|"recovery"|"response"|"flight";
+export type SonicStage = "release"|"travel"|"prep"|"contact"|"fall"|"death"|"role"|"recovery"|"response"|"flight"|"status";
 export interface SonicRecipe {
   id:string; stage:SonicStage; profile:SonicTuple; sourceId?:string;
   source?:SonicTuple; surface?:Surface; contact?:ContactProfile; resource?:string;
   workAge?:number; variant:number; action?:string; structure?:boolean; deathOnly?:boolean;
+  /** Historical bank generation only; runtime uses current authored loss. */
+  deathVersion?:"v2";
+  /** Original bank generation or explicit canonical polished source pack only. */
+  sourceVersion?:"v2"|"polish1";
 }
 const SR=22050;
 const TAU=Math.PI*2;
 const clamp=(v:number,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const smooth=(x:number)=>{x=clamp(x);return x*x*(3-2*x);};
 function hash(s:string):number {let h=2166136261;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);return h>>>0;}
+export function isStatusSoundActor(id:string|undefined):boolean{return id==="merc_apothecary_hitman"||id==="merc_venom_hitman";}
 export function sonicStage(cue:AudioCue):SonicStage|undefined {
   if(!unitSonicProfile(cue.unitId))return;
   switch(cue.group){
     case "impact": return "release";
     case "cast": case "care": case "heal": case "work": return "role";
+    case "status":return cue.confirmedStatus&&cue.sourceUnitId===cue.unitId&&isStatusSoundActor(cue.unitId)?"status":undefined;
     case "deposit": return "recovery";
     case "step": case "cart": return "travel";
     case "windup": return "prep";
@@ -41,8 +48,12 @@ export function unitSonicOwns(cue:AudioCue):boolean {
 }
 export function recipeForCue(cue:AudioCue,variant:number):SonicRecipe|undefined {
   if(!unitSonicOwns(cue))return;
-  const id=cue.unitId??cue.sourceUnitId!,profile=unitSonicProfile(id)!;
   const stage=cue.structure?(cue.group==="fall"?"fall":"contact"):sonicStage(cue)!;
+  // An attested source owns the audible contact identity; the receiver
+  // contributes its actual visible surface. Unknown sources retain the old
+  // receiver-only material cue. Confirmed unit loss remains victim-owned.
+  const source=cue.sourceUnitId&&unitSonicProfile(cue.sourceUnitId)?cue.sourceUnitId:undefined;
+  const id=stage==="contact"&&source?source:cue.unitId??cue.sourceUnitId!,profile=unitSonicProfile(id)!;
   return {id,stage,profile,variant:variant%3,...(cue.structure?{structure:true}:{}), ...(cue.sourceUnitId&&unitSonicProfile(cue.sourceUnitId)?{sourceId:cue.sourceUnitId,source:unitSonicProfile(cue.sourceUnitId)!}:{}),
     ...(cue.surface?{surface:cue.surface}:{}), ...(cue.contact?{contact:cue.contact}:{}), ...(cue.resource?{resource:cue.resource}:{}), ...(cue.workAge?{workAge:cue.workAge}:{}), ...(cue.action?{action:cue.action}:{})};
 }
@@ -58,8 +69,9 @@ export function recipeDuration(r:SonicRecipe):number {
     case "recovery":return .30+.12*body;
     case "contact":return .20+.34*(r.source?.[3]??body)+(r.surface==="stone"||r.surface==="concrete"?.05:0);
     case "fall":return .46+.34*body;
-    case "death":return unitDeathArt(r.id)?.[5]??.46+.34*body;
+    case "death":return unitDeathArt(r.id,r.deathVersion)?.[5]??.46+.34*body;
     case "response":return .15+.09*body;
+    case "status":return r.id==="merc_apothecary_hitman"?.34:.38;
     case "flight":return .31;
   }
 }
@@ -240,6 +252,14 @@ function materialSound(surface:Surface|undefined,source:ContactProfile|undefined
     default:return impact*.63+brush*.29;
   }
 }
+/** Contrasting original, quiet fictional status art. One native application
+ * has one local ornamental sound, no attack impact, medical cue, substance
+ * representation, or periodic repetition. */
+function statusSound(r:SonicRecipe,s:SampleState):number {
+  if(r.id==="merc_apothecary_hitman")return accent("glass",s)*.72+shiftedAccent("chime",s,.075)*.20+accent("silk",s)*.42;
+  if(r.id==="merc_venom_hitman")return accent("hush",s)*.84+shiftedAccent("silk",s,.070)*.46+accent("flutter",s)*.23;
+  return 0;
+}
 function roleSound(r:SonicRecipe,s:SampleState):number {
   switch(r.profile[6]){
     case "care":return releaseSound("care",s)+accent(r.profile[2],s)*.45;
@@ -254,6 +274,26 @@ function roleSound(r:SonicRecipe,s:SampleState):number {
     default:return accent(r.profile[2],s)*.83;
   }
 }
+/** Ten source-only aesthetic signatures; one existing native presentation event. */
+function polishedSourceColor(r:SonicRecipe,s:SampleState):number {
+  const b=broad(s),m=r.stage==="release"?1:.75;
+  if(!sourcePolishEnabled(r))return 0;
+  switch(r.id){
+    case "siege_breacher_wagon":return m*(.58*shiftedAccent("wood",s,.025)+.37*accent("hollow",s)*b+.28*accent("grain",s)*b);
+    case "biplane_bomber":return m*(.55*accent("flutter",s)*b+.35*accent("swish",s)+.24*s.high*b);
+    case "hero_a11":return m*(.62*accent("strap",s)+.44*shiftedAccent("cloth",s,.015)+.25*accent("hide",s)*b);
+    case "ironclad":return m*(.64*accent("steam",s)*b+.22*accent("ring",s)*b+.32*osc(s,87)*b);
+    case "main_battle_tank":return m*(.5*accent("hum",s)*b+.39*accent("clack",s)+.23*osc(s,53)*b);
+    case "heavy_he_tank":return m*(.69*accent("hollow",s)*b+.40*accent("grain",s)*b+.34*osc(s,46)*b);
+    case "spiked_ram_cart":return m*(.68*accent("wood",s)+.46*accent("grain",s)*b+.18*osc(s,232)*decay(s,17));
+    case "mobile_flak":return m*(.62*accent("rattle",s)*b+.38*accent("spark",s)+.22*s.high*decay(s,22));
+    case "combat_walker":return m*(.55*accent("hum",s)*b+.43*accent("shimmer",s)*b+.22*accent("clack",s)+(r.surface==="machine"?.58*accent("crystal",s)*b:0));
+    case "singularity_colossus":return m*(.61*accent("swell",s)*b+.46*accent("void",s)*b+.2*accent("crystal",s)*b);
+    default:return 0;
+  }
+}
+
+
 /** Pure synthesis, deterministic variants, no files/music downloads. The
  * original sampled assets remain for real voices, ambience and legacy
  * cues. This standalone function is also used for offline audition/tests. */
@@ -273,7 +313,7 @@ export function renderSonicClip(r:SonicRecipe):Float32Array {
       case "travel":v=motionSound(motion,s)*shape(s)+accent(accentKind,s)*.31;
         if(r.id==="civilian"){if(r.resource)v+=accent("grain",s)*.12;if((r.workAge??1)>=9)v+=accent("cloth",s)*.17;}break;
       case "prep":v=accent(accentKind,s)*.58+(.47*s.mid+.19*s.high)*broad(s);break;
-      case "death":{const art=unitDeathArt(r.id);v=art?deathTexture(r,s,art):materialSound(r.surface,r.contact,s,true);break;}
+      case "death":{const art=unitDeathArt(r.id,r.deathVersion);v=art?deathTexture(r,s,art):materialSound(r.surface,r.contact,s,true);break;}
       case "contact":case "fall":{
         const source=r.source;
         v=materialSound(r.surface,r.contact,s,r.stage==="fall")*shape(s)+accent(accentKind,s)*.16;
@@ -284,16 +324,20 @@ export function renderSonicClip(r:SonicRecipe):Float32Array {
         break;
       }
       case "role":v=roleSound(r,s)*shape(s)+accent(accentKind,s)*.22;break;
+      case "status":v=statusSound(r,s);break;
       case "recovery":v=(accent(accentKind,s)*.45+accent(r.resource==="water"||r.resource==="fish"?"surf":"grain",s)*.65)*broad(s);break;
       case "response":v=(accent(accentKind,s)*.76+.18*s.mid*decay(s,20))*shape(s);break;
       case "flight":v=(.65*s.mid+.29*s.high+.10*s.low)*broad(s)*(.66+.34*osc(s,4));break;
     }
+    v+=polishedSourceColor(r,s);
     // DC rejection, smooth tails and gentle saturation (not clipping).
     prior+=.0032*(v-prior);v=Math.tanh((v-prior)*.84)*smooth(i/36)*smooth((length-1-i)/240);
     out[i]=v;peak=Math.max(peak,Math.abs(v));
   }
-  const target=r.stage==="death"?.53+.25*body:r.stage==="travel"?.71:r.stage==="role"?.76:.84;
-  const gain=peak>1e-6?Math.min(3.0,target/peak):1;
+  const target=r.stage==="death"?.53+.25*body:r.stage==="travel"?.71:r.stage==="role"?.76:r.stage==="status"?.60:.84;
+  const art=sourcePolishEnabled(r)?SOURCE_POLISH_ART[r.id]:undefined;
+  const trim=art?10**((r.stage==="release"?art[1]:art[2])/20):1;
+  const gain=(peak>1e-6?Math.min(3.0,target/peak):1)*trim;
   for(let i=0;i<length;i++)out[i]!*=gain;
   return out;
 }

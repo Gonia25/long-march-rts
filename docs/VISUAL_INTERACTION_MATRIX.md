@@ -48,3 +48,36 @@ The visible source direction selects a coarse exterior of the already-rendered r
 Adds the frozen individually named two-contact-art compositions for Copper Axeman, Flint Spearman, Alloy Phalanx, Shortbowman, Composite Bowman, Mounted Archer, Banner Cataphract, Bastion Lancer, Ironclad Battering Ram and Copper-Axled War-Cart. Each keeps the small existing reserve, recipient material distinction and confirmed outcome gating.
 
 When the separately registered shared display surface adapter is present for a visible animated kit, the historical contact path uses its actual current sampled model triangle surface point first. Missing/primal kit geometry retains the documented oriented receiving-envelope fallback, and structure footprints use the existing exterior estimate. No new gameplay collision or anatomical hit detail is asserted. The exact recipient point remains shared with the existing renderer's visual flight and mark, without changing simulation.
+
+## Historical illustrative-arrival synchronization
+
+For an already-confirmed, surviving, first visible historical paired contact with an existing Arrow/Bolt/Stone display exposure actually admitted, attach one bounded decorative receiver receipt to that existing illustrative flight. The original visual flight formula, endpoint timing and native contact/outcome do not change. At the existing drawn arrival moment, the prior material receiver puff, new individual/fallback contact accent and receiver motif are emitted once if still visible and within budget.
+
+No admitted flight means immediate native visual fallback. Confirmed unit removal or structure destruction never waits and emits no delayed receipt; existing native death/collapse stays immediate. Hidden/absent/reused or discontinuous recipient, unexpected HP increase (conservative legacy slot-reuse protection), movement away from the fixed endpoint, reset, stale or never-drawn illustration discards the receipt. No new collision, simulation event, target selection, gameplay trajectory, damage or outcome is introduced. Existing machine-exclusive and non-historical presentations remain unchanged.
+
+The optional renderer-local `DisplayContactNotice` reports admitted/arrived/discarded/fallback for the original native tick and signed source/recipient handles. An audio observer may subscribe to that exact admitted arrival; it must not predict a second flight or issue a second contact. Fallback is pre-admission only; post-admission has exactly one arrival or discard. Native health, source release and terminal events are always authoritative.
+
+## Exact-ID wave 3
+
+Adds distinct recipient-only compositions for Veiled Blade, Sargon of Akkad, Alexander the Great, Narmer, Sellsword Pike-Band, Richard I, Steppe Scout Rider, Imperial Cuirassier, Dune Raider Cavalry and Julius Caesar. Geometry, layered mark order and material finish differ per source (muted edge, cuneiform wedges, star corner, paired facets, clasp, articulated crest, ribbon, broad crescent, dry crescent and laurel crease respectively). Native contact remains authoritative. No new release or death art and no game-state changes.
+
+The final two historical matrix IDs are River Galley and War Trireme: distinct local hull creases and waterline flecks/foam. Material marks follow the fitted visible hull contact point; only the secondary wake ribbon lies at the waterline. The full 28 opt-in source rows now have two named individual motifs.
+
+
+## Exact-ID wave 4
+
+Nineteen additional age 5–9 historically styled contact-only actors add their own frozen two-motif compositions. These are independently authored local shapes and material finishes, not new release, flight, status, explosion area, damage or gameplay. Subdued soft-receiver art is non-gory; stronger hard/wood/stone/wet receiver materials stay localized. The quiet contacts deliberately remain small. The Apothecary's ordinary contact never implies a confirmed status. The hull motifs visibly follow the sampled hull face; only the secondary wake stays at water level.
+
+The Apothecary's exact two descriptions are authored but dormant: existing native covert witness explicitly finds no attributed recipient sideband for Apothecary or Venom; the receiver-only renderer does not infer a visually localized injury or status from source release.
+
+## Primal native contact-only signatures
+
+Clubman, Scorpion II, Rock Slinger, Spiked Ram-Cart and Trail Scout receive two exact local receiver art motifs using the existing bounded particle reserve. The visible aged model center includes its existing cosmetic spread; receiving envelope or shared authored surface bounds select the observed exterior. A slinger receipt requires the same source's already-observed exact native scheduled arrival, uninterrupted recipient identity, actual recipient HP loss or confirmed removal at the due tick, and no competing paired or simultaneous arrival; the legacy worker does not emit a second source-handle pair on native stone resolution. No rendition on release, miss or unverified delayed point. Current native HP and confirmed removal remain authoritative. Existing death, work, source gestures and legacy visual flight stay intact.
+
+## Peaceful confirmed transfer contacts
+
+Civilian Harvest Fingerprint/Parcel Receipt use the already fitted visible carry grip, and the actual native observed gather or deposit phase (not work-loop animation). Fishing Raft, Fishing Boat and Steam Trawler receive their individually authored native gather/deposit pairs at existing fitted hull side/waterline or visible cargo edge. A native continuous cargo increase with the actual fishing order or the final gain entering FishDropoff confirms harvesting; a genuine completed cargo drop while exiting FishDropoff confirms unloading. No externally invented fish site or dock identity, cargo geometry, stock or player order. Exact recipient-attribution for transport passengers, concealed source-only roles or unsupported support gains is intentionally left dormant rather than guessed.
+
+## Remaining direct-eligible historical/late-era wave
+
+Scout Hound, Stealth Fighter/Gunship, Rail Sniper, Directed-Energy AA Squad, Rail Lance Infantry and Phase Sniper receive their exact atlas receiver-only pairs. The late-age recipe families add explicit visible aerial/energy material responses; they do not extend a beam, create a second hit, infer a status, expose a hidden source, or put effects on the ground beneath an airborne recipient. For the Gunship, the existing illustrative exposure's actually admitted arrival uses the same bounded receiver receipt as historical visual flight; no gameplay trajectory or new release.

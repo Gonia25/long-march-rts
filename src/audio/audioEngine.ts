@@ -1,7 +1,8 @@
+import {DisplayContactAudioTiming,type DisplayContactAudioNotice} from "./displayContactTiming";
 import {buttonFeedback,uiFeedback} from "./uiFeedback";
 import { CityAmbience } from "./cityActivity";
 import { SpectacleFoley } from "./spectacleSonic";
-import { UnitSfx, SonicWindowBudget } from "./unitSonicAudio";
+import { UnitSfx, SonicWindowBudget, ownsConfirmedDeath, ownsConfirmedContact, ownsConfirmedStatus } from "./unitSonicAudio";
 import { PeriodFoley } from "./periodFoley";
 /**
  * Gesture-unlocked game audio. Only the local, fog-filtered view drives the
@@ -40,7 +41,8 @@ export class AudioEngine {
   private village = new VillageFoley();
   private combat = new CombatFoley();
   private period = new PeriodFoley();
-  private unitSfx = new UnitSfx();
+  private unitSfx = new UnitSfx(cue=>{this.lastCue=cue;});
+  private displayContacts = new DisplayContactAudioTiming();
   private spectacle = new SpectacleFoley();
   private cityAmbience = new CityAmbience();
   private sonicBudget = new SonicWindowBudget();
@@ -50,6 +52,8 @@ export class AudioEngine {
   private lastSnapshot: RenderSnapshot | undefined;
   private lastSelectionKey = "";
   private readonly strides = new Map<number, number>();
+  private readonly visibleTypes = new Set<number>();
+  private readonly visibleAudioIds:string[]=[];
   private arrivals = new LocalArrivals();
   private readonly uiTaps = new Map<UiTapKind, AudioBuffer>();
   private readonly last = new Map<keyof typeof TIMING, number>();
@@ -89,7 +93,7 @@ export class AudioEngine {
     saveMixerLevels(this.levels);
     this.mix?.applyLevels(this.levels);
     if (!this.levels.voice || !this.levels.master) this.pending = undefined;
-    if(!this.levels.sfx||!this.levels.master)this.spectacle.clearPending();
+    if(!this.levels.sfx||!this.levels.master){this.spectacle.clearPending();this.displayContacts.clear();this.unitSfx.cancelColdDeaths();}
   }
 
   setCatalog(catalog: ObserverCatalog): void {
@@ -99,7 +103,7 @@ export class AudioEngine {
   setPaused(paused: boolean): void {
     if (paused === this.paused || this.score.ended) return;
     this.paused = paused;
-    if(paused)this.spectacle.clearPending();
+    if(paused){this.spectacle.clearPending();this.displayContacts.clear();this.unitSfx.cancelColdDeaths();}
     this.mix?.setPaused(paused);
     if (!paused) this.sync();
   }
@@ -107,6 +111,8 @@ export class AudioEngine {
   endMatch(won: boolean | "draw"): void {
     this.pending = undefined;
     this.spectacle.clearPending();
+    this.displayContacts.clear();
+    this.unitSfx.cancelColdDeaths();
     this.score.finish(won, this.mix);
   }
 
@@ -141,6 +147,7 @@ export class AudioEngine {
     this.period = new PeriodFoley();
     this.unitSfx.reset();
     this.spectacle.reset();
+    this.displayContacts.clear();
     this.cityAmbience.reset();
     this.sonicBudget = new SonicWindowBudget();
   }
@@ -292,12 +299,32 @@ export class AudioEngine {
     if(mix && this.elder)this.elder.visit(selected,mix.ctx.currentTime);
   }
 
+  /** Optional render-only observer, guarded so older renderers keep their
+   * original immediate native contact audio. */
+  connectDisplayContactRenderer(renderer:object):void {
+    if("setDisplayContactObserver" in renderer&&typeof renderer.setDisplayContactObserver==="function")
+      renderer.setDisplayContactObserver((notice:DisplayContactAudioNotice)=>this.observeDisplayContact(notice));
+  }
+
+  observeDisplayContact(notice:DisplayContactAudioNotice):void {
+    const mix=this.ready();
+    const enabled=!!mix&&this.levels.master>0&&this.levels.sfx>0;
+    const cue=this.displayContacts.notice(notice,enabled);
+    if(cue&&mix)this.playWorldCues(mix,[cue],this.lastSnapshot?.tick??notice.tick);
+  }
+
   observeSnapshot(snapshot: RenderSnapshot, localPlayer = 0, report?:VillageReport): void {
     if (this.score.ended) return;
     if (this.lastSnapshot && snapshot.tick < this.lastSnapshot.tick) this.resetMatch();
     const previous = this.lastSnapshot;
     const arrivals = this.arrivals.observe(snapshot, localPlayer);
     this.lastSnapshot = snapshot;
+    this.unitSfx.pruneColdContacts(c=>{
+      const source=snapshot.entities.find(e=>e.slot===c.soundSourceSlot&&e.owner===c.soundSourceOwner&&this.catalog.unitIdByTypeIndex[e.typeIndex]===c.sourceUnitId);
+      if(!source)return false;
+      return c.structure?snapshot.buildings.some(b=>b.slot===c.slot&&b.owner===c.displayRecipientOwner&&b.typeIndex===c.soundRecipientType)
+        :snapshot.entities.some(e=>e.slot===c.slot&&e.owner===c.displayRecipientOwner&&e.typeIndex===c.soundRecipientType);
+    });
     this.time = snapshot.tick / SIM_TICK_HZ;
     this.civ = snapshot.playerCivIndex[localPlayer] ?? 0;
     this.score.observeAge(report?.age??snapshot.buildings.find(b=>b.owner===localPlayer&&b.ownerAge!==undefined)?.ownerAge,this.time);
@@ -313,7 +340,10 @@ export class AudioEngine {
       const t=mix.ctx.currentTime;
       if(report)this.elder.observe(report,t);
     }
-    if(mix&&!previous&&this.levels.sfx&&this.levels.master){this.unitSfx.prepare(mix,snapshot.entities.map(e=>this.catalog.unitIdByTypeIndex[e.typeIndex]??""));this.spectacle.prepare(mix);}
+    if(mix&&this.levels.sfx&&this.levels.master){
+      this.prepareVisibleUnitAudio(mix,snapshot);
+      if(!previous)this.spectacle.prepare(mix);
+    }
     if (!mix || !previous || previous.tick === snapshot.tick) return;
     const cues = cuesFromSnapshots(previous, snapshot, this.catalog, localPlayer, this.strides, this.village, arrivals, this.camera);
     if(this.levels.sfx&&this.levels.master)this.cityAmbience.observe(cues,snapshot,this.time,this.camera);
@@ -338,24 +368,10 @@ export class AudioEngine {
       if(call)this.elder.offer(call,mix.ctx.currentTime);
       else if(horn)this.elder.offer("warning",mix.ctx.currentTime);
     }
+    const playback=this.displayContacts.defer(cues,snapshot.tick,c=>this.unitSfx.prewarmContact(mix,c));
+    this.playWorldCues(mix,playback,snapshot.tick);
     const voice = this.levels.master > 0 && this.levels.voice > 0;
     const sfx = this.levels.master > 0 && this.levels.sfx > 0;
-    const spectacular=(c:AudioCue)=>this.spectacle.owns(c);
-    const natural=(c:AudioCue)=>this.recordings.buffers.has("effects")&&naturalRoleCue(c);
-    const owned=(c:AudioCue)=>spectacular(c)||(!natural(c)&&this.unitSfx.canSound(c));
-    const legacyContact = cues.some(c=>!owned(c)&&c.era&&(c.group==="impact"||c.group==="hit"||c.group==="fall"));
-    const spectacle = sfx && this.spectacle.play(mix,cues,this.camera,this.sonicBudget);
-    const fighting=this.score.battle.inCombat(this.time);
-    let village:string|false|undefined;
-    if(sfx&&!fighting){
-      const hasIndividual=cues.some(c=>!spectacular(c)&&!natural(c)&&this.unitSfx.canSound(c)&&c.at);
-      village=this.village.play(mix,cues,this.camera,false,voice,owned,this.sonicBudget,hasIndividual?1:0);
-    }
-    const unique=sfx&&this.unitSfx.play(mix,cues,this.camera,this.sonicBudget,legacyContact,c=>spectacular(c)||natural(c));
-    if(sfx&&fighting)village=this.village.play(mix,cues,this.camera,true,voice,owned,this.sonicBudget);
-    const combat = (sfx || voice) && this.combat.play(mix, cues, this.camera, snapshot.tick, sfx, voice,owned);
-    const later=sfx && this.catalog.eraProfiles && this.period.play(mix,cues,this.camera,owned,this.sonicBudget);
-    this.lastCue = spectacle || unique || combat || later || village || this.lastCue;
     for (const [group, { cue, gain, pan }] of nearest) {
       const volume = TIMING[group].gain * gain;
       if (group === "trained") {
@@ -370,8 +386,42 @@ export class AudioEngine {
     this.sync();
   }
 
+  private prepareVisibleUnitAudio(mix:HearthMix,snapshot:RenderSnapshot):void {
+    // One small ID list, reused per visible native snapshot; no per-actor
+    // strings or audio allocations for thousands of copies of one type.
+    this.visibleTypes.clear();this.visibleAudioIds.length=0;
+    for(const entity of snapshot.entities){
+      if(this.visibleTypes.has(entity.typeIndex))continue;
+      this.visibleTypes.add(entity.typeIndex);
+      const id=this.catalog.unitIdByTypeIndex[entity.typeIndex];if(id)this.visibleAudioIds.push(id);
+    }
+    this.unitSfx.prepare(mix,this.visibleAudioIds);
+  }
+
+  private playWorldCues(mix:HearthMix,cues:readonly AudioCue[],tick:number):void {
+    const voice = this.levels.master > 0 && this.levels.voice > 0;
+    const sfx = this.levels.master > 0 && this.levels.sfx > 0;
+    const spectacular=(c:AudioCue)=>this.spectacle.owns(c);
+    const natural=(c:AudioCue)=>this.recordings.buffers.has("effects")&&naturalRoleCue(c);
+    const owned=(c:AudioCue)=>spectacular(c)||ownsConfirmedDeath(c)||ownsConfirmedContact(c)||ownsConfirmedStatus(c)||(!natural(c)&&this.unitSfx.canSound(c));
+    const legacyContact = cues.some(c=>!owned(c)&&c.era&&(c.group==="impact"||c.group==="hit"||c.group==="fall"));
+    const spectacle = sfx && this.spectacle.play(mix,cues,this.camera,this.sonicBudget);
+    const fighting=this.score.battle.inCombat(this.time);
+    let village:string|false|undefined;
+    if(sfx&&!fighting){
+      const hasIndividual=cues.some(c=>!spectacular(c)&&!natural(c)&&this.unitSfx.canSound(c)&&c.at);
+      village=this.village.play(mix,cues,this.camera,false,voice,owned,this.sonicBudget,hasIndividual?1:0);
+    }
+    const unique=sfx&&this.unitSfx.play(mix,cues,this.camera,this.sonicBudget,legacyContact,c=>spectacular(c)||natural(c));
+    if(sfx&&fighting)village=this.village.play(mix,cues,this.camera,true,voice,owned,this.sonicBudget);
+    const combat = (sfx || voice) && this.combat.play(mix, cues, this.camera, tick, sfx, voice,owned);
+    const later=sfx && this.catalog.eraProfiles && this.period.play(mix,cues,this.camera,owned,this.sonicBudget);
+    this.lastCue = spectacle || unique || combat || later || village || this.lastCue;
+  }
+
   updateAmbience(lookX: number, lookY: number, zoomTiles: number, snapshot: RenderSnapshot | undefined, yaw = 45): void {
     this.camera = { x: lookX, y: lookY, zoom: Math.min(78, Math.max(18, zoomTiles)), yaw };
+    this.unitSfx.setListener(this.camera);
     const mix = this.ready();
     if (mix && snapshot && this.started) {
       this.score.updateLandscape(mix, this.camera, snapshot, this.catalog, this.time);
@@ -471,7 +521,7 @@ export class AudioEngine {
         if (this.paused) this.mix.setPaused(true);
       }
       this.interacted = true;
-      if(this.levels.sfx&&this.levels.master){this.unitSfx.prepare(this.mix,this.lastSnapshot?.entities.map(e=>this.catalog.unitIdByTypeIndex[e.typeIndex]??"")??[]);this.spectacle.prepare(this.mix);}
+      if(this.levels.sfx&&this.levels.master){if(this.lastSnapshot)this.prepareVisibleUnitAudio(this.mix,this.lastSnapshot);this.spectacle.prepare(this.mix);}
       const ctx = this.mix.ctx;
       // Safari requires resume AND a synchronous start inside the trusted
       // pointer/key callback. Awaiting resume before start loses that gesture.

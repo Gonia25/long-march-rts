@@ -32,6 +32,7 @@ import { fortTarget, loadingPlan, NavalOrder, seatCost } from "./world/navalOrde
 import { OrderKind } from "./world/economyOrders";
 import {homeBasePopulateCap} from "./world/dataAccess";
 import { resetEraSlot } from "./world/eraColumns";
+import {invalidatePresentationIdentity} from "./world/presentationIdentity";
 import type { TileMap } from "./world/tileMap";
 import { MAX_PLAYERS, SIM_WORLD_CAPACITY, unitCapacity } from "./world/capacity";
 
@@ -334,6 +335,7 @@ export function spawnEntity(world: SimWorld, params: SpawnEntityParams): number 
   if (slot < 0) return -1;
   const e = world.entities;
   if (slot < e.count) {
+    invalidatePresentationIdentity(world,slot);
     resetEraSlot(world, slot, false);
     // Slots are reused after deaths. A recruit must not inherit a former
     // worker's cargo, military orders, cooldown modifiers or stun.
@@ -384,7 +386,7 @@ export function spawnBuilding(world: SimWorld, params: SpawnBuildingParams): num
   const slot = freeBuildingSlot(world);
   if (slot < 0) return -1;
   const b = world.buildings;
-  if (slot < b.count) resetEraSlot(world, slot, true);
+  if (slot < b.count) {invalidatePresentationIdentity(world,~slot);resetEraSlot(world, slot, true);}
   b.alive[slot] = 1;
   b.owner[slot] = params.owner;
   b.typeIndex[slot] = params.typeIndex;

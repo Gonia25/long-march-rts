@@ -1,0 +1,25 @@
+import type {AdditionalDeathProfile} from './deathAdditionalProfiles';
+/** Last era-kit cohort, codes98–110. These thirteen authored directions
+ * remain archive-unverified. No hidden mercenary is revealed by a loss
+ * profile; the existing renderer's visibility barrier stays authoritative.
+ * Named heroes are stylized fictional game actors, not historical reenactments. */
+export const ADDITIONAL_DEATH_PROFILES_E={
+ hero_a7:{code:98,kind:0,duration:1.88,turn:.08,name:'Mehmed game leader layered robe measured side descent',release:[.07,.35],fold:[.29,.77],settle:[.68,.95],body:[.91,1.02,-.16,0],knee:[.15,.34,.06],rebound:.010,local:[{tags:[89],amount:-.27,side:0,window:[.12,.51]},{tags:[-79],amount:.17,side:0,window:[.52,.94]}]},
+ hero_a8:{code:99,kind:1,duration:1.87,turn:-.09,name:'Napoleon game mounted leader low forward paired settle',release:[.04,.30],fold:[.20,.72],settle:[.65,.95],body:[-.94,.42,-.19,.73],knee:[.23,.26,-.09],rebound:.018,local:[{tags:[89],amount:-.23,side:0,window:[.31,.67]},{tags:[-79,-77],amount:.16,side:0,window:[.56,.94]}]},
+ hero_a10:{code:100,kind:0,duration:1.74,turn:-.13,name:'Mustafa Kemal game leader formal shoulder-led side rest',release:[.05,.29],fold:[.22,.69],settle:[.61,.91],body:[-1.11,-.55,-.15,0],knee:[.23,.24,-.10],rebound:.020,local:[{tags:[89],amount:-.28,side:0,window:[.14,.47]},{tags:[-79],amount:.10,side:0,window:[.53,.90]}]},
+ hero_a11:{code:101,kind:0,duration:1.90,turn:.09,name:'Patton game leader broad diagonal armored shoulder settle',release:[.06,.32],fold:[.23,.77],settle:[.69,.96],body:[1.15,.40,-.18,0],knee:[.19,.32,.11],rebound:.012,local:[{tags:[89],amount:-.26,side:0,window:[.13,.53]},{tags:[-79],amount:.15,side:0,window:[.56,.95]}]},
+ merc_veiled_blade:{code:102,kind:0,duration:1.22,turn:-.17,name:'Visible narrow veil low hip and shoulder roll',release:[.01,.19],fold:[.10,.52],settle:[.47,.84],body:[-.82,.85,-.07,0],knee:[.29,.23,-.14],rebound:.028,local:[{tags:[84],amount:-.29,side:0,window:[.03,.31]},{tags:[86],amount:-.15,side:0,window:[.22,.50]},{tags:[-79],amount:.105,side:0,window:[.43,.83]}]},
+ merc_apothecary_hitman:{code:103,kind:0,duration:1.43,turn:.11,name:'Pouch-side low bent leg and coat fold',release:[.03,.23],fold:[.17,.60],settle:[.54,.87],body:[1.05,.51,-.14,0],knee:[.28,.21,.12],rebound:.023,local:[{tags:[84],amount:-.31,side:0,window:[.09,.36]},{tags:[86],amount:-.13,side:0,window:[.25,.58]},{tags:[-79],amount:.10,side:0,window:[.48,.86]}]},
+ merc_venom_hitman:{code:104,kind:0,duration:1.29,turn:-.10,name:'Compact modern silhouette rear-side fold',release:[.03,.21],fold:[.14,.54],settle:[.49,.83],body:[-.67,-1.03,-.08,0],knee:[.26,.24,-.13],rebound:.026,local:[{tags:[84],amount:-.23,side:0,window:[.06,.29]},{tags:[86],amount:-.20,side:0,window:[.21,.55]},{tags:[-79],amount:.075,side:0,window:[.48,.82]}]},
+ merc_silenced_hitman:{code:105,kind:0,duration:1.33,turn:.10,name:'Turning crouch elbow-to-hip side settle',release:[.02,.18],fold:[.13,.55],settle:[.47,.84],body:[.71,-.92,-.10,0],knee:[.34,.27,.15],rebound:.026,local:[{tags:[89],amount:-.22,side:0,window:[.06,.30]},{tags:[-79],amount:.082,side:0,window:[.43,.83]}]},
+ merc_contract_marksman:{code:106,kind:0,duration:1.41,turn:-.08,name:'Tucked shoulder twist into rear diagonal rest',release:[.04,.24],fold:[.18,.59],settle:[.53,.88],body:[-.91,-.73,-.11,0],knee:[.26,.22,-.11],rebound:.020,local:[{tags:[89],amount:-.33,side:0,window:[.10,.38]},{tags:[-79],amount:.088,side:0,window:[.47,.87]}]},
+ merc_sellsword_pike:{code:107,kind:0,duration:1.51,turn:.12,name:'Tall pike silhouette folds through uneven knee',release:[.03,.28],fold:[.19,.65],settle:[.57,.90],body:[.79,1.02,-.12,0],knee:[.33,.23,.09],rebound:.025,local:[{tags:[85],amount:-.37,side:0,window:[.04,.38]},{tags:[96],amount:.18,side:0,window:[.27,.62]}]},
+ merc_desert_raider:{code:108,kind:1,duration:1.49,turn:-.12,name:'Light desert paired mount arc and tail settles last',release:[.02,.23],fold:[.14,.58],settle:[.53,.87],body:[-.81,.39,-.15,.72],knee:[.22,.19,-.08],rebound:.037,local:[{tags:[85],amount:-.24,side:0,window:[.20,.53]},{tags:[-77],amount:.12,side:0,window:[.47,.86]}]},
+ merc_privateer_sapper:{code:109,kind:0,duration:1.46,turn:.13,name:'Satchel-side bent-knee forward fold',release:[.04,.21],fold:[.14,.60],settle:[.52,.88],body:[1.06,.59,-.13,0],knee:[.32,.25,.13],rebound:.024,local:[{tags:[84],amount:-.35,side:0,window:[.03,.35]},{tags:[96],amount:.16,side:0,window:[.24,.57]},{tags:[-79],amount:.08,side:0,window:[.47,.86]}]},
+ merc_shock_flamer:{code:110,kind:0,duration:1.69,turn:-.07,name:'Heavy carried gear and forward knee-weight settle',release:[.04,.24],fold:[.20,.71],settle:[.63,.93],body:[-.96,1.05,-.16,0],knee:[.32,.30,-.10],rebound:.016,local:[{tags:[89],amount:-.30,side:0,window:[.07,.44]}]},
+} as const satisfies Record<string,AdditionalDeathProfile>;
+
+export function additionalDeathProfileE(id:string|undefined):AdditionalDeathProfile|undefined {
+ return id&&Object.prototype.hasOwnProperty.call(ADDITIONAL_DEATH_PROFILES_E,id)
+  ?ADDITIONAL_DEATH_PROFILES_E[id as keyof typeof ADDITIONAL_DEATH_PROFILES_E]:undefined;
+}

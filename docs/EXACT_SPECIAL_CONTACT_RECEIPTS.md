@@ -1,0 +1,7 @@
+# Exact existing delayed and status receipts
+
+Newly observed Primal sling arrivals and existing mercenary delayed native contact outcomes can expose an exact source/receiver pair only when an actual HP loss occurs and both original actor lifetimes remain valid. Lifetime tokens and pending receipt maps are bounded by existing active slots/records, presentation scratch only, not saved or hashed. Reused slots invalidate tokens; valid load clears them. Existing loaded pending outcomes continue normally but unavailable historical source attribution is never reconstructed.
+
+The actual fictional status application for Apothecary and Venom is a separate owner-only native statusPairs receipt, never an ordinary HP hit and never attribution of later aggregate HP ticks. Both participants must be visible to the authorized observer and continuously identifiable. The source's owner may see its own visibly translucent actor; no hidden opponent source is exposed. The receiver-only abstract art conveys the already-confirmed application, without further status, duration, mechanics, injury depiction or damage.
+
+No changes to native release, action, damage, status, target selection, movement, outcomes, save, RNG or simulation timing. Existing approved spectacle and direct source rendering remain unchanged. The Primal renderer already consumes actual observed arrival; the new exact pair does not add another Primal visual arrival.

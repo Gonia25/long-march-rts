@@ -1,10 +1,12 @@
+import {corpseVisible,deathSignature} from "../../deathSignatures";
 /**
  * Age 1 instanced VAT unit layer: sim-driven clips, team rings, carry props,
  * corpse fade, wildlife, and far-zoom impostors.
  */
 
 import { ClubmanMotion, fallDuration, travelClip, usesStrikeTiming } from "./clubmanMotion";
-import {primalRamCompression,observedPrimalResourceTransfer} from "./primalSignatures";
+import {primalRamCompression,observedPrimalTransferReceipt,observedPrimalResourceTransfer} from "./primalSignatures";
+import type {PeacefulPhase} from "../../vfx/peacefulContactArt";
 import { Workwear, enableWorkwear } from "./workwear";
 import { LOADS, LoadMesh, type Load } from "./loads";
 import { PoseBlend, HearthTriage, WorkSites, isWork, settleWeight, workDirection } from "./poseBlend";
@@ -101,7 +103,7 @@ interface LivePose {
   seen: number;
   nativeTick: number;
   nativeEntity: SnapshotEntity;
-  resourceCue?:number;
+  resourceCue?:{resource:number;phase?:PeacefulPhase};
   movingHint: boolean;
   gameMeat: boolean;
   workwear: number;
@@ -129,6 +131,7 @@ interface Corpse {
   fromRow: number;
   turn: number;
   duration: number;
+  signature?:boolean;
 }
 
 interface VatBatch {
@@ -240,7 +243,7 @@ export class Age1UnitLayer {
     private readonly workImpact?: (clip: Age1Clip, x: number, z: number) => void,
     private readonly quality: GraphicsQualityPreset = "high",
     private readonly radiance?: HearthFireLayer["radiance"],
-    private readonly resourceImpact?: (resource:number,x:number,y:number,z:number)=>void,
+    private readonly resourceImpact?: (resource:number,x:number,y:number,z:number,phase?:PeacefulPhase)=>void,
   ) {
     this.scene = scene;
     this.contacts.mesh.material.uniforms.uFoot!.value = quality === "low" ? 0 : .036;
@@ -330,6 +333,7 @@ export class Age1UnitLayer {
   /** A replay seek can jump forward, backward or to an earlier presentation
    * of the same tick. Keep the camera, styles and loaded meshes in place. */
   resetPlayback(): void {
+    this.deathFog=undefined;this.deathFogWidth=0;
     this.elapsed = this.tickId = this.serial = 0;
     this.detail = "close";
     this.fieldView = false;
@@ -352,6 +356,12 @@ export class Age1UnitLayer {
     }
   }
 
+  private deathFog:Uint8Array|undefined;
+  private deathFogWidth=0;
+  observeDeathVisibility(fog:Uint8Array|undefined,width:number):void {
+    this.deathFog=fog;this.deathFogWidth=width;
+    for(let i=this.corpses.length-1;i>=0;i--){const body=this.corpses[i]!;if(body.signature&&!corpseVisible(fog,width,body.x,body.z))this.corpses.splice(i,1);}
+  }
   applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog,
     actors:readonly SnapshotEntity[]=snapshot.entities): void {
     if (snapshot.tick < this.tickId) this.resetPlayback();
@@ -399,7 +409,7 @@ export class Age1UnitLayer {
       pose.seen = serial;
       if(snapshot.tick>pose.nativeTick){
         delete pose.resourceCue;
-        if(unitId==="civilian"&&nativeFound){const cue=observedPrimalResourceTransfer(pose.nativeEntity,native,pose.nativeTick,snapshot.tick);if(cue!==undefined)pose.resourceCue=cue;}
+        if(unitId==="civilian"&&nativeFound){const cue=observedPrimalTransferReceipt(pose.nativeEntity,native,pose.nativeTick,snapshot.tick);if(cue)pose.resourceCue=cue;else {const resource=observedPrimalResourceTransfer(pose.nativeEntity,native,pose.nativeTick,snapshot.tick);if(resource!==undefined)pose.resourceCue={resource};}}
       }
       pose.nativeTick=snapshot.tick;pose.nativeEntity=native;
       if(unitId==="civilian") pose.workwear=this.workwear.forOwner(owner,entity);
@@ -427,6 +437,7 @@ export class Age1UnitLayer {
       if (pose.entity.orderType === ORDER_POPULATE) continue;
       const cart = pose.visualId === "spiked_ram_cart";
       const fall = (Math.imul(slot + 1, 0x85ebca6b) >>> 0) / 4294967296;
+      const signature=snapshot.confirmedDeaths?.has(slot)&&corpseVisible(this.deathFog,this.deathFogWidth,pose.x,pose.z)?deathSignature(pose.visualId):undefined;
       this.corpses.push({
         slot,
         visualId: pose.visualId,
@@ -438,8 +449,9 @@ export class Age1UnitLayer {
         age: 0,
         fromRow: lastPose?.row ?? -1,
         trailing: pose.trailing,
-        turn: cart ? 0 : 1.04 * (fall - .5),
-        duration: fallDuration(slot, cart),
+        turn: signature?.turn ?? (cart ? 0 : 1.04 * (fall - .5)),
+        duration: signature?.duration ?? fallDuration(slot, cart),
+        signature:!!signature,
       });
     }
     let count = this.drawn.length;
@@ -839,11 +851,11 @@ export class Age1UnitLayer {
     if (bank) this.dummy.rotateZ(bank);
     this.dummy.updateMatrix();
     if(pose.resourceCue!==undefined){
-      const grip=batch.vat.hearth?.grip,range=batch.vat.hearth?.clips[clip],resource=pose.resourceCue;delete pose.resourceCue;
+      const grip=batch.vat.hearth?.grip,range=batch.vat.hearth?.clips[clip],receipt=pose.resourceCue;delete pose.resourceCue;
       if(!stealthed&&!impostor&&grip&&range&&this.resourceImpact){
         const row=range.start+(normalized??0)*(range.frames-1);
         const socket=grip.carry(row,from,weight);const point=new THREE.Vector3().setFromMatrixPosition(socket).applyMatrix4(this.dummy.matrix);
-        this.resourceImpact(resource,point.x,point.y,point.z);
+        this.resourceImpact(receipt.resource,point.x,point.y,point.z,receipt.phase);
       }
     }
     const mesh = this.distanceModel(batch) ? (stealthed ? batch.impostorStealth : batch.impostorOpaque) : stealthed ? batch.stealth : batch.opaque;
@@ -893,7 +905,8 @@ export class Age1UnitLayer {
     const batch = this.batchFor(corpse.visualId);
     const deathT = Math.min(1, corpse.age / (batch.vat.hearth ? corpse.duration : clipInfo(Age1Clip.Death).durationSec));
     const facing = corpse.facing + corpse.turn * THREE.MathUtils.smoothstep(deathT,.08,.61);
-    const fade = Math.max(0, 1 - Math.max(0, corpse.age - 1.55) / (CORPSE_FADE_SEC - 1.55));
+    const fadeStart=corpse.signature?Math.max(1.55,corpse.duration):1.55;
+    const fade = Math.max(0, 1 - Math.max(0, corpse.age - fadeStart) / (CORPSE_FADE_SEC - fadeStart));
     const impostor = this.impostors(batch);
     this.dummy.position.set(corpse.x, batch.vat.hearth ? (corpse.visualId === "spiked_ram_cart" ? .065 : .005) : 0, corpse.z);
     this.dummy.rotation.set(0, batch.vat.hearth ? Math.PI / 2 - facing : impostor ? THREE.MathUtils.degToRad(this.yawDeg) : corpse.facing, 0);
@@ -908,7 +921,7 @@ export class Age1UnitLayer {
       corpse.fromRow < 0 ? 0 : settleWeight(corpse.age),
       batch.vat.hearth.court ? packDrape(corpse.trailing,settleWeight(corpse.age)) : seed,
       this.dressWorker(batch,corpse.owner,corpse.workwear));
-    this.writePose(batch, anim, mesh.count, Age1Clip.Death, fade, deathT, deathT);
+    this.writePose(batch, anim, mesh.count, Age1Clip.Death, fade, deathT, deathT,corpse.signature?batch.vat.hearth?.confirmedDeath:undefined);
     if (batch.vat.hearth) this.contacts.addFallen(corpse.x, corpse.z, facing, deathT, fade,
       corpse.visualId === "spiked_ram_cart");
     mesh.count += 1;

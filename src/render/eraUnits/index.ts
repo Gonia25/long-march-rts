@@ -1,3 +1,4 @@
+import { atlasPlatformTrim } from "./originalAtlasPlatformTrim";
 import { Surface } from "./surfaces";
 import type { MeshKit } from "../meshes";
 import { aircraft } from "./air";
@@ -35,6 +36,7 @@ function compose(l:Look,close:boolean,inspection=false):Form {
       break;
     default: figure(f,l,l.model);
   }
+  atlasPlatformTrim(f,l.id);
   transportTravel(f,l.id);
   return f;
 }

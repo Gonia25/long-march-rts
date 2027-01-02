@@ -4,9 +4,12 @@
 import type { Surface } from "../combatArt";
 import type { ParticlePool, RibbonKind } from "./particles";
 
+import {CONVENTIONAL_CONTACT_FAMILIES} from "./conventionalContactArt";
+import {CONVENTIONAL_CONTACT_FAMILIES_B} from "./conventionalContactArtB";
+
 export type InteractionOutcome="survives"|"removed"|"destroyed";
-type SourceFamily="siegeStone"|"blade"|"pole"|"shaft"|"mountedEdge"|"ram";
-type Receiver="soft"|"guard"|"mounted"|"hard"|"timber"|"masonry"|"wet"|"earth";
+type SourceFamily="siegeStone"|"blade"|"pole"|"shaft"|"mountedEdge"|"ram"|"fineReceipt"|"warmBloom"|"hullBloom"|"mutedReceipt"|"luminousReceipt";
+type Receiver="soft"|"guard"|"mounted"|"hard"|"timber"|"masonry"|"wet"|"earth"|"field"|"aerial";
 type AccentParticle=Parameters<ParticlePool["scatter"]>[0];
 type Shape="split"|"slice"|"point"|"snap"|"sweep"|"press";
 export interface InteractionRecipe {
@@ -20,6 +23,7 @@ export interface InteractionRecipe {
   readonly scale:number;
 }
 const sources:Readonly<Record<string,SourceFamily>>={
+  ...CONVENTIONAL_CONTACT_FAMILIES, ...CONVENTIONAL_CONTACT_FAMILIES_B,
   torsion_catapult:"siegeStone",trebuchet:"siegeStone",
   copper_axeman:"blade",legionary:"blade",bastion_swordsman:"blade",
   merc_veiled_blade:"blade",hero_a3:"blade",hero_a4:"blade",
@@ -30,11 +34,19 @@ const sources:Readonly<Record<string,SourceFamily>>={
   scout_rider:"mountedEdge",cataphract:"mountedEdge",cuirassier:"mountedEdge",
   merc_desert_raider:"mountedEdge",hero_a5:"mountedEdge",
   battering_ram:"ram",copper_war_cart:"ram",
+  matchlock_gunner:"fineReceipt",line_musketeer:"fineReceipt",sharpshooter:"fineReceipt",
+  merc_silenced_hitman:"fineReceipt",dragoon:"fineReceipt",breech_rifleman:"fineReceipt",gatling_team:"fineReceipt",
+  merc_apothecary_hitman:"fineReceipt",
+  scout_hound:"fineReceipt",stealth_fighter:"mutedReceipt",stealth_gunship:"mutedReceipt",
+  rail_sniper:"luminousReceipt",de_aa_squad:"luminousReceipt",rail_lance_inf:"luminousReceipt",phase_sniper:"luminousReceipt",
+  field_cannon:"warmBloom",siege_breacher_wagon:"warmBloom",merc_privateer_sapper:"warmBloom",
+  assault_grenadier:"warmBloom",hero_a7:"warmBloom",hero_a8:"fineReceipt",hero_a9:"warmBloom",
+  heavy_quadrireme:"hullBloom",war_galleon:"hullBloom",frigate:"hullBloom",ironclad:"hullBloom",
 };
 const receiver:Readonly<Partial<Record<Surface,Receiver>>>={
   cloth:"soft",guard:"guard",mounted:"mounted",armor:"hard",machine:"hard",
   wood:"timber",stone:"masonry",concrete:"masonry",earth:"earth",
-  woodHull:"wet",metalHull:"wet",sub:"wet",water:"wet",
+  woodHull:"wet",metalHull:"wet",sub:"wet",water:"wet",air:"aerial",energy:"field",
 };
 /** Distinct sculpted contact mark, exposed material fragments, secondary
  * material cloud, and outcome-specific settling cue. Unlisted pairs simply
@@ -84,6 +96,62 @@ const tables:Readonly<Record<SourceFamily,{shape:Shape;rows:Table}>>={
     hard:["streak","alloy","soot","slag",1.05],
     timber:["glint","wood","powder","wood",.95],
     masonry:["scree","mortar","chalk","grit",.83],
+  }},
+  // Additional historical presentation families describe decorative local
+  // receiving materials only, not attack classes or weapon mechanics.
+  fineReceipt:{shape:"snap",rows:{
+    soft:["scree","fibre","powder","grit",.66],
+    guard:["glint","alloy","chalk","grit",.73],
+    mounted:["scree","fibre","powder","grit",.72],
+    hard:["streak","alloy","chalk","slag",.69],
+    timber:["bolt","wood","powder","grit",.72],
+    masonry:["scree","mortar","chalk","grit",.77],
+    wet:["wake","spray","spray","spray",.70],
+    earth:["scuff","grit","powder","grit",.71],
+  }},
+  warmBloom:{shape:"split",rows:{
+    soft:["scree","fibre","powder","grit",.84],
+    guard:["streak","alloy","chalk","slag",1.01],
+    mounted:["scree","fibre","powder","grit",.87],
+    hard:["streak","alloy","soot","slag",1.09],
+    timber:["scree","wood","powder","wood",1.06],
+    masonry:["scree","mortar","chalk","grit",1.07],
+    wet:["wake","spray","spray","spray",.92],
+    earth:["scuff","grit","powder","grit",1.03],
+  }},
+  hullBloom:{shape:"press",rows:{
+    soft:["scree","fibre","powder","grit",.89],
+    guard:["glint","alloy","chalk","grit",.99],
+    mounted:["scree","fibre","powder","grit",.90],
+    hard:["streak","alloy","soot","slag",1.04],
+    timber:["scree","wood","powder","wood",1.04],
+    masonry:["scree","mortar","chalk","grit",1.01],
+    wet:["wake","spray","spray","spray",1.04],
+    earth:["scuff","grit","powder","grit",.97],
+  }},
+  mutedReceipt:{shape:"snap",rows:{
+    soft:["scree","fibre","powder","grit",.74],
+    guard:["filament","alloy","chalk","grit",.82],
+    mounted:["scree","fibre","powder","grit",.79],
+    hard:["filament","alloy","soot","slag",.88],
+    timber:["scree","wood","powder","wood",.83],
+    masonry:["scree","mortar","chalk","grit",.85],
+    wet:["wake","spray","spray","spray",.82],
+    earth:["scuff","grit","powder","grit",.79],
+    aerial:["filament","alloy","chalk","slag",.87],
+    field:["filament","ion","violetGlow","ion",.83],
+  }},
+  luminousReceipt:{shape:"point",rows:{
+    soft:["filament","fibre","powder","grit",.73],
+    guard:["pulse","alloy","chalk","slag",.85],
+    mounted:["filament","fibre","powder","grit",.84],
+    hard:["violet","alloy","chalk","slag",.95],
+    timber:["filament","wood","powder","wood",.85],
+    masonry:["pulse","mortar","chalk","grit",.91],
+    wet:["wake","spray","spray","spray",.87],
+    earth:["scuff","grit","powder","grit",.85],
+    aerial:["pulse","alloy","chalk","slag",.90],
+    field:["violet","ion","violetGlow","ion",.88],
   }},
   ram:{shape:"press",rows:{
     soft:["scree","grit","powder","grit",1.08],

@@ -5,9 +5,10 @@ import {fxFromJsonNumber as fx} from "../../src/sim/math/fixed";
 import {attachCombatPathing,spawnCatalogBuilding,spawnCatalogUnit} from "../../src/sim/pathing";
 import {encodeLmr1Snapshot} from "../../src/sim/serialization/renderSnapshot";
 import {stepMatch} from "../../src/sim/step";
-import {clearContacts,recordContact,visibleContacts} from "../../src/sim/world/visibleContacts";
+import {clearContacts,recordContact,recordStatusContact,visibleContacts,visibleStatusContacts} from "../../src/sim/world/visibleContacts";
+import {rememberSlingReceipt,recordResolvedSlingReceipt} from "../../src/sim/world/delayedContactReceipt";
 import {wrapEconomySession} from "../../src/sim/world/session";
-import {computeSimStateHash64,createSimWorld,enqueueCommand,EntityFlag} from "../../src/sim/worldState";
+import {computeSimStateHash64,createSimWorld,enqueueCommand,EntityFlag,despawnEntity} from "../../src/sim/worldState";
 
 const registry=DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(name=>
   [name.slice(0,-5),JSON.parse(readFileSync("data/"+name,"utf8"))])) as unknown as DataBundleInput);
@@ -65,17 +66,43 @@ it("filters each end before serialization, including the backing buffer of a mix
   expect(visibleContacts(world,0,fog.fill(2))).toHaveLength(0);
 });
 
-it("does not treat a committed Primal sling flight as an immediate impact",()=>{
+it("never treats a committed Primal sling flight as immediate; actual resolved HP loss may report its exact known source",()=>{
   const {world,fog,spawn,advance}=arena();
   const source=spawn("rock_slinger",10),target=spawn("civilian",13,1);
   expect(enqueueCommand(world,{type:"attack",tick:0,playerId:0,entityIds:[source],targetId:target,targetKind:"unit"}).ok).toBe(true);
   const hp=world.entities.hp[target]!;
-  let pending=false;
+  let pending=false,resolved=false;
   for(let t=0;t<12;t++){
+    const prior=world.entities.hp[target]!;
     advance();
     if(world.match.slingImpacts.length)pending=true;
-    expect(visibleContacts(world,0,fog)).toHaveLength(0);
+    if(world.entities.hp[target]!<prior){expect(visibleContacts(world,0,fog)).toEqual(Int32Array.of(source,target));resolved=true;}
+    else expect(visibleContacts(world,0,fog)).toHaveLength(0);
   }
-  expect(pending).toBe(true);
+  expect(pending).toBe(true);expect(resolved).toBe(true);
   expect(world.entities.hp[target]).toBeLessThan(hp);
+});
+
+
+it("delayed presentation source identity is never guessed from a loaded pending record or a reused slot",()=>{
+  const {world,fog,spawn}=arena(),source=spawn("rock_slinger",10),target=spawn("civilian",13,1);
+  const known={},unknown={};rememberSlingReceipt(world,known,source,target);
+  recordResolvedSlingReceipt(world,unknown,target);world.tick++;
+  expect(visibleContacts(world,0,fog)).toHaveLength(0);
+  despawnEntity(world,source);expect(spawn("rock_slinger",10)).toBe(source);
+  const hash=computeSimStateHash64(world);recordResolvedSlingReceipt(world,known,target);world.tick++;
+  expect(visibleContacts(world,0,fog)).toHaveLength(0);
+  // Clearing presentation state is not a simulation mutation.
+  const after=computeSimStateHash64(world);clearContacts(world);expect(computeSimStateHash64(world)).toBe(after);
+  expect(after).not.toBe(hash); // One native tick was advanced by this fixture.
+});
+
+it("fictional status application metadata is owner-only and not an ordinary HP hit",()=>{
+  const {world,fog,spawn}=arena(),source=spawn("merc_apothecary_hitman",10),target=spawn("civilian",12,1);
+  recordStatusContact(world,source,target);world.tick++;
+  expect(visibleStatusContacts(world,0,fog)).toEqual(Int32Array.of(source,target));
+  expect(visibleStatusContacts(world,1,fog)).toHaveLength(0);
+  expect(visibleStatusContacts(world,0,new Uint8Array(1600))).toHaveLength(0);
+  expect(visibleContacts(world,0,fog)).toHaveLength(0);
+  const hash=computeSimStateHash64(world);clearContacts(world);expect(computeSimStateHash64(world)).toBe(hash);
 });

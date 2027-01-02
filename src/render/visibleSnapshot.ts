@@ -1,5 +1,8 @@
+import {MACHINE_LOGISTICS_ROW,MachineLogisticsKind} from "../sim/world/visibleMachineLogistics";
 import { BuildingActivity } from "../sim/world/buildingActivity";
 import {observedSignatureContinuity} from "./signatures/observedSignals";
+import {confirmedStatusReceipt} from "./signatures/confirmedStatusReceipt";
+import {confirmedVisibleConversion} from "./signatures/confirmedConversion";
 import { ANIM_BIT_DELAY } from "../sim/world/siteDisplay";
 import { SCALE } from "../sim/math/fixed";
 import { fxToTiles, type DecodedSnapshot } from "./snapshot";
@@ -152,6 +155,40 @@ function filterTreatmentPairs(pairs:Int32Array,view:RenderSnapshot,old?:RenderSn
  return n===pairs.length?pairs:out.slice(0,n);
 }
 
+function filterConversionPairs(pairs:Int32Array,view:RenderSnapshot,old?:RenderSnapshot):Int32Array{
+ if(!old||view.tick!==old.tick+1)return new Int32Array(0);
+ const a=new Map(old.entities.map(e=>[e.slot,e])),b=new Map(view.entities.map(e=>[e.slot,e]));
+ const out=new Int32Array(pairs.length);let n=0;
+ for(let i=0;i+1<pairs.length;i+=2){const from=pairs[i]!,to=pairs[i+1]!;
+  if(!confirmedVisibleConversion(a.get(from),b.get(from),a.get(to),b.get(to),old.tick,view.tick))continue;
+  out[n++]=from;out[n++]=to;}
+ return n===pairs.length?pairs:out.slice(0,n);
+}
+function filterStatusPairs(pairs:Int32Array,view:RenderSnapshot,old:RenderSnapshot|undefined,observer:number):Int32Array{
+ if(!old||view.tick!==old.tick+1)return new Int32Array(0);
+ const a=new Map(old.entities.map(e=>[e.slot,e])),b=new Map(view.entities.map(e=>[e.slot,e]));
+ const out=new Int32Array(pairs.length);let n=0;
+ for(let i=0;i+1<pairs.length;i+=2){const from=pairs[i]!,to=pairs[i+1]!;
+  if(!confirmedStatusReceipt(a.get(from),b.get(from),a.get(to),b.get(to),old.tick,view.tick,observer))continue;
+  out[n++]=from;out[n++]=to;}
+ return n===pairs.length?pairs:out.slice(0,n);
+}
+/** Defensive owner/tick/visibility filter. A received row never carries a
+ * passenger identity, and unknown older packets remain absent. */
+function filterMachineLogistics(rows:Int32Array,view:RenderSnapshot,old:RenderSnapshot|undefined,fog:Uint8Array|undefined,width:number,local:number):Int32Array {
+ if(!old||view.tick!==old.tick+1)return new Int32Array(0);
+ const a=new Map(old.entities.map(e=>[e.slot,e])),b=new Map(view.entities.map(e=>[e.slot,e])),sites=new Map(view.buildings.map(s=>[s.slot,s]));
+ const out=new Int32Array(rows.length);let n=0;
+ for(let i=0;i+MACHINE_LOGISTICS_ROW-1<rows.length;i+=MACHINE_LOGISTICS_ROW){
+  const slot=rows[i]!,kind=rows[i+1]!,dock=rows[i+2]!,x=rows[i+3]!>>16,z=rows[i+4]!>>16,source=b.get(slot);
+  if(!source||source.owner!==local||!observedSignatureContinuity(a.get(slot),source,old.tick,view.tick)||x<0||z<0||x>=width||!fog||z*width+x>=fog.length||fog[z*width+x]!==FOG_VISIBLE)continue;
+  if(kind===MachineLogisticsKind.Deposit){if(sites.get(dock)?.owner!==local)continue;}
+  else if(dock!==-1||(kind!==MachineLogisticsKind.Board&&kind!==MachineLogisticsKind.Unload&&kind!==MachineLogisticsKind.Harvest))continue;
+  out.set(rows.subarray(i,i+MACHINE_LOGISTICS_ROW),n);n+=MACHINE_LOGISTICS_ROW;
+ }
+ return n===rows.length?rows:out.slice(0,n);
+}
+
 export function applyFogToSnapshot(
   snapshot: DecodedSnapshot,
   fog: Uint8Array | undefined,
@@ -159,7 +196,7 @@ export function applyFogToSnapshot(
   localPlayer: number,
   previousVisible?: RenderSnapshot,
 ): RenderSnapshot {
-  if (fog === undefined && !snapshot.concealedSlots && !snapshot.buildingActivity?.length && !snapshot.treatmentPairs?.length) return snapshot;
+  if (fog === undefined && !snapshot.concealedSlots && !snapshot.buildingActivity?.length && !snapshot.treatmentPairs?.length && !snapshot.conversionPairs?.length && !snapshot.machineLogistics?.length && !snapshot.statusPairs?.length) return snapshot;
   // A slot that was visible can die or simply leave sight. Subtract every
   // living slot before filtering. Only deaths of previously visible units
   // cross this boundary, never hidden positions or a list of hidden units.
@@ -216,6 +253,9 @@ export function applyFogToSnapshot(
   }
   if(snapshot.contacts?.length)visible.contacts=filterContacts(snapshot.contacts,visible,previousVisible);
   if(snapshot.treatmentPairs?.length)visible.treatmentPairs=filterTreatmentPairs(snapshot.treatmentPairs,visible,previousVisible);
+  if(snapshot.machineLogistics?.length)visible.machineLogistics=filterMachineLogistics(snapshot.machineLogistics,visible,previousVisible,fog,mapWidth,localPlayer);
+  if(snapshot.conversionPairs?.length)visible.conversionPairs=filterConversionPairs(snapshot.conversionPairs,visible,previousVisible);
+  if(snapshot.statusPairs?.length)visible.statusPairs=filterStatusPairs(snapshot.statusPairs,visible,previousVisible,localPlayer);
   if(snapshot.slingReleases?.length){
     // A few projectiles in a full lobby should not need two complete
     // participant Sets. For sorted visible rows use binary membership;

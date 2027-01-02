@@ -790,6 +790,7 @@ async function boot(): Promise<void> {
     mapHeightTiles: initialMapHeight,
     registry,
   });
+  audio.connectDisplayContactRenderer(renderer);
   applyGraphicsDisplaySettings(renderer);
   renderer.setTerrainTheme(resolveTerrainTheme(options.lobby.terrainTheme,options.lobby.startAge));
   api.webgl = canvas.getContext("webgl2") !== null;
@@ -1165,7 +1166,10 @@ async function boot(): Promise<void> {
     if(Array.isArray(message["friendlySupportMasks"]))frame.friendlySupportMasks=message["friendlySupportMasks"] as number[];
     if(message["buildingActivity"] instanceof Int32Array)frame.buildingActivity=message["buildingActivity"];
     if(message["contacts"] instanceof Int32Array)frame.contacts=message["contacts"];
+    if(message["statusPairs"] instanceof Int32Array)frame.statusPairs=message["statusPairs"];
     if(message["treatmentPairs"] instanceof Int32Array)frame.treatmentPairs=message["treatmentPairs"];
+    if(message["machineLogistics"] instanceof Int32Array)frame.machineLogistics=message["machineLogistics"];
+    if(message["conversionPairs"] instanceof Int32Array)frame.conversionPairs=message["conversionPairs"];
     frame.slingReleases=(message["slingReleases"] as SlingRelease[] | undefined)??[];
     curr = applyFogToSnapshot(frame, fog, mapWidth, 0, prev);
     hud = message["hud"] as HudPayload;
