@@ -20,6 +20,7 @@ import { EntityFlag } from "../../../sim/worldState";
 import { usesBillboardImpostors } from "../../lod";
 import { writeInstanceTeamColors } from "../../shaders";
 import { entityWorldPosition } from "../../snapshot";
+import { isPoseDiscontinuity } from "../../poseContinuity";
 import type { ArchitectureSetId, GraphicsQualityPreset, LodConfig, LodTier, RenderCatalog, RenderSnapshot, SnapshotEntity } from "../../types";
 import { bakeVat, poseStart, type BakedVat } from "./bake";
 import { AGE1_FRAMES_PER_CLIP, Age1Clip, clipInfo, clipRowStart } from "./clips";
@@ -97,6 +98,8 @@ interface LivePose {
   trailing?: Drape;
   entity: SnapshotEntity;
   seen: number;
+  nativeTick: number;
+  nativeEntity: SnapshotEntity;
   movingHint: boolean;
   gameMeat: boolean;
   workwear: number;
@@ -359,6 +362,7 @@ export class Age1UnitLayer {
     // distinguish movement and disappearances from a camera pan.
     const serial = ++this.serial;
     this.drawn.length = 0;
+    let nativeCursor=0;
     for (const entity of actors) {
       const unitId = catalog.unitIdByTypeIndex[entity.typeIndex] ?? catalog.units[entity.typeIndex]?.id;
       if (unitId === undefined || !isAge1RenderedUnit(unitId)) continue;
@@ -366,14 +370,31 @@ export class Age1UnitLayer {
       const p = entityWorldPosition(entity);
       const spread = age1IdleSpread(unitId, slot, entity.orderType ?? 0, entity.animBits ?? 0);
       let pose = this.live.get(slot);
-      if (!pose || pose.unitId !== unitId || pose.owner !== owner) {
+      // A repeated render may lag behind the current packet. Compare only
+      // original visible native positions on a new packet, not blend offsets.
+      const nativeRows=snapshot.nativeEntities;
+      let native=pose?.nativeEntity??entity;
+      if (!pose || pose.nativeTick!==snapshot.tick || pose.unitId!==unitId || pose.owner!==owner) {
+        native=entity;
+        if(nativeRows) {
+          while(nativeCursor<nativeRows.length && nativeRows[nativeCursor]!.slot<slot)nativeCursor++;
+          native=nativeRows[nativeCursor]?.slot===slot ? nativeRows[nativeCursor]! :
+            nativeRows.find(row=>row.slot===slot)??entity;
+        }
+      }
+      const differentBody=!pose || pose.unitId!==unitId || pose.owner!==owner;
+      const discontinuity=!!pose && snapshot.tick>pose.nativeTick &&
+        isPoseDiscontinuity(native.posX-pose.nativeEntity.posX,native.posY-pose.nativeEntity.posY,snapshot.tick-pose.nativeTick);
+      if (!pose || differentBody || discontinuity) {
         this.blend.forget(slot);
-        this.motion.forget(slot);
+        if(differentBody)this.motion.forget(slot);
+        else this.motion.forgetDiscontinuity(slot);
         pose = { entity, owner, unitId, visualId: visualIdFor(unitId, slot), spread,
-          seen: serial, movingHint: false, gameMeat: false, workwear: 0, facing: p.facingRad, x: 0, z: 0, rawX: p.x, rawZ: p.z };
+          seen: serial, nativeTick:snapshot.tick,nativeEntity:native,movingHint: false, gameMeat: false, workwear: 0, facing: p.facingRad, x: 0, z: 0, rawX: p.x, rawZ: p.z };
         this.live.set(slot, pose);
       }
       pose.seen = serial;
+      pose.nativeTick=snapshot.tick;pose.nativeEntity=native;
       if(unitId==="civilian") pose.workwear=this.workwear.forOwner(owner,entity);
       pose.entity = entity;
       pose.spread = spread;
@@ -698,11 +719,11 @@ export class Age1UnitLayer {
     const cycleTiles = stride ? stride * this.dummy.scale.z : undefined;
     let normalized: number | undefined;
     if (combat) {
-      const sample = this.motion.sample(entity, this.tickId, this.elapsed, unitId, spread, cycleTiles);
+      const sample = this.motion.sample(entity, this.tickId, this.elapsed, unitId, spread, cycleTiles, pose.nativeEntity);
       clip = sample.clip;
       normalized = sample.phase;
     } else if (batch.vat.hearth) {
-      normalized = this.motion.locomotion(entity, this.tickId, this.elapsed, clip, spread, cycleTiles);
+      normalized = this.motion.locomotion(entity, this.tickId, this.elapsed, clip, spread, cycleTiles, pose.nativeEntity);
     }
     let rowStart: number | undefined;
     let facing = pose.facing;

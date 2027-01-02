@@ -90,7 +90,7 @@ export function interpolateSnapshots(prev: RenderSnapshot | undefined, curr: Ren
     if (Object.is(posX, entity.posX) && Object.is(posY, entity.posY) && Object.is(facing, entity.facing)) return entity;
     return { ...entity, posX, posY, facing };
   });
-  return { ...curr, entities, displayTick: lerp(prev.tick, curr.tick, alpha) };
+  return { ...curr, entities, nativeEntities:curr.entities, displayTick: lerp(prev.tick, curr.tick, alpha) };
 }
 
 function fogAt(fog: Uint8Array | undefined, width: number, tileX: number, tileY: number): number {

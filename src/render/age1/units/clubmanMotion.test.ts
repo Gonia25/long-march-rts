@@ -41,6 +41,18 @@ function duel(slinger = false) {
 }
 
 describe("Hearth character motion", () => {
+  it("does not carry a previous body's observed recoil or pose into a distant reused slot",()=>{
+    const motion=new ClubmanMotion(),fresh=new ClubmanMotion();
+    motion.sample(entity(),1,0);
+    motion.sample(entity({hp:80,cooldownTicks:25}),2,.05);
+    expect(motion.flinch(1,.05)).toBeGreaterThan(0);
+    const replacement=entity({posX:20*SCALE,hp:55,cooldownTicks:19,orderType:ORDER_NONE});
+    expect(motion.sample(replacement,3,.1)).toEqual(fresh.sample(replacement,3,.1));
+    expect(motion.flinch(1,.1)).toBe(0);
+    expect(motion.readiness(1)).toBe(0);
+    expect(motion.sample(replacement,3,.11)).toEqual(fresh.sample(replacement,3,.11));
+  });
+
   it("plays one recoil for observed damage, never on a stationary health bar or fog reentry", () => {
     const motion = new ClubmanMotion();
     const injured = entity({ hp: 82, animBits: 4 });

@@ -7,6 +7,7 @@ import { ANIM_BIT_DELAY } from "../../sim/world/siteDisplay";
 import { SCALE } from "../../sim/math/fixed";
 import { OrderKind } from "../../sim/world/session";
 import type { RenderSnapshot, SnapshotBuilding, SnapshotEntity } from "../types";
+import {isPoseDiscontinuity} from "../poseContinuity";
 
 export interface HitEvent {
   target: SnapshotEntity;
@@ -148,7 +149,10 @@ export function detectHits(
   for (const entity of curr.entities) {
     const old = before.get(entity.slot);
     if (!old || old.owner !== entity.owner || old.typeIndex !== entity.typeIndex ||
-        entity.hpMax !== old.hpMax || entity.hp >= old.hp || handled?.has(entity.slot)) continue;
+        entity.hpMax !== old.hpMax || entity.hp >= old.hp || handled?.has(entity.slot) ||
+        // HP-only deltas need a continuous visible receiver. An identical
+        // recycled slot at a distant location is not a confirmed contact.
+        (!confirmed?.has(entity.slot)&&isPoseDiscontinuity(entity.posX-old.posX,entity.posY-old.posY,curr.tick-prev.tick))) continue;
     // Strike before knockback, at the position the rendered body recoils from.
     const pushed = (old.posX - entity.posX) ** 2 + (old.posY - entity.posY) ** 2 > (.5 * SCALE) ** 2;
     const victim = entityTile(pushed ? old : entity);
