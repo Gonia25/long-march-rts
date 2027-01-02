@@ -1,3 +1,4 @@
+import {originalMachineSourceArt} from "../vfx/originalMachineSourceArt";
 import {describe,expect,it,vi} from "vitest";
 import {readFileSync} from "node:fs";
 import {MACHINE_PROFILES} from "./machineProfiles";
@@ -165,7 +166,9 @@ function witness(id:string,concealedSource=false){
   const style=profiles.get(id)?.strike==="blade"?"melee":"ranged";
   const layer=new VfxLayer(false);layer.setCatalog(catalog);layer.setProfiles(profiles);layer.setUnitRanges([...registry.units,...registry.mercenaries].map(u=>u.range_tiles));
   const era=(layer as unknown as {era:EraEffects}).era;let observed=false,visibleCue=false,peak=0;
-  const emit=vi.spyOn(MotifEffects.prototype,"emit"),ownEmits=()=>emit.mock.calls.filter(call=>call[0]===signature.visual.recipe).length;
+  const expected=originalMachineSourceArt(id,signature.visual.recipe),selected=(era as unknown as {machineSourceMotifs:unknown[]}).machineSourceMotifs[catalog.unitIdByTypeIndex.indexOf(id)]??signature.visual.recipe;
+  expect(selected).toEqual(expected??signature.visual.recipe);
+  const emit=vi.spyOn(MotifEffects.prototype,"emit"),ownEmits=()=>emit.mock.calls.filter(call=>call[0]===selected).length;
   try{
     for(let n=0;n<40;n++){
       const packet=serializeSnapshot(rt),snap={...decodeRenderSnapshot(packet.snapshot),contacts:packet.contacts},e=snap.entities.find(row=>row.slot===a);

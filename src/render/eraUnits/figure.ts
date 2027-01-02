@@ -464,6 +464,7 @@ export function figure(f:Form,l:Look,role:Costume,mounted=false):void {
   if(!mounted){atlasTrim(f,l.id,start,torsoEnd);atlasHeroCape(f,l.id,start,torsoEnd);atlasFamiliarBody(f,l.id,start,torsoEnd);}
   const gripStart=f.mark;
   const grip=equipment(f,l,role,mounted);
+  const gripEnd=f.mark;
   if(!mounted)atlasFamiliarEquipment(f,l.id,gripStart,f.mark);
   const armsStart=f.mark;
   arms(f,l,role,grip,c);
@@ -478,7 +479,7 @@ export function figure(f:Form,l:Look,role:Costume,mounted=false):void {
   uniform(f,l);
   if(c.royal)regalia(f,l);
   else if(l.period>=13)futureInsignia(f,l);
-  if(!mounted)atlasEarlyTrim(f,l.id,{body:[start,torsoEnd],arm:[armsStart,armsEnd],head:[gaze,headEnd]});
+  if(!mounted)atlasEarlyTrim(f,l.id,{body:[start,torsoEnd],arm:[armsStart,armsEnd],head:[gaze,headEnd],equipment:[gripStart,gripEnd]});
   f.pose=REST;
   if(role==="avatar" || l.id==="merc_void_corsair") {
     f.fit(start,1,0,.235);

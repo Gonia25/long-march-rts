@@ -10,6 +10,9 @@ import type {EraEffects} from "./eraEffects";
 import {ParticlePool} from "./particles";
 import * as art from "./primalContactArt";
 import {paintPrimalContacts} from "./primalContactReceipts";
+import {SlingSourceContactTiming} from "../../audio/displayContactTiming";
+import {recipeForCue} from "../../audio/unitSonicAudio";
+import {sonicBankSliceKey} from "../../audio/unitSonicBanks";
 const registry=DataRegistry.fromBundle(Object.fromEntries(DATA_FILE_NAMES.map(name=>[name.slice(0,-5),JSON.parse(readFileSync("data/"+name,"utf8"))])) as DataBundleInput);
 const cat=catalogFromRegistry(registry);
 const actor=(id:string,slot:number,x:number,owner=0):SnapshotEntity=>({slot,owner,typeIndex:cat.unitIdByTypeIndex.indexOf(id),flags:1,posX:x*SCALE,posY:6*SCALE,hp:100,hpMax:100,facing:0,cooldownTicks:0});
@@ -59,9 +62,13 @@ describe("Primal receiver-only contact art",()=>{
     const layer=new VfxLayer(false),pool=new ParticlePool(128),paint=vi.spyOn(art,"paintPrimalReceipt");
     layer.setCatalog(cat);layer.setProfiles(presentation(registry));const era=(layer as unknown as {era:EraEffects}).era;
     const a=actor("rock_slinger",1,2),b=actor("clubman",2,7,1),before=frame(1,[a,b]),after=frame(2,[a,{...b,hp:72}],[]);
+    const notice=vi.fn(),timing=new SlingSourceContactTiming();
     const show=(source?:number,ambiguous=false,competing=false,hp=100)=>{era.beginTick();const sample=competing?{...after,contacts:Int32Array.from([99,2])}:after;paintPrimalContacts(before,sample,cat,era,pool,false,map(before.entities),map(sample.entities),new Map(),new Map(),
-      source===undefined?new Map():new Map([[2,{source,x:2,z:6,identity:{sourceOwner:0,recipientOwner:1,recipientType:b.typeIndex,recipientMax:100,due:2,hp},ambiguous}]]));};
-    try{show();show(8);show(1,true);show(1,false,true);show(1,false,false,99);expect(paint).not.toHaveBeenCalled();show(1);expect(paint).toHaveBeenCalledTimes(1);expect(paint.mock.calls[0]![2]).toBe("rock_slinger");}
+      source===undefined?new Map():new Map([[2,{source,x:2,z:6,identity:{sourceOwner:0,recipientOwner:1,recipientType:b.typeIndex,recipientMax:100,due:2,hp},ambiguous}]]),n=>{notice(n);timing.notice(n);});};
+    try{show();show(8);show(1,true);show(1,false,true);show(1,false,false,99);expect(paint).not.toHaveBeenCalled();expect(notice).not.toHaveBeenCalled();show(1);expect(paint).toHaveBeenCalledTimes(1);expect(paint.mock.calls[0]![2]).toBe("rock_slinger");
+      expect(notice).toHaveBeenCalledTimes(1);expect(notice.mock.calls[0]![0]).toMatchObject({phase:"sling-source",tick:2,sourceId:"rock_slinger",source:1,recipient:2});
+      const existing={group:"hit" as const,slot:2,unitId:"clubman",surface:"cloth" as const,displayRecipientOwner:1,soundRecipientType:b.typeIndex,at:{x:7,y:6}};
+      const c=timing.color([existing],2);expect(c).toHaveLength(1);expect(c[0]).toMatchObject({sourceUnitId:"rock_slinger",surface:"cloth",contact:"stone"});expect(sonicBankSliceKey(recipeForCue(c[0]!,0)!)).toBe("rock_slinger|contact-polish");expect(timing.color([existing],2)).toEqual([existing]);}
     finally{paint.mockRestore();layer.dispose();pool.dispose();}
   });
 });

@@ -487,7 +487,7 @@ export class VfxLayer {
         }
         this.contacts.fall(death.entity, x, z, cart, seed);
       }
-      if(catalog&&this.era&&this.previousTick)paintPrimalContacts(this.previousTick,snapshot,catalog,this.era,this.particles,this.lowQuality,this.prior,this.living,this.priorSites,this.sites,this.arrivals);
+      if(catalog&&this.era&&this.previousTick)paintPrimalContacts(this.previousTick,snapshot,catalog,this.era,this.particles,this.lowQuality,this.prior,this.living,this.priorSites,this.sites,this.arrivals,n=>this.onDisplayContact?.(n));
       if(this.era)for(const swing of strikes){
         // Only the new signature needs this extra source-continuity gate;
         // retain legacy release playback for every other authored kit.

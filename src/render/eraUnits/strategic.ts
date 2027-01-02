@@ -215,6 +215,12 @@ function fleet(f:Form,l:Look,team:number,shadow:number):void {
     for(const s of SIDES) f.fabric([[s*.287,.274,.021],[s*.829,.064,-.447],[s*.829,.051,-.254]],l.trim);
     f.rigMotion(oars,.274,.021,91);
   }
+  // Preserve the furthest-tier 20-triangle limit and all original gear.
+  // Only the larger copper curl / gold feather silhouette is representable.
+  if(f.triangleCount+2<=20){
+    if(l.id==="river_galley")f.fabric([[0,.35+(wood?.208:.081),z],[0,.91,z+.09],[0,.77,z-.13]],0xf4b464);
+    else if(l.id==="war_trireme")f.fabric([[0,.32,-z],[0,1.03,-z-.12],[0,.79,-z+.17]],0xe4b857);
+  }
 }
 
 function machine(f:Form,l:Look,shadow:number):void {
@@ -337,8 +343,8 @@ function destrier(f:Form,l:Look,team:number,shadow:number):void {
   const size=armoured?.367:.301;
   const tack=armoured?l.metal:l.lining;
   f.surface=Surface.Pelt;
-  const right=f.vertex(size,.981,.268,tack);
-  const left=f.vertex(-size,.981,.268,hide);
+  const right=f.vertex(size,.981,.268,l.id==="scout_rider"?0x349789:tack);
+  const left=f.vertex(-size,.981,.268,l.id==="scout_rider"?0x23756c:hide);
   const rump=f.vertex(0,1.069,-.722,hide);
   const belly=f.vertex(0,.478,-.031,shadow);
   const front=f.vertex(.187,.014,.423,shadow,1,[.283,.134,0]);
@@ -346,12 +352,12 @@ function destrier(f:Form,l:Look,team:number,shadow:number):void {
   f.patch([left,right,rump,right,left,front,left,belly,front,right,front,belly,
     rump,right,back,right,belly,back,rump,back,belly,left,rump,belly]);
   const poll=f.vertex(0,1.473,.655,armoured?l.trim:hide);
-  const nose=f.vertex(0,1.116,.994,l.lining);
+  const nose=f.vertex(0,1.116,.994,l.id==="cataphract"?0x8e592d:l.lining);
   f.patch([right,left,poll, left,nose,poll, nose,right,poll, right,nose,left]);
   const rider=command?2.088:1.818;
   f.surface=Surface.Grain;
   const riderStart=f.mark;
-  f.loft("y",[[0,.918,-.07,.365,.431,dye(team,5)],[0,rider,-.01,0,0,command?l.trim:l.metal]],3,OPEN);
+  f.loft("y",[[0,.918,-.07,.365,.431,dye(l.id==="horse_archer"?0x9d293d:team,5)],[0,rider,-.01,0,0,l.id==="horse_archer"?0xffe6c1:command?l.trim:l.metal]],3,OPEN);
   atlasMountedHeroFar(f,l.id,riderStart,f.mark);
 }
 
@@ -415,8 +421,9 @@ export function strategic(l:Look):Form {
       let atlasRange:ReturnType<typeof silhouette>=undefined;
       if(floating) f.loft("y",[[0,.097,-.172,0,0,shadow],[0,1.222,.019,.391,.215,team],[0,height,.076,0,0,crown]],4);
       else atlasRange=silhouette(f,l,shadow,team);
+      const equipmentStart=f.mark;
       equipment(f,l,l.model);
-      if(atlasRange)atlasEarlyTrim(f,l.id,atlasRange,true);
+      if(atlasRange)atlasEarlyTrim(f,l.id,{...atlasRange,equipment:[equipmentStart,f.mark]},true);
       if(leader) {
         const tail=f.mark;
         f.fabric([[-.312,1.31,-.142],[.326,1.31,-.142],[l.period>=13?.562:.346,.36,-.781]],tint(l.cloth,1.21));

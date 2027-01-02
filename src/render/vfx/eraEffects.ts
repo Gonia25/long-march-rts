@@ -16,7 +16,7 @@ import type { SpectacleLayer } from "./spectacle";
 import type { DisplayContactNotice } from "./displayContact";
 import { DirectContacts } from "./directContacts";
 import { motionSignature,OBSERVED_SIGNATURE_RECIPES,type VisualSignatureProfile } from "../motionSignatures";
-import type {LocalSignatureRecipe} from "../signatures/signatureRecipe";
+import type {LocalSignatureRecipe,VisualMotifRecipe} from "../signatures/signatureRecipe";
 import {observedSignatureContinuity,observedSignatureSignal} from "../signatures/observedSignals";
 import { AvatarEchoEffects } from "./avatarEchoEffects";
 import { SignatureEffects } from "./signatureEffects";
@@ -28,6 +28,7 @@ import {COVERT_STATUS_RECEIPTS,isCovertStatus} from "./covertStatusReceiptArt";
 import {unitSurfaceAnchor} from "./interactionAnchor";
 import {age1IdleSpread} from "../age1/units/spread";
 import { machineContactRecipe,emitMachineContact } from "./machineContactArt";
+import {originalMachineSourceArt} from "./originalMachineSourceArt";
 import {weatherContactArt} from "./weatherContactArt";
 import {MachineLogisticsKind,MACHINE_LOGISTICS_ROW,type MachineLogisticsKindValue} from "../../sim/world/visibleMachineLogistics";
 import {machineLogisticsArtFor,paintMachineLogistics} from "./machineLogisticsArt";
@@ -68,6 +69,7 @@ export class EraEffects {
   private readonly fired=new Set<number>();
   private readonly signatureFired=new Set<number>();
   readonly visualSignatures:(VisualSignatureProfile|undefined)[];
+  private readonly machineSourceMotifs:(VisualMotifRecipe|undefined)[];
   signatureLayer?:SignatureEffects;
   avatarEchoes?:AvatarEchoEffects;
   motifLayer?:MotifEffects;
@@ -100,6 +102,7 @@ export class EraEffects {
       return profile && envelope(profile);
     });
     this.visualSignatures=catalog.unitIdByTypeIndex.map(id=>{const p=motionSignature(id);return p?.movement.observed?undefined:p?.visual;});
+    this.machineSourceMotifs=catalog.unitIdByTypeIndex.map((id,i)=>originalMachineSourceArt(id,this.visualSignatures[i]?.recipe));
     this.observedRoles=catalog.unitIdByTypeIndex.map(id=>OBSERVED_SIGNATURE_RECIPES[id]);
     this.buildings=catalog.buildingIdByTypeIndex.map(id=>profiles.get(id));
     this.clinic=catalog.buildingIdByTypeIndex.indexOf("field_clinic");
@@ -295,7 +298,7 @@ export class EraEffects {
     if(this.catalog.unitIdByTypeIndex[actor.typeIndex]==="singularity_avatar"&&this.avatarEchoes?.hasSource(actor.slot))return;
     if(profile.shape==="motif"&&profile.recipe){
       if(profile.anchor==="receiver")return;
-      const recipe=profile.recipe,count=recipe.elements.length+(recipe.particle?1:0);
+      const recipe=this.machineSourceMotifs[actor.typeIndex]??profile.recipe,count=recipe.elements.length+(recipe.particle?1:0);
       if(!this.reserve(count))return;
       this.motifLayer??=new MotifEffects(this.group,this.low);
       const scale=Math.max(.60,Math.min(1.40,body.top/1.8));

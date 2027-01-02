@@ -50,7 +50,8 @@ describe("two exclusive source-only recon glints",()=>{
  it("uses existing observed source bank only; bounded and no terminal shimmer",()=>{
    const src=ORNAMENT_MOTION.slice(ORNAMENT_MOTION.indexOf("tag==-109."),ORNAMENT_MOTION.indexOf("tag<=-101."));
    expect(src).toContain("falling?0.:clamp(instanceMarch.x,-.4,.4)");expect(src).not.toContain("uMarchTime");
-   const light=ORNAMENT_LIGHT.slice(0,ORNAMENT_LIGHT.indexOf("marchMotion.z<=-101."));
+   const light=ORNAMENT_LIGHT.slice(ORNAMENT_LIGHT.indexOf("if (marchMotion.z==-109."),ORNAMENT_LIGHT.indexOf("} else if (marchMotion.z==-111."));
+   expect(light.length).toBeGreaterThan(80);
    expect(light).toContain("instanceMarch.w<0.?0.:smoothstep");expect(light).not.toContain("uMarchTime");
  });
 });

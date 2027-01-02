@@ -5,7 +5,7 @@
 export type SignatureSignal="release"|"support"|"cast"|"work"|"travel"|"supportArrival";
 export type SignatureBody="foot"|"horse"|"rolling"|"walker"|"vessel"|"air"|"hover";
 export type MotifKind="arc"|"bar"|"facet";
-export type MotifPalette="steel"|"warmMetal"|"wood"|"earth"|"stone"|"cyan"|"violet"|"cloth";
+export type MotifPalette="steel"|"warmMetal"|"wood"|"earth"|"stone"|"cyan"|"violet"|"cloth"|"pearl"|"whiteGold"|"jade"|"indigo"|"orchid"|"midnight";
 export type MotifParticle="chalk"|"wood"|"alloy"|"ion"|"soot"|"grit";
 export type PoseChannels=readonly [dip:number,twist:number,opening:number,pitch:number];
 export interface MotifElement {
@@ -41,7 +41,7 @@ export interface LocalSignatureRecipe {
   id:string;visual:VisualMotifRecipe;movement:LocalPoseRecipe;signal?:SignatureSignal;
 }
 export const MAX_POSE_CHANNELS:PoseChannels=[.25,.45,.42,.20];
-const KINDS=new Set<MotifKind>(["arc","bar","facet"]),PALETTES=new Set<MotifPalette>(["steel","warmMetal","wood","earth","stone","cyan","violet","cloth"]);
+const KINDS=new Set<MotifKind>(["arc","bar","facet"]),PALETTES=new Set<MotifPalette>(["steel","warmMetal","wood","earth","stone","cyan","violet","cloth","pearl","whiteGold","jade","indigo","orchid","midnight"]);
 const clamp=(v:number)=>Math.max(0,Math.min(1,v));
 const smooth=(v:number)=>{v=clamp(v);return v*v*(3-2*v);};
 /** Evaluate authored coefficients against an existing observed local cue.
