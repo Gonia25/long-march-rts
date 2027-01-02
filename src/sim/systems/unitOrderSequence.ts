@@ -17,7 +17,8 @@ function phase(cmd: PlayerCommand): number {
   switch(cmd.type) {
     case "embark": case "land": return 1;
     case "gather": case "deliver": case "populate": return 2;
-    case "build": case "repair": case "train": case "cancelLast": return 4;
+    case "build": case "repair": case "train": case "cancelLast":
+    case "autoGather": case "clearRally": case "releaseResidents": return 4;
     case "move": case "attackMove": case "patrol": case "attack": case "stop": case "holdPosition": case "stance": return 8;
     default: return 0;
   }

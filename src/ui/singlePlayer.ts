@@ -31,8 +31,12 @@ const CLEARED_LAYOUT_RECOVERY="cleared-recovery-layout-v2";
 // read as legacy. Both staged readers select these dedicated slots.
 const rulesSlot=(slot:LocalSlot)=>slot+"-rules-v2";
 const CLEARED_RULES_RECOVERY="cleared-recovery-rules-v2";
+const homeOrdersSlot=(slot:LocalSlot)=>slot+"-home-orders-v1";
+const CLEARED_HOME_RECOVERY="cleared-recovery-home-orders-v1";
 const NEXT="long-march-next-game";
 const NEXT_RULES="long-march-next-game-rules-v2";
+const NEXT_HOME="long-march-next-game-home-orders-v1";
+const LAUNCH_KEYS=[NEXT,NEXT_RULES,NEXT_HOME] as const;
 
 export async function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve,reject)=>{
@@ -51,7 +55,8 @@ export async function saveMatch(value: LocalMatch,slot:LocalSlot="manual"): Prom
       const tx=db.transaction(TABLE,"readwrite");
       tx.oncomplete=()=>resolve();
       tx.onabort=()=>reject(tx.error);
-      tx.objectStore(TABLE).put(value,value.lobby.gameplayRulesVersion===2?rulesSlot(slot):
+      tx.objectStore(TABLE).put(value,value.lobby.gameplayRulesVersion===2&&value.lobby.homeOrdersVersion===1?homeOrdersSlot(slot):
+        value.lobby.gameplayRulesVersion===2?rulesSlot(slot):
         value.lobby.mapLayoutVersion===2?layoutSlot(slot):slot);
     });
   } finally {db.close();}
@@ -84,6 +89,12 @@ export async function clearRecovery(run:string):Promise<void> {
         store.put({before:corrected.result.savedAt??Date.now()},CLEARED_RULES_RECOVERY);
         store.delete(rulesSlot("recovery"));
       };
+      const homeOrders=store.get(homeOrdersSlot("recovery"));
+      homeOrders.onsuccess=()=>{
+        if(homeOrders.result?.run!==run)return;
+        store.put({before:homeOrders.result.savedAt??Date.now()},CLEARED_HOME_RECOVERY);
+        store.delete(homeOrdersSlot("recovery"));
+      };
     });
   } finally {db.close();}
 }
@@ -103,9 +114,10 @@ export async function lastMatch(slot:LocalSlot="manual"): Promise<LocalMatch | n
       req.onsuccess=()=>resolve(req.result);
       req.onerror=()=>reject(req.error);
     });
-    const [old,next,corrected,clear,clearRules]=await Promise.all([get(slot),get(layoutSlot(slot)),get(rulesSlot(slot)),
+    const [old,next,corrected,homeOrders,clear,clearRules,clearHome]=await Promise.all([get(slot),get(layoutSlot(slot)),get(rulesSlot(slot)),get(homeOrdersSlot(slot)),
       slot==="recovery"?get(CLEARED_LAYOUT_RECOVERY):Promise.resolve(undefined),
-      slot==="recovery"?get(CLEARED_RULES_RECOVERY):Promise.resolve(undefined)]);
+      slot==="recovery"?get(CLEARED_RULES_RECOVERY):Promise.resolve(undefined),
+      slot==="recovery"?get(CLEARED_HOME_RECOVERY):Promise.resolve(undefined)]);
     const valid=(value:unknown):value is LocalMatch=>{
       const s=value as LocalMatch|undefined;
       return !!s&&s.version===1&&s.binary instanceof ArrayBuffer&&!!s.lobby&&
@@ -114,14 +126,18 @@ export async function lastMatch(slot:LocalSlot="manual"): Promise<LocalMatch | n
     let legacy=valid(old)?old:undefined;
     let modern=valid(next)&&next.lobby.mapLayoutVersion===2?next:undefined;
     let marked=valid(corrected)&&corrected.lobby.gameplayRulesVersion===2?corrected:undefined;
+    let home=valid(homeOrders)&&homeOrders.lobby.gameplayRulesVersion===2&&homeOrders.lobby.homeOrdersVersion===1?homeOrders:undefined;
     const before=(clear as {before?:number}|undefined)?.before;
     const beforeRules=(clearRules as {before?:number}|undefined)?.before;
-    const cleared=Math.max(before??-Infinity,beforeRules??-Infinity);
+    const beforeHome=(clearHome as {before?:number}|undefined)?.before;
+    const cleared=Math.max(before??-Infinity,beforeRules??-Infinity,beforeHome??-Infinity);
     if(legacy&&(legacy.savedAt??0)<=cleared)legacy=undefined;
     if(modern&&(modern.savedAt??0)<=cleared)modern=undefined;
     if(marked&&(marked.savedAt??0)<=cleared)marked=undefined;
+    if(home&&(home.savedAt??0)<=cleared)home=undefined;
     let selected=modern&&(!legacy||(modern.savedAt??0)>=(legacy.savedAt??0))?modern:legacy;
     if(marked&&(!selected||(marked.savedAt??0)>=(selected.savedAt??0)))selected=marked;
+    if(home&&(!selected||(home.savedAt??0)>=(selected.savedAt??0)))selected=home;
     return selected??null;
   } finally {db.close();}
 }
@@ -135,20 +151,20 @@ export function reloadGame(lobby:SkirmishLobbyConfig, scenarioJson?:string, resu
   const intent={lobby,scenarioJson,resume,lesson};
   // A stale pre-A client must ignore a marked restart/load intent as well
   // as its dedicated save. Only the version-aware readers know this key.
-  const key=lobby.gameplayRulesVersion===2?NEXT_RULES:NEXT;
-  const other=key===NEXT?NEXT_RULES:NEXT;
+  const key=lobby.gameplayRulesVersion===2&&lobby.homeOrdersVersion===1?NEXT_HOME:
+    lobby.gameplayRulesVersion===2?NEXT_RULES:NEXT;
   try {
     sessionStorage.setItem(key,JSON.stringify(intent));
-    try {sessionStorage.removeItem(other);}catch { /* The new intent was stored. */ }
+    try {for(const other of LAUNCH_KEYS)if(other!==key)sessionStorage.removeItem(other);}catch { /* The new intent was stored. */ }
     try {
       const state={...history.state};
-      if(NEXT in state||NEXT_RULES in state){delete state[NEXT];delete state[NEXT_RULES];history.replaceState(state,"");}
+      if(LAUNCH_KEYS.some(k=>k in state)){for(const k of LAUNCH_KEYS)delete state[k];history.replaceState(state,"");}
     }catch { /* Restricted navigation context. */ }
   } catch {
     // The per-navigation state can carry a one-shot launch when session
     // storage is unavailable. Never put a scenario or lobby in a URL.
     try {
-      const state={...history.state};delete state[NEXT];delete state[NEXT_RULES];
+      const state={...history.state};for(const k of LAUNCH_KEYS)delete state[k];
       history.replaceState({...state,[key]:intent},"");
     }
     catch { /* The ordinary page reload below opens the main menu. */ }
@@ -159,19 +175,19 @@ export function reloadGame(lobby:SkirmishLobbyConfig, scenarioJson?:string, resu
 export function consumeLaunch():{lobby:SkirmishLobbyConfig; scenarioJson?:string; resume:boolean; lesson?:Lesson} | null {
   try {
     const state=history.state;
-    const queued=state?.[NEXT_RULES]??state?.[NEXT];
+    const queued=state?.[NEXT_HOME]??state?.[NEXT_RULES]??state?.[NEXT];
     if(queued?.lobby && typeof queued.resume==="boolean"){
       const clean={...state};
-      delete clean[NEXT];delete clean[NEXT_RULES];
+      for(const k of LAUNCH_KEYS)delete clean[k];
       history.replaceState(clean,"");
-      try {sessionStorage.removeItem(NEXT);sessionStorage.removeItem(NEXT_RULES);}catch { /* Ignore restricted fallback. */ }
+      try {for(const k of LAUNCH_KEYS)sessionStorage.removeItem(k);}catch { /* Ignore restricted fallback. */ }
       return queued;
     }
   } catch { /* Restricted navigation context. */ }
   try {
-    const raw=sessionStorage.getItem(NEXT_RULES)??sessionStorage.getItem(NEXT);
+    const raw=sessionStorage.getItem(NEXT_HOME)??sessionStorage.getItem(NEXT_RULES)??sessionStorage.getItem(NEXT);
     if (!raw) return null;
-    sessionStorage.removeItem(NEXT);sessionStorage.removeItem(NEXT_RULES);
+    for(const k of LAUNCH_KEYS)sessionStorage.removeItem(k);
     return JSON.parse(raw);
   } catch {return null;}
 }

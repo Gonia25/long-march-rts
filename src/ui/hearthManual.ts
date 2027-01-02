@@ -65,7 +65,7 @@ const controls:ManualEntry[]=[
   {icon:"civilian",name:"Village overview",description:"Tap the population count to see the last minute of deliveries. Tap a worker count to find a person on that job. If the Hearth falls, the age badge finds a surviving builder."},
   {icon:"home_base",name:"Skirmish objectives",description:"In a Primal Age skirmish, hold the hill or over 60% of the marked hubs for eight uninterrupted minutes. Tap the banner or a flag number on the field map. Blue means yours, amber neutral and red enemy."},
   {icon:"rock_slinger",name:"Watch a duel",description:"After a Primal Age duel, choose Watch replay on the results screen. Watch last duel on the main menu opens the latest completed recording on this device. Choose a banner to visit a village, or follow the fighting and change playback speed."},
-  {icon:"home_base",name:"Settle workers",description:"Select a drop-off building and tap Settle twice. One idle worker moves in permanently. Settled workers still use population space. The delivery bonus applies to resource sites within 4 tiles."},
+  {icon:"home_base",name:"Settle workers",description:"Select a drop-off building and tap Settle twice. One idle worker moves in. In supported solo games, Ungarrison at the Home Base releases stationed civilians to available exits; other settlements are permanent. Settled workers still use population space. Clear Rally removes the manual point for subsequent recruits. Auto Work, when enabled, assigns newly paid Home Base civilians only if no manual rally overrides it and reachable work exists. The delivery bonus applies to resource sites within 4 tiles."},
 ];
 
 export function manualEntries(registry:DataRegistry,section:ManualSection,world?:InputWorldView):ManualEntry[]{

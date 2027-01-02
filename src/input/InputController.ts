@@ -5,6 +5,7 @@
  */
 
 import { trainsHere,footSoldier,fortCapacity } from "../sim/data/forts";
+import { homeOrderSelection } from "./homeOrders";
 import { productionBatch,fairProductionOrder,refundableTails,reserveProjectedTraining,type TrainingProjection } from "./productionBatch";
 import { availableMercenaries } from "../sim/data/mercenaryRoster";
 import type { DataRegistry } from "../sim/data/registry";
@@ -867,6 +868,21 @@ export class InputController {
       case "sortie":
         if(this.selectedBuildings.includes(action.slot))this.emitPopulate([],action.slot);
         break;
+      case "toggleAutoGather": {
+        const world=this.getWorld(),home=homeOrderSelection(this.registry,world,this.selectedBuildings).home;
+        if(home?.slot===action.slot)this.emit({type:"autoGather",tick:world.tick,playerId:this.playerId,buildingSlot:home.slot,enabled:!home.report.autoGather});
+        break;
+      }
+      case "clearRally": {
+        const world=this.getWorld(),view=homeOrderSelection(this.registry,world,this.selectedBuildings);
+        for(const buildingSlot of view.clearSlots)this.emit({type:"clearRally",tick:world.tick,playerId:this.playerId,buildingSlot});
+        break;
+      }
+      case "releaseResidents": {
+        const world=this.getWorld(),home=homeOrderSelection(this.registry,world,this.selectedBuildings).home;
+        if(home?.slot===action.slot&&home.report.occupants>0)this.emit({type:"releaseResidents",tick:world.tick,playerId:this.playerId,buildingSlot:home.slot});
+        break;
+      }
       case "populate":
         this.issuePopulateSelected();
         break;

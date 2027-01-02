@@ -137,6 +137,8 @@ export function drawPlan(ctx:CanvasRenderingContext2D,orders:readonly PlayerComm
       target=building(order.buildingSlot);
       label=order.type==="train"?registry.unitsById.get(order.unitId)?.name??"Train":
         order.type==="research"?"Research":order.type==="cancelLast"?"Cancel":order.type==="populate"?"Settle":
+        order.type==="autoGather"?(order.enabled?"Auto work ON":"Auto work OFF"):
+        order.type==="clearRally"?"Clear Rally":order.type==="releaseResidents"?"Ungarrison":
         order.type==="repair"?"Repair":"Deliver";
     }else if(from) {
       target=from;

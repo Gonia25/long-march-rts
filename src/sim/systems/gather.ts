@@ -2,7 +2,8 @@
  * Gathering, drop-off bonuses, site caps, populate, and Persistent Gather Orders.
  */
 
-import { usesCorrectedGameplayRules } from "../serialization/matchRules";
+import { enterHomeResident } from "./homeResidents";
+import { usesHomeOrdersRules, usesCorrectedGameplayRules } from "../serialization/matchRules";
 import { fortOrder, enterFort } from "./forts";
 import { wonderGatherBonusPct } from "./wonders";
 import { value } from "../data/advances";
@@ -708,12 +709,19 @@ export function stepGather(session: EconomySession, deferredCommands?:ReadonlySe
     }
     if (order === OrderKind.Populate) {
       const building = e.orderTarget[i]!;
+      const preserveHome=usesHomeOrdersRules(session.world) && session.registry.buildings[b.typeIndex[building]!]?.id==="home_base";
+      if(preserveHome && !session.buildingComplete[building]){stopWorking(session,i);continue;}
       const point = b.alive[building] && b.owner[building] === e.owner[i] &&
           workPoint(session.world, i, structure(session, building));
       if (!point) { stopWorking(session, i); continue; }
       if (!moveToward(session, i, point.x, point.y)) continue;
       if (session.populated[building]! < populateCapFor(session, building)) {
         session.populated[building] = session.populated[building]! + 1;
+        if(preserveHome){
+          releaseSite(session,i);
+          enterHomeResident(session,i,building);
+          continue;
+        }
         e.stateFlags[i] = e.stateFlags[i]! | EntityFlag.Garrisoned;
         e.alive[i] = 0;
       }

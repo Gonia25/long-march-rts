@@ -46,6 +46,9 @@ export type PlayerCommand =
   | AbilityCommand
   | AgeUpCommand
   | RallyCommand
+  | AutoGatherCommand
+  | ClearRallyCommand
+  | ReleaseResidentsCommand
   | CancelLastCommand
   | StanceCommand;
 
@@ -175,6 +178,23 @@ export interface RallyCommand extends CommandBase {
   y: Fixed;
 }
 
+/** Optional, explicit per-Home-Base orders (homeOrdersVersion 1 only). */
+export interface AutoGatherCommand extends CommandBase {
+  type: "autoGather";
+  buildingSlot: number;
+  enabled: boolean;
+}
+
+export interface ClearRallyCommand extends CommandBase {
+  type: "clearRally";
+  buildingSlot: number;
+}
+
+export interface ReleaseResidentsCommand extends CommandBase {
+  type: "releaseResidents";
+  buildingSlot: number;
+}
+
 export interface CancelLastCommand extends CommandBase {
   type: "cancelLast";
   buildingSlot: number;
@@ -186,6 +206,10 @@ export interface StanceCommand extends CommandBase {
   type: "stance";
   entityIds: readonly number[];
   stance: UnitStance;
+}
+
+export function isHomeOrder(command:PlayerCommand):command is AutoGatherCommand|ClearRallyCommand|ReleaseResidentsCommand {
+  return command.type==="autoGather"||command.type==="clearRally"||command.type==="releaseResidents";
 }
 
 /** What a SoA slot refers to when a command names a target. */

@@ -31,8 +31,8 @@ export function saveWorldBinary(world: SimWorld): ArrayBuffer {
   return serializeSimWorld(world);
 }
 
-export function loadWorldBinary(buffer: ArrayBuffer, world: SimWorld, registry?: DataRegistry): void {
-  deserializeSimWorld(buffer, world, registry);
+export function loadWorldBinary(buffer: ArrayBuffer, world: SimWorld, registry?: DataRegistry,allowHomeResidents=false): void {
+  deserializeSimWorld(buffer, world, registry,allowHomeResidents);
 }
 
 export function saveWorldJson(world: SimWorld): string {

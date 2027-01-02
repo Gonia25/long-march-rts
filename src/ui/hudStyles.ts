@@ -368,6 +368,11 @@ export const HUD_CSS = `
 .lm-hud .lm-multi-portraits button[data-health="wounded"] { --roster-color:#f6cb72; }
 .lm-hud .lm-multi-portraits button[data-health="critical"] { --roster-color:#fb8266; }
 .lm-hud .lm-multi-portraits[data-single="true"] button[data-health]::after { left:3px;right:28px; }
+.lm-hud .lm-home-orders { display:flex; gap:4px; align-items:stretch; min-width:0; margin-top:3px; }
+.lm-hud .lm-home-orders[hidden], .lm-hud .lm-home-orders button[hidden] { display:none; }
+.lm-hud .lm-home-orders button { flex:1; min-height:44px; min-width:44px; padding:3px 6px; color:inherit; background:#34250f; border:1px solid #a68b60; border-radius:3px; font:600 11px system-ui; touch-action:manipulation; }
+.lm-hud .lm-home-orders button[aria-pressed="true"] { border-color:#cfe4ff; background:linear-gradient(#3b5984,#182f53); }
+.lm-hud .lm-home-orders button:disabled { opacity:.5; }
 .lm-hud .lm-command-footer { display:flex;gap:4px;align-items:stretch; }
 .lm-hud .lm-command-footer .lm-activity { flex:1; min-width:0; }
 .lm-hud .lm-command-footer button { flex:none; color:inherit; background:#34250f; border:1px solid #a68b60; border-radius:3px; padding:2px 6px; min-width:44px; font:600 12px system-ui; }
@@ -460,6 +465,7 @@ export const HUD_CSS = `
   .lm-hud .lm-clock { font-size:12px; padding-inline:2px; }
   .lm-hud .lm-command-dock { left:auto; right:10px; transform:none; }
   .lm-hud .lm-cancel { bottom:206px; }
+  .lm-hud:has(.lm-command-dock:not(.lm-hidden) .lm-home-orders:not([hidden])) .lm-cancel { bottom:254px; }
   .lm-hud .lm-place-actions { bottom:206px; right:155px; }
 }
 /* Late-age five-digit stockpiles and their extra top chip need the
@@ -486,6 +492,7 @@ export const HUD_CSS = `
   .lm-hud .lm-refund-placeholder { height:48px; }
   .lm-hud .lm-cmd button svg { width:25px; height:25px; }
   .lm-hud .lm-cancel, .lm-hud .lm-place-actions { bottom:170px; }
+  .lm-hud:has(.lm-command-dock:not(.lm-hidden) .lm-home-orders:not([hidden])) .lm-cancel { bottom:218px; }
   .lm-hud .lm-top { padding:1px 3px; }
   .lm-hud .lm-top .lm-res b { font-size:.84rem; }
   .lm-hud .lm-top .lm-age-chip span { display:none; }
@@ -515,6 +522,8 @@ export const HUD_CSS = `
   .lm-hud .lm-command-dock { max-width:calc(100vw - 10px); right:5px; }
   .lm-hud .lm-cmd, .lm-hud .lm-cmd[data-mode="build"] { grid-template-columns:repeat(4,minmax(45px,64px)) !important; }
   .lm-hud:has(.lm-command-dock:not(.lm-hidden)) .lm-bottom-left { bottom:176px; }
+  .lm-hud:has(.lm-command-dock:not(.lm-hidden) .lm-home-orders:not([hidden])) .lm-bottom-left { bottom:224px; }
+  .lm-hud:has(.lm-command-dock:not(.lm-hidden) .lm-home-orders:not([hidden])) .lm-cancel { bottom:230px; }
   .lm-hud .lm-place-actions { right:5px; bottom:221px; }
 }
 .lm-left-handed .lm-bottom-left { left:auto; right:.55rem; align-items:flex-end; }

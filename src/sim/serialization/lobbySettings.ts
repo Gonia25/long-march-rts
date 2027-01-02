@@ -62,6 +62,8 @@ export interface SkirmishLobbyConfig {
   navalBerthVersion?: 1 | 2;
   /** Absent/1 preserves historical command/economy rules; 2 opts in. */
   gameplayRulesVersion?: 1 | 2;
+  /** Optional per-base home controls capability, absent in all old sessions. */
+  homeOrdersVersion?: 1;
   populationCap: number;
   startAge: number;
   endAge: number;

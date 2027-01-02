@@ -15,6 +15,7 @@ import { embarked, fortTarget } from "./world/navalOrders";
  */
 
 import { refreshResearch } from "./systems/advancement";
+import { resetResidentReleases } from "./systems/homeResidents";
 import { localAbilityResult } from "./systems/eraActions";
 import { tryGetAntiquity } from "./systems/morale";
 import { getModernSim } from "./systems/powerGrid";
@@ -31,6 +32,7 @@ import type { PlayerCommand } from "./types";
 import { fxFromInt,SCALE } from "./math/fixed";
 import { unitTypeIndex } from "./world/dataAccess";
 import {
+  EntityFlag,
   computeSimStateHash64,
   enqueueCommand,
   getPlayerStock,
@@ -68,6 +70,8 @@ import {
   type SkirmishLobbyConfig,
 } from "./serialization/index";
 import { compactLobby } from "./serialization/lobbySettings";
+import {usesHomeOrdersRules} from "./serialization/matchRules";
+import {isHomeOrder} from "./types";
 import { parseFootprint } from "./world/dataAccess";
 import { Terrain, terrainAt } from "./world/tileMap";
 import { DuelCapture, duelFingerprint } from "./serialization/duelTape";
@@ -559,7 +563,7 @@ function eraReadout({world,registry,economy,session}:DawnRuntime):EraReadout {
   const e=world.entities;
   for(let i=0;i<e.count;i++){
     if(e.owner[i]!==0)continue;
-    if(embarked(e,i)){
+    if(embarked(e,i) && !(e.stateFlags[i]!&EntityFlag.HomeResident)){
       const boat=e.orderTarget[i]!;
       if(boat< -1){
         const fort=fortTarget(boat);
@@ -724,10 +728,11 @@ export function restoreDawnGame(runtime: DawnRuntime, save: ArrayBuffer, history
       (watch && !validPrologue(watch, header.getInt32(4, true), header.getInt32(16, true)))) {
     throw new Error("Invalid First Watch history");
   }
-  loadWorldBinary(save, world, runtime.registry);
+  loadWorldBinary(save, world, runtime.registry,usesHomeOrdersRules(world));
   clearLaterObjectiveReport(world);
   clearContacts(world);
   resetFieldEvents(world); // Only discard active presentation effects after a valid load.
+  resetResidentReleases(world);
   if (watch) runtime.economy.prologue = copyPrologue(watch);
   restoreProduction(runtime.economy);
   for(let p=0;p<runtime.world.players.count;p++)refreshResearch(runtime.economy,p);
@@ -889,6 +894,7 @@ export function startWorkerLoop(scope = globalThis as unknown as {
   const clock=new PausedTickClock(postSnapshot);
   const deliverLocal=(commands:PlayerCommand[]):boolean=>{
     if(!runtime||finished)return false;
+    if(!usesHomeOrdersRules(runtime.world)&&commands.some(isHomeOrder))commands=commands.filter(command=>!isHomeOrder(command));
     if(pendingPlacement){delayedOrders.push(commands);return false;}
     const risk=placementRisk(runtime.economy,commands);
     if(risk){
@@ -1017,7 +1023,8 @@ export function startWorkerLoop(scope = globalThis as unknown as {
       scope.postMessage({type:"stanceResult",playerId,stance,ok});
     }
     if (message.type === "save" && runtime !== undefined) {
-      const buffer = saveWithPlan(runtime.world,message.commands);
+      const planned=!usesHomeOrdersRules(runtime.world)&&message.commands?.some(isHomeOrder)?message.commands.filter(command=>!isHomeOrder(command)):message.commands;
+      const buffer = saveWithPlan(runtime.world,planned);
       const history=saveHistory(runtime,observed);
       const recording=tape?.serialize(runtime.world.tick);
       if(recording)history.recording=recording;

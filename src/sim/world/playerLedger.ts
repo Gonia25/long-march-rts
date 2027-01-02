@@ -3,7 +3,9 @@ import { tetherTime } from "../data/advances";
 import { dropoffBonusPct,populateCap } from "../systems/gather";
 import { SCALE } from "../math/fixed";
 import { SIM_TICK_HZ } from "./clock";
-import { getLobbyMatch, laterObjectiveReport } from "../serialization/matchRules";
+import { lastResidentRelease, type ResidentReleaseResult } from "../systems/homeResidents";
+import { BuildingFlag } from "../worldState";
+import { getLobbyMatch, laterObjectiveReport, usesHomeOrdersRules } from "../serialization/matchRules";
 import type { HearthObjective, LaterObjectiveStatus } from "./hearthObjectives";
 import { prologueStatus, type PrologueState, type PrologueStatus } from "./hearthPrologue";
 import { trainingQuote } from "../data/advances";
@@ -26,6 +28,8 @@ export interface BuildingReport {
   granary?: number;
   queue: ProductionOrder[];
   rally?: {x:number; y:number};
+  autoGather?: boolean;
+  lastRelease?: ResidentReleaseResult;
 }
 export interface Delivery {
   tick: number;
@@ -156,6 +160,11 @@ export function playerReport(session: EconomySession, player = 0): PlayerReport 
       ready:session.buildingComplete[i]===1,occupants:session.populated[i]??0,
       queue:queue.map(q=>reportOrder(session,q,player)),
     };
+    if(usesHomeOrdersRules(session.world)&&session.registry.buildings[b.typeIndex[i]!]?.id==="home_base"){
+      report.autoGather=!!(b.stateFlags[i]!&BuildingFlag.AutoGather);
+      const release=lastResidentRelease(session.world,i);
+      if(release)report.lastRelease=release;
+    }
     const capacity=populateCap(session,i);
     if(capacity>0){
       report.capacity=capacity;

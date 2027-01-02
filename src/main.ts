@@ -832,6 +832,7 @@ async function boot(): Promise<void> {
       const rulesVersion=(options.lobby as typeof options.lobby & {gameplayRulesVersion?:number}).gameplayRulesVersion;
       if(rulesVersion!==undefined)cachedWorld.gameplayRulesVersion=rulesVersion;
       cachedWorld.patrolAvailable=rulesVersion===2;
+      cachedWorld.homeOrdersAvailable=rulesVersion===2&&(options.lobby as typeof options.lobby & {homeOrdersVersion?:number}).homeOrdersVersion===1;
       if (exploration) {
         cachedWorld.exploration = exploration;
         cachedWorld.lastAlert = exploration.alert;
@@ -1140,6 +1141,7 @@ async function boot(): Promise<void> {
     frame.slingReleases=(message["slingReleases"] as SlingRelease[] | undefined)??[];
     curr = applyFogToSnapshot(frame, fog, mapWidth, 0, prev);
     hud = message["hud"] as HudPayload;
+    gameHud.observeHomeOrderReport(hud.report,curr.tick,curr.confirmedDeaths);
     if(hud.era?.impacts)curr.impacts=hud.era.impacts;
     renderer.observeTick(curr,fog);
     exploration?.update(curr, prev, fog);

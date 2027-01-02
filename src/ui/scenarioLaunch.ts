@@ -66,10 +66,14 @@ export function prepareScenarioLaunch(registry:DataRegistry,text:string,restart?
   // A queued restart reconstructs authored geometry but retains every
   // compatibility marker, including absence, across default activation
   // and rollback. A new editor launch still uses fresh-game defaults.
-  if(restart)for(const key of ["mapLayoutVersion","navalBerthVersion","startingArmyRosterVersion","gameplayRulesVersion"] as const){
-    const value=restart[key];
-    if(value===undefined)delete lobby[key];
-    else lobby[key]=value;
+  if(restart){
+    for(const key of ["mapLayoutVersion","navalBerthVersion","startingArmyRosterVersion","gameplayRulesVersion"] as const){
+      const value=restart[key];
+      if(value===undefined)delete lobby[key];
+      else lobby[key]=value;
+    }
+    if(restart.homeOrdersVersion===undefined)delete lobby.homeOrdersVersion;
+    else lobby.homeOrdersVersion=restart.homeOrdersVersion;
   }
   lobby.mapTypeId=scenario.typeId;
   lobby.mapSizeId=scenario.sizeId;
