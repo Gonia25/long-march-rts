@@ -608,6 +608,11 @@ export const THEME_CSS = `
 .lm-field { display: grid; gap: 0.2rem; }
 .lm-field label { font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--lm-ink-muted); }
 .lm-toggles { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.lm-graphics-controls { min-width:0; margin:.2rem 0 .45rem; padding:.55rem .65rem; border:1px solid var(--lm-trim); }
+.lm-graphics-controls legend { padding:0 .4rem; color:var(--lm-ink-muted); font-weight:600; }
+.lm-graphics-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:.4rem; }
+.lm-graphics-controls p { font-size:.82rem; margin:.5rem 0 .1rem; color:var(--lm-ink-muted); }
+.lm-graphics-controls .lm-toggle:disabled { opacity:.48; cursor:not-allowed; }
 .lm-toggle {
   min-height: var(--lm-touch);
   padding: 0 0.7rem;

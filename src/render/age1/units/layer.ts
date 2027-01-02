@@ -660,6 +660,10 @@ export class Age1UnitLayer {
 
   private impostors(batch?:VatBatch): boolean {
     if ((batch?.vat.hearth || batch?.kit.animatedDistance) && this.detail !== "close") return true;
+    // Authored Hearth field mesh retains real painted geometry until the
+    // actor actually occupies the tiny strategic pixel footprint. Terrain
+    // zoom tiers are not a reason to replace it with a distant proxy.
+    if(batch?.vat.hearth && batch.kit.field)return this.distantPaint==="strategic";
     return this.lod !== null && usesBillboardImpostors(this.zoomTiles, this.lod);
   }
 

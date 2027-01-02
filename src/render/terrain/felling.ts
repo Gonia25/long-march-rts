@@ -62,6 +62,10 @@ export class FellingLayer {
     return false;
   }
 
+  setShadows(enabled:boolean):void {
+    for(const f of this.falling)f.crown.castShadow=enabled && f.age<f.duration;
+  }
+
   step(dt:number,impact?:(x:number,z:number)=>void):void {
     for(let i=this.falling.length-1;i>=0;i--){
       const f=this.falling[i]!;

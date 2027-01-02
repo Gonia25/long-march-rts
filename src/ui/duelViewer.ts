@@ -19,6 +19,8 @@ import type { AudioEngine } from "../audio/audioEngine";
 import { duelCamera } from "./duelCamera";
 import { BattleFocus } from "./duelFocus";
 import { openPhoto } from "./photo";
+import { resolveTerrainTheme } from "../terrainThemes";
+import { applyGraphicsDisplaySettings } from "./playerSettings";
 import "./duelViewer.css";
 
 const clock=(ticks:number)=>{
@@ -86,6 +88,8 @@ export async function watchDuel(root:HTMLElement,registry:DataRegistry,tape:Duel
     let width=w(),height=h();
     const r=renderer=new IsometricRenderer({canvas,registry,catalog,quality,width,height,hearthOnly:true,
       mapWidthTiles:game.mapWidth,mapHeightTiles:game.mapHeight});
+    applyGraphicsDisplaySettings(r);
+    r.setTerrainTheme(resolveTerrainTheme(lobby.terrainTheme,lobby.startAge));
     const camera=r.cameraController;
     r.setMapSize(game.mapWidth,game.mapHeight);
     const revealed=new Uint8Array(game.mapWidth*game.mapHeight).fill(2);

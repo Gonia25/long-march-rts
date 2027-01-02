@@ -64,6 +64,11 @@ void main() {
   float radius;
   vec2 xy=position.xy;
   float extent;
+  // Preserve close inspection size and normalize fine detail when the
+  // isometric lens gets wide enough to reduce it to subpixel coverage.
+  // This is geometry shading only: the existing centre and timing stay
+  // untouched, and the same fixed-size batch contains the same objects.
+  float wide=smoothstep(28.,69.,2./max(.001,abs(projectionMatrix[0][0])));
   vGlow=0.;
   if(kind<1.5) {
     // Two thin vanes, a warm shaft and a cool, glinting head.
@@ -71,14 +76,17 @@ void main() {
     extent=kind<.5?.81:.59;
     radius=i<.5||i>5.5?0.:i<2.5?.061:i>4.5?.069:.025;
     if(i<2.5) xy.x*=.38;
-    vTint=i<2.5?vec3(.91,.72,.46):i<4.5?vec3(.28,.127,.039):vec3(.61,.68,.76);
+    radius*=1.+.58*wide;
+    // Keep the shaded shaft earthy, with a warmer daylight edge at distance.
+    vTint=i<2.5?vec3(.91,.72,.46):i<4.5?mix(vec3(.28,.127,.039),vec3(.44,.26,.12),wide):vec3(.61,.68,.76);
   } else if(kind<2.5) {
     // Stagger the rings so the turning stone has uneven facets.
     vec2 q=xy;
     if(mod(i,2.)>.5)xy=vec2(.866*q.x-.50*q.y,.50*q.x+.866*q.y);
     radius=.219*sin(along*3.14159)*(.964+.077*xy.x-.046*xy.y);
-    extent=.412;
-    vTint=vec3(.335,.286,.23)*(1.+xy.y*.24);
+    extent=.412*(1.+.12*wide);
+    radius*=1.+.12*wide;
+    vTint=mix(vec3(.335,.286,.23),vec3(.42,.38,.32),wide)*(1.+xy.y*.24);
   } else if(kind<3.5) {
     along=i<.5?0.:i<1.5?.12:i<2.5?.2:i<3.5?.29:i<4.5?.67:i<5.5?.82:1.;
     extent=.64;

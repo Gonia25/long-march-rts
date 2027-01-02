@@ -73,7 +73,15 @@ describe("Hearth Age landscape", () => {
         look(180);
         scene.update(3,68,"strategic",lod,0,camera);
         expect(treeCount()).toBe(0);
-        expect(meshes.every(m => !m.castShadow)).toBe(true);
+        expect(trees.some(m => m.castShadow)).toBe(quality !== "low");
+        look(20);
+        scene.update(3.1,56,"strategic",lod,0,camera);
+        expect(treeCount()).toBe(25);
+        expect(trees.some(m => m.castShadow)).toBe(quality !== "low");
+        scene.setTreeShadows(false);
+        expect(trees.every(m=>!m.castShadow)).toBe(true);
+        scene.setTreeShadows(true);
+        expect(trees.some(m => m.castShadow)).toBe(quality !== "low");
         look(20);
         scene.update(4,42,"combat",lod,0,camera);
         expect(treeCount()).toBe(25);

@@ -5,10 +5,10 @@
 
 export const TEAM_COLOR_COUNT = 8;
 
-/** Linear-ish sRGB hex values chosen for isometric readability. */
+/** sRGB owner pigments: strong cool/warm contrast, distinct luminance. */
 export const TEAM_COLORS_HEX: readonly string[] = [
-  "#2F6BFF",
-  "#E23B3B",
+  "#3297FF",
+  "#F4513C",
   "#2FBF71",
   "#F0C419",
   "#F07A1A",
@@ -18,7 +18,7 @@ export const TEAM_COLORS_HEX: readonly string[] = [
 ];
 
 export function teamColorRgb(playerId: number): { r: number; g: number; b: number } {
-  const hex = TEAM_COLORS_HEX[playerId % TEAM_COLOR_COUNT] ?? TEAM_COLORS_HEX[0] ?? "#2F6BFF";
+  const hex = TEAM_COLORS_HEX[playerId % TEAM_COLOR_COUNT] ?? TEAM_COLORS_HEX[0] ?? "#3297FF";
   const n = Number.parseInt(hex.slice(1), 16);
   return {
     r: ((n >> 16) & 255) / 255,

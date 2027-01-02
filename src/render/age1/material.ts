@@ -105,8 +105,8 @@ void main() {
   #endif
   if (teamMask>.5) {
     vec3 team = instanceTeamColor.rgb;
-    vInk.rgb = team.b>max(team.r,team.g) || dot(team,team)<.01 ?
-      vec3(.029,.067,.182) : pow(team,vec3(2.2))*.71+vec3(.016,.006,.003);
+    vInk.rgb = dot(team,team)<.01 ?
+      vec3(.029,.067,.182) : pow(team,vec3(2.2))*.82+vec3(.012,.009,.006);
   }
   vec4 worldPosition = modelMatrix * local;
   vec4 mvPosition = viewMatrix * worldPosition;

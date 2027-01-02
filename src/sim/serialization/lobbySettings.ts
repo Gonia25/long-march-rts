@@ -3,6 +3,7 @@
  * No gameplay numbers are declared here.
  */
 
+import type { TerrainThemeChoice } from "../../terrainThemes";
 import type { DataRegistry } from "../data/registry";
 import { DEFAULT_MAP_LAYOUT_VERSION, type MapLayoutVersion } from "../world/maps/types";
 import { MAX_PLAYERS } from "../worldState";
@@ -54,6 +55,8 @@ export interface SkirmishLobbyConfig {
   slots: SkirmishSlotConfig[];
   mapTypeId: string;
   mapSizeId: string;
+  /** Optional visual terrain choice, deliberately independent of simulation rules. */
+  terrainTheme?: TerrainThemeChoice;
   /** Original geography for pre-v2 saves and recorded matches. */
   mapLayoutVersion?: MapLayoutVersion;
   /** Absent/1 keeps original deterministic dock launches in old saves
@@ -64,6 +67,8 @@ export interface SkirmishLobbyConfig {
   gameplayRulesVersion?: 1 | 2;
   /** Optional per-base home controls capability, absent in all old sessions. */
   homeOrdersVersion?: 1;
+  /** Optional fresh-session ground formation mobility rule. */
+  crowdNavigationVersion?: 1;
   populationCap: number;
   startAge: number;
   endAge: number;

@@ -17,6 +17,7 @@ import type { DataRegistry } from "../sim/data/registry";
 import { applyTheme } from "./theme/applyTheme";
 import { createButton, createPanel } from "./theme/widgets";
 import type { ThemeEraId } from "./theme/types";
+import { TERRAIN_CHOICES, isTerrainThemeChoice } from "../terrainThemes";
 import { TEAM_COLORS_HEX } from "../render/teamColors";
 import { loadUiData, maxLobbySlots } from "./screens/loadUiData";
 import type { ScreenMount, UiData } from "./screens/types";
@@ -145,7 +146,7 @@ export class LobbyScreen implements ScreenMount {
     documentRef?: Document,
   ): LobbyScreen {
     const screen = new LobbyScreen(uiDataFromRegistry(registry), events, era, documentRef);
-    screen.settings = defaultSkirmishLobbyConfig(registry);
+    screen.settings = {...defaultSkirmishLobbyConfig(registry),crowdNavigationVersion:1,terrainTheme:"auto_age"};
     return screen;
   }
 
@@ -415,6 +416,15 @@ export class LobbyScreen implements ScreenMount {
     const mapBlurb = this.doc.createElement("p");
     mapBlurb.dataset.testid = "wave4-lobby-map-blurb";
     mapBlurb.textContent = this.data.mapTypes.find((m) => m.id === this.settings.mapTypeId)?.description ?? "";
+    const terrainBlurb=this.doc.createElement("p");
+    terrainBlurb.dataset.testid="lobby-terrain-theme-detail";
+    terrainBlurb.textContent=TERRAIN_CHOICES.find(t=>t.id===(this.settings.terrainTheme??"original"))?.description??"";
+    const terrain= this.selectField("Landscape style", "lobby-terrain-theme", TERRAIN_CHOICES.map(t=>({id:t.id,name:t.name})), this.settings.terrainTheme??"original", id=>{
+      if(!isTerrainThemeChoice(id))return;
+      this.settings.terrainTheme=id;
+      terrainBlurb.textContent=TERRAIN_CHOICES.find(t=>t.id===id)!.description;
+    });
+    fields.append(terrain,terrainBlurb);
 
     fields.append(
       this.selectField(
@@ -811,10 +821,12 @@ function defaultFromUi(data: UiData): SkirmishLobbyConfig {
     slots,
     mapTypeId: data.mapTypes[0]?.id ?? "",
     mapSizeId: defaultSize?.id ?? "",
+    terrainTheme:"auto_age",
     mapLayoutVersion: DEFAULT_MAP_LAYOUT_VERSION,
     navalBerthVersion: 2,
     gameplayRulesVersion: 2,
     homeOrdersVersion: 1,
+    crowdNavigationVersion: 1,
     populationCap: data.populationDefault,
     startAge: data.lobby.start_age.default,
     endAge: data.lobby.end_age.default,

@@ -42,7 +42,8 @@ import { compactLobby } from "./sim/serialization/lobbySettings";
 import { canRecover, clearRecovery, consumeLaunch, lastMatch, matchClock, reloadGame, saveMatch, type LocalMatch } from "./ui/singlePlayer";
 import { openManual } from "./ui/hearthManual";
 import { HearthGuide, newTraining, type Lesson, type TrainingState } from "./ui/hearthGuide";
-import { playerSettings, storePlayerSettings } from "./ui/playerSettings";
+import { resolveTerrainTheme } from "./terrainThemes";
+import { applyGraphicsDisplaySettings, playerSettings, storePlayerSettings } from "./ui/playerSettings";
 import { PerformanceMeter, performanceLabel } from "./ui/performanceMeter";
 import { battlePlan } from "./ui/battlePlan";
 import { placementRiskCopy } from "./ui/placementRiskCopy";
@@ -94,6 +95,8 @@ interface GameApi {
     buildings:Array<{x:number;y:number;slot:number;type:string;owner:number}>;
     report:InputWorldView["report"]; stocks:InputWorldView["stocks"]; paused:boolean;
     stats:ReturnType<IsometricRenderer["getPerfStats"]>;
+    display:ReturnType<IsometricRenderer["getDisplaySettings"]>;
+    terrainTheme:ReturnType<IsometricRenderer["getTerrainTheme"]>;
   };
   audioLoaded: boolean;
   lastAudioCue: string;
@@ -782,6 +785,8 @@ async function boot(): Promise<void> {
     mapHeightTiles: initialMapHeight,
     registry,
   });
+  applyGraphicsDisplaySettings(renderer);
+  renderer.setTerrainTheme(resolveTerrainTheme(options.lobby.terrainTheme,options.lobby.startAge));
   api.webgl = canvas.getContext("webgl2") !== null;
   if(!api.webgl) throw new Error("WebGL 2 could not start. Close other graphics-heavy tabs and try again.");
   progress.value=2;
@@ -1215,7 +1220,7 @@ async function boot(): Promise<void> {
         const fp=registry.buildingsById.get(b.typeId)?.footprint.split("x");
         return {...pick.project(b.tileX+Number(fp?.[0]??1)/2,b.tileY+Number(fp?.[1]??1)/2),slot:b.slot,type:b.typeId,owner:b.owner};
       }),
-      report:world.report,stocks:world.stocks,paused:clockPaused,stats:renderer.getPerfStats(),
+      report:world.report,stocks:world.stocks,paused:clockPaused,stats:renderer.getPerfStats(),display:renderer.getDisplaySettings(),terrainTheme:renderer.getTerrainTheme(),
     };
   };
   api.spawnArmy = (count = 40) => {
@@ -1434,6 +1439,8 @@ async function boot(): Promise<void> {
               onChange(values) {
                 const previous=playerSettings();
                 const current=storePlayerSettings(values);
+                if(previous.dynamicShadows!==current.dynamicShadows||previous.treeShadows!==current.treeShadows||
+                    previous.cinematicColorGrade!==current.cinematicColorGrade) applyGraphicsDisplaySettings(renderer,current);
                 if(previous.lasso!==current.lasso) positionHud();
                 else hudHost.classList.toggle("lm-left-handed",current.leftHanded);
                 audio.setLevels({

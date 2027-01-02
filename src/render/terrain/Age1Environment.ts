@@ -32,10 +32,12 @@ import { GroundWindow } from "./groundWindow";
 import { GroundCache } from "./groundCache";
 import { Footpaths } from "./footpaths";
 import { createLightMaterial } from "./lightGround";
+import type { TerrainThemeId } from "../../terrainThemes";
+import { groundThemeFallback, setGroundTerrainTheme, themeDecorativePlants } from "./groundThemes";
 import { Pollinators } from "./pollinators";
 import { bindSplatTextures, createTerrainMaterial, type TerrainMaterialHandles } from "./terrainMaterial";
 import { disposeTextureSet, loadTerrainTextures, makeDataTexture, type TerrainTextureSet } from "./textures";
-import { TerrainId, type BuildingStamp, type DepletedWoodSite, type ScatterInstance, type TerrainMapView } from "./types";
+import { TerrainId, type BuildingStamp, type DepletedWoodSite, type ScatterInstance, type TerrainMapView, type Age1EnvironmentLayout } from "./types";
 import { createWaterLayer, type WaterLayer } from "./water";
 import {CivicPavingLayer,civicPavers,civicPavingStyle,type CivicStamp} from "./civicPaving";
 import {SCALE} from "../../sim/math/fixed";
@@ -67,6 +69,8 @@ export class Age1Environment {
   private mapWidth: number;
   private mapHeight: number;
   private readonly quality: GraphicsQualityPreset;
+  private terrainTheme:TerrainThemeId="original";
+  private scatterLayout:Age1EnvironmentLayout|undefined;
   private readonly pollinators?: Pollinators;
   private disposed = false;
   private textures: TerrainTextureSet | null = null;
@@ -80,6 +84,7 @@ export class Age1Environment {
   private splat1: THREE.DataTexture | null = null;
   private heightTex: THREE.DataTexture | null = null;
   private mapView: TerrainMapView | null = null;
+  private civicKnown:Uint8Array|undefined;
   private propLayout?:Age1PropLayout;
 
   setPropLayout(layout?:Age1PropLayout):void {
@@ -109,6 +114,7 @@ export class Age1Environment {
   private loaded = false;
   private loadPromise: Promise<void> | null = null;
   private currentLod: EnvLod = "combat";
+  private treeShadows = true;
   private fallback: THREE.Mesh | null = null;
 
   constructor(mapWidth: number, mapHeight: number, quality: GraphicsQualityPreset) {
@@ -122,6 +128,24 @@ export class Age1Environment {
     }
     this.currentLod = quality === "low" ? "strategic" : "combat";
     this.buildFallback();
+  }
+
+  /** Canopy uses the same two-triangle cutout in every tier. The light
+   * camera already scales its texels with view size, so far shadows become
+   * softer instead of disappearing at the strategic boundary. */
+  setTreeShadows(enabled:boolean):void {
+    this.treeShadows=enabled;this.applyLod();this.felling.setShadows(enabled && this.quality!=="low");
+  }
+
+  /** Explicit visual ground choice only; does not invalidate world maps,
+   * resource placement, traffic, foliage, or any simulation data. */
+  getTerrainTheme():TerrainThemeId {return this.terrainTheme;}
+  setTerrainTheme(theme:TerrainThemeId):void {
+    if(this.terrainTheme===theme)return;
+    this.terrainTheme=theme;
+    if(this.fallback)(this.fallback.material as THREE.MeshLambertMaterial).color.setHex(groundThemeFallback(theme));
+    if(this.terrainMesh)setGroundTerrainTheme(this.terrainMesh.material as THREE.Material,theme);
+    if(this.scatterLayout)for(const batch of this.batches)this.applyThemePlantWindow(batch,this.scatterLayout);
   }
 
   startLoad(): Promise<void> {
@@ -140,6 +164,8 @@ export class Age1Environment {
   setMapView(view: TerrainMapView): void {
     this.setMapSize(view.width, view.height);
     this.depleted=[];
+    this.civicKnown=undefined;
+    this.scatterLayout=undefined;
     this.mapView = {
       width: view.width,
       height: view.height,
@@ -194,7 +220,8 @@ export class Age1Environment {
     }
   }
 
-  applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog): void {
+  applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog,known?:Uint8Array): void {
+    this.civicKnown=known;
     // Only the observed resources can leave a contact shadow.
     this.sites = snapshot.resources;
     this.observeTraffic(snapshot);
@@ -326,7 +353,7 @@ export class Age1Environment {
   private buildFallback(): void {
     const geo = new THREE.PlaneGeometry(this.mapWidth, this.mapHeight, 1, 1);
     geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshLambertMaterial({ color: 0x5d7a40 });
+    const mat = new THREE.MeshLambertMaterial({ color: groundThemeFallback(this.terrainTheme) });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(this.mapWidth * 0.5, 0, this.mapHeight * 0.5);
     mesh.receiveShadow = true;
@@ -363,11 +390,11 @@ export class Age1Environment {
     geo.rotateX(-Math.PI / 2);
     let material: THREE.Material;
     if (this.quality === "low") {
-      material = createLightMaterial(this.textures, this.mapWidth, this.mapHeight, this.lightMask, this.lightClock);
+      material = createLightMaterial(this.textures, this.mapWidth, this.mapHeight, this.lightMask, this.lightClock,this.terrainTheme);
       this.terrainHandles = null;
     } else {
       this.groundWindow = new GroundWindow(geo);
-      this.terrainHandles = createTerrainMaterial(this.textures, this.mapWidth, this.mapHeight);
+      this.terrainHandles = createTerrainMaterial(this.textures, this.mapWidth, this.mapHeight,this.terrainTheme);
       // All maps are bound together as soon as the worker sends the terrain.
       // Keep the new surface hidden until then, avoiding placeholder uploads.
       material = this.terrainHandles.material;
@@ -453,6 +480,23 @@ export class Age1Environment {
     if (mapChanged) this.ground = null;
   }
 
+  /** Keep original plant placement lists independent of visible decorative
+   * density. No tree, rock, reed, resource or sim identity is removed. */
+  private applyThemePlantWindow(batch:ScatterBatch,layout:Age1EnvironmentLayout):boolean {
+    if(batch.itemsKey==="ferns"){
+      const ferns=themeDecorativePlants(layout.ferns,this.terrainTheme,"ferns");
+      if(this.plants){
+        const grass=themeDecorativePlants(layout.grassClumps,this.terrainTheme,"grassClumps");
+        batch.window.set([...ferns,...grass,...layout.reeds]);
+      }else batch.window.set(ferns);
+      return true;
+    }
+    if(batch.itemsKey==="grassClumps"){
+      batch.window.set(themeDecorativePlants(layout.grassClumps,this.terrainTheme,"grassClumps"));return true;
+    }
+    return false;
+  }
+
   private rebuildWorld(): void {
     if (!this.loaded || this.mapView === null) return;
     this.rebuildPending = false;
@@ -487,8 +531,9 @@ export class Age1Environment {
       if (this.terrainMesh) this.terrainMesh.visible = true;
     }
     const props = this.propLayout ?? buildAge1PropLayout(this.mapView, this.buildings);
-    const paved=civicPavers(this.mapView,this.buildings,this.dressing,this.sites);
+    const paved=civicPavers(this.mapView,this.buildings,this.dressing,this.sites,this.civicKnown);
     const layout = this.ground.repaint(wearStamps, props, this.sites, this.depleted,paved.length?new Set(paved.map(p=>p.key)):undefined);
+    this.scatterLayout=layout;
     if(this.splat1)this.paving.set(paved,this.mapView,this.splat1);
     this.pollinators?.scatter(layout);
     if (this.splat0 && this.ground.lanesChanged) this.splat0.needsUpdate = true;
@@ -501,9 +546,7 @@ export class Age1Environment {
         if (this.treeRoots === layout.leafyTrees) continue;
         this.treeRoots = layout.leafyTrees;
         batch.window.set(layout.leafyTrees.concat(layout.oakTrees, layout.pineTrees));
-      } else if (this.plants && batch.itemsKey === "ferns") {
-        batch.window.set(layout.ferns.concat(layout.grassClumps, layout.reeds));
-      } else {
+      } else if (!this.applyThemePlantWindow(batch,layout)) {
         batch.window.set(layout[batch.itemsKey]);
       }
     }
@@ -517,7 +560,8 @@ export class Age1Environment {
         batch.mesh.geometry.dispose();
         batch.mesh.geometry = source.clone();
       }
-      batch.mesh.castShadow = batch.castShadow && this.currentLod !== "strategic" && this.quality !== "low";
+      const tree=batch.itemsKey.endsWith("Trees");
+      batch.mesh.castShadow=batch.castShadow && this.quality!=="low" && (tree?this.treeShadows:this.currentLod!=="strategic");
     }
   }
 

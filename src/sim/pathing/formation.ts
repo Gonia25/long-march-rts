@@ -1,7 +1,7 @@
 /** Deterministic landing places and march lanes for group orders. */
 import { fxFromInt, type Fixed } from "../math/fixed";
 import { indexUnits, tileCenter, tileOf } from "./avoidance";
-import { arePlayersAllied, usesCorrectedGameplayRules } from "../serialization/matchRules";
+import { arePlayersAllied, usesCorrectedGameplayRules, usesCrowdNavigationRules } from "../serialization/matchRules";
 import { landingCell, regionAt } from "./regions";
 import { clearRoute } from "./route";
 import { isHistoricalRiverViewer } from "./historicalRiverReplay";
@@ -219,9 +219,16 @@ export function marchGoal(session: CombatPathingSession, id: number): { x: Fixed
     if (Math.abs(px - x) <= radius && Math.abs(py - y) <= radius) {
       return { x: landingX, y: landingY };
     }
+    // Ordinary selected ground groups retain their reserved destination
+    // through terrain detours, instead of funneling every lane into the
+    // same intermediate click. routeStep checks the clear line once and
+    // uses the existing bounded route cache when a detour is necessary.
+    const crowdMove=e.orderType[id]===ORDER_MOVE && usesCrowdNavigationRules(session.world);
+    if(crowdMove&&e.count<=320)return {x:landingX,y:landingY};
     if (clearRoute(session.grid, e.owner[id] ?? 0, px, py, landingX, landingY)) {
       return { x: landingX, y: landingY, direct: true };
     }
+
   }
   return { x, y };
 }
