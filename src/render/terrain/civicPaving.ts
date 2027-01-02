@@ -7,7 +7,7 @@ import {hash2} from "./noise";
 
 export const MAX_CIVIC_PAVERS=1536;
 export const MAX_CITY_HOMES=8;
-const CITY_RADIUS=26,CITY_ROUTE_LIMIT=40,CITY_TARGETS=24,CITY_BUDGET=320;
+const CITY_RADIUS=32,CITY_ROUTE_LIMIT=48,CITY_TARGETS=24,CITY_BUDGET=320;
 export type PavingStyle=0|1|2|3|4|5;
 export interface CivicStamp extends BuildingStamp {paving?:PavingStyle;owner?:number;id?:string;}
 export type PaverRole=0|1|2|3;
@@ -19,7 +19,7 @@ export function civicPavingStyle(age:number,complete:boolean):PavingStyle|undefi
 export function civicPavers(map:TerrainMapView,stamps:readonly CivicStamp[],dressing:readonly BuildingStamp[],sites:readonly PropResource[],known?:Uint8Array):Paver[]{
   const homes=stamps.filter(b=>b.paving!==undefined).sort((a,b)=>(a.owner??0)-(b.owner??0)||a.tileY-b.tileY||a.tileX-b.tileX);
   if(!homes.length)return [];
-  const pavers:Paver[]=[], placed=new Map<number,number>(),blocked=new Set<number>();
+  const pavers:Paver[]=[], placed=new Map<number,number>(),blocked=new Set<number>(),primaryRoad=new Set<number>(),primaryWalk=new Set<number>();
   for(const s of sites)blocked.add(s.tileY*map.width+s.tileX);
   for(const stamp of [...stamps,...dressing]){
     const left=Math.max(0,Math.floor(stamp.tileX)),right=Math.min(map.width,Math.ceil(stamp.tileX+stamp.footprintW));
@@ -33,13 +33,13 @@ export function civicPavers(map:TerrainMapView,stamps:readonly CivicStamp[],dres
     // changes only when visible. Do not pave the unrevealed world.
     return map.tiles[k]===TerrainId.Grass&&!map.occupied[k]&&map.elevation[k]!<3&&!blocked.has(k)&&(!known||known[k]!>0);
   };
-  const emit=(x:number,z:number,style:PavingStyle,role:PaverRole=0,turn:0|1=0):boolean=>{
+  const emit=(x:number,z:number,style:PavingStyle,role:PaverRole=0,turn:0|1=0,primary=false,junction=false):boolean=>{
     if(!available(x,z))return false;
     const k=z*map.width+x,index=placed.get(k);
     if(index!==undefined){const p=pavers[index]!;const rank=(r:PaverRole|undefined)=>r===2?4:r===3?3:r===0||r===undefined?2:1;
-      if(p.style===style&&rank(role)>rank(p.role)){p.role=role;p.turn=turn;}return false;}
+      if(p.style===style&&(primary||(!primaryRoad.has(k)&&(!primaryWalk.has(k)||junction)&&rank(role)>rank(p.role)))){p.role=role;p.turn=turn;if(primary){if(role===1)primaryWalk.add(k);else primaryRoad.add(k);}}return false;}
     if(pavers.length>=MAX_CIVIC_PAVERS)return false;
-    placed.set(k,pavers.length);pavers.push({x:x+.5,z:z+.5,style,key:k,role,turn});return true;
+    placed.set(k,pavers.length);pavers.push({x:x+.5,z:z+.5,style,key:k,role,turn});if(primary){if(role===1)primaryWalk.add(k);else primaryRoad.add(k);}return true;
   };
   for(const home of homes){
     const front=Math.ceil(home.tileY+home.footprintH),left=Math.floor(home.tileX),w=Math.ceil(home.footprintW);
@@ -92,36 +92,58 @@ export function civicPavers(map:TerrainMapView,stamps:readonly CivicStamp[],dres
     const startCount=pavers.length,remaining=MAX_CIVIC_PAVERS-startCount;
     const cityLimit=startCount+Math.min(CITY_BUDGET,Math.floor(remaining/(cities.length-cityIndex)));
     const path=new Set<number>(),spine=new Set<number>();
-    const forward=nearby.filter(({m})=>m[1]>=front+4&&Math.abs(m[0]-cx)<=14);
+    const forward=stamps.filter(s=>s!==home&&s.owner===home.owner&&urban(s)).map(s=>({m:mid(s)})).filter(({m})=>m[1]>=front+4&&m[1]<=front+29&&Math.abs(m[0]-cx)<=14);
     if(sx===cx&&sz===front&&forward.length>=3){
-      const end=Math.min(front+18,Math.max(...forward.map(({m})=>m[1])));
+      const end=Math.min(front+25,Math.max(...forward.map(({m})=>m[1])));
       for(let z=front;z<=end;z++){const k=code(cx,z);if(k<0||prev[k]===-2)break;spine.add(k);path.add(k);}
     }
     for(const goal of targets)for(let k=goal;k>=0&&!path.has(k);k=prev[k]!)path.add(k);
-    const paint=(k:number,role:PaverRole=0,turn:0|1=0)=>{if(pavers.length<cityLimit||placed.has((z0+Math.floor(k/w))*map.width+x0+k%w))emit(x0+k%w,z0+Math.floor(k/w),style,role,turn);};
+    const paint=(k:number,role:PaverRole=0,turn:0|1=0,junction=false)=>{if(pavers.length<cityLimit||placed.has((z0+Math.floor(k/w))*map.width+x0+k%w))emit(x0+k%w,z0+Math.floor(k/w),style,role,turn,false,junction);};
     const roads=[...path].sort((a,b)=>Number(spine.has(b))-Number(spine.has(a))||dist[a]!-dist[b]!||a-b);
-    for(const k of roads)paint(k,style>=3&&spine.has(k)?3:0);
-    const plazaRadius=style>=4?3:2,plazaFront=front+2;
-    const squareRoad=roads.filter(k=>Math.abs(x0+k%w-cx)<=plazaRadius&&Math.abs(z0+Math.floor(k/w)-plazaFront)<=plazaRadius);
+    // Allocate the entire continuous main cross-section before secondary paths.
+    // Where actual scenery constrains it, narrow rather than visually bridging it.
+    const halfWidth=style>=4?4:3;
+    const committedSpine=new Set<number>();
+    for(const k of [...spine].sort((a,b)=>a-b)){
+      const x=x0+k%w,z=z0+Math.floor(k/w);
+      const section:{x:number;role:PaverRole}[]=[{x,role:style>=3?3:0}];
+      for(const side of [-1,1]){
+        const sideCells:number[]=[];
+        for(let d=1;d<=halfWidth+1;d++){
+          const xx=x+d*side;if(!available(xx,z))break;
+          const old=placed.get(z*map.width+xx);if(old!==undefined&&pavers[old]!.style!==style)break;
+          sideCells.push(xx);
+        }
+        for(const [i,xx] of sideCells.entries())section.push({x:xx,role:sideCells.length>=2&&i===sideCells.length-1?1:0});
+      }
+      const needed=section.filter(s=>!placed.has(z*map.width+s.x)).length;
+      if(pavers.length+needed>cityLimit)break;
+      for(const s of section)emit(s.x,z,style,s.role,0,true);
+      committedSpine.add(k);
+    }
+    const connected=(k:number)=>{for(let j=k;j>=0;j=prev[j]!)if(spine.has(j))return committedSpine.has(j);return true;};
+    for(const k of roads){if(!connected(k))continue;paint(k,style>=3&&spine.has(k)?3:0,0,!spine.has(k));}
+    const plazaRadius=halfWidth+3,plazaDepth=style>=4?3:2,plazaFront=front+2;
+    const squareRoad=roads.filter(k=>connected(k)&&Math.abs(x0+k%w-cx)<=plazaRadius&&Math.abs(z0+Math.floor(k/w)-plazaFront)<=plazaDepth);
     const square=new Set(squareRoad),sq=[...squareRoad];
     for(let i=0;i<sq.length;i++){
       const k=sq[i]!,x=x0+k%w,z=z0+Math.floor(k/w);
       paint(k,2);
       for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
         const nx=x+dx!,nz=z+dz!,j=code(nx,nz);
-        if(j<0||square.has(j)||prev[j]===-2||Math.abs(nx-cx)>plazaRadius||Math.abs(nz-plazaFront)>plazaRadius)continue;
+        if(j<0||square.has(j)||prev[j]===-2||Math.abs(nx-cx)>plazaRadius||Math.abs(nz-plazaFront)>plazaDepth)continue;
         square.add(j);sq.push(j);
       }
     }
     const trunk=new Map<number,number>();
     for(const goal of targets)for(let k=goal;k>=0;k=prev[k]!)trunk.set(k,(trunk.get(k)??0)+1);
-    for(const k of spine)trunk.set(k,Math.max(2,trunk.get(k)??0));
+    for(const k of committedSpine)trunk.set(k,Math.max(2,trunk.get(k)??0));
     const extraStreet=new Map<number,0|1>(),edges=new Map<number,0|1>();
     const passable=(k:number)=>k>=0&&prev[k]!==-2;
     const normals=(k:number):[number,number][]=>{
       const x=x0+k%w,z=z0+Math.floor(k/w),dirs:[number,number][]=[];
       const pr=prev[k]!;
-      if(spine.has(k))dirs.push([1,0]);
+      if(committedSpine.has(k))dirs.push([1,0]);
       if(pr>=0)dirs.push([z-(z0+Math.floor(pr/w)),(x0+pr%w)-x]);
       for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
         const j=code(x+dx!,z+dz!);if(j>=0&&path.has(j)&&prev[j]===k)dirs.push([dz!,-dx!]);
@@ -130,7 +152,7 @@ export function civicPavers(map:TerrainMapView,stamps:readonly CivicStamp[],dres
     };
     for(const k of roads){
       const x=x0+k%w,z=z0+Math.floor(k/w);
-      if(!placed.has(z*map.width+x))continue;
+      if(!placed.has(z*map.width+x)||spine.has(k))continue;
       const main=(trunk.get(k)??0)>=2;
       for(const [nx,nz] of normals(k))for(const side of [-1,1]){
         const a=code(x+nx*side,z+nz*side),b=code(x+nx*side*2,z+nz*side*2),turn:0|1=nx===0?1:0;
@@ -164,9 +186,9 @@ export function civicPavers(map:TerrainMapView,stamps:readonly CivicStamp[],dres
 export const CIVIC_TILE_SIZE=256,CIVIC_ATLAS_SIZE=512,CIVIC_ATLAS_BYTES=1398100;
 export function civicTextureData(style:PavingStyle):Uint8Array {
   const size=CIVIC_ATLAS_SIZE,tile=CIVIC_TILE_SIZE,gutter=8,inner=tile-2*gutter,data=new Uint8Array(size*size*4);
-  const road=[[158,143,119],[117,119,115],[154,96,70],[112,116,117],[74,94,105],[126,147,160]][style]!;
-  const walk=[[194,177,150],[158,151,134],[197,158,121],[172,174,168],[143,168,178],[167,189,202]][style]!;
-  const plaza=[[208,193,166],[170,164,147],[170,123,98],[153,159,158],[117,143,158],[141,173,191]][style]!;
+  const road=[[119,113,99],[94,101,103],[124,76,58],[76,82,86],[61,83,98],[78,105,125]][style]!;
+  const walk=[[214,196,161],[178,172,154],[202,163,122],[187,191,185],[158,185,194],[181,211,225]][style]!;
+  const plaza=[[187,171,140],[156,151,135],[171,126,101],[146,154,156],[119,147,165],[137,177,200]][style]!;
   for(let y=0;y<size;y++)for(let x=0;x<size;x++){
     const role=Math.floor(y/tile)*2+Math.floor(x/tile),bx=x%tile,by=y%tile;
     const px=((bx-gutter+inner)%inner)/inner,py=((by-gutter+inner)%inner)/inner;
@@ -190,14 +212,14 @@ export function civicTextureData(style:PavingStyle):Uint8Array {
     const brushed=style===5?.031*Math.sin((px+py)*6.283*7):0;
     const variation=seamlessConcrete?0:(hash2((col+cols)%cols,row%rows,17+style)-.5)*(style<=2?.10:.045);
     const bevel=seamlessConcrete?1:d<joint+.020?1.09:d<joint+.045?1.035:1;
-    const curb=sidewalk&&(px<.038||px>.962),border=sidewalk&&(px<.012||px>.988);
+    const curb=sidewalk&&(px<.080||px>.920),border=sidewalk&&(px<.022||px>.978);
     const circuit=style>=4&&(square||sidewalk)&&((Math.abs(px-.075)<.007)||(Math.abs(px-.925)<.007));
     const laneStripe=centre&&style>=3&&Math.abs(px-.5)<(style===3?.010:.006)&& (style!==3||py>.25&&py<.75);
     const checker=square&&style<=2&&((col+row)&1) ? .93:1;
     const k=(y*size+x)*4;
     for(let c=0;c<3;c++){
-      const seam=style===5?[88,113,132][c]!:style>=4?[28,46,59][c]!:style===3?58:style===1?76:style===2?151:122;
-      const cleanCurb=style>=4?[190,214,222][c]!:base[c]!+20;
+      const seam=style===5?[57,79,99][c]!:style>=4?[28,46,59][c]!:style===3?49:style===1?66:style===2?82:78;
+      const cleanCurb=style>=4?[215,237,245][c]!:base[c]!+27;
       const value=laneStripe?(style===3?[211,214,207][c]!:style===4?[85,172,196][c]!:[156,218,236][c]!):circuit?[85,186,211][c]!:border?seam:curb?cleanCurb:mortar?seam:base[c]!*(bevel+grain+variation+mineral+brushed)*checker;
       data[k+c]=Math.max(0,Math.min(255,Math.round(value)));
     }

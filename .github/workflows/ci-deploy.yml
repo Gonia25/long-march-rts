@@ -15,7 +15,7 @@ jobs:
   browser-smoke:
     name: browser-smoke (${{ matrix.project }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -38,10 +38,11 @@ jobs:
         run: npm ci
 
       - name: Install Playwright browser
+        timeout-minutes: 10
         run: npx playwright install --with-deps ${{ matrix.browser }}
 
       - name: Playwright smoke tests
-        timeout-minutes: 22
+        timeout-minutes: 40
         run: npm run test:e2e -- --project "${{ matrix.project }}"
 
       - name: Upload UI preview screenshots

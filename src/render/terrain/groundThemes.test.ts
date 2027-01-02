@@ -99,7 +99,7 @@ describe("Selectable presentation-only ground themes",()=>{
    expect(ferns.length).toBeLessThan(plants.length);expect(grass.length).toBeLessThan(plants.length);
    expect(themeDecorativePlants(plants,id,"ferns")).toBe(ferns);
    expect(ferns.every(p=>plants.includes(p))).toBe(true);expect(grass.every(p=>plants.includes(p))).toBe(true);
-   if(id==="lunar"||id==="mars"){expect(ferns).toHaveLength(0);expect(grass).toHaveLength(0);}
+   if(id==="lunar"||id==="mars"||id==="wartime"){expect(ferns).toHaveLength(0);expect(grass).toHaveLength(0);}
   }
   expect(themeDecorativePlants(plants,"original","grassClumps")).toBe(plants);
   expect(JSON.stringify(plants)).toBe(plantBefore);expect(treeOriginal).toEqual(plants.slice(0,40));
