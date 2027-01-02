@@ -6,6 +6,7 @@ import { MARCH_LIFT, MARCH_VERTEX, MARCH_HELPERS } from "./eraUnits/motion";
 import { SWATCH_BYTES, swatches } from "./eraUnits/surfaces";
 import { sunFilter } from "./lighting/sunFilter";
 import { STEALTH_ALPHA } from "./teamColors";
+import { SIGNATURE_VERTEX } from "./motionSignatures";
 
 // The same directional shadows and linear daylight as the Hearth. Work out
 // sky fill, edge light and owner dye at the vertices of the coloured rings.
@@ -30,6 +31,9 @@ const vertexShader = /* glsl */ `
 attribute vec3 instanceTeamColor;
 attribute vec4 instanceMarch;
 attribute vec4 instancePlanar;
+#ifdef MARCH_SIGNATURE
+attribute vec4 instanceSignature;
+#endif
 attribute vec3 marchMotion;
 attribute float teamMask;
 uniform float uMarchTime;
@@ -44,6 +48,7 @@ void main(){
   vec3 transformed = position;
   vec3 posedNormal = normal;
   ${MARCH_VERTEX}
+  ${SIGNATURE_VERTEX}
   ${placement}
   vec3 n = posedNormal;
   n.xz = yaw*posedNormal.xz;
@@ -135,12 +140,12 @@ export function marchSheetBytes(material:THREE.ShaderMaterial):number {
   return material.uniforms.uSurface?.value ? SWATCH_BYTES : 0;
 }
 
-export function marchMaterial(hearth: THREE.ShaderMaterial, stealth: boolean, foot = false): THREE.ShaderMaterial {
+export function marchMaterial(hearth: THREE.ShaderMaterial, stealth: boolean, foot = false, signature = false): THREE.ShaderMaterial {
   const sheet = sheets.get(hearth) ?? {value:null, users:0};
   sheet.users++;
   sheets.set(hearth,sheet);
   const material = new THREE.ShaderMaterial({
-    defines: foot ? { MARCH_FOOT: 1 } : {},
+    defines: {...(foot?{MARCH_FOOT:1}:{}),...(signature?{MARCH_SIGNATURE:1}:{})},
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
       uMarchTime: {value: 0},
@@ -166,7 +171,7 @@ export function marchMaterial(hearth: THREE.ShaderMaterial, stealth: boolean, fo
     }
   };
   material.addEventListener("dispose",release);
-  material.name = stealth ? "March · concealed" : foot ? "March · infantry" : "March · daylight";
+  material.name = (stealth ? "March · concealed" : foot ? "March · infantry" : "March · daylight")+(signature?" · signature":"");
   return material;
 }
 
@@ -175,23 +180,28 @@ export function marchMaterial(hearth: THREE.ShaderMaterial, stealth: boolean, fo
  * fall, with the same per-frame uniform and no additional shadow pass. */
 export function marchDepthMaterial(daylight:THREE.ShaderMaterial):THREE.MeshDepthMaterial {
   const depth=new THREE.MeshDepthMaterial({colorWrite:false});
-  const foot=!!daylight.defines.MARCH_FOOT;
-  depth.name=foot?"March · infantry depth":"March · depth";
+  const foot=!!daylight.defines.MARCH_FOOT,signature=!!daylight.defines.MARCH_SIGNATURE;
+  depth.name=(foot?"March · infantry depth":"March · depth")+(signature?" · signature":"");
   depth.customProgramCacheKey=()=>depth.name;
   depth.onBeforeCompile=shader=>{
     shader.uniforms.uMarchTime=daylight.uniforms.uMarchTime!;
     if(foot)shader.vertexShader="#define MARCH_FOOT 1\n"+shader.vertexShader;
+    if(signature)shader.vertexShader="#define MARCH_SIGNATURE 1\n"+shader.vertexShader;
     shader.vertexShader=shader.vertexShader.replace("#include <common>",`
       #include <common>
       attribute vec3 marchMotion;
       attribute vec4 instanceMarch;
       attribute vec4 instancePlanar;
+      #ifdef MARCH_SIGNATURE
+      attribute vec4 instanceSignature;
+      #endif
       uniform float uMarchTime;
       ${MARCH_HELPERS}
     `).replace("#include <begin_vertex>",`
       #include <begin_vertex>
       vec3 posedNormal = normal;
       ${MARCH_VERTEX}
+      ${SIGNATURE_VERTEX}
     `).replace("#include <project_vertex>",placement);
   };
   return depth;

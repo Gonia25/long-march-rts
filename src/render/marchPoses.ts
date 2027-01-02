@@ -7,6 +7,7 @@ import { ANIM_BIT_ATTACKING, ANIM_BIT_CAST, ANIM_BIT_DELAY, ANIM_BIT_MOVING } fr
 import { MARCH_KIND, FOOT_RIG, marchPhase, type MarchRig } from "./marchRig";
 import type { SnapshotEntity } from "./types";
 import { isPoseDiscontinuity } from "./poseContinuity";
+import { sampleMotionSignature,setSignatureValues,type MotionSignatureProfile } from "./motionSignatures";
 
 export type MarchActionStyle = "legacy" | "melee" | "ranged" | "work" | "support";
 const TAU=2*Math.PI;
@@ -30,6 +31,7 @@ interface Pose {
   phase:number;
   cooldown:number;
   contact:number;
+  releaseOrdinal:number;
   period:number;
   prep:number;
   priorPrep:number;
@@ -141,6 +143,7 @@ function steer(p:Pose, target:number, rig:MarchRig, immediate:boolean):void {
  * to simulation, selection or snapshot data. */
 export class MarchPoses {
   private readonly live:(Pose|undefined)[]=[];
+  private readonly signatureScratch=new Float32Array(4);
   readonly fallen:Fall[]=[];
   /** Visual heading of the most recent write, shared by model and contact. */
   facingRad=0;
@@ -198,7 +201,7 @@ export class MarchPoses {
         type:typeIndex,owner,tick,span:1,x:posX,z:posY,heading:facing/SCALE,turn:0,entry:0,distance:0,step:0,
         weight:0,priorWeight:0,bank:0,priorBank:0,
         phase:marchPhase(slot),
-        cooldown:cooldownTicks,contact:-100,period:0,prep:0,priorPrep:0,engage:0,
+        cooldown:cooldownTicks,contact:-100,releaseOrdinal:0,period:0,prep:0,priorPrep:0,engage:0,
         hp,hpMax,hit:-100,severity:0,carry:carryAmount,work:-100,haul:-100,cast:-100,
         drawn:-100,driveX:0,driveY:0,gesture:0,
       };
@@ -221,6 +224,7 @@ export class MarchPoses {
     const delay=animBits & ANIM_BIT_DELAY;
     if (!delay && cooldownTicks>p.cooldown && (animBits & ANIM_BIT_ATTACKING)) {
       p.contact=tick;
+      p.releaseOrdinal++;
       p.period=cooldownTicks;
     }
     if (animBits & ANIM_BIT_CAST) p.cast=tick;
@@ -319,4 +323,17 @@ export class MarchPoses {
     else attr.setXYZ(index,x,y,action);
     return stride;
   }
+  /** Optional extra pose stream. Called only after the normal pose write on
+   * an opted-in kit. Slot continuity/fog reset remains the existing observer. */
+  writeSignature(input:SnapshotEntity,frame:number,attr:BufferAttribute,index:number,profile:MotionSignatureProfile,rig:MarchRig):boolean {
+    const p=this.live[input.slot];
+    if(!p||p.tick!==this.tick||p.owner!==input.owner||p.type!==input.typeIndex||p.gesture===0)return setSignatureValues(attr,index,0,0,0,0);
+    const recovery=Math.min(rig.recovery??10,p.period*.68);
+    const behind=Math.max(0,Math.min(1,(p.tick-frame)/p.span));
+    const weight=p.weight+(p.priorWeight-p.weight)*behind;
+    const ordinal=p.gesture<0?p.releaseOrdinal+1:p.releaseOrdinal;
+    sampleMotionSignature(profile,p.gesture,p.releaseOrdinal?frame-p.contact:Infinity,recovery,weight,ordinal,this.signatureScratch);
+    const v=this.signatureScratch;return setSignatureValues(attr,index,v[0]!,v[1]!,v[2]!,v[3]!);
+  }
+
 }
