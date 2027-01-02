@@ -35,3 +35,21 @@ export function residentReleaseMessage(released:number,remaining:number):string 
   if(released>0)return "Released "+part(released)+(remaining>0?" · "+housed(remaining)+"; move workers clear and retry":"");
   return remaining>0?"No free exit or unit space · "+housed(remaining):"No civilians stationed";
 }
+
+
+/** A revived resident is an existing civilian, not a newly paid recruit.
+ * Retain only actual acknowledged identities until the next roster draw. */
+export class ReleasedResidentArrivals {
+  private pending=new Set<number>();
+  remember(slots:readonly number[]):void {for(const slot of slots)this.pending.add(slot);}
+  forgetDeaths(slots:ReadonlySet<number>|undefined):void {if(slots&&this.pending.size)for(const slot of slots)this.pending.delete(slot);}
+  consume(slot:number):boolean {return this.pending.delete(slot);}
+  clear():void {this.pending.clear();}
+}
+
+export type FeedbackKind="order"|"release"|"progress";
+/** Background production never displaces a currently visible explicit
+ * Ungarrison result; keep the usual feedback lane in all other cases. */
+export function homeFeedbackLane(kind:FeedbackKind,releaseVisible:boolean):"order"|"progress" {
+  return kind==="progress"&&releaseVisible?"progress":"order";
+}

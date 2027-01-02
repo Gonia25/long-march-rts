@@ -10,7 +10,7 @@ import { EntityFlag, type SimWorld } from "../worldState";
 import { forgetTarget } from "./casualties";
 import { tryGetAntiquity } from "./morale";
 
-export interface ResidentReleaseResult { tick:number; released:number; remaining:number }
+export interface ResidentReleaseResult { tick:number; released:number; remaining:number; releasedSlots:readonly number[] }
 const releases = new WeakMap<SimWorld, Map<number, ResidentReleaseResult>>();
 export function lastResidentRelease(world:SimWorld, slot:number):ResidentReleaseResult|undefined {
  const result=releases.get(world)?.get(slot);
@@ -66,7 +66,8 @@ export function releaseHomeResidents(session:EconomySession,home:number):Residen
    for(let dy=0;dy<h;dy++){exit(x+w,y+dy,allowGate);exit(x-1,y+dy,allowGate);}
  };
  rim(false); if(n<ids.length)rim(true);
- const result={tick:world.tick,released:n,remaining:m.populated[home]!};
+ // Ephemeral local presentation identity; never part of save/replay/hash.
+ const result={tick:world.tick,released:n,remaining:m.populated[home]!,releasedSlots:ids.slice(0,n)};
  let map=releases.get(world);
  if(!map){map=new Map();releases.set(world,map);}
  map.set(home,result);

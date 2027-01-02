@@ -12,7 +12,7 @@ import { enqueueTrain } from "../../src/sim/systems/production";
 import { playerReport } from "../../src/sim/world/playerLedger";
 import { enqueueCommand,setPlayerStock,getPlayerStock } from "../../src/sim/worldState";
 import { refundableTails } from "../../src/input/productionBatch";
-import { homeOrderSelection,residentReleaseMessage } from "../../src/input/homeOrders";
+import { homeOrderSelection,residentReleaseMessage,ReleasedResidentArrivals,homeFeedbackLane } from "../../src/input/homeOrders";
 import { InputController } from "../../src/input/InputController";
 import { CameraStub, OrthoPickStub, PlacementStub } from "../../src/input/stubs";
 import { IsometricCameraController } from "../../src/render/IsometricCameraController";
@@ -640,6 +640,25 @@ describe("Marked solo Home Orders controls",()=>{
     expect(residentReleaseMessage(2,1)).toBe("Released 2 civilians · 1 civilian remains housed; move workers clear and retry");
     expect(residentReleaseMessage(0,3)).toBe("No free exit or unit space · 3 civilians remain housed");
     expect(residentReleaseMessage(1,0)).toBe("Released 1 civilian");
+  });
+});
+
+describe("Home Base release notification continuity",()=>{
+  it("suppresses only exact acknowledged old resident identities once, not other paid births",()=>{
+    const arrivals=new ReleasedResidentArrivals();
+    arrivals.remember([12,15]);
+    expect(arrivals.consume(16)).toBe(false); // simultaneous real new recruit
+    expect(arrivals.consume(12)).toBe(true);
+    expect(arrivals.consume(12)).toBe(false);
+    arrivals.forgetDeaths(new Set([15]));
+    expect(arrivals.consume(15)).toBe(false); // subsequently reused native slot
+    arrivals.remember([23]);arrivals.clear();expect(arrivals.consume(23)).toBe(false);
+  });
+  it("gives genuine background production its own lane while an explicit release is visible",()=>{
+    expect(homeFeedbackLane("release",false)).toBe("order");
+    expect(homeFeedbackLane("progress",true)).toBe("progress");
+    expect(homeFeedbackLane("progress",false)).toBe("order");
+    expect(homeFeedbackLane("order",true)).toBe("order"); // a new user action supersedes
   });
 });
 

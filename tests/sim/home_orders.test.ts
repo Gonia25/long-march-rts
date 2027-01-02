@@ -161,12 +161,12 @@ describe("versioned Home Base civilian orders",()=>{
    f.act({type:"releaseResidents",buildingSlot:f.home});
    expect(f.e.alive[u]).toBe(1);expect(f.e.hp[u]).toBe(hp);expect(f.m.carryAmount[u]).toBe(7);
    expect(f.e.orderType[u]).toBe(OrderKind.None);expect(f.m.populated[f.home]).toBe(0);
-   expect(f.report().lastRelease).toMatchObject({released:1,remaining:0});
+   expect(f.report().lastRelease).toMatchObject({released:1,remaining:0,releasedSlots:[u]});
    expect(dropoffBonusPct(f.economy,f.home)).toBe(0);expect(f.world.players.pop[0]).toBe(pop);
    expect(Array.from(f.world.players.stock)).toEqual(stock);
    if(i===0)settle();
   }
-  f.act({type:"releaseResidents",buildingSlot:f.home});expect(f.report().lastRelease).toMatchObject({released:0,remaining:0});
+  f.act({type:"releaseResidents",buildingSlot:f.home});expect(f.report().lastRelease).toMatchObject({released:0,remaining:0,releasedSlots:[]});
   expect(f.world.players.pop[0]).toBe(pop);
  });
  it("group Ungarrison releases preserved residents onto distinct free exits, without population growth",()=>{
@@ -176,7 +176,7 @@ describe("versioned Home Base civilian orders",()=>{
   expect(f.m.populated[f.home]).toBe(3);
   const pop=f.world.players.pop[0];
   f.act({type:"releaseResidents",buildingSlot:f.home});
-  expect(f.report().lastRelease).toMatchObject({released:3,remaining:0});
+  expect(f.report().lastRelease).toMatchObject({released:3,remaining:0,releasedSlots:ids});
   expect(new Set(ids.map(i=>[f.e.posX[i],f.e.posY[i]].join(","))).size).toBe(3);
   expect(ids.every(i=>f.e.alive[i]&&f.e.orderType[i]===OrderKind.None)).toBe(true);
   expect(f.world.players.pop[0]).toBe(pop);
@@ -190,9 +190,9 @@ describe("versioned Home Base civilian orders",()=>{
    for(const [x,y] of [[10+n,9],[10+n,14],[9,10+n],[14,10+n]] as const)if(x!==10||y!==9)f.place("palisade_wall",x,y);
   }
   const blocker=f.unit(10.5,9.5);f.session.grid.syncFromTileMap(f.economy.map);
-  f.act({type:"releaseResidents",buildingSlot:f.home});expect(f.report().lastRelease).toMatchObject({released:0,remaining:2});
+  f.act({type:"releaseResidents",buildingSlot:f.home});expect(f.report().lastRelease).toMatchObject({released:0,remaining:2,releasedSlots:[]});
   f.e.posX[blocker]=fx(4.5);f.e.posY[blocker]=fx(4.5);
-  f.act({type:"releaseResidents",buildingSlot:f.home});expect(f.report().lastRelease).toMatchObject({released:1,remaining:1});
+  f.act({type:"releaseResidents",buildingSlot:f.home});expect(f.report().lastRelease).toMatchObject({released:1,remaining:1,releasedSlots:[a]});
   expect(f.e.alive[a]).toBe(1);expect(embarked(f.e,b)).toBe(true);
   const pop=f.world.players.pop[0]!;killBuilding(f.session,f.home);
   expect(f.world.players.pop[0]).toBe(pop-1);expect(f.m.populated[f.home]).toBe(0);

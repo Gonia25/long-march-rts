@@ -13,7 +13,7 @@ import { SIM_TICK_HZ } from "../sim/world/clock";
 import { availableMercenaries } from "../sim/data/mercenaryRoster";
 import type { DataRegistry } from "../sim/data/registry";
 import type { InputController } from "../input/InputController";
-import { homeOrderSelection,residentReleaseMessage } from "../input/homeOrders";
+import { homeOrderSelection,residentReleaseMessage,ReleasedResidentArrivals,homeFeedbackLane,type FeedbackKind } from "../input/homeOrders";
 import { refundableTails } from "../input/productionBatch";
 import { idleCivilians, isCivilianType, isMilitaryType, isPopulateBuilding, populateTarget, powerUnlockAge, selectedCivilians } from "../input/classify";
 import { ageRequirement, blocked, clockText, costLine, hearthOwner, shownStat, orderName, shortName, siteName, siteStock } from "./hearth";
@@ -94,6 +94,7 @@ export class GameHUD {
   private homeRowReport:InputWorldView["report"]=undefined;
   private homeRowSelection="";
   private homeReleasePending=new Map<number,{tick:number;seen:number}>();
+  private readonly releasedResidents=new ReleasedResidentArrivals();
   private peek:HTMLElement|null=null;
   private peekTimer:number|undefined;
   private pendingClock=0;
@@ -830,13 +831,27 @@ export class GameHUD {
     if (milBadge && milBadge.textContent!==String(mil)) milBadge.textContent = String(mil);
   }
 
-  private notice(text:string):void {
+  private notice(text:string,kind:FeedbackKind="order"):void {
     const host=this.root?.querySelector<HTMLElement>("[data-testid='hud-toasts']");
     if(!host) return;
-    host.querySelector(".lm-feedback")?.remove();
+    const current=host.querySelector<HTMLElement>(".lm-feedback");
+    const lane=homeFeedbackLane(kind,current?.dataset.feedbackKind==="release");
+    if(lane==="progress")host.querySelector(".lm-progress-feedback")?.remove();
+    else if(kind==="release" && current?.dataset.feedbackKind==="progress"){
+      // A paid recruit already announced just before this response is
+      // still valid. Preserve its remaining display time in the side lane.
+      host.querySelector(".lm-progress-feedback")?.remove();
+      current.classList.remove("lm-feedback");
+      current.classList.add("lm-progress-feedback");
+      current.dataset.testid="production-feedback";
+    }else{
+      current?.remove();
+      if(kind==="progress")host.querySelector(".lm-progress-feedback")?.remove();
+    }
     const toast=this.doc.createElement("div");
-    toast.className="lm-toast lm-feedback";
-    toast.dataset.testid="order-feedback";
+    toast.className="lm-toast "+(lane==="progress"?"lm-progress-feedback":"lm-feedback");
+    toast.dataset.testid=lane==="progress"?"production-feedback":"order-feedback";
+    toast.dataset.feedbackKind=kind;
     toast.setAttribute("role","status");
     toast.textContent=text;
     host.append(toast);
@@ -1270,19 +1285,21 @@ export class GameHUD {
   }
 
   private syncHomeReleaseFeedback(world:InputWorldView):void {
-    if(!world.homeOrdersAvailable){this.homeReleasePending.clear();return;}
+    if(!world.homeOrdersAvailable){this.homeReleasePending.clear();this.releasedResidents.clear();return;}
     this.observeHomeOrderReport(world.report,world.tick);
   }
 
   /** Observe actual worker acknowledgments immediately, even when a slow
    * renderer skips the frame containing the ephemeral resident result. */
-  observeHomeOrderReport(report:InputWorldView["report"],tick:number):void {
+  observeHomeOrderReport(report:InputWorldView["report"],tick:number,confirmedDeaths?:ReadonlySet<number>):void {
+    this.releasedResidents.forgetDeaths(confirmedDeaths);
     if(!this.homeReleasePending.size)return;
     for(const [slot,pending] of this.homeReleasePending){
       const result=report?.workshops[slot]?.lastRelease;
       if(result&&result.tick>pending.seen&&result.tick>=pending.tick){
         this.homeReleasePending.delete(slot);
-        this.notice(residentReleaseMessage(result.released,result.remaining));
+        this.releasedResidents.remember(result.releasedSlots);
+        this.notice(residentReleaseMessage(result.released,result.remaining),"release");
       }else if(tick-pending.tick>120)this.homeReleasePending.delete(slot);
     }
   }
@@ -1421,7 +1438,7 @@ export class GameHUD {
         const hadLiveReport=this.hasLiveReport;
         if(world.entities.some(u=>u.owner===world.playerId && u.alive)||world.buildings.some(b=>b.owner===world.playerId && b.alive))this.hasLiveReport=true;
         for(const id of world.report.learned){
-          if(hadLiveReport && !this.previousResearch.has(id)) this.notice("Researched · "+(this.registry.technologiesById.get(id)?.name??id));
+          if(hadLiveReport && !this.previousResearch.has(id)) this.notice("Researched · "+(this.registry.technologiesById.get(id)?.name??id),"progress");
         }
         this.previousResearch=new Set(world.report.learned);
         for(const [key,w] of Object.entries(world.report.workshops)){
@@ -1429,7 +1446,7 @@ export class GameHUD {
           const now=w.ready?w.queue[0]?.id??"":"building";
           if(prev==="building" && w.ready){
             const b=world.buildings.find(b=>b.slot===slot);
-            if(b) this.notice((this.registry.buildingsById.get(b.typeId)?.name??"Structure")+" complete");
+            if(b) this.notice((this.registry.buildingsById.get(b.typeId)?.name??"Structure")+" complete","progress");
           }
           this.previousOrders.set(slot,now);
         }
@@ -1437,9 +1454,10 @@ export class GameHUD {
         const current=new Map<number,string>();
         for(const u of world.entities) {
           if(!u.alive || u.owner!==world.playerId) continue;
-          if(hadLiveReport && this.previousUnits.get(u.slot)!==u.typeId){
+          const released=this.releasedResidents.consume(u.slot);
+          if(hadLiveReport && !released && this.previousUnits.get(u.slot)!==u.typeId){
             const name=this.registry.unitsById.get(u.typeId)?.name??this.registry.mercenariesById.get(u.typeId)?.name;
-            if(name) this.notice(name+" ready");
+            if(name) this.notice(name+" ready","progress");
           }
           current.set(u.slot,u.typeId);
         }

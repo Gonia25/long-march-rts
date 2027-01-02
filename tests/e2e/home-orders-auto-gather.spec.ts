@@ -201,7 +201,14 @@ test("actual Ungarrison releases one native resident through a single exit and e
  // Record actual response when the native command is sent; its transient
  // lastRelease may legitimately expire before a slow renderer next paints.
  const witness=await page.evaluateHandle(({home})=>{
-  const results:{released:number;remaining:number}[]=[],commands:number[]=[];
+  const results:{released:number;remaining:number}[]=[],commands:number[]=[],releasedSlots:number[][]=[],feedback:string[]=[];
+  // Record even a momentary false ready toast, not just the final DOM.
+  const host=document.querySelector('[data-testid="hud-toasts"]');
+  if(host)new MutationObserver(records=>{
+   for(const record of records)for(const node of record.addedNodes)
+    if(node instanceof HTMLElement&&["order-feedback","production-feedback"].includes(node.dataset.testid??""))
+     feedback.push(node.textContent??"");
+  }).observe(host,{childList:true});
   let attached=false;
   Worker.prototype.postMessage=new Proxy(Worker.prototype.postMessage,{apply(send,worker,args){
    const m=args[0];
@@ -209,11 +216,11 @@ test("actual Ungarrison releases one native resident through a single exit and e
     commands.push(c.buildingSlot);
     if(!attached){attached=true;(worker as Worker).addEventListener("message",ev=>{
      const r=ev.data?.hud?.report?.workshops?.[home]?.lastRelease;
-     if(r&&!results.some(x=>x.released===r.released&&x.remaining===r.remaining))results.push({released:r.released,remaining:r.remaining});
+     if(r&&!results.some(x=>x.released===r.released&&x.remaining===r.remaining)){results.push({released:r.released,remaining:r.remaining});releasedSlots.push(r.releasedSlots);}
     });}
    }
    return Reflect.apply(send,worker,args);
-  }});return {commands,results};
+  }});return {commands,results,releasedSlots,feedback};
  },{home});
  await control("ungarrison");
  await expect.poll(async()=>(await witness.jsonValue()).results).toContainEqual({released:1,remaining:2});
@@ -226,6 +233,8 @@ test("actual Ungarrison releases one native resident through a single exit and e
  await expect(page.getByTestId("idle-civ-count")).toHaveText(String(idle+1));
  expect(await page.evaluate(id=>window.__LONG_MARCH__!.inspect!().report?.jobs?.[id],residents[0]!)).toBeUndefined();
  expect((await witness.jsonValue()).commands).toEqual([home]);
+ expect((await witness.jsonValue()).releasedSlots).toContainEqual([residents[0]]);
+ expect((await witness.jsonValue()).feedback).not.toContain("Civilian ready");
  assertNoBrowserErrors(errors);
 });
 

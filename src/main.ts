@@ -1141,7 +1141,7 @@ async function boot(): Promise<void> {
     frame.slingReleases=(message["slingReleases"] as SlingRelease[] | undefined)??[];
     curr = applyFogToSnapshot(frame, fog, mapWidth, 0, prev);
     hud = message["hud"] as HudPayload;
-    gameHud.observeHomeOrderReport(hud.report,curr.tick);
+    gameHud.observeHomeOrderReport(hud.report,curr.tick,curr.confirmedDeaths);
     if(hud.era?.impacts)curr.impacts=hud.era.impacts;
     renderer.observeTick(curr,fog);
     exploration?.update(curr, prev, fog);
