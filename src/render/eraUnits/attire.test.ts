@@ -35,7 +35,7 @@ describe("character fabrics and moving adornments",()=>{
 
   it("turns the head without detaching cloth, grip or airborne release",()=>{
     for(const [id,channel] of [["hero_a5",ARM_MOTION.slash],["hero_a18",ARM_MOTION.cast],
-      ["singularity_avatar",ARM_MOTION.floatCast],["bastion_swordsman",ARM_MOTION.slash]] as const) {
+      ["singularity_avatar",101],["bastion_swordsman",ARM_MOTION.slash]] as const) {
       const kit=buildEraUnitKit(id);
       try {
         for(const tier of ["close","combat"] as const) {

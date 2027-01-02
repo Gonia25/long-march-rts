@@ -16,6 +16,7 @@ export interface MarchRig {
   /** Chassis variant, local to this rig kind. */
   variant?: number;
   recovery?: number;
+  avatarRhythm?:true;
 }
 
 const TAU = 2 * Math.PI;
@@ -54,7 +55,7 @@ export function marchRig(id:string):MarchRig {
     case "hover": return id==="hover_dreadnought" || id==="hover_carrier" ?
       {kind:MARCH_KIND.hover,cycle:1,turn:.61,variant:2,recovery:15} :
       {kind:MARCH_KIND.hover,cycle:1,turn:.85};
-    case "avatar": return {kind:MARCH_KIND.hover,cycle:1, turn:.82, variant:1};
+    case "avatar": return {kind:MARCH_KIND.hover,cycle:1, turn:.82, variant:1,avatarRhythm:true};
     case "leader": return {...FOOT_RIG,cycle:1.647, recovery:12};
     case "axe": case "spear": return {...FOOT_RIG,recovery:15};
     case "bow": return {...FOOT_RIG,recovery:11};

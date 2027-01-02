@@ -169,10 +169,10 @@ function witness(id:string,concealedSource=false){
   try{
     for(let n=0;n<40;n++){
       const packet=serializeSnapshot(rt),snap={...decodeRenderSnapshot(packet.snapshot),contacts:packet.contacts},e=snap.entities.find(row=>row.slot===a);
-      if(e){poses.begin(snap.tick);poses.observe(e,rig);poses.write(e,snap.tick,native,0,style,true,0,rig);poses.writeSignature(e,snap.tick,extra,0,signature.movement,rig);peak=Math.max(peak,magnitude(extra.array));}
+      if(e){poses.begin(snap.tick);poses.observe(e,rig,undefined,true);poses.write(e,snap.tick,native,0,style,true,0,rig);poses.writeSignature(e,snap.tick,extra,0,signature.movement,rig);peak=Math.max(peak,magnitude(extra.array));}
       if(Array.from(packet.contacts).some((source,i)=>i%2===0&&source===a&&packet.contacts[i+1]===b))observed=true;
       layer.ingest(snap,false);layer.ingest(snap);layer.update(16,camera);
-      const count=era.motifLayer?.activeCount??0,own=ownEmits();visibleCue ||= own>0;
+      const count=era.motifLayer?.activeCount??0,own=ownEmits();visibleCue ||= own>0 || id==="singularity_avatar"&&(era.avatarEchoes?.admitted??0)>0;
       layer.ingest(snap);layer.update(0,camera);expect(era.motifLayer?.activeCount??0).toBe(count);expect(ownEmits()).toBe(own);
       stepDawnRuntime(rt,"none");
     }

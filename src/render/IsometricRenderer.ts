@@ -228,6 +228,7 @@ export class IsometricRenderer {
   private readonly infantryDepth:THREE.MeshDepthMaterial;
   private readonly marchDepth: THREE.MeshDepthMaterial;
   private readonly concealed: THREE.ShaderMaterial;
+  private avatarMaterials?:{general:THREE.ShaderMaterial;concealed:THREE.ShaderMaterial;generalDepth:THREE.MeshDepthMaterial};
   private signatureMaterials?:{general:THREE.ShaderMaterial;foot:THREE.ShaderMaterial;concealed:THREE.ShaderMaterial;generalDepth:THREE.MeshDepthMaterial;footDepth:THREE.MeshDepthMaterial};
   private readonly poses = new MarchPoses();
   private readonly marchStyles:MarchActionStyle[];
@@ -388,7 +389,7 @@ export class IsometricRenderer {
     // a worker packet arrived between displayed frames.
     if(this.marchTracking){
       this.poses.begin(snapshot.tick);
-      for(const entity of snapshot.entities)if(this.marchEligible[entity.typeIndex])this.poses.observe(entity,this.marchRigs[entity.typeIndex],snapshot.confirmedDeaths?.has(entity.slot)?undefined:this.observedRecipes[entity.typeIndex]);
+      for(const entity of snapshot.entities)if(this.marchEligible[entity.typeIndex])this.poses.observe(entity,this.marchRigs[entity.typeIndex],snapshot.confirmedDeaths?.has(entity.slot)?undefined:this.observedRecipes[entity.typeIndex],!snapshot.confirmedDeaths?.has(entity.slot));
     }
     this.environment.observeTraffic(snapshot);
     this.vfx.ingest(snapshot,false);
@@ -569,6 +570,7 @@ export class IsometricRenderer {
     this.march.dispose();
     this.concealed.dispose();
     if(this.signatureMaterials)for(const m of Object.values(this.signatureMaterials))m.dispose();
+    if(this.avatarMaterials)for(const m of Object.values(this.avatarMaterials))m.dispose();
     for (const batch of [...this.unitBatches.values(), ...this.buildingBatches.values(), ...this.resourceBatches.values()]) {
       this.releaseBatch(batch);
     }
@@ -643,6 +645,18 @@ export class IsometricRenderer {
     return this.signatureMaterials;
   }
 
+  /** Only the Avatar's lazy material compiles its independent arm branch.
+   * Other roster entries use the unchanged shared shader variants. */
+  private avatarMaterialSet(){
+    if(!this.avatarMaterials){
+      const general=marchMaterial(this.age1Material,false,false,true,true),
+        concealed=marchMaterial(this.age1Material,true,false,true,true);
+      for(const m of [general,concealed])m.uniforms.uMarchTime=this.march.uniforms.uMarchTime!;
+      this.avatarMaterials={general,concealed,generalDepth:marchDepthMaterial(general)};
+    }
+    return this.avatarMaterials;
+  }
+
   private unitBatch(id:string):Batch {
     const existing = this.unitBatches.get(id);
     if (existing) return existing;
@@ -650,10 +664,11 @@ export class IsometricRenderer {
     const active = kit.close.hasAttribute("marchMotion");
     const foot=active && marchRig(id).kind===0;
     const signature=active?motionSignature(id)?.movement:undefined;
-    const special=signature?this.signatureMaterialSet():undefined;
-    const batch = this.createBatch("unit:"+id,kit,active?(foot?(special?.foot??this.infantry):(special?.general??this.march)):this.opaqueMaterial,signature);
+    const avatar=signature&&id==="singularity_avatar"?this.avatarMaterialSet():undefined;
+    const special=signature&&!avatar?this.signatureMaterialSet():undefined;
+    const batch = this.createBatch("unit:"+id,kit,active?(foot?(special?.foot??this.infantry):(avatar?.general??special?.general??this.march)):this.opaqueMaterial,signature);
     if(active && id.startsWith("hero_a"))batch.commander=id;
-    if(active)batch.opaque.customDepthMaterial=foot?(special?.footDepth??this.infantryDepth):(special?.generalDepth??this.marchDepth);
+    if(active)batch.opaque.customDepthMaterial=foot?(special?.footDepth??this.infantryDepth):(avatar?.generalDepth??special?.generalDepth??this.marchDepth);
     if(active && kit.close.boundingBox)this.vfx.setUnitBounds(id,kit.close.boundingBox);
     const def = this.registry?.unitsById.get(id) ?? this.registry?.mercenariesById.get(id);
     batch.wideContact = !!def && !["light_bio","heavy_bio","stealth_bio"].includes(def.armor_class);
@@ -730,7 +745,7 @@ export class IsometricRenderer {
     const opaque = makeInstanced(geometry, material, opaqueTeam, structure);
     if(structure)opaque.customDepthMaterial=material===this.masonry && kit.close.userData.motion
       ? eraDepth(this.masonry) : this.structureDepth;
-    const stealth = makeInstanced(structure ? new THREE.BufferGeometry() : geometry, animated ? (signature?this.signatureMaterialSet().concealed:this.concealed) : this.stealthMaterial, stealthTeam);
+    const stealth = makeInstanced(structure ? new THREE.BufferGeometry() : geometry, animated ? (signature?(key==="unit:singularity_avatar"?this.avatarMaterialSet():this.signatureMaterialSet()).concealed:this.concealed) : this.stealthMaterial, stealthTeam);
     opaque.castShadow = this.lodTier !== "strategic";
     stealth.castShadow = false;
     opaque.visible = false;

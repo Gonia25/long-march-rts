@@ -153,7 +153,7 @@ export class VfxLayer {
 
   setProfiles(definitions: ReadonlyMap<string,EraProfile>): void {
     this.era?.flights.dispose();
-    this.era?.signatureLayer?.dispose();
+    this.era?.signatureLayer?.dispose();this.era?.avatarEchoes?.dispose();
     this.era?.motifLayer?.dispose();
     if(this.catalog)this.era=new EraEffects(this.catalog,definitions,this.particles,this.debris,this.lowQuality,this.group);
   }
@@ -364,6 +364,7 @@ export class VfxLayer {
       this.sites=sites;
       this.sites.clear();
       for(const b of snapshot.buildings)this.sites.set(b.slot,b);
+      this.era?.avatarEchoes?.observe(snapshot,this.living,this.sites);
       this.era?.flights.observe(this.living,this.sites);
       for (const shot of this.shotPool) {
         const flight = shot.flight;
@@ -508,6 +509,7 @@ export class VfxLayer {
     this.stepShots(dt);
     if(snap)this.era?.flights.step(snap.displayTick??snap.tick);
     this.era?.signatureLayer?.step(dt,camera);
+    if(snap)this.era?.avatarEchoes?.step(snap.displayTick??snap.tick);
     this.era?.motifLayer?.step(dt,camera);
     this.primalSignatures?.step(dt,camera);
     this.particles.step(dt);
@@ -519,7 +521,7 @@ export class VfxLayer {
 
   dispose(): void {
     this.era?.flights.dispose();
-    this.era?.signatureLayer?.dispose();
+    this.era?.signatureLayer?.dispose();this.era?.avatarEchoes?.dispose();
     this.era?.motifLayer?.dispose();
     this.primalSignatures?.dispose();
     this.particles.dispose();

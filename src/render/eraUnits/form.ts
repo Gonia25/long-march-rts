@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { contactRelief, surfaceNormals } from "./relief";
 import { localPositions, triangleIndices } from "../modelBuffers";
+import { AVATAR_ARM_TAG } from "./avatarRhythm";
 import { Surface, swatchU, swatchV } from "./surfaces";
 import { TEAM_COLOR_COVERAGE_MAX, TEAM_COLOR_COVERAGE_MIN, TEAM_COLOR_COVERAGE_TARGET } from "../teamColors";
 
@@ -322,6 +323,9 @@ export class Form {
       if(tag>=DRAPE.cape && tag<=DRAPE.flag) {
         // X is the weight, Y the reach of the free edge.
         this.motion[i+1]=signed(this.motion[i+1]!*(tag===DRAPE.flag?depth:scale));
+      }else if(tag===AVATAR_ARM_TAG){
+        this.motion[i]=signed(this.motion[i]!*width);
+        this.motion[i+1]=signed(this.motion[i+1]!*scale);
       }else if(tag===GLANCE || (tag<=ORNAMENT.orbit && tag>=ORNAMENT.halo)){
         this.motion[i]=signed(this.motion[i]!*width);
         this.motion[i+1]=signed(this.motion[i+1]!*(tag===ORNAMENT.halo?scale:depth));
@@ -408,6 +412,16 @@ export class Form {
       this.motion[i]=Math.round((this.xyz[i]!-hub[0])*64);
       this.motion[i+1]=Math.round((this.xyz[i+axis]!-hub[axis])*64);
       this.motion[i+2]=vertical?126:110;
+    }
+  }
+
+  /** Keep each Avatar sleeve attached to its own shoulder in XY. The
+   * packed byte identifies only this geometric surface, never game state. */
+  avatarArticulate(start:number,pivot:Point):void {
+    for(let i=start*3;i<this.xyz.length;i+=3){
+      this.motion[i]=signed((this.xyz[i]!-pivot[0])*64);
+      this.motion[i+1]=signed((this.xyz[i+1]!-pivot[1])*64);
+      this.motion[i+2]=AVATAR_ARM_TAG;
     }
   }
 

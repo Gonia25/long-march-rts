@@ -1,6 +1,8 @@
+import { observedSignatureContinuity } from "../signatures/observedSignals";
 import { SCALE } from "../../sim/math/fixed";
 import { buildingProfile, buildingSurface, confirmedProfile, unitArt, type ContactProfile, type Surface } from "../combatArt";
 import type { RenderCatalog, RenderSnapshot, SnapshotBuilding, SnapshotEntity } from "../types";
+import { avatarContactSource } from "./avatarEchoEffects";
 import { exposureFor, surfaceContact } from "./contactArt";
 import type { BuildingDebris } from "./debris";
 import type { Swing } from "./detect";
@@ -54,11 +56,11 @@ export class DirectContacts {
         if(swing)this.primal.set(to,swing);
         continue;
       }
-      this.paintPair(now.tick,from,source,to,old,victim);
+      this.paintPair(now.tick,from,source,oldSource,to,old,victim);
     }
   }
 
-  private paintPair(tick:number,from:number,source:Actor,to:number,old:Actor,victim:Actor|undefined):void {
+  private paintPair(tick:number,from:number,source:Actor,oldSource:Actor,to:number,old:Actor,victim:Actor|undefined):void {
     let id:string,profile:ContactProfile,x:number,z:number,y:number,nose:number,side=0;
     const era=this.era, catalog=this.catalog;
     if("tileX" in source){
@@ -139,6 +141,13 @@ export class DirectContacts {
     this.fired.add(from);
     if(!era.reserve(first?(this.low?7:13):3))return;
     if(first) surfaceContact(this.pool,this.rubble,this.low,profile,surface,X,Y,Z,nx,nz,severity,seed,violet);
+    // Avatar's cinematic alternating light echoes decorate exactly this
+    // existing paired native contact, never a guess or new projectile.
+    if(id==="singularity_avatar" && avatarContactSource(oldSource,source,tick)){
+      const continuous=victim ? ("tileX" in victim && "tileX" in old ? victim.tileX===old.tileX&&victim.tileY===old.tileY :
+        "posX" in victim&&"posX" in old&&observedSignatureContinuity(old,victim,tick-1,tick)) : true;
+      if(continuous)era.avatarContact(tick,source,target,X,Y,Z,!victim);
+    }
     const visual=from>=0?era.visualSignatures[source.typeIndex]:undefined;
     if(first)era.signatureRecipient(visual,X,Y,Z,seed);
     // The two opted-in futuristic styles use distinctive local body and

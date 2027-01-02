@@ -1,4 +1,6 @@
 import type { BufferAttribute } from "three";
+import { sampleAvatarRhythm } from "./eraUnits/avatarRhythm";
+import { EntityFlag } from "../sim/worldState";
 import { SCALE } from "../sim/math/fixed";
 import { ORDER_ATTACK, ORDER_ATTACK_MOVE, ORDER_PATROL, ORDER_HOLD } from "../sim/pathing/session";
 import { SIM_TICK_HZ } from "../sim/world/clock";
@@ -52,6 +54,7 @@ interface Pose {
   driveY:number;
   gesture:number;
   observed?:{row:SnapshotEntity;tick:number;cue:number;lastGain:number};
+  avatar?:{visible:boolean;cue:number;order:number|undefined};
 }
 
 interface Fall {
@@ -194,9 +197,11 @@ export class MarchPoses {
   }
 
   /** Observe every filtered packet, even when several precede a paint. */
-  observe(input:SnapshotEntity,rig:MarchRig=FOOT_RIG,observedRecipe?:LocalSignatureRecipe):Pose {
+  observe(input:SnapshotEntity,rig:MarchRig=FOOT_RIG,observedRecipe?:LocalSignatureRecipe,rawNative=false):Pose {
     const {slot,typeIndex,owner,posX,posY,facing,hp,hpMax,cooldownTicks=0,animBits=0,carryAmount=0}=input;
     const tick=this.tick;
+    const avatarVisible=rig.avatarRhythm&&rawNative&&!!(input.flags&EntityFlag.Alive)&&hp>0&&
+      !(input.flags&(EntityFlag.Stealthed|EntityFlag.Garrisoned|EntityFlag.HomeResident));
     let p=this.live[slot];
     if (!p || p.type!==typeIndex || p.owner!==owner || tick-p.tick>4 || p.tick<this.priorTick ||
         (tick>p.tick && isPoseDiscontinuity(posX-p.x,posY-p.z,tick-p.tick))) {
@@ -210,6 +215,7 @@ export class MarchPoses {
         drawn:-100,driveX:0,driveY:0,gesture:0,
       };
       if(observedRecipe)p.observed={row:input,tick,cue:-100,lastGain:-100};
+      if(rig.avatarRhythm)p.avatar={visible:!!avatarVisible,cue:-100,order:input.orderType};
       return p;
     }
     if (p.tick===tick) return p;
@@ -245,6 +251,16 @@ export class MarchPoses {
       p.contact=tick;
       p.releaseOrdinal++;
       p.period=cooldownTicks;
+    }
+    if(rig.avatarRhythm){
+      const state=p.avatar??{visible:false,cue:-100,order:undefined};
+      const order=input.orderType;
+      const cancels = (order===0 && state.order!==undefined && state.order!==0) ||
+        (order!==undefined && order!==0 && order!==ORDER_ATTACK && order!==ORDER_ATTACK_MOVE &&
+         order!==ORDER_HOLD && order!==ORDER_PATROL);
+      if(!avatarVisible || !state.visible || moving || delay || cancels)state.cue=-100;
+      else if(p.contact===tick)state.cue=tick;
+      state.visible=!!avatarVisible;state.order=order;p.avatar=state;
     }
     if (animBits & ANIM_BIT_CAST) p.cast=tick;
     const heading=facing/SCALE;
@@ -346,6 +362,15 @@ export class MarchPoses {
    * an opted-in kit. Slot continuity/fog reset remains the existing observer. */
   writeSignature(input:SnapshotEntity,frame:number,attr:BufferAttribute,index:number,profile:MotionSignatureProfile,rig:MarchRig):boolean {
     const p=this.live[input.slot];
+    if(rig.avatarRhythm&&profile.recipe?.gestureId==="avatar_reformation"){
+      const state=p?.avatar;
+      const visible=!!(input.flags&EntityFlag.Alive)&&input.hp>0&&!(input.flags&(EntityFlag.Stealthed|EntityFlag.Garrisoned|EntityFlag.HomeResident));
+      if(!p||p.tick!==this.tick||p.owner!==input.owner||p.type!==input.typeIndex||!state?.visible||!visible)
+        return setSignatureValues(attr,index,0,0,0,0);
+      sampleAvatarRhythm(frame-state.cue,Math.max(0,-p.gesture),this.signatureScratch);
+      const v=this.signatureScratch;
+      return setSignatureValues(attr,index,v[0]!,v[1]!,v[2]!,v[3]!);
+    }
     if(!p||p.tick!==this.tick||p.owner!==input.owner||p.type!==input.typeIndex||(p.gesture===0&&profile.observed?.signal!=="travel"&&profile.observed?.signal!=="supportArrival"))return setSignatureValues(attr,index,0,0,0,0);
     const recovery=Math.min(rig.recovery??10,p.period*.68);
     const behind=Math.max(0,Math.min(1,(p.tick-frame)/p.span));
