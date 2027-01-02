@@ -241,7 +241,19 @@ export const UNIT_DEATH_POLISH5_ART={
  rail_sniper:["Glass Edge Quiet","Fine non-melodic crystalline electronic extinction and restrained kit weight.","glass","spark","cut",0.55,0.37,false],
  field_chaplain:["Silent Linen","Soft cloth and a tiny carried satchel clasp contact, then one quiet padded settlement.","silk","clack","split",0.48,0.18,false],
 } as const satisfies Record<string,DeathArt>;
-export const UNIT_DEATH_ART={...UNIT_DEATH_ART_V2,...UNIT_DEATH_POLISH_ART,...UNIT_DEATH_POLISH2_ART,...UNIT_DEATH_POLISH3_ART,...UNIT_DEATH_POLISH4_ART,...UNIT_DEATH_POLISH5_ART} as const satisfies Record<string,DeathArt>;
+export const UNIT_DEATH_POLISH6_ART={
+ attack_sub:["Submerged Hull Quiet","Submerged muted cavity and short soft water-ripple decay, one shell settlement.","hollow","ripple","hush",0.8,0.58,false],
+ war_trireme:["Threefold Deck Quiet","Uneven low deck wood texture settles into one broad water wash.","wood","surf","rattle",0.88,0.62,false],
+ stealth_bomber:["Dark Airframe Rest","Dark quiet airlike hush recedes into a low restrained body rest.","hush","void","quiet",0.79,0.7,false],
+ attack_heli:["Rotary Air Quiet","Uneven mechanical airlike flutter folds into a compact equipment rest.","rattle","flutter","fold",0.83,0.44,false],
+ torsion_catapult:["Wound Timber Rest","Rough strap tension and grain settle into one very late wooden frame weight.","strap","grain","weight",0.93,0.75,false],
+ hero_a1:["Scorpion’s Stone Rest","Warm primitive bone-like ornament tap and muted wood settle, one dignified grounded weight.","bone","wood","echo",0.66,0.55,false],
+ shortbowman:["Unstrung Quiet","Dry fiber flutter and fine dust fade into one small late carried-kit rest.","strap","grain","flutter",0.48,0.7,false],
+ heavy_crossbow:["Latch at Rest","Compact wooden carried kit and muted latch-like texture, one grounded settle.","wood","clack","single",0.61,0.39,false],
+ halberdier:["Mailed Pole Rest","Muted mail-like resonance and heavy cloth settle into one delayed grounded weight.","ring","cloth","weight",0.7,0.62,false],
+ field_medic:["Satchel Settle","Soft folded satchel fabric and quiet late padded rest, no treatment sound.","cloth","hush","fold",0.49,0.67,false],
+} as const satisfies Record<string,DeathArt>;
+export const UNIT_DEATH_ART={...UNIT_DEATH_ART_V2,...UNIT_DEATH_POLISH_ART,...UNIT_DEATH_POLISH2_ART,...UNIT_DEATH_POLISH3_ART,...UNIT_DEATH_POLISH4_ART,...UNIT_DEATH_POLISH5_ART,...UNIT_DEATH_POLISH6_ART} as const satisfies Record<string,DeathArt>;
 export function unitDeathArt(id:string|undefined,version?:"v2"):DeathArt|undefined {
   const table=version==="v2"?UNIT_DEATH_ART_V2:UNIT_DEATH_ART;
   return id&&Object.hasOwn(table,id)?table[id as keyof typeof table]:undefined;

@@ -405,7 +405,7 @@ export class VfxLayer {
             shot.primalReceipt=undefined;
           else r.hp=target.hp;
           if(!target)shot.alive=false;
-        } else if (!(flight.building ? snapshot.buildings.some(t => t.slot === flight.target) : this.living.has(flight.target))) {
+        } else if (!(flight.building ? this.sites.has(flight.target) : this.living.has(flight.target))) {
           shot.alive = false;
         }
       }

@@ -45,4 +45,16 @@ test.describe('seamless in-game sandbox scenario designer',()=>{
   await expect(page.getByTestId('screen-scenario-editor')).toBeVisible({timeout:30000});await expect(page.getByTestId('editor-name')).toHaveValue('My Mars metropolis');await expect(page.getByTestId('editor-start-age')).toHaveValue('18');await expect(page.getByTestId('editor-landscape')).toHaveValue('mars');await expect(page.getByTestId('editor-size')).toHaveValue('tiny');await expect(page.getByTestId('editor-type')).toHaveValue('river_valley');await expect(page.getByTestId('editor-actor-count')).toContainText('3 /');await expect(page.getByTestId('editor-pave-count')).toContainText('1 /');await expect(page.getByTestId('editor-decoration-count')).toContainText('1 /');
   await page.getByTestId('editor-saved-designs').selectOption('My Mars metropolis');await page.getByTestId('editor-load-design').tap();await expect(page.getByTestId('editor-actor-count')).toContainText('3 /');await canvas.scrollIntoViewIfNeeded();await page.screenshot({path:testInfo.outputPath('returned-to-same-design.png')});assertNoBrowserErrors(sink);
  });
+ test('confirms deletion of exactly one saved local design without changing open draft',async({page})=>{
+  const sink=attachConsoleGuards(page);await page.goto('./');await page.getByTestId('menu-mapEditor').tap();
+  const name=page.getByTestId('editor-name'),saved=page.getByTestId('editor-saved-designs'),del=page.getByTestId('editor-delete-design');
+  await name.fill('Keep this design');await page.getByTestId('editor-save-design').tap();
+  await name.fill('Delete only this saved copy');await page.getByTestId('editor-save-design').tap();
+  await name.fill('Open unsaved draft');await saved.selectOption('Delete only this saved copy');
+  page.once('dialog',d=>d.dismiss());await del.tap();await expect(saved.locator('option[value="Delete only this saved copy"]')).toHaveCount(1);
+  page.once('dialog',d=>d.accept());await del.tap();await expect(saved.locator('option[value="Delete only this saved copy"]')).toHaveCount(0);
+  await expect(saved.locator('option[value="Keep this design"]')).toHaveCount(1);await expect(name).toHaveValue('Open unsaved draft');
+  assertNoBrowserErrors(sink);
+ });
+
 });

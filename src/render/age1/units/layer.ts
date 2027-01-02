@@ -372,7 +372,7 @@ export class Age1UnitLayer {
     this.tickId = snapshot.tick;
     prepareAge1Spread(actors, catalog);
     this.triage.prepare(snapshot,catalog,this.civilizations,actors);
-    this.workSites.begin();
+    this.workSites.begin(snapshot.resources);
     this.workwear.read(snapshot.buildings);
     // Refresh render positions once. Keep the off-camera entries to
     // distinguish movement and disappearances from a camera pan.

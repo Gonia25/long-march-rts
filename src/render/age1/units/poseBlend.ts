@@ -106,12 +106,19 @@ export class WorkSites {
   private next = new Int32Array(0);
   private readonly candidates: number[] = [];
   private queries = 0;
+  private beginRows:readonly SnapshotResource[]|undefined;
+  private indexedRows:readonly SnapshotResource[]|undefined;
 
-  begin(): void { this.queries = 0; }
+  /** Native visible resource arrays are immutable during subframes.
+   * Standalone callers and playback reset retain the old invalidation. */
+  begin(rows?:readonly SnapshotResource[]): void {
+    this.queries=0;this.beginRows=rows;
+    if(rows===undefined)this.indexedRows=undefined;
+  }
 
   near(sites: readonly SnapshotResource[], x: number, z: number): readonly number[] | undefined {
     if (sites.length < 64 || ++this.queries < 5) return;
-    if (this.queries === 5) {
+    if (this.queries === 5 && !(sites===this.beginRows&&sites===this.indexedRows)) {
       this.heads.clear();
       if (this.next.length < sites.length) this.next = new Int32Array(sites.length * 2);
       for (let i=sites.length-1; i>=0; --i) {
@@ -121,6 +128,7 @@ export class WorkSites {
         this.next[i] = this.heads.get(key) ?? -1;
         this.heads.set(key, i);
       }
+      this.indexedRows=sites===this.beginRows?sites:undefined;
     }
     const hits = this.candidates;
     hits.length = 0;

@@ -222,6 +222,18 @@ describe("Hearth pose transitions", () => {
     expect(workDirection({...snap,resources:[]},catalog,worker,Age1Clip.Chop)).toBeCloseTo(Math.PI/2);
   });
 
+  it("reuses only the trusted immutable native resource rows across subframes",()=>{
+    const old=new WorkSites(),fresh=new WorkSites();
+    const sites=Array.from({length:400},(_,i)=>({slot:i,tileX:i%20,tileY:Math.floor(i/20),resourceIndex:i%4,remaining:20}));
+    const changed=sites.map((site,i)=>i===0?{...site,remaining:0}:site);
+    const reordered=[...changed].reverse();
+    for(const rows of [sites,sites,sites,changed,changed,reordered,sites]){
+      old.begin();fresh.begin(rows);
+      for(let i=0;i<30;i++){const x=i%8,z=i%12;const a=old.near(rows,x,z),b=fresh.near(rows,x,z);expect(b===undefined?undefined:[...b]).toEqual(a===undefined?undefined:[...a]);}
+    }
+    fresh.begin();sites[0]!.remaining=0;old.begin();
+    for(let i=0;i<10;i++){expect(fresh.near(sites,0,0)).toEqual(old.near(sites,0,0));}
+  });
   it("chooses the same visible work sites after indexing, including boundary ties and depletion", () => {
     const index = new WorkSites();
     const worker = { ...entity(3,5,4.5), carryResource: 2 };

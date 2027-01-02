@@ -18,7 +18,7 @@ import {MAX_SCENARIO_DECORATIONS,type DecorationKind,type ScenarioDecoration} fr
 import {actorContains,actorFootprint,checkScenarioActor,MAX_AUTHORED_ACTORS,type ScenarioActor} from "../scenarioActors";
 import {connectedPavingLine,paintScenarioPaving,MAX_AUTHORED_PAVERS,type PavingBrush,type ScenarioPaving,type TilePoint} from "../scenarioPaving";
 import {TERRAIN_CHOICES,isTerrainThemeChoice,resolveTerrainTheme} from "../terrainThemes";
-import {loadLocalDesigns,saveLocalDesign} from "./scenarioDesigns";
+import {loadLocalDesigns,saveLocalDesign,deleteLocalDesign} from "./scenarioDesigns";
 import {createPortrait} from "./hud/icons";
 import "./scenarioEditor.css";
 import { applyTheme } from "./theme/applyTheme";
@@ -256,6 +256,14 @@ export class ScenarioEditorScreen implements ScreenMount {
     const fillSaved=()=>{saved.replaceChildren();const blank=this.doc.createElement("option");blank.value="";blank.textContent="Saved designs…";saved.append(blank);try{for(const design of loadLocalDesigns(this.doc.defaultView?.localStorage)){const option=this.doc.createElement("option");option.value=design.name;option.textContent=design.name;saved.append(option);}}catch{/* unavailable browser storage is reported on explicit use */}};fillSaved();
     saveDesign.addEventListener("click",()=>{try{saveLocalDesign(this.doc.defaultView?.localStorage,this.scenario);fillSaved();saved.value=this.scenario.name.trim()||"Untitled";this.notice("Design saved on this device.");}catch(error){this.notice(error instanceof Error?error.message:"Design could not be saved.",true);}});
     const loadDesign=createButton(this.doc,"Load selected design",{testId:"editor-load-design"});loadDesign.addEventListener("click",()=>{try{const design=loadLocalDesigns(this.doc.defaultView?.localStorage).find(d=>d.name===saved.value);if(!design)throw new Error("Select a saved design first.");this.scenario=readEditorScenario(this.registry,design.json);this.pavingUndo.length=0;this.actorUndo.length=0;this.terrainUndo.length=0;this.decorUndo.length=0;this.startPlayer=0;this.notice("Loaded "+design.name+".");this.remount();}catch(error){this.notice(error instanceof Error?error.message:"Design could not be loaded.",true);}});
+    const deleteDesign=createButton(this.doc,"Delete selected saved design",{testId:"editor-delete-design"});
+    deleteDesign.addEventListener("click",()=>{
+      const selected=saved.value;
+      if(!selected){this.notice("Select a saved design first.",true);return;}
+      if(!this.doc.defaultView?.confirm("Delete the saved design “"+selected+"” from this device? Your open draft is not affected."))return;
+      try{if(!deleteLocalDesign(this.doc.defaultView?.localStorage,selected))throw new Error("Saved design was not found.");fillSaved();this.notice("Deleted saved design "+selected+".");}
+      catch(error){this.notice(error instanceof Error?error.message:"Design could not be deleted.",true);}
+    });
     const shareLabel=this.doc.createElement("p");shareLabel.textContent="Optional: share a map with a friend or import one. Files are not needed to design or play.";
     const eraseStart=createButton(this.doc,"Erase selected start",{testId:"editor-erase-start"});eraseStart.addEventListener("click",()=>{const owner=this.startPlayer;if(this.scenario.actors?.some(a=>a.playerId===owner)){this.notice("Erase that player’s authored assets before removing the starting location.",true);return;}if(!this.scenario.starts.some(s=>s.playerId===owner))return;this.terrainUndo.push({tiles:new Map(),sites:this.scenario.sites,starts:this.scenario.starts});if(this.terrainUndo.length>20)this.terrainUndo.shift();this.scenario.starts=this.scenario.starts.filter(s=>s.playerId!==owner);undoTerrain.disabled=false;this.refreshActorOwners();this.draw();this.notice("Selected starting location removed. Place it again or undo.");});
     const exportBtn = createButton(this.doc, "Export JSON", { testId: "editor-export" });
@@ -357,7 +365,7 @@ export class ScenarioEditorScreen implements ScreenMount {
     budget.textContent=(this.scenario.paving?.cells.length??0)+" / "+MAX_AUTHORED_PAVERS+" custom tiles";
     pavingPanel.append(width,auto,undo,budget);
     const pavingHint=this.doc.createElement("p");pavingHint.textContent="Roads and plazas are visual: units and buildings keep normal gameplay rules. Painted styles advance with your age. First custom stroke disables automatic roads unless you turn them on.";
-    panel.append(name, size, type, startAge, landscape, generate, saveDesign,saved,loadDesign,brushes, elevUp, elevDown, resource, placeSite, eraseResource,player, placeStart,eraseStart,undoTerrain,this.renderActorPalette(),this.renderDecorationPalette(),pavingPanel,pavingHint,shareLabel,exportBtn, importInput);
+    panel.append(name, size, type, startAge, landscape, generate, saveDesign,saved,loadDesign,deleteDesign,brushes, elevUp, elevDown, resource, placeSite, eraseResource,player, placeStart,eraseStart,undoTerrain,this.renderActorPalette(),this.renderDecorationPalette(),pavingPanel,pavingHint,shareLabel,exportBtn, importInput);
     return panel;
   }
 

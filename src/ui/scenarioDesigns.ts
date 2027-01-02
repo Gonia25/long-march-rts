@@ -11,10 +11,18 @@ export function loadLocalDesigns(storage:Storage|undefined):LocalScenarioDesign[
 export function saveLocalDesign(storage:Storage|undefined,scenario:ScenarioFile):void{
  if(!storage)throw new Error('Local design storage is unavailable.');
  const name=scenario.name.trim()||'Untitled';const old=loadLocalDesigns(storage),other=old.filter(item=>item.name!==name);
- if(other.length>=LIMIT)throw new Error('Ten designs are already saved. Reuse an existing design name or export your map first.');
+ if(other.length>=LIMIT)throw new Error('Ten designs are already saved. Reuse an existing design name, or delete a saved design. Exporting is a backup and does not free a slot.');
  storage.setItem(KEY,JSON.stringify([{name,json:exportScenarioJson(scenario)},...other]));
 }
 
+/** Remove exactly one explicitly selected local design; never the open draft. */
+export function deleteLocalDesign(storage:Storage|undefined,name:string):boolean{
+ if(!storage)throw new Error('Local design storage is unavailable.');
+ if(!name)return false;
+ const old=loadLocalDesigns(storage);const next=old.filter(item=>item.name!==name);
+ if(next.length===old.length)return false;
+ storage.setItem(KEY,JSON.stringify(next));return true;
+}
 const RETURN_KEY='long-march-editor-return-v1';
 /** Preserve the original editor draft, never the progressed live match. */
 export function queueScenarioEditorReturn(storage:Storage,json:string):void {storage.setItem(RETURN_KEY,json);}

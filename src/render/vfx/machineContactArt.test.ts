@@ -17,8 +17,8 @@ describe("identity-specific receiving presentation",()=>{
    for(const id of ["sensor_drone","hover_carrier","auto_harvester","recon_satellite","singularity_colossus"]){expect(machineContactRecipe(id,false)).toBeUndefined();expect(machineContactRecipe(id,true)).toBeUndefined();}
    expect(machineContactRecipe("nano_medic",false)).toBeUndefined();expect(machineContactRecipe("exo_trooper",true)).toBeUndefined();
  });
- it("selects richer broken material only for the ten individually reviewed motifs",()=>{
-   const exact=new Set(["exo_trooper","combat_walker","railgun_cruiser","stellar_siege_titan","plasma_sea_fortress"]);
+ it("selects richer broken material only for the twelve individually reviewed motifs",()=>{
+   const exact=new Set(["exo_trooper","combat_walker","railgun_cruiser","stellar_siege_titan","plasma_sea_fortress","singularity_vanguard"]);
    for(const [id,p] of Object.entries(MACHINE_CONTACT_ART))for(const r of [p.first,p.second])if(r)expect(!!r.receiptRichMaterial,id).toBe(exact.has(id));
    const group=new Group(),fx=new MotifEffects(group,false),cam=new OrthographicCamera(-12,12,12,-12,.1,80);cam.updateMatrixWorld();
    const a=machineContactRecipe("railgun_cruiser",false)!.first!;
@@ -40,6 +40,11 @@ describe("identity-specific receiving presentation",()=>{
    for(const [id,first,second,lifeA,lifeB] of exact){const r=machineContactRecipe(id,false)!;expect(r.first!.elements).toHaveLength(first);expect(r.second.elements).toHaveLength(second);expect(r.first!.receiptChoreography!.life).toBe(lifeA);expect(r.second.receiptChoreography!.life).toBe(lifeB);expect(r.first!.receiptRichMaterial).toBe(true);expect(r.second.receiptRichMaterial).toBe(true);}
    expect(machineContactRecipe("stellar_siege_titan",false)!.first!.elements.filter(e=>e.kind==="arc")).toHaveLength(2);
    expect(machineContactRecipe("plasma_sea_fortress",false)!.second.receiptMaterial).toBe("wet");
+ });
+ it("keeps Vanguard independently authored materials within its prior exact event capacity",()=>{
+   const exact=[["singularity_vanguard",2,3,.49,.46]] as const;
+   for(const [id,first,second,lifeA,lifeB] of exact){const r=machineContactRecipe(id,false)!;expect(r.first!.elements).toHaveLength(first);expect(r.second.elements).toHaveLength(second);expect(r.first!.receiptChoreography!.life).toBe(lifeA);expect(r.second.receiptChoreography!.life).toBe(lifeB);expect(r.first!.receiptRichMaterial).toBe(true);expect(r.second.receiptRichMaterial).toBe(true);}
+   expect(machineContactRecipe("singularity_vanguard",false)!.first!.receiptRelief).toBe(.65);
  });
  it("primary material plane follows actual supplied display surface normal, not camera UI",()=>{
    const group=new Group(),fx=new MotifEffects(group,false),cam=new OrthographicCamera(-12,12,12,-12,.1,80);cam.position.set(6,7,10);cam.lookAt(1,1,1);cam.updateMatrixWorld();

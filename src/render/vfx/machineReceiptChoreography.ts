@@ -32,7 +32,7 @@ export const MACHINE_RECEIPT_CHOREOGRAPHY:Readonly<Record<string,Pair>>=Object.f
  orbital_bomber:[undefined,k("fan",.63,.085,.46,-.57,.032,.31)],
  orbital_corvette:[k("fold",.47,.06,.40,-.44,.021,.25),k("shiver",.43,.12,.27,.26,-.036,.12)],
  orbital_gunship:[k("pinch",.40,.055,.37,.34,.017,.22),k("shiver",.39,.10,.32,-.34,.029,.15)],
- singularity_vanguard:[k("shear",.49,.035,.41,.58,.025,.28),k("drop",.46,.11,.35,-.27,.079,.17)],
+ singularity_vanguard:[k("shear",.49,.035,.32,.61,.025,.31),k("drop",.46,.11,.27,-.36,.079,.22)],
  merc_singularity_saboteur:[k("pinch",.39,.05,.27,-.53,.016,.17),k("curl",.34,.09,.30,.41,.012,.11)],
  merc_void_corsair:[k("fan",.43,.07,.35,-.42,.022,.19),k("veil",.43,.11,.29,.23,.043,.10)],
  merc_void_saboteur:[k("fold",.35,.035,.24,.46,.012,.16),k("pinch",.34,.13,.25,-.24,.015,.08)],
