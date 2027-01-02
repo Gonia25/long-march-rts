@@ -1032,7 +1032,7 @@ export class GameHUD {
       this.syncHomeOrdersRow(panel,world,state);
       if(slot!==undefined && (workshop?.ready||state.selectedBuildings.length>1)){
         const grid=panel.querySelector<HTMLElement>(".lm-cmd");
-        if(grid)this.syncQueue(grid,world,slot,civIndex);
+        if(grid)this.syncQueue(grid,world,slot,civIndex,state.selectedBuildings);
       }
       return;
     }
@@ -1171,7 +1171,7 @@ export class GameHUD {
           },purpose,"Settle +1"));
         }
       }
-      if(workshop?.ready||state.selectedBuildings.length>1)this.syncQueue(grid,world,slot,civIndex);
+      if(workshop?.ready||state.selectedBuildings.length>1)this.syncQueue(grid,world,slot,civIndex,state.selectedBuildings);
       if (!grid.childElementCount) {
         const summary=this.doc.createElement("p");
         summary.className="lm-workshop";
@@ -1311,14 +1311,15 @@ export class GameHUD {
     button.title+=" · Shift+"+key;
   }
 
-  private syncQueue(grid:HTMLElement,world:InputWorldView,slot:number,civIndex:number):void {
+  private syncQueue(grid:HTMLElement,world:InputWorldView,slot:number,civIndex:number,selected:readonly number[]):void {
     const workshop=world.report?.workshops[slot];
     if(this.researchReport!==world.report){
       this.researchReport=world.report;
       this.pendingResearch=new Set(Object.values(world.report?.workshops??{}).flatMap(w=>
         w.queue.filter(q=>q.kind==="tech").map(q=>q.id)));
     }
-    const selected=this.controller.getState().selectedBuildings;
+    // The synchronous command-panel pass already reconciled this selection.
+    // Avoid allocating another full HUD state (groups, placement, actors).
     const tails=refundableTails(this.registry,world,selected);
     const signature=[world.report?.learned.join(","),[...this.pendingResearch].sort().join(","),
       workshop?.queue.map(q=>q.kind+":"+q.id).join(","),tails.map(t=>[t.buildingSlot,t.expectedLength,t.id,t.kind].join(":")).join(",")].join("|");
