@@ -40,6 +40,9 @@ export function buildEraBuilding(
     const mesh=new Masonry(fine,architecture);
     construct(mesh);
     const result=mesh.build();
+    // Retain the native lot while giving the passage clearance for the
+    // larger actual actor silhouettes of later eras. No collision change.
+    if(id==="wall_gate"){const age=retained??2;result.scale(1,age>=14?2.15:age>=9?1.82:1.55,1);result.computeBoundingBox();result.computeBoundingSphere();}
     result.name=id+" @ "+w+"x"+d+(fine?" close":" combat");
     return result;
   };

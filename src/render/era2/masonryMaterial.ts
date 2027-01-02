@@ -1,3 +1,4 @@
+import {GATE_DECL,GATE_MOTION} from "../gatePresentation";
 import * as THREE from "three";
 import { BUILDING_WEAR, BUILDING_SETTLE } from "../buildingWear";
 import { createAge1BuildingMaterial } from "../age1/material";
@@ -480,4 +481,11 @@ export function createEraBuildingMaterial(
     }, undefined, () => { /* retain the swatches */ });
   }
   return material;
+}
+
+/** A lazy gate-only shader reusing the exact masonry atlas and uniforms. */
+export function createGateMaterial(masonry:THREE.ShaderMaterial):THREE.ShaderMaterial {
+ const m=masonry.clone();m.uniforms=masonry.uniforms;m.name="Era masonry gates";m.defines.GATE_MOTION=1;
+ m.vertexShader=m.vertexShader.replace("attribute vec2 finish;", "attribute vec2 finish;\n"+GATE_DECL).replace("vec4 local = vec4(position, 1.);","vec4 local = vec4(position, 1.);\n"+GATE_MOTION);
+ return m;
 }

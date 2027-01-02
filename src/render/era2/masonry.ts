@@ -75,6 +75,8 @@ export class Masonry {
   private readonly normals:number[]=[];
   private readonly colors:number[]=[];
   private readonly masks:number[]=[];
+  private gateSide=0;
+  private gateSides?:number[];
   private readonly finish:number[]=[];
   private readonly uv:number[]=[];
   private readonly faces:number[]=[];
@@ -116,6 +118,7 @@ export class Masonry {
       round(b*(.53+.47*b/255)*(metal?this.metal[2]:1)),
     );
     this.masks.push(typeof team==='number'?round(255*team):team ? 255 : 0);
+    this.gateSides?.push(this.gateSide);
     this.finish.push(surface+this.movement,255);
     // Seal cloth reuses canvas. Reserve its old atlas square for cut reed.
     const tile=atlasTiles[surface]!;
@@ -157,6 +160,31 @@ export class Masonry {
     this.movement=prior;
   }
 
+  /** Geometry belonging to one rigid decorative gate panel. */
+  gateLeaf(side:number,draw:()=>void):void {
+    this.gateSides??=Array(this.masks.length).fill(0);
+    const old=this.gateSide;this.gateSide=side;try{draw();}finally{this.gateSide=old;}
+  }
+  gateRail(x:number,y:number,z:number,w:number,h:number,d:number,p:Paint):void {
+    this.rail(x,y,z,w,h,d,p);const l=x-w*.5,r=x+w*.5,b=z-d*.5,f=z+d*.5;
+    this.face([l,y,b],[l,y,f],[l,y+h,f],[l,y+h,b],p);
+    this.face([r,y,f],[r,y,b],[r,y+h,b],[r,y+h,f],p);
+  }
+  gateSealHalf(s:number,y:number,z:number,r:number,R:number,depth:number,segments:number,edge:Paint,crest:Paint):void {
+    this.at(0,y,z,0,()=>{
+      const offset=s>0?0:Math.PI,n=Math.max(3,segments>>1);
+      const at=(k:number,radius:number,h:number):Point=>{const t=offset+Math.PI*k/n;return [Math.sin(t)*radius,h,Math.cos(t)*radius];};
+      this.lathe(0,0,0,[[r,0],[R,depth]],n,edge,false,Math.PI,offset);
+      for(const [h,radius,paint,sign] of [[depth,R,crest,1],[0,r,edge,-1]] as const){
+        this.normal.set(0,sign,0).transformDirection(this.transform);
+        const first=this.vertex(0,h,0,.5,.5,paint);
+        for(let i=0;i<=n;i++){const [x,Y,Z]=at(i,radius,h);const v=this.vertex(x,Y,Z,.5+x/(2*radius),.5-Z/(2*radius),paint);if(i)this.faces.push(...(sign>0?[first,v-1,v]:[first,v,v-1]));}
+      }
+      const a=at(0,r,0),b=at(n,r,0),A=at(0,R,depth),B=at(n,R,depth);
+      this.face(b,a,A,B,edge);
+    },Math.PI/2);
+  }
+
   /** Boxes start at the sill. Separate top dimensions also form pitched
    * roofs, battered walls and chamfered plates without hidden undersides. */
   block(x:number,y:number,z:number,w:number,h:number,d:number,paint:Paint,
@@ -178,7 +206,7 @@ export class Masonry {
     this.face(e,g,G,topW===0 ? undefined : E,paint,u,v);
     this.face(g,a,A,topD===0 ? undefined : G,paint,side,v);
     if(cap!==false && topW>0 && topD>0)this.face(A,C,E,G,cap);
-    if(!this.movement && cap!==false)this.interior.add(this.transform,start,this.masks.length,x,y,z,w,h,d,topW,topD,dx,dz);
+    if(!this.movement && !this.gateSide && cap!==false)this.interior.add(this.transform,start,this.masks.length,x,y,z,w,h,d,topW,topD,dx,dz);
   }
 
   /** Timber/rib aligned to two end points, without a cylinder and its caps. */
@@ -285,7 +313,7 @@ export class Masonry {
        sides=this.fine?10:7,cap:Paint|false=p):void {
     const start=this.masks.length;
     this.lathe(x,y,z,[[r,0],[top,h]],sides,p,cap);
-    if(!this.movement && cap!==false){
+    if(!this.movement && !this.gateSide && cap!==false){
       const k=2*cos(Math.PI/sides);
       this.interior.add(this.transform,start,this.masks.length,x,y,z,r*k,h,r*k,top*k,top*k,0,0,true);
     }
@@ -363,7 +391,7 @@ export class Masonry {
 
   /** Preserve flat corners and UV seams, pack the remaining attributes. */
   build():BufferGeometry {
-    const remap=this.interior.prune(this.pos,this.finish,this.faces);
+    const remap=this.interior.prune(this.pos,this.finish,this.faces,this.gateSides);
     if(remap){
       compact(this.pos,3,remap);
       compact(this.normals,3,remap);
@@ -371,6 +399,7 @@ export class Masonry {
       compact(this.masks,1,remap);
       compact(this.finish,2,remap);
       compact(this.uv,2,remap);
+      if(this.gateSides)compact(this.gateSides,1,remap);
     }
     const mesh=new BufferGeometry();
     if(this.hasMotion)mesh.userData.motion=true;
@@ -383,6 +412,7 @@ export class Masonry {
     mesh.setAttribute("craftUv",uv);
     mesh.setAttribute("teamMask",new BufferAttribute(new Uint8Array(this.masks),1,true));
     mesh.setAttribute("finish",new BufferAttribute(finish,2));
+    if(this.gateSides)mesh.setAttribute("gateLeafSide",new BufferAttribute(new Int8Array(this.gateSides),1));
     const index=triangleIndices(this.faces,this.pos.length/3);
     // A zoomed-in district shades a lot of masonry under its roofs.
     // Submit upper courses first so early depth testing can reject buried

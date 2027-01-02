@@ -1,3 +1,4 @@
+import {GATE_DECL,GATE_MOTION} from "../gatePresentation";
 import { FrontSide, MeshDepthMaterial, type ShaderMaterial } from "three";
 import { BUILDING_SETTLE } from "../buildingWear";
 import { Motion, S } from "./masonry";
@@ -45,21 +46,23 @@ export function eraDepth(masonry:ShaderMaterial,moving=true):MeshDepthMaterial {
   let variants=depths.get(masonry);
   if(!variants){variants=new Map();depths.set(masonry,variants);}
   const found=variants.get(moving);if(found)return found;
+  const gate=!!masonry.defines.GATE_MOTION;
   const depth=new MeshDepthMaterial({side:FrontSide,colorWrite:false});
   depth.onBeforeCompile=shader=>{
     shader.uniforms.uTime=masonry.uniforms.uTime!;
-    shader.vertexShader="uniform float uTime; attribute vec2 finish; attribute vec4 instanceTeamColor;\n"+shader.vertexShader
+    shader.vertexShader="uniform float uTime; attribute vec2 finish; attribute vec4 instanceTeamColor;\n"+(gate?GATE_DECL:"")+shader.vertexShader
       .replace("#include <begin_vertex>",`
         #include <begin_vertex>
         float tile=finish.x;
         vec3 N=normal;
         vec4 local=vec4(position,1.);
+        ${gate?GATE_MOTION:""}
         ${moving?mechanicalMotion:""}
         ${BUILDING_SETTLE}
         transformed=local.xyz;
       `);
   };
-  depth.customProgramCacheKey=()=>moving?"era-settle-motion-v1":"era-settle-static-v1";
+  depth.customProgramCacheKey=()=>gate?(moving?"era-gate-motion-v1":"era-gate-static-v1"):moving?"era-settle-motion-v1":"era-settle-static-v1";
   variants.set(moving,depth);
   masonry.addEventListener("dispose",()=>{
     variants.delete(moving);
