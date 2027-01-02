@@ -1,13 +1,18 @@
 import { observedSignatureContinuity } from "../signatures/observedSignals";
 import { SCALE } from "../../sim/math/fixed";
+import { EntityFlag } from "../../sim/worldState";
 import { buildingProfile, buildingSurface, confirmedProfile, unitArt, type ContactProfile, type Surface } from "../combatArt";
 import type { RenderCatalog, RenderSnapshot, SnapshotBuilding, SnapshotEntity } from "../types";
 import { avatarContactSource } from "./avatarEchoEffects";
 import { exposureFor, surfaceContact } from "./contactArt";
+import { interactionRecipe, paintInteractionAccent } from "./interactionArt";
+import { unitSurfaceAnchor, structureSurfaceAnchor, type ContactAnchor } from "./interactionAnchor";
+import { isIndividualContact, paintIndividualContact } from "./individualContactArt";
 import type { BuildingDebris } from "./debris";
 import type { Swing } from "./detect";
 import type { EraEffects } from "./eraEffects";
 import { Flight } from "./flightBatch";
+import type {DisplaySurfacePoint} from "./visualContactSurface";
 import type { ParticlePool } from "./particles";
 
 type Actor=SnapshotEntity | SnapshotBuilding;
@@ -19,7 +24,19 @@ export class DirectContacts {
   readonly handled = new Set<number>();
   readonly fired = new Set<number>();
   readonly primal = new Map<number,Swing>();
+  private crownFracture(n:DisplaySurfacePoint,seed:number,count:number,radius:number):void {
+    const flat=Math.hypot(n.nx,n.nz),ux=flat>.04?-n.nz/flat:1,uz=flat>.04?n.nx/flat:0;
+    const vx=n.ny*uz,vy=n.nz*ux-n.nx*uz,vz=-n.ny*ux;
+    const phase=(seed%997)*.017,point=(r:number,a:number)=>({x:n.x+.025*n.nx+r*(Math.cos(a)*ux+Math.sin(a)*vx),y:n.y+.025*n.ny+r*Math.sin(a)*vy,z:n.z+.025*n.nz+r*(Math.cos(a)*uz+Math.sin(a)*vz)});
+    const root=point(0,0);let used=0;
+    for(let i=0;i<3;i++){
+      const a=phase+i*2.094+.11*Math.sin(seed+i*7),mid=point(radius*(.49+i*.055),a),tip=point(radius*(.86+.06*Math.sin(seed+i*11)),a+(i%2?.31:-.36));
+      this.pool.ribbon("crownFracture",root.x,root.y,root.z,mid.x,mid.y,mid.z,1.05);used++;
+      if(used+3-i-1<count){this.pool.ribbon("crownFracture",mid.x,mid.y,mid.z,tip.x,tip.y,tip.z,.74);used++;}
+    }
+  }
   private readonly bySource = new Map<number,Swing>();
+  private readonly spectacleTargets = new Set<number>();
 
   constructor(private readonly catalog:RenderCatalog, private readonly era:EraEffects,
     private readonly pool:ParticlePool, private readonly rubble:BuildingDebris, private readonly low:boolean){}
@@ -29,6 +46,7 @@ export class DirectContacts {
     this.fired.clear();
     this.primal.clear();
     this.bySource.clear();
+    this.spectacleTargets.clear();
   }
 
   paint(now:RenderSnapshot, strikes:readonly Swing[],
@@ -124,6 +142,32 @@ export class DirectContacts {
       Z+=(z-Z)*fraction;
     }
     if(!era.nearby(X,Z))return;
+    const detail=interactionRecipe(id,surface);
+    let detailedSurface=false;
+    if(detail){
+      const sourcePoint={x,z};
+      let receipt:ContactAnchor|undefined;
+      if("tileX" in target){
+        const def=catalog.buildings[target.typeIndex]!;
+        receipt=structureSurfaceAnchor(sourcePoint,target.tileX,target.tileY,def.footprintW,def.footprintH,Y);
+      }else if("posX" in old && (!victim||((target.posX-old.posX)**2+(target.posY-old.posY)**2)<=(SCALE*.5)**2)){
+        // The shared optional display-surface adapter installed by native
+        // visible-kit registration supplies genuine model triangle contact
+        // when available. It is read-only and exclusively after this already
+        // confirmed and lens-visible pair. Older or primal kits use the
+        // documented coarse receiving envelope, not an anatomical claim.
+        const display=era as EraEffects&{contactDisplaySurface?:(recipient:SnapshotEntity,sx:number,sy:number,sz:number)=>ContactAnchor|undefined};
+        receipt=display.contactDisplaySurface?.(target,x,y,z);
+        if(!receipt){
+          const body=era.units[target.typeIndex];
+          const halfW=body?body.girth*1.17:.24,halfD=body?body.depth:.24;
+          receipt=unitSurfaceAnchor(sourcePoint,{x:target.posX/SCALE,y:Y,z:target.posY/SCALE},target.facing/SCALE,halfW,halfD);
+        }
+      }
+      if(receipt){X=receipt.x;Y=receipt.y;Z=receipt.z;detailedSurface=true;}
+      // If visual geometry overlaps or is discontinuous, keep the already
+      // established generic presentation, not a fabricated precise accent.
+    }
     if(profile==="utility" || profile==="support")return;
     const distance=Math.hypot(X-x,Z-z)||1;
     const nx=(x-X)/distance,nz=(z-Z)/distance;
@@ -139,8 +183,31 @@ export class DirectContacts {
     const first=!this.handled.has(to);
     this.handled.add(to);
     this.fired.add(from);
-    if(!era.reserve(first?(this.low?7:13):3))return;
-    if(first) surfaceContact(this.pool,this.rubble,this.low,profile,surface,X,Y,Z,nx,nz,severity,seed,violet);
+    // Independently bounded decorative art for an already-verified contact.
+    // A prior ordinary contact on the same actor cannot hide a bomber cue.
+    // Still show only one major depiction per recipient on this native tick.
+    if(era.spectacle && !this.spectacleTargets.has(to) && (id==="stealth_bomber"||id==="orbital_bomber")){
+      this.spectacleTargets.add(to);
+      const size="tileX" in target ? Math.max(catalog.buildings[target.typeIndex]!.footprintW,catalog.buildings[target.typeIndex]!.footprintH)*.75 : Math.max(.85,era.units[target.typeIndex]?.girth??.85);
+      era.spectacle.start({kind:id==="orbital_bomber"?"orbital":"stealth",x:X,z:Z,reach:size,seed});
+    }
+    const crownContact=id==="singularity_colossus" && "posX" in source && "posX" in oldSource &&
+      observedSignatureContinuity(oldSource,source,tick-1,tick) &&
+      !(source.flags&(EntityFlag.Stealthed|EntityFlag.Garrisoned|EntityFlag.HomeResident)) &&
+      (!("posX" in target)||!(target.flags&(EntityFlag.Stealthed|EntityFlag.Garrisoned|EntityFlag.HomeResident))) &&
+      (!victim||("tileX" in victim&&"tileX" in old ? victim.tileX===old.tileX&&victim.tileY===old.tileY :
+        "posX" in victim&&"posX" in old&&observedSignatureContinuity(old,victim,tick-1,tick)));
+    let crownSurface:DisplaySurfacePoint|undefined,crownOrigin:{x:number;y:number;z:number}|undefined;
+    if(crownContact&&"posX" in source){
+      const heading=era.displayHeading?.(source.slot)??source.facing/SCALE;
+      crownOrigin={x:source.posX/SCALE+.665*Math.cos(heading),y:1.94,z:source.posY/SCALE+.665*Math.sin(heading)};
+      if("posX" in target)crownSurface=era.contactDisplaySurface(target,crownOrigin.x,crownOrigin.y,crownOrigin.z);
+      if(crownSurface){X=crownSurface.x;Y=crownSurface.y;Z=crownSurface.z;}
+    }
+    // Exact verified Colossus receiving artwork replaces the broad generic
+    // puff; all other source/material contacts retain existing behavior.
+    if(!era.reserve(crownContact?1:first?(this.low?7:13):3))return;
+    if(first&&!crownContact) surfaceContact(this.pool,this.rubble,this.low,profile,surface,X,Y,Z,nx,nz,severity,seed,violet);
     // Avatar's cinematic alternating light echoes decorate exactly this
     // existing paired native contact, never a guess or new projectile.
     if(id==="singularity_avatar" && avatarContactSource(oldSource,source,tick)){
@@ -148,8 +215,41 @@ export class DirectContacts {
         "posX" in victim&&"posX" in old&&observedSignatureContinuity(old,victim,tick-1,tick)) : true;
       if(continuous)era.avatarContact(tick,source,target,X,Y,Z,!victim);
     }
+    if(first&&detail&&detailedSurface&&era.reserve(this.low?4:8)){
+      const outcome=victim?"survives":to<0?"destroyed":"removed";
+      if(isIndividualContact(id))paintIndividualContact(this.pool,this.low,id,detail,X,Y,Z,nx,nz,severity,outcome,seed);
+      else paintInteractionAccent(this.pool,this.low,detail,X,Y,Z,nx,nz,severity,outcome,seed);
+    }
     const visual=from>=0?era.visualSignatures[source.typeIndex]:undefined;
     if(first)era.signatureRecipient(visual,X,Y,Z,seed);
+    // Exclusive Colossus artwork: the existing single native confirmed visible contact receives one layered pearl/cyan-violet exposure.
+    if(crownContact&&crownOrigin) {
+      // Fixed fitted chest gem. Both decorative line and receiving art share
+      // the same sampled authored model surface endpoint, when available.
+      const {x:sx,y:sy,z:sz}=crownOrigin;
+      if(era.nearby(sx,sz)&&era.reserve(3)){
+        this.pool.scatter("violetGlow",sx,sy,sz,0,0,1,seed+3,.32);
+        this.pool.ribbon("crownVeil",sx,sy,sz,X,Y,Z,this.low?.92:1.04);
+        this.pool.ribbon("crownCore",sx,sy,sz,X,Y,Z,1);
+      }
+      // Compact, textured amber-red fire flare with very thin wisps at
+      // the exact visible receiving point, no generic broad contact puff.
+      // All layers expire within about one second and use the shared budget.
+      if(era.reserve(this.low?5:9)){
+        this.pool.crownPoint("crownContactOuter",X,Y,Z);
+        this.pool.crownPoint("crownContactCore",X,Y,Z);
+        this.pool.scatter("crownContactSpark",X,Y,Z,nx,nz,this.low?2:5,seed+7,.68);
+        this.pool.scatter("crownContactWisp",X,Y+.11,Z,0,0,this.low?1:2,seed+11,.42);
+      }
+      // Exclusive second signature: miniature crimson faceted fissure of
+      // light across the existing contact-side surface, not a physical
+      // wound, structure break, additional projectile or damage event.
+      if(era.reserve(this.low?3:6)){
+        const n=crownSurface??{x:X,y:Y,z:Z,nx,ny:0,nz};
+        this.crownFracture(n,seed,this.low?3:6,"posX" in target?Math.max(.14,Math.min(.43,(era.units[target.typeIndex]?.girth??.22)*.77)):.42);
+      }
+      return;
+    }
     // The two opted-in futuristic styles use distinctive local body and
     // recipient accents, not the old generic visible connecting ribbon.
     if(visual?.shape==="seam"||visual?.shape==="upperHalo"||visual?.shape==="motif"&&(kind==="beam"||kind==="fork"||kind==="rim"))return;

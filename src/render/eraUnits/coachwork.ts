@@ -196,24 +196,22 @@ export function weatherGlass(f:Form,metal:number):void {
   const sky=f.mark;
   if(f.close){
     const arc:Strip=[];
-    const mist=[0x695893,0x387fc1,0x35d2dc,0xf7c071,0xec6a3c];
+    const mist=[0x576a78,0x94aaa9,0xc0c9b9,0xba9b60,0x938469];
     for(let i=0;i<=8;i++) {
       const k=i*Math.PI/8, a=Math.cos(k), b=Math.sin(k);
       arc.push([[.548*a,1.246+b*.604,-.633],[.661*a,1.252+b*.711,-.643],
         mist[Math.floor(i/2)]!,tint(mist[Math.floor(i/2)]!,1.29)]);
     }
     f.ribbon(arc);
-  }else inlay(f,"z",[0,1.251,-.613],.611,.644,.226,0x379bdb,0xff9633,4,0,.5,true);
+  }else inlay(f,"z",[0,1.251,-.613],.611,.644,.226,0x7895aa,0xe2c69a,4,0,.5,true);
   f.ornament(sky,"wave");
   if(f.close) {
-    const clouds=f.mark;
-    for(const i of [-1,0,1]){
-      const h=i===0?1.791:1.722+i*.011, x=.164*i;
-      f.loft("y",[[x,h-.107,-.511,0,0,0x3d85a7],
-        [x,h,-.511,.141,.107,0xace5ed],[x+.026,h+(i===0?.142:.083),-.511,0,0,0xfff9ee]],
-        5,OPEN,Surface.Grain);
+    // Barometric Pleat: seated ivory-gray folds on the physical instrument.
+    const pleat=f.mark;const rows:Strip=[];
+    for(let i=0;i<5;i++){const x=(i-2)*.122,y=1.255+.022*(i%2),z=-.353;
+      rows.push([[x,y-.095,z],[x,y+.102,z+.035*(i%2)],0x8c998d,i%2?0xdfd5bd:0xafb8b2]);
     }
-    f.ornament(clouds,"orbit",0,-.511);
+    f.ribbon(rows,false);f.ornament(pleat,"radiance");
   }
 }
 

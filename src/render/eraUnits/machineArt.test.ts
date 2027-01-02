@@ -148,18 +148,20 @@ describe("machine ornament bindings",()=>{
     }
   });
 
-  it("keeps the Colossus's two orbit centres attached to the fitted shoulders",()=>{
+  it("replaces floating shoulder orbits with fitted compact guard plates and chest crown",()=>{
     const id="singularity_colossus", {scale}=walkerProfile(id);
     inspect(id,g=>{
       const m=g.getAttribute("marchMotion"),p=g.getAttribute("position");
-      const sides=new Set<number>();
+      const sides=new Set<number>();let crest=0,orbits=0;
       for(let i=0;i<m.count;i++) {
-        if(m.getZ(i)!==-119)continue;
-        const x=p.getX(i)-m.getX(i)/64,y=p.getY(i)-m.getY(i)/64;
-        sides.add(Math.sign(x));
-        expect(Math.abs(Math.abs(x)-.808*.824*scale)).toBeLessThan(.02);
-        expect(Math.abs(y-1.984*scale)).toBeLessThan(.02);
+        if(m.getZ(i)===-119)orbits++;
+        if(m.getZ(i)===-108)crest++;
+        if(m.getZ(i)!==-78||p.getZ(i)>-.15||p.getY(i)<1.50*scale)continue;
+        const x=p.getX(i),y=p.getY(i);sides.add(Math.sign(x));
+        expect(Math.abs(x)).toBeLessThan(.95*.824*scale);
+        expect(y).toBeLessThan(2.15*scale);
       }
+      expect(orbits).toBe(0);expect(crest).toBeGreaterThan(0);
       expect(sides).toEqual(new Set([-1,1]));
     });
   });

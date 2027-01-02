@@ -1,3 +1,6 @@
+import type {ScenarioDecoration} from "../../scenarioDecorations";
+import type {ScenarioPaving} from "../../scenarioPaving";
+
 /** Visual-only terrain view copied from the sim tile map. Never written back. */
 
 export const TerrainId = {
@@ -14,6 +17,10 @@ export interface TerrainMapView {
   readonly tiles: Uint8Array;
   readonly elevation: Uint8Array;
   readonly occupied: Uint8Array;
+  /** Optional scenario-authored decoration, not an authoritative tile plane. */
+  readonly authoredPaving?: ScenarioPaving;
+  readonly authoredAge?: number;
+  readonly authoredDecorations?:readonly ScenarioDecoration[];
 }
 
 export interface BuildingStamp {

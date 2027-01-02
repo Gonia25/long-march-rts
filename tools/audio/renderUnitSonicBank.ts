@@ -24,13 +24,15 @@ function add(bank:string,key:string,r:SonicRecipe){
 for(const [id,p] of Object.entries(UNIT_SONIC_PROFILES)){
  const age=eras.get(id)?.age??1;
  const bank=id==="civilian"?"common":"age"+Math.floor((Math.max(1,age)-1)/3);
- const stages:SonicStage[]=["travel","contact","fall"];
+ const stages:SonicStage[]=["travel","contact","death"];
  if(p[0]!=="none"&&p[0]!=="care"&&p[0]!=="arc")stages.push("release");
  if(p[6]==="care"||p[6]==="cast"||p[6]==="worker"||p[6]==="fish")stages.push("role","recovery");
  if(p[0]==="slice"||p[0]==="blunt"||p[0]==="pierce")stages.push("prep");
  stages.push("response");
  if(id==="rock_slinger")stages.push("flight");
- for(const stage of stages)add(bank,id+"|"+stage,{id,profile:p,stage,variant:0,surface:unitArt(id).surface,...(stage==="contact"||stage==="fall"?{}:{contact:confirmedProfile(id)})});
+ for(const stage of stages){add(bank,id+"|"+stage,{id,profile:p,stage,variant:0,surface:unitArt(id).surface,...(stage==="contact"||stage==="death"?{}:{contact:confirmedProfile(id)})});
+   if(stage==="death")index[id+"|fall"]=index[id+"|death"]!;
+ }
 }
 const neutral=unitSonicProfile("civilian")!;
 const surfaces:Surface[]=["cloth","guard","mounted","wood","woodHull","stone","concrete","earth","water","air","energy","sub","machine","armor","metalHull"];
@@ -42,7 +44,7 @@ try {
  const file=Buffer.alloc(44+b.frames*2);file.write("RIFF",0);file.writeUInt32LE(file.length-8,4);file.write("WAVEfmt ",8);file.writeUInt32LE(16,16);file.writeUInt16LE(1,20);file.writeUInt16LE(1,22);file.writeUInt32LE(SR,24);file.writeUInt32LE(SR*2,28);file.writeUInt16LE(2,32);file.writeUInt16LE(16,34);file.write("data",36);file.writeUInt32LE(b.frames*2,40);
  let k=44;for(const a of b.clips)for(const v of a){file.writeInt16LE(Math.round(v*encodeGain*32767),k);k+=2;}
  const wav=join(scratch,name+".wav");writeFileSync(wav,file);
- const output="public/assets/age1/audio/hearth/unit-sonic-v1-"+name+".mp3";
+ const output="public/assets/age1/audio/hearth/unit-sonic-v2-"+name+".mp3";
  execFileSync("ffmpeg",["-y","-hide_banner","-loglevel","error","-i",wav,"-c:a","libmp3lame","-b:a","64k","-ar",String(SR),output]);
  const duration=Number(execFileSync("ffprobe",["-v","error","-show_entries","format=duration","-of","csv=p=0",output],{encoding:"utf8"}).trim());
  meta[name]=[b.frames/SR,duration];

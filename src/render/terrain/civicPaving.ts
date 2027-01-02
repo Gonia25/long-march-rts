@@ -4,11 +4,12 @@ import * as THREE from "three";
 import {TerrainId,type BuildingStamp,type TerrainMapView} from "./types";
 import type {PropResource} from "../age1/props/layout";
 import {hash2} from "./noise";
+import {MAX_AUTHORED_PAVERS,type AuthoredPaver} from "../../scenarioPaving";
 
-export const MAX_CIVIC_PAVERS=1536;
+export const MAX_CIVIC_PAVERS=MAX_AUTHORED_PAVERS;
 export const MAX_CITY_HOMES=8;
 const CITY_RADIUS=32,CITY_ROUTE_LIMIT=48,CITY_TARGETS=24,CITY_BUDGET=320;
-export type PavingStyle=0|1|2|3|4|5;
+export type PavingStyle=0|1|2|3|4|5|6;
 export interface CivicStamp extends BuildingStamp {paving?:PavingStyle;owner?:number;id?:string;}
 export type PaverRole=0|1|2|3;
 export interface Paver {x:number; z:number; style:PavingStyle; key:number;role?:PaverRole;turn?:0|1;}
@@ -16,10 +17,11 @@ export function civicPavingStyle(age:number,complete:boolean):PavingStyle|undefi
   if(!complete||age<4)return undefined;
   return age<=5?0:age===6?1:age<=8?2:age<=12?3:age<=15?4:5;
 }
-export function civicPavers(map:TerrainMapView,stamps:readonly CivicStamp[],dressing:readonly BuildingStamp[],sites:readonly PropResource[],known?:Uint8Array):Paver[]{
+export function authoredPavingStyle(age:number):PavingStyle{return civicPavingStyle(age,true)??6;}
+export function civicPavers(map:TerrainMapView,stamps:readonly CivicStamp[],dressing:readonly BuildingStamp[],sites:readonly PropResource[],known?:Uint8Array,authoredAge=map.authoredAge??1):Paver[]{
   const homes=stamps.filter(b=>b.paving!==undefined).sort((a,b)=>(a.owner??0)-(b.owner??0)||a.tileY-b.tileY||a.tileX-b.tileX);
-  if(!homes.length)return [];
-  const pavers:Paver[]=[], placed=new Map<number,number>(),blocked=new Set<number>(),primaryRoad=new Set<number>(),primaryWalk=new Set<number>();
+  if(!homes.length&&!map.authoredPaving?.cells.length)return [];
+  const pavers:Paver[]=[], placed=new Map<number,number>(),blocked=new Set<number>(),primaryRoad=new Set<number>(),primaryWalk=new Set<number>(),manualKeys=new Set<number>();
   for(const s of sites)blocked.add(s.tileY*map.width+s.tileX);
   for(const stamp of [...stamps,...dressing]){
     const left=Math.max(0,Math.floor(stamp.tileX)),right=Math.min(map.width,Math.ceil(stamp.tileX+stamp.footprintW));
@@ -33,10 +35,37 @@ export function civicPavers(map:TerrainMapView,stamps:readonly CivicStamp[],dres
     // changes only when visible. Do not pave the unrevealed world.
     return map.tiles[k]===TerrainId.Grass&&!map.occupied[k]&&map.elevation[k]!<3&&!blocked.has(k)&&(!known||known[k]!>0);
   };
+  // Explicit authored cells always have first claim on the same bounded
+  // native texture/instance pool. Roads hidden by a building or a resource
+  // remain in the scenario data and can reappear when the tile is clear.
+  const manual=new Map<number,AuthoredPaver>();
+  for(const cell of map.authoredPaving?.cells??[]){
+    const x=cell.tileX,z=cell.tileY,k=z*map.width+x;
+    if(x<0||z<0||x>=map.width||z>=map.height||manual.has(k)||manual.size>=MAX_CIVIC_PAVERS)continue;
+    const terrain=map.tiles[k];
+    if((terrain===TerrainId.Grass||terrain===TerrainId.Riverbank)&&!map.occupied[k]&&map.elevation[k]!<3&&!blocked.has(k)&&(!known||known[k]!>0))manual.set(k,cell);
+  }
+  const kindAt=(x:number,z:number)=>x>=0&&z>=0&&x<map.width&&z<map.height?manual.get(z*map.width+x)?.kind:undefined;
+  const authoredStyle=authoredPavingStyle(authoredAge);
+  for(const [key,cell] of manual){
+    const x=cell.tileX,z=cell.tileY,n=kindAt(x,z-1),s=kindAt(x,z+1),w=kindAt(x-1,z),e=kindAt(x+1,z);
+    let role:PaverRole=cell.kind==="plaza"?2:cell.kind==="sidewalk"?1:0,turn:0|1=0;
+    if(cell.kind==="road"){
+      // A single-tile uninterrupted lane may have an era-appropriate centre
+      // stripe. A wide road or junction never receives duplicate stripes.
+      if(n==="road"&&s==="road"&&w!=="road"&&e!=="road")role=3;
+      else if(w==="road"&&e==="road"&&n!=="road"&&s!=="road"){role=3;turn=1;}
+    }else if(cell.kind==="sidewalk"){
+      const xRoad=n==="road"||s==="road",zRoad=w==="road"||e==="road";
+      if((xRoad&&!zRoad)||(!zRoad&&(w==="sidewalk"||e==="sidewalk")&&n!=="sidewalk"&&s!=="sidewalk"))turn=1;
+    }
+    placed.set(key,pavers.length);manualKeys.add(key);pavers.push({key,x:x+.5,z:z+.5,style:authoredStyle,role,turn});
+  }
+  if(map.authoredPaving?.auto===false||!homes.length||pavers.length>=MAX_CIVIC_PAVERS)return pavers;
   const emit=(x:number,z:number,style:PavingStyle,role:PaverRole=0,turn:0|1=0,primary=false,junction=false):boolean=>{
     if(!available(x,z))return false;
     const k=z*map.width+x,index=placed.get(k);
-    if(index!==undefined){const p=pavers[index]!;const rank=(r:PaverRole|undefined)=>r===2?4:r===3?3:r===0||r===undefined?2:1;
+    if(index!==undefined){if(manualKeys.has(k))return false;const p=pavers[index]!;const rank=(r:PaverRole|undefined)=>r===2?4:r===3?3:r===0||r===undefined?2:1;
       if(p.style===style&&(primary||(!primaryRoad.has(k)&&(!primaryWalk.has(k)||junction)&&rank(role)>rank(p.role)))){p.role=role;p.turn=turn;if(primary){if(role===1)primaryWalk.add(k);else primaryRoad.add(k);}}return false;}
     if(pavers.length>=MAX_CIVIC_PAVERS)return false;
     placed.set(k,pavers.length);pavers.push({x:x+.5,z:z+.5,style,key:k,role,turn});if(primary){if(role===1)primaryWalk.add(k);else primaryRoad.add(k);}return true;
@@ -186,6 +215,21 @@ export function civicPavers(map:TerrainMapView,stamps:readonly CivicStamp[],dres
 export const CIVIC_TILE_SIZE=256,CIVIC_ATLAS_SIZE=512,CIVIC_ATLAS_BYTES=1398100;
 export function civicTextureData(style:PavingStyle):Uint8Array {
   const size=CIVIC_ATLAS_SIZE,tile=CIVIC_TILE_SIZE,gutter=8,inner=tile-2*gutter,data=new Uint8Array(size*size*4);
+  // Primal/Agricultural/Copper custom paths are compacted earth and
+  // scattered gravel, not modern curbs or historically premature paving.
+  // Keep the six existing civic atlas bytes exactly unchanged.
+  if(style===6){
+    const colors=[[137,110,77],[163,137,99],[158,129,91],[137,110,77]] as const;
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+      const role=Math.floor(y/tile)*2+Math.floor(x/tile),px=((x%tile-gutter+inner)%inner),py=((y%tile-gutter+inner)%inner),base=colors[role]!;
+      const grain=(hash2(px,py,101)-.5)*.11,stone=hash2(Math.floor(px/3),Math.floor(py/3),102)>.985?.14:0;
+      const worn=(Math.sin(px/inner*Math.PI*8+Math.cos(py/inner*Math.PI*4))*.015+Math.sin(py/inner*Math.PI*6)*.012);
+      const k=(y*size+x)*4;
+      for(let c=0;c<3;c++)data[k+c]=Math.max(0,Math.min(255,Math.round(base[c]!*(1+grain+worn+stone))));
+      data[k+3]=255;
+    }
+    return data;
+  }
   const road=[[119,113,99],[94,101,103],[124,76,58],[76,82,86],[61,83,98],[78,105,125]][style]!;
   const walk=[[214,196,161],[178,172,154],[202,163,122],[187,191,185],[158,185,194],[181,211,225]][style]!;
   const plaza=[[187,171,140],[156,151,135],[171,126,101],[146,154,156],[119,147,165],[137,177,200]][style]!;
@@ -277,6 +321,7 @@ export class CivicPavingLayer {
     for(const {mesh,roles} of this.batches.values())if(mesh.count){mesh.visible=true;mesh.instanceMatrix.needsUpdate=true;roles.needsUpdate=true;mesh.computeBoundingSphere();}
   }
   get instanceCount():number {return this.cells.length;}
+  get activeStyles():number[]{return [...new Set(this.cells.map(p=>p.style))].sort((a,b)=>a-b);}
   get textureBytes():number {return this.batches.size*CIVIC_ATLAS_BYTES;} // 512×512 RGBA plus complete mip chain
   drawCalls():number {let n=0;for(const {mesh} of this.batches.values())if(mesh.visible)n++;return n;}
   dispose():void {for(const {mesh,texture} of this.batches.values()){mesh.dispose();mesh.geometry.dispose();mesh.material.dispose();texture.dispose();}this.batches.clear();this.group.clear();}

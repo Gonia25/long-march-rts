@@ -1,3 +1,6 @@
+import {buttonFeedback,uiFeedback} from "./uiFeedback";
+import { CityAmbience } from "./cityActivity";
+import { SpectacleFoley } from "./spectacleSonic";
 import { UnitSfx, SonicWindowBudget } from "./unitSonicAudio";
 import { PeriodFoley } from "./periodFoley";
 /**
@@ -17,7 +20,7 @@ import { EFFECTS, VOICES } from "./recordings";
 import { HearthMix, RecordingLibrary, type Playing } from "./mix";
 import { ElderCalls, regionOf, type VillageReport } from "./elders";
 import { HearthScore } from "./score";
-import { VillageFoley } from "./village";
+import { VillageFoley, naturalRoleCue } from "./village";
 import { CombatFoley } from "./combat";
 import { place, type Listener } from "./soundscape";
 
@@ -38,6 +41,8 @@ export class AudioEngine {
   private combat = new CombatFoley();
   private period = new PeriodFoley();
   private unitSfx = new UnitSfx();
+  private spectacle = new SpectacleFoley();
+  private cityAmbience = new CityAmbience();
   private sonicBudget = new SonicWindowBudget();
   private time = 0;
   private civ = 0;
@@ -49,6 +54,7 @@ export class AudioEngine {
   private readonly uiTaps = new Map<UiTapKind, AudioBuffer>();
   private readonly last = new Map<keyof typeof TIMING, number>();
   private lastUiTime = -Infinity;
+  private lastUiKind:UiTapKind|undefined;
   private lastSelectionAt = -Infinity;
   private lastVoiceEnd = -Infinity;
   private speech: Playing | undefined;
@@ -83,6 +89,7 @@ export class AudioEngine {
     saveMixerLevels(this.levels);
     this.mix?.applyLevels(this.levels);
     if (!this.levels.voice || !this.levels.master) this.pending = undefined;
+    if(!this.levels.sfx||!this.levels.master)this.spectacle.clearPending();
   }
 
   setCatalog(catalog: ObserverCatalog): void {
@@ -92,12 +99,14 @@ export class AudioEngine {
   setPaused(paused: boolean): void {
     if (paused === this.paused || this.score.ended) return;
     this.paused = paused;
+    if(paused)this.spectacle.clearPending();
     this.mix?.setPaused(paused);
     if (!paused) this.sync();
   }
 
   endMatch(won: boolean | "draw"): void {
     this.pending = undefined;
+    this.spectacle.clearPending();
     this.score.finish(won, this.mix);
   }
 
@@ -110,6 +119,7 @@ export class AudioEngine {
     this.lastSelectionKey = "";
     this.lastSelectionAt = -Infinity;
     this.lastUiTime = -Infinity;
+    this.lastUiKind=undefined;
     this.lastCue = "";
     this.lastVoiceEnd = -Infinity;
     this.speech = undefined;
@@ -130,6 +140,8 @@ export class AudioEngine {
     this.combat = new CombatFoley();
     this.period = new PeriodFoley();
     this.unitSfx.reset();
+    this.spectacle.reset();
+    this.cityAmbience.reset();
     this.sonicBudget = new SonicWindowBudget();
   }
 
@@ -169,17 +181,20 @@ export class AudioEngine {
   playUi(kind: UiTapKind): void {
     if (!this.isUnlocked || !this.mix || this.levels.sfx === 0 || !this.levels.master) return;
     const now = this.mix.ctx.currentTime;
-    if (now - this.lastUiTime < (kind === "hover" ? .12 : .035)) return;
+    const feedback=uiFeedback(kind,this.lastUiKind,now-this.lastUiTime);
+    if(!feedback)return;
+    const {gain,delay}=feedback;
     const id = `ui_${kind}` as const;
-    if (!this.mix.start("effects", "ui", { slice: EFFECTS[id], gain: kind === "hover" ? .13 : .34 })) {
+    if (!this.mix.start("effects", "ui", { slice: EFFECTS[id], gain,delay })) {
       // Preserve feedback even on a slow first load or if the effects bank
       // could not be decoded. Cache just four short original tap textures.
       let buffer = this.uiTaps.get(kind);
       if (!buffer) this.uiTaps.set(kind, buffer = uiTapBuffer(this.mix.ctx, kind));
-      this.mix.playBuffer(buffer, "ui", { gain: kind === "hover" ? .12 : .26 });
+      this.mix.playBuffer(buffer, "ui", { gain:gain*.84,delay });
     }
     this.lastCue = id;
     this.lastUiTime = now;
+    this.lastUiKind=kind;
   }
 
   playVoice(unitClass: VoiceClass, kind: VoiceKind, slot = 0, action: VoiceAction = "move", gain = 1, pan = 0, era?: AudioCue["era"]): void {
@@ -285,6 +300,7 @@ export class AudioEngine {
     this.lastSnapshot = snapshot;
     this.time = snapshot.tick / SIM_TICK_HZ;
     this.civ = snapshot.playerCivIndex[localPlayer] ?? 0;
+    this.score.observeAge(report?.age??snapshot.buildings.find(b=>b.owner===localPlayer&&b.ownerAge!==undefined)?.ownerAge,this.time);
     const id=this.catalog.hearthCivilizations?.[this.civ];
     if(id!==this.elder?.civId) {
       const region=id?regionOf(id):undefined;
@@ -297,9 +313,10 @@ export class AudioEngine {
       const t=mix.ctx.currentTime;
       if(report)this.elder.observe(report,t);
     }
-    if(mix&&!previous&&this.levels.sfx&&this.levels.master)this.unitSfx.prepare(mix,snapshot.entities.map(e=>this.catalog.unitIdByTypeIndex[e.typeIndex]??""));
+    if(mix&&!previous&&this.levels.sfx&&this.levels.master){this.unitSfx.prepare(mix,snapshot.entities.map(e=>this.catalog.unitIdByTypeIndex[e.typeIndex]??""));this.spectacle.prepare(mix);}
     if (!mix || !previous || previous.tick === snapshot.tick) return;
     const cues = cuesFromSnapshots(previous, snapshot, this.catalog, localPlayer, this.strides, this.village, arrivals, this.camera);
+    if(this.levels.sfx&&this.levels.master)this.cityAmbience.observe(cues,snapshot,this.time,this.camera);
     let contacts = 0;
     let threat = false;
     const nearest = new Map<keyof typeof TIMING, { cue: AudioCue; gain: number; pan: number }>();
@@ -323,13 +340,22 @@ export class AudioEngine {
     }
     const voice = this.levels.master > 0 && this.levels.voice > 0;
     const sfx = this.levels.master > 0 && this.levels.sfx > 0;
-    const owned=(c:AudioCue)=>this.unitSfx.canSound(c);
+    const spectacular=(c:AudioCue)=>this.spectacle.owns(c);
+    const natural=(c:AudioCue)=>this.recordings.buffers.has("effects")&&naturalRoleCue(c);
+    const owned=(c:AudioCue)=>spectacular(c)||(!natural(c)&&this.unitSfx.canSound(c));
     const legacyContact = cues.some(c=>!owned(c)&&c.era&&(c.group==="impact"||c.group==="hit"||c.group==="fall"));
-    const unique = sfx && this.unitSfx.play(mix,cues,this.camera,this.sonicBudget,legacyContact);
-    const village = sfx && this.village.play(mix, cues, this.camera, this.score.battle.inCombat(this.time), voice,owned);
+    const spectacle = sfx && this.spectacle.play(mix,cues,this.camera,this.sonicBudget);
+    const fighting=this.score.battle.inCombat(this.time);
+    let village:string|false|undefined;
+    if(sfx&&!fighting){
+      const hasIndividual=cues.some(c=>!spectacular(c)&&!natural(c)&&this.unitSfx.canSound(c)&&c.at);
+      village=this.village.play(mix,cues,this.camera,false,voice,owned,this.sonicBudget,hasIndividual?1:0);
+    }
+    const unique=sfx&&this.unitSfx.play(mix,cues,this.camera,this.sonicBudget,legacyContact,c=>spectacular(c)||natural(c));
+    if(sfx&&fighting)village=this.village.play(mix,cues,this.camera,true,voice,owned,this.sonicBudget);
     const combat = (sfx || voice) && this.combat.play(mix, cues, this.camera, snapshot.tick, sfx, voice,owned);
     const later=sfx && this.catalog.eraProfiles && this.period.play(mix,cues,this.camera,owned,this.sonicBudget);
-    this.lastCue = unique || combat || later || village || this.lastCue;
+    this.lastCue = spectacle || unique || combat || later || village || this.lastCue;
     for (const [group, { cue, gain, pan }] of nearest) {
       const volume = TIMING[group].gain * gain;
       if (group === "trained") {
@@ -347,7 +373,10 @@ export class AudioEngine {
   updateAmbience(lookX: number, lookY: number, zoomTiles: number, snapshot: RenderSnapshot | undefined, yaw = 45): void {
     this.camera = { x: lookX, y: lookY, zoom: Math.min(78, Math.max(18, zoomTiles)), yaw };
     const mix = this.ready();
-    if (mix && snapshot && this.started) this.score.updateLandscape(mix, this.camera, snapshot, this.catalog, this.time);
+    if (mix && snapshot && this.started) {
+      this.score.updateLandscape(mix, this.camera, snapshot, this.catalog, this.time);
+      this.cityAmbience.update(mix,this.camera,snapshot,this.catalog,this.time,this.score.battle.inCombat(this.time),!!(this.levels.sfx&&this.levels.master));
+    }
   }
 
   /** Start the line after the first frame. Shader compilation and asset
@@ -373,10 +402,18 @@ export class AudioEngine {
 
   bindHud(host: HTMLElement): void {
     host.addEventListener("pointerover", event => {
-      if (event.pointerType === "mouse" && event.target instanceof HTMLButtonElement) this.playUi("hover");
+      if(event.pointerType!=="mouse"||!(event.target instanceof Element))return;
+      const button=event.target.closest<HTMLButtonElement>("button");
+      if(!button||button.disabled||button.getAttribute("aria-disabled")==="true"||
+        (event.relatedTarget instanceof Node&&button.contains(event.relatedTarget)))return;
+      this.playUi("hover");
     });
     host.addEventListener("click", event => {
-      if (event.target instanceof Element && event.target.closest("button")) this.playUi("click");
+      if(!(event.target instanceof Element))return;
+      const button=event.target.closest<HTMLButtonElement>("button");
+      if(!button)return;
+      const kind=buttonFeedback(button.dataset.testid,button.disabled,button.getAttribute("aria-disabled"));
+      if(kind)this.playUi(kind);
     });
   }
 
@@ -434,7 +471,7 @@ export class AudioEngine {
         if (this.paused) this.mix.setPaused(true);
       }
       this.interacted = true;
-      if(this.levels.sfx&&this.levels.master)this.unitSfx.prepare(this.mix,this.lastSnapshot?.entities.map(e=>this.catalog.unitIdByTypeIndex[e.typeIndex]??"")??[]);
+      if(this.levels.sfx&&this.levels.master){this.unitSfx.prepare(this.mix,this.lastSnapshot?.entities.map(e=>this.catalog.unitIdByTypeIndex[e.typeIndex]??"")??[]);this.spectacle.prepare(this.mix);}
       const ctx = this.mix.ctx;
       // Safari requires resume AND a synchronous start inside the trusted
       // pointer/key callback. Awaiting resume before start loses that gesture.

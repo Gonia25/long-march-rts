@@ -34,7 +34,7 @@ export class SonicBank {
   const d=SONIC_BANK_META[name];if(!d)return;
   const abort=new AbortController();const timeout=setTimeout(()=>abort.abort(),15000);
   try{
-   const response=await fetch(import.meta.env.BASE_URL+`assets/age1/audio/hearth/unit-sonic-v1-${name}.mp3`,{signal:abort.signal});
+   const response=await fetch(import.meta.env.BASE_URL+`assets/age1/audio/hearth/unit-sonic-v2-${name}.mp3`,{signal:abort.signal});
    if(!response.ok)throw Error("unit audio unavailable");
    const encoded=await response.arrayBuffer();
    let buffer:AudioBuffer;

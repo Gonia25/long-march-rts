@@ -1,7 +1,10 @@
 import { PausedTickClock } from "./pausedTickClock";
+import {applyScenarioActors,reserveScenarioActors} from "./serialization/scenarioSetup";
 import {placementRisk} from "./world/placementRisk";
 import { DEFAULT_MAP_LAYOUT_VERSION } from "./world/maps/types";
+import { visibleBuildingActivity,clearBuildingActivity } from "./world/buildingActivity";
 import { visibleContacts,clearContacts } from "./world/visibleContacts";
+import { visibleTreatments,clearTreatments } from "./world/visibleTreatments";
 import { fieldEvents,resetFieldEvents,type ImpactEvent } from "./world/fieldEvents";
 import { enjoysWonder } from "./world/wonderBenefits";
 import { embarked, fortTarget } from "./world/navalOrders";
@@ -150,7 +153,9 @@ export interface SnapshotPacket {
   hashHi: number;
   snapshot: ArrayBuffer;
   friendlySupportMasks: number[];
+  buildingActivity: Int32Array;
   contacts:Int32Array;
+  treatmentPairs?:Int32Array;
   events: Uint8Array;
   hud: HudPayload;
 }
@@ -359,8 +364,8 @@ export function createDawnRuntime(
   if (lobby) lobby.mapLayoutVersion = mapLayoutVersion;
   const popCap = setup.popCap ?? lobby?.populationCap ?? registry.modes.population_per_player_default;
   const resolvedPlayers = lobby !== undefined ? playerCountFromLobby(lobby) : (setup.playerCount ?? playerCount);
-  const scenario =
-    setup.scenarioJson !== undefined ? generatedFromScenario(importScenarioJson(setup.scenarioJson), registry) : undefined;
+  const authored=setup.scenarioJson===undefined?undefined:importScenarioJson(setup.scenarioJson);
+  const scenario=authored===undefined?undefined:generatedFromScenario(authored,registry);
   const economy = createEconomySession({
     seed,
     playerCount: resolvedPlayers,
@@ -376,6 +381,7 @@ export function createDawnRuntime(
   economy.world.match.mapTypeId = economy.generated?.typeId ?? setup.mapType ?? lobby?.mapTypeId ?? "river_valley";
   let hill: { x: number; y: number } | undefined;
   if (economy.generated !== undefined) {
+    const releaseActorReservations=authored?.actors?.length?reserveScenarioActors(economy,authored):undefined;
     applyStandardStart(economy, economy.generated);
     if (lobby !== undefined) applyLobbyMatchSetup(economy, lobby);
     if (lobby?.endAge === 1 && !scenario) {
@@ -386,7 +392,9 @@ export function createDawnRuntime(
     }
     if (setup.scenarioJson !== undefined) {
       if (lobby === undefined) applyLobbyMatchSetup(economy, lobbyConfigFromSetup(registry, { seed }));
-      bindScenarioTriggers(economy.world, importScenarioJson(setup.scenarioJson).triggers);
+      releaseActorReservations?.releaseBuildings();
+      if(authored?.actors?.length)applyScenarioActors(economy,authored,releaseActorReservations?.releaseUnits);
+      bindScenarioTriggers(economy.world, authored!.triggers);
     }
   }
   const world = economy.world;
@@ -634,7 +642,10 @@ export function serializeSnapshot(runtime: DawnRuntime): SnapshotPacket {
     hashHi,
     snapshot: encodeLmr1Snapshot(runtime.world, 0),
     friendlySupportMasks: friendlySupportMasks(runtime.world),
+    buildingActivity: visibleBuildingActivity(runtime.world,0,fogPlane(runtime.world.match,0),
+      runtime.registry.buildings.findIndex(b=>b.id==="power_plant"),getModernSim(runtime.world)?.powerGenerated[0]??0),
     contacts: visibleContacts(runtime.world,0,fogPlane(runtime.world.match,0)),
+    treatmentPairs: visibleTreatments(runtime.world,0,fogPlane(runtime.world.match,0)),
     events: Uint8Array.from(runtime.pendingEvents),
     hud: hudPayload(runtime),
   };
@@ -733,6 +744,8 @@ export function restoreDawnGame(runtime: DawnRuntime, save: ArrayBuffer, history
   loadWorldBinary(save, world, runtime.registry,usesHomeOrdersRules(world));
   clearLaterObjectiveReport(world);
   clearContacts(world);
+  clearBuildingActivity(world);
+  clearTreatments(world);
   resetFieldEvents(world); // Only discard active presentation effects after a valid load.
   resetResidentReleases(world);
   if (watch) runtime.economy.prologue = copyPrologue(watch);
@@ -874,7 +887,9 @@ export function startWorkerLoop(scope = globalThis as unknown as {
           hashHi: packet.hashHi,
           snapshot: packet.snapshot,
           friendlySupportMasks: packet.friendlySupportMasks,
+          buildingActivity: packet.buildingActivity,
           contacts: packet.contacts,
+          treatmentPairs: packet.treatmentPairs,
           events,
           fog,
           hud: packet.hud,

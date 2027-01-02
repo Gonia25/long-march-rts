@@ -177,6 +177,8 @@ export interface RenderSnapshot {
   /** Exact direct contacts in this tick, pairs of visible handles. A
    * building is encoded as ~slot. Absent only on older replay fixtures. */
   contacts?: Int32Array;
+  /** Optional exact, fog-safe native successful medical treatment pairs. */
+  treatmentPairs?:Int32Array;
   tick: number;
   /** Local to a fog-filtered view. Omitted on full worker snapshots. */
   confirmedDeaths?: ReadonlySet<number>;
@@ -188,6 +190,8 @@ export interface RenderSnapshot {
   /** Worker-authoritative support permissions, including eliminated seats.
    * Presentation only; old binary snapshots fall back to same-owner care. */
   friendlySupportMasks?: readonly number[];
+  /** Sparse observer-filtered building activity triples; absent on legacy frames. */
+  buildingActivity?: Int32Array;
 }
 
 export interface IsometricRendererOptions {

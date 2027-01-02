@@ -87,7 +87,7 @@ const COS_30 = 56756; // sqrt(3)/2 in 16.16
 function steerBattle(
   world: SimWorld, slot: number, vx: Fixed, vy: Fixed, body: Fixed, nearby?: NearbyUnits,
   heading?: { dx: number; dy: number }, marching = false,
-  allowStep?: (x:Fixed,y:Fixed)=>boolean, collisionBody?: (id:number)=>boolean, stable=false,
+  allowStep?: (x:Fixed,y:Fixed)=>boolean, collisionBody?: (id:number)=>boolean, stable=false,recovery=false,
 ): { x: Fixed; y: Fixed } {
   const e = world.entities;
   const x = e.posX[slot] ?? 0, y = e.posY[slot] ?? 0;
@@ -160,6 +160,15 @@ function steerBattle(
       consider(0, 0, true);
       consider(-vy, vx);
       consider(vy, -vx);
+      // A settled walker may need smaller forward sidesteps through a
+      // narrow body aperture; retain the same existing collision checks.
+      if(recovery&&!dx&&!dy){
+        consider((vx>>2)-(vy>>2),(vy>>2)+(vx>>2));
+        consider((vx>>2)+(vy>>2),(vy>>2)-(vx>>2));
+        consider((vx>>1)-(vy>>2),(vy>>1)+(vx>>2));
+        consider((vx>>1)+(vy>>2),(vy>>1)-(vx>>2));
+        consider(vx>>2,vy>>2);
+      }
     }
   }
   return { x: dx, y: dy };
@@ -167,7 +176,7 @@ function steerBattle(
 
 export function applyLocalAvoidance(
   world: SimWorld, slot: number, desiredX: Fixed, desiredY: Fixed, nearby?: NearbyUnits, reach?: Fixed,
-  heading?: { dx: number; dy: number }, allowStep?: (x:Fixed,y:Fixed)=>boolean, collisionBody?: (id:number)=>boolean, stable=false,
+  heading?: { dx: number; dy: number }, allowStep?: (x:Fixed,y:Fixed)=>boolean, collisionBody?: (id:number)=>boolean, stable=false,recovery=false,
 ): {
   x: Fixed;
   y: Fixed;
@@ -177,14 +186,14 @@ export function applyLocalAvoidance(
       (e.orderTarget[slot] ?? -1) >= 0) {
     // Even the short reach of an armed worker must remain attainable.
     const body = reach ? Math.min(BODY, reach - (fxFromInt(1) >> 4)) : BODY;
-    return steerBattle(world, slot, desiredX, desiredY, body, nearby, heading,false,allowStep,collisionBody,stable);
+    return steerBattle(world, slot, desiredX, desiredY, body, nearby, heading,false,allowStep,collisionBody,stable,recovery);
   }
   const order = e.orderType[slot];
   if ((order === ORDER_MOVE || order === ORDER_ATTACK_MOVE || order===ORDER_PATROL || order === ORDER_PERSIST_MOVE) &&
       (world.match.formationCell[slot] ?? -1) >= 0) {
-    return steerBattle(world, slot, desiredX, desiredY, BODY, nearby, heading, true, stable?allowStep:undefined, collisionBody,stable);
+    return steerBattle(world, slot, desiredX, desiredY, BODY, nearby, heading, true, stable?allowStep:undefined, collisionBody,stable,recovery);
   }
-  if(stable&&allowStep)return steerBattle(world,slot,desiredX,desiredY,BODY,nearby,heading,false,allowStep,collisionBody,true);
+  if(stable&&allowStep)return steerBattle(world,slot,desiredX,desiredY,BODY,nearby,heading,false,allowStep,collisionBody,true,recovery);
   let pushX = 0;
   let pushY = 0;
   const ax = e.posX[slot] ?? 0;
@@ -244,11 +253,11 @@ export function tileCenter(tile: number): Fixed {
  * constrain every edge; the route never pushes through a stopped rank. */
 export function cornerDetour(world:SimWorld, slot:number, step:Fixed,
   goalX:Fixed, goalY:Fixed, walkEdge:(x:Fixed,y:Fixed,nx:Fixed,ny:Fixed)=>boolean,
-  nearby?:NearbyUnits,collisionBody?: (id:number)=>boolean,largePocket=false,firstStep?: (dx:Fixed,dy:Fixed)=>boolean):{x:Fixed;y:Fixed}|undefined {
+  nearby?:NearbyUnits,collisionBody?: (id:number)=>boolean,largePocket=false,firstStep?: (dx:Fixed,dy:Fixed)=>boolean,pocketDepth?:number,endPoint?: (x:Fixed,y:Fixed)=>boolean):{x:Fixed;y:Fixed}|undefined {
   const e=world.entities, x=e.posX[slot]!,y=e.posY[slot]!;
   // New ordinary locomotion recovery can see around a nearby body, not
   // just the next half-step. It is still bounded and every edge is checked.
-  const resolution=largePocket?Math.max(step,fxFromInt(1)>>3):Math.max(1,step>>1),depth=largePocket?7:8,radius=depth*resolution+BODY;
+  const resolution=largePocket?Math.max(step,fxFromInt(1)>>3):Math.max(1,step>>1),depth=pocketDepth??(largePocket?7:8),radius=depth*resolution+BODY;
   const count=nearby?.collect(x,y,radius)??e.count;
   const neighbors:{x:Fixed;y:Fixed;clearance:number}[]=[];
   const core=BODY*BODY*9/16;
@@ -301,7 +310,7 @@ export function cornerDetour(world:SimWorld, slot:number, step:Fixed,
       // Progress belongs to the reachable route endpoint, allowing a
       // short sideways step before going around the edge of a tree.
       const score=progress - d*resolution*resolution*2;
-      if(score>best){best=score;bx=firstX*resolution;by=firstY*resolution;}
+      if(score>best&&(!endPoint||endPoint(nx,ny))){best=score;bx=firstX*resolution;by=firstY*resolution;}
     }
   }
   return best>resolution*resolution?{x:bx,y:by}:undefined;

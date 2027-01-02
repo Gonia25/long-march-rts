@@ -45,12 +45,35 @@ describe("bounded local decorative signature effects",()=>{
       const released={...a,cooldownTicks:18,animBits:ANIM_BIT_ATTACKING};const event=snapshot(1,[released,{...b,hp:81}],[1,2]);
       display(event);expect(era.signatureLayer?.emitted[shape]).toBe(1);
       expect(era.signatureLayer?.activeCount).toBe(1);
-      if(id!=="bastion_swordsman")expect(ribbons()).toHaveLength(0);
+      if(id==="combat_walker")expect(ribbons()).toHaveLength(0);
+      if(id==="singularity_colossus")expect(ribbons()).toHaveLength(8);
       display(event);expect(era.signatureLayer?.emitted[shape]).toBe(1);
       display(snapshot(2,[{...released,posX:60*SCALE,cooldownTicks:24},b]));expect(era.signatureLayer?.emitted[shape]).toBe(1);
       layer.resetPlayback();expect(era.signatureLayer?.activeCount).toBe(0);
       display(snapshot(0,[a,b]));display(snapshot(1,[{...released,flags:EntityFlag.Stealthed},b]));expect(era.signatureLayer?.emitted[shape]).toBe(1);
     }finally{layer.dispose();}
+  });
+  it("keeps the Colossus crown exposure bound to one actual visible HP contact",()=>{
+    const {layer,display,ribbons}=stage();try{
+      const a=unit("singularity_colossus"),b=unit("legionary",2,1,3);
+      display(snapshot(0,[a,b]));display(snapshot(1,[{...a,cooldownTicks:18,animBits:ANIM_BIT_ATTACKING},b],[1,2]));expect(ribbons()).toHaveLength(0);
+      layer.resetPlayback();display(snapshot(0,[a,b]));display(snapshot(1,[{...a,cooldownTicks:18,animBits:ANIM_BIT_ATTACKING,flags:EntityFlag.Alive|EntityFlag.Stealthed},{...b,hp:80}],[1,2]));expect(ribbons()).toHaveLength(0);
+      layer.resetPlayback();display(snapshot(0,[a,b]));display(snapshot(1,[{...a,cooldownTicks:18,animBits:ANIM_BIT_ATTACKING},{...b,hp:81}],[1,2]));expect(ribbons()).toHaveLength(8);display(snapshot(1,[{...a,cooldownTicks:18,animBits:ANIM_BIT_ATTACKING},{...b,hp:81}],[1,2]));expect(ribbons()).toHaveLength(8);
+    }finally{layer.dispose();}
+  });
+  it("painted Colossus receiver contact is layered red-orange local fire, fine wisps and sparks, not a cotton plume",()=>{
+    const {layer,display}=stage(),point=vi.spyOn(ParticlePool.prototype,"crownPoint"),scatter=vi.spyOn(ParticlePool.prototype,"scatter");
+    try{
+      const a=unit("singularity_colossus"),b=unit("legionary",2,1,3),released={...a,cooldownTicks:18,animBits:ANIM_BIT_ATTACKING};
+      display(snapshot(0,[a,b]));display(snapshot(1,[released,b],[1,2]));expect(point).toHaveBeenCalledTimes(0);
+      layer.resetPlayback();display(snapshot(0,[a,b]));scatter.mockClear();
+      const impact=snapshot(1,[released,{...b,hp:79}],[1,2]);display(impact);
+      expect(point.mock.calls.map(x=>x[0])).toEqual(["crownContactOuter","crownContactCore"]);
+      expect(point.mock.calls[0]!.slice(1)).toEqual(point.mock.calls[1]!.slice(1));
+      expect(scatter.mock.calls.filter(x=>x[0]==="crownContactSpark")).toHaveLength(1);expect(scatter.mock.calls.filter(x=>x[0]==="crownContactWisp")).toHaveLength(1);
+      expect(scatter.mock.calls.map(x=>x[0])).not.toContain("plasma");expect(scatter.mock.calls.map(x=>x[0])).not.toContain("soot");
+      display(impact);expect(point).toHaveBeenCalledTimes(2);
+    }finally{point.mockRestore();scatter.mockRestore();layer.dispose();}
   });
   it.each([["trebuchet","chalk"],["trench_rifleman","soot"]] as const)("%s adds a local %s accent on observed visible release without inventing a recipient",(id,kind)=>{
     const {layer,display,ribbons}=stage(),spy=vi.spyOn(ParticlePool.prototype,"scatter");try{

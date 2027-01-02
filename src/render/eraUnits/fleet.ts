@@ -517,7 +517,12 @@ function submarine(f:Form,l:Look):void {
     }
     const arc=f.mark;
     inlay(f,"y",[0,.345,-.242],.352,.212,.294,0x277789,0xa9fff1,f.close?9:4,.018,.482);
-    if(f.close)inlay(f,"y",[0,.307,.463],.109,.107,.413,0x35b2b6,0x94fce2,7,.17,.991);
+    // Abyssal Pearl Comb: four slender contrasting hull inlays, all on the
+    // visible source mesh, no reveal or detection cue in concealment.
+    if(f.close)for(let i=0;i<4;i++){
+      const x=(i-1.5)*.043;
+      enamel(f,"y",[[x-.013,.307,.345],[x+.013,.307,.345],[x+.018,.283,.533],[x-.017,.283,.533]],i%2?0xa9fff1:0xe6eacb);
+    }
     f.ornament(arc,"radiance");
     return;
   }
@@ -573,6 +578,14 @@ function trawler(f:Form,l:Look):void {
   f.pose=petalPose(0,.449);
   flower(f,0,.537,.449,.386,0x36ae70);
   f.pose=prior;
+  // Harvest Loom: three jade-and-ivory strokes set into the genuine deck
+  // work assembly. No cargo or resource pickup is created by the ornament.
+  const loom=f.mark;
+  if(f.close)for(let i=0;i<3;i++){
+    const x=(i-1)*.09;
+    enamel(f,"y",[[x-.026,.657,-.10],[x+.026,.657,-.10],[x+.017,.676,.113],[x-.017,.676,.113]],i===1?0xe9f4db:0x79c4a0);
+  }
+  f.ornament(loom,"radiance");
 }
 
 function lighthouse(f:Form,l:Look,top:number):void {
@@ -625,8 +638,15 @@ function lighthouse(f:Form,l:Look,top:number):void {
     if(f.close)f.bend(crescent,3,OPEN);
     else f.ribbon(s<0?edge.reverse():edge,false);
     f.ornament(curve,"radiance");
-    if(f.close)for(const k of SIDES)f.shaft([s*.644,top-.151,k*1.278],[s*.334,top-.111,k*1.222],
-      .085,0xe7ae5a,0,0x534263,3,OPEN);
+    if(f.close){
+      // Violet Portico: arched purple/pearl reliefs, integrated into the
+      // existing superstructure instead of external flying symbols.
+      const portico=f.mark;
+      for(let i=0;i<3;i++){const z=(i-1)*.34,x=s*.49,y=top+.32;
+        enamel(f,"x",[[x,y-.09,z-.105],[x,y+.10,z],[x,y-.09,z+.105],[x,y-.035,z]],i===1?0xf8e8f7:0xba91d9);
+      }
+      f.ornament(portico,"radiance");
+    }
   }
 }
 
@@ -725,8 +745,8 @@ function steelFleet(f:Form,l:Look):void {
     }
     const comet=f.mark;
     for(const s of SIDES){
-      enamel(f,"y",[[0,.59,1.297],[s*.221,.558,.561],
-        [s*.073,.59,.799],[0,.591,1.044]],0x9e74ec);
+      // Corvette Guilloche: two crossing fine silver-blue inlays on bow.
+      enamel(f,"y",[[0,.59,1.297],[s*.22,.558,.561],[s*.155,.565,.638],[-s*.042,.591,1.049]],s>0?0xcde6ef:0x9e74ec);
     }
     f.ornament(comet,"radiance");
   }else if(neural){
@@ -747,6 +767,13 @@ function steelFleet(f:Form,l:Look):void {
         f.ribbon(s>0?line.reverse():line,false);
       }
       f.ornament(stream,"radiance");
+      // Sapphire Quay: three stepped sapphire enamel facets on its own bow.
+      const steps=f.mark;
+      for(let i=0;i<3;i++){
+        const y=.519+i*.012,z=1.36-i*.15,w=.07+i*.035;
+        enamel(f,"y",[[-w,y,z],[w,y,z],[w*.93,y-.01,z-.06],[-w*.93,y-.01,z-.06]],i===1?0xc6f3ff:0x67a9de);
+      }
+      f.ornament(steps,"radiance");
     }
   }
 }

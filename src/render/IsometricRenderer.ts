@@ -38,6 +38,7 @@ import { buildingStyle } from "./era2/buildingStyle";
 import { BuildingInstances } from "./age1/buildingInstances";
 import { PalisadeLayout } from "./age1/palisade";
 import { buildingWear } from "./buildingWear";
+import { BuildingActivityLayer } from "./buildingActivityLayer";
 import { HearthFireLayer } from "./age1/hearthFire";
 import { EMBLEM_IDS } from "./age1/emblems";
 import { supplyKit } from "./age1/supplies";
@@ -190,6 +191,7 @@ export class IsometricRenderer {
   private readonly age1Props: Age1PropsLayer;
   private readonly villageDressing: VillageDressingLayer;
   private readonly hearthFire: HearthFireLayer;
+  private readonly buildingActivity: BuildingActivityLayer;
   private readonly celebrations:AgeCelebration;
   private readonly colorGrade: ColorGrade | null;
   private elapsedSec = 0;
@@ -342,6 +344,7 @@ export class IsometricRenderer {
     this.marchEligible=Uint8Array.from(this.catalog.unitIdByTypeIndex,id=>isAge1RenderedUnit(id)?0:1);
     const profiles=this.registry&&this.marchTracking?presentation(this.registry):undefined;
     if(profiles)this.vfx.setProfiles(profiles);
+    this.vfx.setDisplayHeading(slot=>this.poses.displayHeading(slot));
     this.marchRigs=this.catalog.unitIdByTypeIndex.map(marchRig);
     this.observedRecipes=this.catalog.unitIdByTypeIndex.map(id=>motionSignature(id)?.movement.observed);
     this.marchStyles=this.catalog.unitIdByTypeIndex.map(id=>{
@@ -387,6 +390,8 @@ export class IsometricRenderer {
     this.villageDressing = new VillageDressingLayer(this.age1Material, this.quality);
     this.scene.add(this.villageDressing.group);
     this.hearthFire = new HearthFireLayer(this.quality);
+    this.buildingActivity=new BuildingActivityLayer();
+    this.scene.add(this.buildingActivity.group);
     this.age1Material.uniforms.uPulse=this.hearthFire.radiance.uPulse;
     this.scene.add(this.hearthFire.group);
     this.celebrations=new AgeCelebration(this.catalog);
@@ -408,6 +413,7 @@ export class IsometricRenderer {
     this.poses.begin(-1);
     this.vfx.resetPlayback();
     this.avatarHelices?.reset();
+    this.buildingActivity.reset();
     this.celebrations.reset();
     this.age1Units.resetPlayback();
     this.staticTick=-1;
@@ -431,6 +437,7 @@ export class IsometricRenderer {
       for(const entity of snapshot.entities)if(this.marchEligible[entity.typeIndex])this.poses.observe(entity,this.marchRigs[entity.typeIndex],snapshot.confirmedDeaths?.has(entity.slot)?undefined:this.observedRecipes[entity.typeIndex],!snapshot.confirmedDeaths?.has(entity.slot));
     }
     this.environment.observeTraffic(snapshot);
+    this.buildingActivity.observe(snapshot,this.catalog);
     this.vfx.ingest(snapshot,false);
     this.celebrations.observe(snapshot);
   }
@@ -440,6 +447,7 @@ export class IsometricRenderer {
     this.snapshot = input instanceof ArrayBuffer ? decodeRenderSnapshot(input) : input;
     this.rebuildInstances(deferred);
     if (this.snapshot !== null) {
+      this.buildingActivity.observe(this.snapshot,this.catalog);
       this.vfx.ingest(this.snapshot);
       this.celebrations.observe(this.snapshot);
     }
@@ -456,6 +464,8 @@ export class IsometricRenderer {
   /** Presentation-only landscape identity; the native terrain and map
    * data, occupancy, terrain costs, simulation and replay remain untouched. */
   getTerrainTheme():TerrainThemeId {return this.environment.getTerrainTheme();}
+  getAuthoredDecorationCount():number{return this.environment.getAuthoredDecorationCount();}
+  getCivicPavingStats():{count:number;styles:number[]} {return {count:this.environment.civicPaverCount,styles:this.environment.civicPaverStyles};}
   setTerrainTheme(theme:TerrainThemeId):void {
     this.environment.setTerrainTheme(theme);
   }
@@ -584,6 +594,7 @@ export class IsometricRenderer {
     this.villageDressing.update(this.buildingTier, this.cameraController.camera);
     this.age1Material.uniforms.uTime!.value = this.elapsedSec;
     this.hearthFire.update(Math.max(0, frameTimeMs) / 1000);
+    this.buildingActivity.update(frameTimeMs/1000,this.cameraController.camera);
     if (this.renderer === null) return;
     this.shroud.project(corners);
     if(lastDpr!==this.dpr){
@@ -625,6 +636,7 @@ export class IsometricRenderer {
     this.age1Props.dispose();
     this.villageDressing.dispose();
     this.hearthFire.dispose();
+    this.buildingActivity.dispose();
     this.colorGrade?.dispose();
     this.vfx.dispose();
     this.avatarHelices?.dispose();
@@ -717,7 +729,7 @@ export class IsometricRenderer {
     const batch = this.createBatch("unit:"+id,kit,active?(foot?(special?.foot??this.infantry):(avatar?.general??special?.general??this.march)):this.opaqueMaterial,signature);
     if(active && id.startsWith("hero_a"))batch.commander=id;
     if(active)batch.opaque.customDepthMaterial=foot?(special?.footDepth??this.infantryDepth):(avatar?.generalDepth??special?.generalDepth??this.marchDepth);
-    if(active && kit.close.boundingBox)this.vfx.setUnitBounds(id,kit.close.boundingBox);
+    if(active && kit.close.boundingBox)this.vfx.setUnitBounds(id,kit.close.boundingBox,kit.close);
     const def = this.registry?.unitsById.get(id) ?? this.registry?.mercenariesById.get(id);
     batch.wideContact = !!def && !["light_bio","heavy_bio","stealth_bio"].includes(def.armor_class);
     // Keep ring size coupled to the catalogue. Only the soft ground
@@ -1396,14 +1408,14 @@ export class IsometricRenderer {
   private liveInstanceCount(): number {
     let n = 0;
     for (const batch of this.unitBatches.values()) n += batch.opaque.count + batch.stealth.count;
-    n += this.age1Units.instanceCount();
+    n += this.age1Units.instanceCount()+this.buildingActivity.instanceCount();
     for (const batch of this.buildingBatches.values()) n += batch.opaque.count;
     for (const batch of this.resourceBatches.values()) n += batch.opaque.count;
     return n;
   }
 
   private estimateDrawCalls(): number {
-    let calls = this.environment.drawCalls() + this.age1Props.drawCalls() + this.villageDressing.drawCalls() + this.hearthFire.drawCalls()+this.celebrations.count*3;
+    let calls = this.buildingActivity.drawCalls()+this.environment.drawCalls() + this.age1Props.drawCalls() + this.villageDressing.drawCalls() + this.hearthFire.drawCalls()+this.celebrations.count*3;
     const countBatch = (batch: Batch): void => {
       if (batch.opaque.count > 0) calls += 1;
       if (batch.stealth.count > 0) calls += 1;
@@ -1423,7 +1435,7 @@ export class IsometricRenderer {
       tris += per * (batch.opaque.count + batch.stealth.count);
     };
     for (const batch of this.unitBatches.values()) add(batch);
-    tris += this.age1Units.triangles(this.lodTier) + 2*(this.contacts?.mesh.count ?? 0);
+    tris += this.buildingActivity.triangles()+this.age1Units.triangles(this.lodTier) + 2*(this.contacts?.mesh.count ?? 0);
     for (const batch of this.buildingBatches.values()) add(batch);
     for (const batch of this.resourceBatches.values()) add(batch);
     return tris;

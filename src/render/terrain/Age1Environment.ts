@@ -39,7 +39,8 @@ import { bindSplatTextures, createTerrainMaterial, type TerrainMaterialHandles }
 import { disposeTextureSet, loadTerrainTextures, makeDataTexture, type TerrainTextureSet } from "./textures";
 import { TerrainId, type BuildingStamp, type DepletedWoodSite, type ScatterInstance, type TerrainMapView, type Age1EnvironmentLayout } from "./types";
 import { createWaterLayer, type WaterLayer } from "./water";
-import {CivicPavingLayer,civicPavers,civicPavingStyle,type CivicStamp} from "./civicPaving";
+import {visibleAuthoredDecorations,type AuthoredDecorations} from "./authoredDecorations";
+import {CivicPavingLayer,civicPavers,civicPavingStyle,authoredPavingStyle,type CivicStamp} from "./civicPaving";
 import {SCALE} from "../../sim/math/fixed";
 
 type Structure = CivicStamp & PropBuilding;
@@ -85,7 +86,13 @@ export class Age1Environment {
   private heightTex: THREE.DataTexture | null = null;
   private mapView: TerrainMapView | null = null;
   private civicKnown:Uint8Array|undefined;
+  private authoredAge=1;
+  private authoredKnown:Uint8Array|undefined;
+  private decorationsKnown:Uint8Array|undefined;
+  private authoredDecorations:AuthoredDecorations|undefined;
   private propLayout?:Age1PropLayout;
+
+  getAuthoredDecorationCount():number{return this.authoredDecorations?.keys.size??0;}
 
   setPropLayout(layout?:Age1PropLayout):void {
     if(!layout || layout===this.propLayout)return;
@@ -165,6 +172,9 @@ export class Age1Environment {
     this.setMapSize(view.width, view.height);
     this.depleted=[];
     this.civicKnown=undefined;
+    this.authoredAge=view.authoredAge??1;
+    this.authoredKnown=view.authoredPaving===undefined?undefined:new Uint8Array(view.authoredPaving.cells.length);
+    this.decorationsKnown=view.authoredDecorations===undefined?undefined:new Uint8Array(view.authoredDecorations.length);this.authoredDecorations=undefined;
     this.scatterLayout=undefined;
     this.mapView = {
       width: view.width,
@@ -172,6 +182,9 @@ export class Age1Environment {
       tiles: view.tiles.slice(),
       elevation: view.elevation.slice(),
       occupied: view.occupied.slice(),
+      ...(view.authoredPaving===undefined?{}:{authoredPaving:{auto:view.authoredPaving.auto,cells:view.authoredPaving.cells.map(c=>({...c}))}}),
+      ...(view.authoredAge===undefined?{}:{authoredAge:view.authoredAge}),
+      ...(view.authoredDecorations===undefined?{}:{authoredDecorations:view.authoredDecorations.map(c=>({...c}))}),
     };
     this.traffic = this.quality === "low" ? null : new Footpaths(this.mapView);
     this.markWorldDirty(true);
@@ -222,6 +235,20 @@ export class Age1Environment {
 
   applySnapshot(snapshot: RenderSnapshot, catalog: RenderCatalog,known?:Uint8Array): void {
     this.civicKnown=known;
+    // Only explicitly painted cells are scanned, once per native tick. A
+    // road becoming explored must not wait for a structure to be built.
+    let pavingChanged=false;
+    const authored=this.mapView?.authoredPaving;
+    if(authored&&this.authoredKnown){
+      const age=snapshot.buildings.find(b=>b.owner===0)?.ownerAge;
+      if(age!==undefined&&authoredPavingStyle(age)!==authoredPavingStyle(this.authoredAge))pavingChanged=true;
+      if(age!==undefined)this.authoredAge=age;
+      for(let i=0;i<authored.cells.length;i++){
+        const cell=authored.cells[i]!,visible=!known||known[cell.tileY*this.mapView!.width+cell.tileX]!>0?1:0;
+        if(this.authoredKnown[i]!==visible){this.authoredKnown[i]=visible;pavingChanged=true;}
+      }
+    }
+    if(this.mapView?.authoredDecorations&&this.decorationsKnown){for(let i=0;i<this.mapView.authoredDecorations.length;i++){const cell=this.mapView.authoredDecorations[i]!,visible=!known||known[cell.tileY*this.mapView.width+cell.tileX]!>0?1:0;if(this.decorationsKnown[i]!==visible){this.decorationsKnown[i]=visible;pavingChanged=true;}}}
     // Only the observed resources can leave a contact shadow.
     this.sites = snapshot.resources;
     this.observeTraffic(snapshot);
@@ -247,7 +274,7 @@ export class Age1Environment {
       n++;
     }
     if(this.buildings.length!==n){this.buildings.length=n;buildingsChanged=true;}
-    if (buildingsChanged) this.markWorldDirty(false);
+    if (buildingsChanged||pavingChanged) this.markWorldDirty(false);
   }
 
   update(timeSec: number, zoomTiles: number, lodTier: LodTier, lod: LodConfig, yawDeg: number, camera?: THREE.Camera, actors?: Iterable<{ x: number; z: number }>, corners?: readonly { x:number; y:number }[]): void {
@@ -281,6 +308,7 @@ export class Age1Environment {
 
   get civicTextureBytes():number{return this.paving.textureBytes;}
   get civicPaverCount():number{return this.paving.instanceCount;}
+  get civicPaverStyles():number[]{return this.paving.activeStyles;}
 
   drawCalls(): number {
     let calls = 0;
@@ -484,15 +512,18 @@ export class Age1Environment {
    * density. No tree, rock, reed, resource or sim identity is removed. */
   private applyThemePlantWindow(batch:ScatterBatch,layout:Age1EnvironmentLayout):boolean {
     if(batch.itemsKey==="ferns"){
-      const ferns=themeDecorativePlants(layout.ferns,this.terrainTheme,"ferns");
+      const nativeFerns=themeDecorativePlants(layout.ferns,this.terrainTheme,"ferns");
+      const ferns=this.authoredDecorations?.ferns.length?[...this.authoredDecorations.ferns,...nativeFerns]:nativeFerns;
       if(this.plants){
-        const grass=themeDecorativePlants(layout.grassClumps,this.terrainTheme,"grassClumps");
+        const nativeGrass=themeDecorativePlants(layout.grassClumps,this.terrainTheme,"grassClumps");
+        const grass=this.authoredDecorations?.grassClumps.length?[...this.authoredDecorations.grassClumps,...nativeGrass]:nativeGrass;
         batch.window.set([...ferns,...grass,...layout.reeds]);
       }else batch.window.set(ferns);
       return true;
     }
     if(batch.itemsKey==="grassClumps"){
-      batch.window.set(themeDecorativePlants(layout.grassClumps,this.terrainTheme,"grassClumps"));return true;
+      const nativeGrass=themeDecorativePlants(layout.grassClumps,this.terrainTheme,"grassClumps");
+      batch.window.set(this.authoredDecorations?.grassClumps.length?[...this.authoredDecorations.grassClumps,...nativeGrass]:nativeGrass);return true;
     }
     return false;
   }
@@ -531,8 +562,13 @@ export class Age1Environment {
       if (this.terrainMesh) this.terrainMesh.visible = true;
     }
     const props = this.propLayout ?? buildAge1PropLayout(this.mapView, this.buildings);
-    const paved=civicPavers(this.mapView,this.buildings,this.dressing,this.sites,this.civicKnown);
-    const layout = this.ground.repaint(wearStamps, props, this.sites, this.depleted,paved.length?new Set(paved.map(p=>p.key)):undefined);
+    const paved=civicPavers(this.mapView,this.buildings,this.dressing,this.sites,this.civicKnown,this.authoredAge);
+    let layout = this.ground.repaint(wearStamps, props, this.sites, this.depleted,paved.length?new Set(paved.map(p=>p.key)):undefined);
+    if(this.mapView.authoredDecorations?.length){
+      this.authoredDecorations=visibleAuthoredDecorations(this.mapView,wearStamps,this.sites,new Set(paved.map(p=>p.key)),this.civicKnown);
+      const keys=this.authoredDecorations.keys,width=this.mapView.width;const clear=(p:{x:number;z:number})=>!keys.has(Math.floor(p.z)*width+Math.floor(p.x));
+      layout={...layout,rocks:layout.rocks.filter(clear),ferns:layout.ferns.filter(clear),grassClumps:layout.grassClumps.filter(clear)};
+    }else this.authoredDecorations=undefined;
     this.scatterLayout=layout;
     if(this.splat1)this.paving.set(paved,this.mapView,this.splat1);
     this.pollinators?.scatter(layout);
@@ -547,7 +583,7 @@ export class Age1Environment {
         this.treeRoots = layout.leafyTrees;
         batch.window.set(layout.leafyTrees.concat(layout.oakTrees, layout.pineTrees));
       } else if (!this.applyThemePlantWindow(batch,layout)) {
-        batch.window.set(layout[batch.itemsKey]);
+        batch.window.set(batch.itemsKey==="rocks"&&this.authoredDecorations?[...this.authoredDecorations.rocks,...layout.rocks]:layout[batch.itemsKey]);
       }
     }
     this.applyLod();

@@ -89,7 +89,7 @@ export default defineConfig({
   plugins: [serveDataFiles()],
   build: {
     target: "es2022",
-    sourcemap: true,
+    sourcemap: false,
     rollupOptions: {
       input: {
         main: path.join(repoRoot, "index.html"),

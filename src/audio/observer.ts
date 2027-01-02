@@ -25,6 +25,14 @@ export interface AudioCue {
   /** Visible native unit identity; never inferred from an unobserved event. */
   unitId?: string;
   sourceUnitId?: string | undefined;
+  /** Visible native worker/building identity for the quiet activity bed.
+   * Separate from the effort/voice slot so an opening gesture does not
+   * become a heavy-load vocal event. */
+  activitySlot?:number;
+  /** True only when the current fog-filtered native packet explicitly
+   * confirms this actor loss. Old/source-less disappearances do not
+   * activate the new individually authored death sound. */
+  confirmedLoss?:boolean;
   model?: Model | undefined;
   field?: ImpactEvent["kind"];
   workAge?: number;
@@ -430,10 +438,10 @@ export function cuesFromSnapshots(
         const load = unit.carryAmount ?? 0, before = old.carryAmount ?? 0;
         if (!moving && load > before && (unit.orderType === NavalOrder.Fishing ||
             old.orderType === NavalOrder.Fishing && unit.orderType === NavalOrder.FishDropoff)) {
-          cues.push({ at: position(unit), unitId:type, group: "work", resource: "fish", workAge: era.age });
+          cues.push({ at: position(unit), unitId:type, activitySlot:unit.slot,owner:unit.owner, group: "work", resource: "fish", workAge: era.age });
         } else if (old.orderType === NavalOrder.FishDropoff && before > 0 && unit.carryAmount === 0 &&
             unit.orderType === NavalOrder.Fishing) {
-          cues.push({ at: position(unit), unitId:type, group: "deposit", resource: "fish", workAge: era.age });
+          cues.push({ at: position(unit), unitId:type, activitySlot:unit.slot,owner:unit.owner, group: "deposit", resource: "fish", workAge: era.age });
         }
       }
       continue;
@@ -466,7 +474,7 @@ export function cuesFromSnapshots(
       } else {
         const sfx = pick<SfxId>(["step_1", "step_2", "step_3", "step_4", "step_5", "step_6"]);
         const resource = type === "civilian" && unit.carryAmount ? catalog.resourceIdByIndex[unit.carryResource ?? -1] : undefined;
-        cues.push({ at: position(unit), unitId:type, group: "step", sfx, scout: type === "trail_scout", workAge: type === "civilian" ? workAge : 1, ...(resource ? { resource } : {}) });
+        cues.push({ at: position(unit), unitId:type, activitySlot:unit.slot,owner:unit.owner, group: "step", sfx, scout: type === "trail_scout", workAge: type === "civilian" ? workAge : 1, ...(resource ? { resource } : {}) });
       }
     }
     if (!local(unit) || type !== "civilian") continue;
@@ -478,26 +486,60 @@ export function cuesFromSnapshots(
       const resource = catalog.resourceIdByIndex[unit.carryResource ?? -1];
       const hunting = ((unit.animBits ?? 0) & ANIM_BIT_HUNT) !== 0;
       if (resource) cues.push({ sfx: hunting ? "spear_impact" : gatherSfxForResource(resource), at: position(unit),
-        unitId:type, group: "work", workAge, resource, hunting, huntOpening: hunting && !!first, ...(gained && workAge > 1 ? {slot: unit.slot} : {}) });
+        unitId:type, activitySlot:unit.slot,owner:unit.owner, group: "work", workAge, resource, hunting, huntOpening: hunting && !!first, ...(gained && workAge > 1 ? {slot: unit.slot} : {}) });
     } else if (old.orderType === OrderKind.Dropoff && (old.carryAmount ?? 0) > 0 && unit.carryAmount === 0) {
       const resource = catalog.resourceIdByIndex[old.carryResource ?? -1];
-      cues.push({ sfx: "deposit", unitId:type, group: "deposit", workAge, at: position(unit), slot: unit.slot, ...(resource ? { resource } : {}) });
+      cues.push({ sfx: "deposit", unitId:type, activitySlot:unit.slot,owner:unit.owner, group: "deposit", workAge, at: position(unit), slot: unit.slot, ...(resource ? { resource } : {}) });
     }
   }
-  if (healed) {
+  // New native packets may carry explicit successful treatment pairs.
+  // Never infer an exact provider from a fresh packet with no treatment.
+  // Older recordings intentionally retain the legacy nearby-provider path.
+  const treatment=(curr as RenderSnapshot & {treatmentPairs?:Int32Array}).treatmentPairs;
+  if(treatment!==undefined&&(treatment.length||healed||assisted)){
+    const treated=new Set<number>(),played=new Set<number>();
+    if(treatment.length&&curr.tick===prev.tick+1){
+      const oldUnits=indexBySlot(prev.entities),currentUnits=indexBySlot(curr.entities);
+      for(let i=0;i+1<treatment.length;i+=2){
+        const sourceSlot=treatment[i]!,targetSlot=treatment[i+1]!;
+        if(sourceSlot<0||targetSlot<0||sourceSlot===targetSlot)continue;
+        const source=currentUnits.get(sourceSlot),target=currentUnits.get(targetSlot);
+        const priorSource=oldUnits.get(sourceSlot),priorTarget=oldUnits.get(targetSlot);
+        if(!source||!target||!priorSource||!priorTarget||source.owner!==priorSource.owner||
+          source.typeIndex!==priorSource.typeIndex||target.owner!==priorTarget.owner||target.typeIndex!==priorTarget.typeIndex||
+          (!local(source)&&!local(target))||!canGiveSupport(curr,source.owner,target.owner))continue;
+        const id=typeName(source),era=catalog.eraProfiles?.get(id);
+        if(id!=="hearth_shaman"&&era?.strike!=="heal")continue;
+        treated.add(targetSlot);
+        if(played.has(sourceSlot))continue;
+        played.add(sourceSlot);
+        if(id==="hearth_shaman")cues.push({unitId:id,group:"heal",at:position(source),slot:sourceSlot,voiceClass:"shaman",voiceKind:"command",action:"heal"});
+        else if(era)cues.push({unitId:id,group:"care",at:position(source),slot:sourceSlot,era});
+      }
+    }
+    // A real HP gain without an explicit unit pair (clinic, regeneration
+    // or an older snapshot gap) may sound quietly at the visible receiver,
+    // but must not claim any specific caregiver or an extra treatment.
+    for(const target of [healed,assisted])if(target&&!treated.has(target.slot)){
+      const patient=catalog.eraProfiles?.get(typeName(target));
+      cues.push({at:position(target),group:"care",era:{...(patient??legacySite),strike:"heal"}});
+    }
+  }else if(treatment===undefined){
+    if (healed) {
     const target = healed;
     const priests = curr.entities.filter(u => local(u) && u !== target && typeName(u) === "hearth_shaman" &&
       Math.hypot(u.posX - target.posX, u.posY - target.posY) <= (catalog.healingRanges?.[curr.playerCivIndex[localPlayer]??-1]??6) * SCALE);
     const priest=priests.length===1?priests[0]:undefined;
     if (priest) cues.push({ unitId:"hearth_shaman",group: "heal", at: position(priest), slot: priest.slot, voiceClass: "shaman", voiceKind: "command", action: "heal" });
     else if (catalog.eraProfiles) careCue(target, false);
-  } else if (assisted) careCue(assisted, false);
-  if (converted && catalog.eraProfiles) careCue(converted, true);
+    } else if (assisted) careCue(assisted, false);
+  }
+  if (converted && catalog.eraProfiles) careCue(converted, true, treatment===undefined);
 
   // Require a visible recovery or conversion involving the player. Like the
   // renderer, use proximity to associate an eligible visible caregiver.
   // Limit to one scan per kind even for mass area healing.
-  function careCue(target: SnapshotEntity, conversion: boolean): void {
+  function careCue(target: SnapshotEntity, conversion: boolean, exactIdentity=true): void {
     const patient = catalog.eraProfiles?.get(typeName(target));
     const machine = patient?.machine || typeName(target) === "spiked_ram_cart";
     let caregiver: {source:SnapshotEntity;id:string;era:EraProfile}|undefined;
@@ -518,7 +560,7 @@ export function cuesFromSnapshots(
       caregiver={source,id,era};
     }
     if(caregiver){
-      if(ambiguous)cues.push({at:position(target),group:"care",era:caregiver.era});
+      if(ambiguous||!exactIdentity)cues.push({at:position(target),group:"care",era:caregiver.era});
       else cues.push({at:position(caregiver.source),slot:caregiver.source.slot,unitId:caregiver.id,group:"care",era:caregiver.era});
       return;
     }
@@ -542,8 +584,8 @@ export function cuesFromSnapshots(
     if (local(old)) alarm = true;
     const era=catalog.eraProfiles?.get(typeName(old));
     const surface=unitArt(typeName(old)).surface;
-    if (era?.machine && (era.age >= 9 || surface==="armor")) cues.push({era,surface,at:position(old),slot:old.slot,group:"fall",unitId:typeName(old),sourceUnitId:contacts?.sourceUnitIds.get(old.slot),combat:local(old)});
-    else cues.push({ surface, sfx: era?.machine || typeName(old) === "spiked_ram_cart" ? "timber_break" : pick(["death_1", "death_2"]), group: "fall",unitId:typeName(old),sourceUnitId:contacts?.sourceUnitIds.get(old.slot), at: position(old), slot: old.slot, voiceClass: voiceClassForUnit(typeName(old)), combat: local(old) });
+    if (era?.machine && (era.age >= 9 || surface==="armor")) cues.push({era,surface,at:position(old),slot:old.slot,group:"fall",unitId:typeName(old),...(curr.confirmedDeaths?.has(old.slot)?{confirmedLoss:true}:{}),sourceUnitId:contacts?.sourceUnitIds.get(old.slot),combat:local(old)});
+    else cues.push({ surface, sfx: era?.machine || typeName(old) === "spiked_ram_cart" ? "timber_break" : pick(["death_1", "death_2"]), group: "fall",unitId:typeName(old),...(curr.confirmedDeaths?.has(old.slot)?{confirmedLoss:true}:{}),sourceUnitId:contacts?.sourceUnitIds.get(old.slot), at: position(old), slot: old.slot, voiceClass: voiceClassForUnit(typeName(old)), combat: local(old) });
   }
 
   function structureSound(b: SnapshotBuilding, group: "hit" | "fall", damageFraction: number): void {
@@ -586,7 +628,7 @@ export function cuesFromSnapshots(
     if (old.buildProgress < SCALE && b.buildProgress >= SCALE) {
       cues.push({ sfx: "building_complete", at:center(b), group:"complete" });
     } else if (b.buildProgress > old.buildProgress || (completed && b.hp > old.hp && b.hpMax > 0 && b.hpMax === old.hpMax)) {
-      cues.push({ sfx: pick(["hammer_1", "hammer_2", "hammer_3", "hammer_4"]), at:center(b), group:"build",
+      cues.push({ sfx: pick(["hammer_1", "hammer_2", "hammer_3", "hammer_4"]), at:center(b), group:"build",activitySlot:b.slot,owner:b.owner,structure:true,
         workAge:b.ownerAge || workAge, buildProgress:b.buildProgress / SCALE });
     }
   }

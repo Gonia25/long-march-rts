@@ -303,15 +303,24 @@ function turretPaint(f:Form,l:Look,h:number,z:number):void {
   } else if(l.id==="railgun_tank") {
     const stripe=f.mark;
     chevron(f,[0,h,z+.246],.266,.469,.139,0x50c5f8);
-    if(f.close)enamel(f,"y",[[0,h,z+.02],[-.081,h,z-.144],[0,h,z-.265],[.081,h,z-.144]],
-      0xa3dfde,Surface.Star);
+    if(f.close)for(const side of SIDES){ // Opposed solid material reflection, not a reticle.
+      const a=side*.09;
+      enamel(f,"y",[[a-side*.035,h,z-.216],[a+side*.06,h,z-.215],[a+side*.06,h,z-.061],[a-side*.035,h,z-.061]],side>0?0xc1f3eb:0x6ab6cb);
+    }
     f.ornament(stripe,"radiance");
   } else if(l.id==="plasma_artillery") {
     const web=f.mark;
-    enamel(f,"y",[[-.213,h,z-.191],[-.182,h,z+.193],[.182,h,z+.193],[.213,h,z-.191]],0xbc71df,Surface.Knot);
+    // Plum Glass Hourglass: two contrasting traces within the top casing.
+    for(const side of SIDES)enamel(f,"y",[[side*.21,h,z-.19],[side*.12,h,z-.19],[side*.038,h,z+.02],[side*.18,h,z+.19]],side>0?0xe9b8ff:0x8e51be,Surface.Ceramic);
     f.ornament(web,"radiance");
   } else {
-    if(f.close)roundel(f,"y",[0,h,z],.253,0xe6b458,0x533774,Surface.Orbit,8);
+    if(f.close){
+      const mosaic=f.mark;
+      for(let i=0;i<5;i++){const x=(i-2)*.079,l=i===2?.18:.12;
+        enamel(f,"y",[[x-.026,h,z-l],[x+.026,h,z-l],[x+.023,h,z+.06],[x-.023,h,z+.06]],i%2?0xa9d6d1:0xf7e4ba);
+      }
+      f.ornament(mosaic,"radiance");
+    }
     const crystal=f.mark;
     f.loft("y",[[0,h+.025,z,0,0,0xad6e42],[0,h+.223,z,.159,.159,0x71d6c9],
       [0,h+.544,z,0,0,0xf5edc7]],4,OPEN,Surface.Grain);
@@ -638,8 +647,10 @@ export function skimmer(f:Form,l:Look):void {
     }
     const ramp=f.mark;
     if(f.close) {
-      chevron(f,[0,.808,-.257],.243,.22,.112,BONE);
-      chevron(f,[0,.776,.357],.242,.224,.112,BONE,.013);
+      // Harbor Latch Lace: three asymmetric bronze bands on the real ramp.
+      for(let i=0;i<3;i++){const x=(i-1)*.142;
+        enamel(f,"y",[[x-.054,.809,-.30],[x+.054,.809,-.30],[x+.048,.786,.12],[x-.048,.786,.12]],i===1?0xf9dfaa:0xc79552);
+      }
       for(const s of SIDES)enamel(f,"y",[[s*.271,.811,-.766],[s*.303,.811,-.766],
         [s*.286,.754,.572],[s*.251,.754,.572]],0xedd5a9);
     }else for(const s of SIDES)chevron(f,[0,.813,.317*s+.141],.288,.237,.137,BONE);
@@ -715,13 +726,14 @@ export function skimmer(f:Form,l:Look):void {
     }
     const arc=f.mark;
     if(manta)inlay(f,"z",[0,.573,-1.098],1.042,.838,.161,0xaf6325,0xffdda2,f.close?9:4,.046,.454,true);
-    else inlay(f,"y",[0,1.003,-.342],.193,.248,.24,light,0x68b4ff,6);
+    else for(const side of SIDES)enamel(f,"y",[[side*.19,1.003,-.42],[side*.04,1.007,-.48],[side*.045,1.006,-.29],[side*.16,1.003,-.24]],side>0?0xe3fbff:0x74c9e6);
     f.ornament(arc,manta?"wave":"radiance");
     if(f.close&&manta) {
+      // Dreadnought Oriel: seated rose-gold four-sided architectural window.
       const jewel=f.mark;
-      f.loft("y",[[0,1.051,-1.072,0,0,BRASS],[0,1.321,-1.076,.121,.12,0xf6b957],
-        [0,1.584,-1.09,0,0,BONE]],5,OPEN,Surface.Grain);
-      f.ornament(jewel,"wave");
+      f.loft("y",[[0,1.051,-1.072,.098,.064,0x452a43],[0,1.291,-1.076,.137,.103,0xd18c66],
+        [0,1.43,-1.09,0,0,BONE]],4,OPEN,Surface.Grain);
+      f.ornament(jewel,"radiance");
     }
   } else {
     // The interceptor has a low swept canopy, the later cut a smaller
@@ -772,9 +784,14 @@ export function skimmer(f:Form,l:Look):void {
     if(grav) {
       enamel(f,"y",[[0,.788,.187],[-.176,.968,-.238],[0,.898,-.513],[.176,.968,-.238]],
         0xb359e2,Surface.Orbit);
-      if(f.close)enamel(f,"y",[[0,.806,.157],[-.074,1.012,-.231],
-        [0,.936,-.436],[.074,1.012,-.231]],0xecc0ff,Surface.Star);
+      if(f.close){ // Antigravity Ribbon Fold: a flat, folded silver silk inlay.
+        enamel(f,"y",[[-.14,.953,-.28],[-.035,.989,-.30],[.13,.888,.034],[.035,.884,.033]],0xe6e1ef);
+        enamel(f,"y",[[-.031,.991,-.29],[.066,.963,-.253],[.13,.888,.034],[.018,.896,.019]],0xac8bd1);
+      }
     }else if(f.close) {
+      // Skipstone Flicker: one narrow transverse silver fold against the
+      // genuine shell edge, contrasting the smooth teal body.
+      enamel(f,"y",[[-.32,.527,.125],[-.28,.548,.21],[.28,.548,.21],[.32,.527,.125]],0xd5e5e3);
       f.ribbon([
         [[-.497,.713,-.343],[-.513,.734,-.194],0x23828a,light],
         [[-.249,.71,.184],[-.264,.692,.354],0x56c9b9,0xa9ffdb],

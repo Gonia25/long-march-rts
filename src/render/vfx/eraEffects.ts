@@ -1,4 +1,4 @@
-import { Frustum, Matrix4, Sphere, type Box3, type Group, type Camera } from "three";
+import { Frustum, Matrix4, Sphere, type Box3, type Group, type Camera, type BufferGeometry } from "three";
 import { SCALE } from "../../sim/math/fixed";
 import { EntityFlag } from "../../sim/worldState";
 import type { EraProfile } from "../../sim/data/presentation";
@@ -10,6 +10,7 @@ import type { BuildingDebris, DebrisMaterial } from "./debris";
 import { buildingSurface,unitArt,type StructureSurface } from "../combatArt";
 import { rubbleFor } from "./contactArt";
 import { FlightBatch } from "./flightBatch";
+import type { SpectacleLayer } from "./spectacle";
 import { DirectContacts } from "./directContacts";
 import { motionSignature,OBSERVED_SIGNATURE_RECIPES,type VisualSignatureProfile } from "../motionSignatures";
 import type {LocalSignatureRecipe} from "../signatures/signatureRecipe";
@@ -17,6 +18,8 @@ import {observedSignatureContinuity,observedSignatureSignal} from "../signatures
 import { AvatarEchoEffects } from "./avatarEchoEffects";
 import { SignatureEffects } from "./signatureEffects";
 import { MotifEffects } from "../signatures/motifEffects";
+import {VisualContactSurface,type DisplaySurfacePoint} from "./visualContactSurface";
+import { paintMachineTreatment } from "./machineTreatmentArt";
 import { ANIM_BIT_ATTACKING } from "../../sim/world/siteDisplay";
 
 interface Envelope extends EraProfile {
@@ -44,6 +47,8 @@ export class EraEffects {
   readonly direct:DirectContacts;
   readonly units: (Envelope|undefined)[];
   private readonly buildings: (EraProfile|undefined)[];
+  private readonly contactMeshes=new Map<number,{geometry:BufferGeometry;surface?:VisualContactSurface}>();
+  displayHeading?: (slot:number)=>number|undefined;
   readonly clinic:number;
   readonly clinicRadius:number;
   private readonly fired=new Set<number>();
@@ -70,6 +75,7 @@ export class EraEffects {
     private readonly debris:BuildingDebris,
     private readonly low:boolean,
     private readonly group?:Group,
+    readonly spectacle?:SpectacleLayer,
   ) {
     this.flights=new FlightBatch(particles,debris,low,group);
     this.direct=new DirectContacts(catalog,this,particles,debris,low);
@@ -86,8 +92,9 @@ export class EraEffects {
 
   /** Consume the cached visible kit bounds, in their local +Z-forward frame.
    * No duplicate mesh construction. These dimensions affect only feedback. */
-  fit(id:string,bounds:Box3):void {
-    const unit=this.units[this.catalog.unitIdByTypeIndex.indexOf(id)];
+  fit(id:string,bounds:Box3,geometry?:BufferGeometry):void {
+    const index=this.catalog.unitIdByTypeIndex.indexOf(id),unit=this.units[index];
+    if(geometry&&index>=0&&this.contactMeshes.get(index)?.geometry!==geometry)this.contactMeshes.set(index,{geometry});
     if(!unit || bounds.isEmpty())return;
     const {min,max}=bounds;
     const air=unit.travel==="fly", ship=unit.travel==="wake";
@@ -96,6 +103,16 @@ export class EraEffects {
     unit.depth=clamp((max.z-min.z)*.5,.32,2.1);
     unit.girth=clamp((max.x-min.x)*.39,.173,.787);
     unit.nose=clamp(max.z*.86,.319,1.63);
+  }
+
+  /** Existing visible decorative contact, sampled against the rendered
+   * close kit, never a gameplay collision test or targeting decision. Only
+   * initialized on demand by the Colossus's already-confirmed event. */
+  contactDisplaySurface(recipient:SnapshotEntity,sx:number,sy:number,sz:number):DisplaySurfacePoint|undefined {
+    const fit=this.contactMeshes.get(recipient.typeIndex),body=this.units[recipient.typeIndex];
+    if(!fit||!body)return undefined;
+    fit.surface??=new VisualContactSurface(fit.geometry);
+    return fit.surface.sample(recipient,sx,sy,sz,body.body,this.displayHeading?.(recipient.slot)??recipient.facing/SCALE);
   }
 
   /** Include panning while paused. The projection alone misses yaw and
@@ -187,6 +204,18 @@ export class EraEffects {
     if(body?.travel==="wake" || body?.travel==="fly")return false;
     const id=this.catalog.unitIdByTypeIndex[healer];
     return id==="psi_splicer" || id==="singularity_harmonizer" || id==="nano_medic" || id==="bio_restorer";
+  }
+
+  /** Exact native successful treatment. The caller has already checked both
+   * participants for continuous visible identity and current support access. */
+  machineTreatment(source:SnapshotEntity,recipient:SnapshotEntity,tick:number):boolean {
+    const kind=this.catalog.unitIdByTypeIndex[source.typeIndex],a=this.units[source.typeIndex],b=this.units[recipient.typeIndex];
+    if(!a||!this.nearby(source.posX/SCALE,source.posY/SCALE)||!this.nearby(recipient.posX/SCALE,recipient.posY/SCALE))return false;
+    if(kind!=="nano_medic"&&kind!=="bio_restorer"&&kind!=="singularity_harmonizer")return false;
+    if(!this.reserve(kind==="nano_medic"?11:7))return false;
+    this.motifLayer??=new MotifEffects(this.group,this.low);
+    paintMachineTreatment(kind,source,recipient,a.body,b?.body??1.1,tick,this.particles,this.motifLayer);
+    return true;
   }
 
   recovery(type:number,x:number,z:number,seed:number):void {

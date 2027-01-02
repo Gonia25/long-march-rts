@@ -6,8 +6,8 @@
 import * as THREE from "three";
 
 type ContactKind = "fibre" | "wood" | "fleck" | "powder" | "grit" | "alloy" | "mortar" |
-  "halo" | "violetGlow" | "chalk" | "slag" | "soot" | "spray" | "ion" | "flash" | "plasma" | "recovery";
-export type RibbonKind = "glint" | "exhaust" | "violet" | "streak" | "bolt" | "scree" | "pulse" | "beam" | "filament" | "wake" | "track" | "scuff";
+  "halo" | "violetGlow" | "chalk" | "slag" | "soot" | "spray" | "ion" | "flash" | "plasma" | "recovery" | "crownContactOuter" | "crownContactCore" | "crownContactSpark" | "crownContactWisp";
+export type RibbonKind = "glint" | "exhaust" | "violet" | "streak" | "bolt" | "scree" | "pulse" | "beam" | "filament" | "wake" | "track" | "scuff" | "crownVeil" | "crownCore" | "treatmentMint" | "treatmentPearl" | "treatmentJade" | "crownFracture";
 export type ParticleKind = "fire" | "smoke" | "dust" | "spark" | "blood" | "ember" | "heal" | "splinter" | "droplet" | "chaff" | "trace" | "pebbleTrace" | ContactKind | RibbonKind;
 
 interface Particle {
@@ -45,6 +45,20 @@ const STYLE: Record<ParticleKind, ParticleStyle> = {
   bolt: { color: [.30, .138, .031], opacity: .98, size: .089, life: .137, ribbon:-3 },
   scree: { color: [.384, .311, .226], opacity: .86, size: .238, life: .17, ribbon:-3 },
   pulse: { color: [.17, 1.08, 1.95], opacity: .928, size: .111, life: .144, ribbon:-3 },
+  // Colossus-only decorative colors, shared pooled line primitive.
+  crownVeil: {color:[.69,.55,2.25],opacity:.78,size:.45,life:.31,ribbon:-3},
+  crownCore: {color:[1.62,2.03,2.38],opacity:.96,size:.16,life:.27,ribbon:-3},
+  // Miniature textured fantasy fire, kept near the exact native contact.
+  // Layering is purely decorative and resolves in under one second.
+  crownContactOuter:{color:[2.26,.18,.025],opacity:.98,size:1.04,life:.62},
+  crownContactCore:{color:[2.72,1.02,.29],opacity:1,size:.73,life:.45},
+  crownContactSpark:{color:[2.36,.77,.17],opacity:.98,size:.084,life:.53,motion:"chip"},
+  crownContactWisp:{color:[.20,.12,.10],opacity:.38,size:.52,life:.91,motion:"cloud"},
+  crownFracture:{color:[1.98,.094,.28],opacity:.96,size:.055,life:.87,ribbon:-3},
+  // Fictional support art, only exposed by a native successful treatment pair.
+  treatmentMint:{color:[.20,1.49,.94],opacity:.62,size:.105,life:.41,ribbon:-3},
+  treatmentPearl:{color:[1.32,1.72,1.45],opacity:.86,size:.035,life:.36,ribbon:-3},
+  treatmentJade:{color:[.40,1.04,.80],opacity:.65,size:.085,life:.30,ribbon:-3},
   beam: { color: [.63, .36, 1.91], opacity: .74, size: .157, life: .133, ribbon:-3 },
   filament: { color: [1.4, 1.67, 2.], opacity: .95, size: .034, life: .12, ribbon:-3 },
   wake: { color: [.432, .668, .751], opacity: .45, size: .27, life: .81, ribbon:-4 },
@@ -130,9 +144,41 @@ export class ParticlePool {
         varying vec4 vTint;
         varying vec2 vLocal;
         varying float vCore;
+        float fireHash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}
+        float fireNoise(vec2 q){vec2 i=floor(q),f=fract(q);f=f*f*(3.-2.*f);return mix(mix(fireHash(i),fireHash(i+vec2(1,0)),f.x),mix(fireHash(i+vec2(0,1)),fireHash(i+vec2(1,1)),f.x),f.y);}
         void main() {
           float coverage = 1.0 - smoothstep(vCore < 0. ? .48 : min(.97,vCore), 1.0, length(vLocal));
-          if(vCore>1.5){
+          vec3 artTint=vTint.rgb;
+          if(vCore>2.2){
+            // Deliberately miniature, layered textured orange-red fire.
+            // Only Colossus's existing visible confirmed pair can request
+            // these styles. A small lopsided field curls and fades; no
+            // symmetrical sun graphic, cotton-ball silhouette or ground ring.
+            float wisp=step(3.35,vCore), core=step(2.75,vCore)*(1.-wisp);
+            float age=clamp(1.-vTint.a/(wisp>.5?.38:core>.5?1.:.98),0.,1.);
+            vec2 q=vLocal;
+            q.y-=.13*age;
+            q.x+=.12*sin(q.y*4.+age*5.)*age;
+            if(wisp>.5){q.x*=1.8;q.y*=.82;}
+            vec2 p=q*vec2(4.5,4.)+vec2(age*.4,-age*2.7);
+            float n=fireNoise(p)*.57+fireNoise(p*2.17+3.1)*.27+fireNoise(p*4.04-vec2(7.1,2.4))*.16;
+            float r=length(q*vec2(1.05,.89));
+            float outside=.47+.37*n+.04*sin(q.y*9.+q.x*5.);
+            float silhouette=1.-smoothstep(outside-.13,outside+.075,r);
+            if(wisp>.5){
+              float curls=pow(clamp((n-.30)*1.6,0.,1.),1.8);
+              coverage=silhouette*curls*.82;
+              artTint=mix(vTint.rgb*.68,vTint.rgb*1.35,n);
+            }else{
+              float flame=smoothstep(.22,.69,n+.14*(1.-r));
+              float hot=smoothstep(.48,.82,n+.22*(1.-r));
+              coverage=silhouette*(.52+.48*flame);
+              vec3 shade=mix(vec3(.48,.045,.009),vTint.rgb,.72+.28*flame);
+              artTint=mix(shade,core>.5?vec3(3.0,1.88,.78):vec3(2.44,.52,.06),hot*.85);
+              // Narrow high-contact center and bright turbulent seams.
+              artTint+=vec3(.85,.38,.095)*pow(hot,4.)*max(0.,1.-r);
+            }
+          } else if(vCore>1.5){
             float d=abs(length(vLocal)-.74);
             coverage=1.-smoothstep(.019,.136,d);
           } else if (vCore < -1.5) {
@@ -152,7 +198,7 @@ export class ParticlePool {
               coverage = (1.-smoothstep(.19,1.,abs(vLocal.x)))*(.44+.56*u)*(1.-smoothstep(.82,1.,abs(vLocal.y)));
             } else coverage = u * (1. - smoothstep(.0, .26 + .74 * u, abs(vLocal.x)));
           }
-          gl_FragColor = vec4(vTint.rgb, vTint.a * coverage);
+          gl_FragColor = vec4(artTint, vTint.a * coverage);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
@@ -217,6 +263,13 @@ export class ParticlePool {
       }
       p.life = STYLE[kind].life;
     }
+  }
+
+  /** One short fixed-point decorative contact flash on the actual native
+   * receiving surface. No scatter, motion path or new hit is inferred. */
+  crownPoint(kind:"crownContactOuter"|"crownContactCore",x:number,y:number,z:number):void {
+    const p=this.alloc();p.alive=true;p.kind=kind;p.x=x;p.y=y;p.z=z;
+    p.vx=p.vy=p.vz=0;p.scale=1;p.life=STYLE[kind].life;p.drift=0;
   }
 
   /** A single-frame tapered blur. Both endpoints are on the same simulated
@@ -304,7 +357,8 @@ export class ParticlePool {
         p.alive = false;
         continue;
       }
-      if (!trace && !ribbon) {
+      const crownPoint=p.kind==="crownContactOuter"||p.kind==="crownContactCore";
+      if (!trace && !ribbon && !crownPoint) {
         p.x += p.vx * clamped;
         p.y += p.vy * clamped;
         p.z += p.vz * clamped;
@@ -323,7 +377,7 @@ export class ParticlePool {
           p.alive = false;
           continue;
         }
-      } else if(!ribbon)p.vy -= (p.kind==="splinter"?4.9:0.35) * clamped;
+      } else if(!ribbon&&!crownPoint)p.vy -= (p.kind==="splinter"?4.9:0.35) * clamped;
       if(p.alive){
         const dst=this.population++;
         if (dst!==i) {
@@ -336,7 +390,12 @@ export class ParticlePool {
       // The only non-identity entries consumed by the shader are scale,
       // translation and the line vector. Avoid a fresh transform per mote.
       let sx:number, sy:number;
-      if(ribbon){
+      if(crownPoint){
+        // A compact flare expands during the first fraction of its life,
+        // then rises asymmetrically and fades without a persistent decal.
+        const age=1-fade, expansion=.72+.40*Math.sin(Math.min(1,age*1.5)*Math.PI*.5);
+        sx=style.size*expansion;sy=sx*(p.kind==="crownContactOuter"?1.12:.94);
+      } else if(ribbon){
         sx = style.size*p.scale*(ribbon===-4?1.76-.76*fade:ribbon===-3?.5+.5*fade:1);
         sy = 1;
       } else if (trace || chip) {
@@ -362,9 +421,10 @@ export class ParticlePool {
         matrix[at+14]=p.z+p.vx*offset;
       }
       colors[written*3]=style.color[0];colors[written*3+1]=style.color[1];colors[written*3+2]=style.color[2];
-      const edge=p.kind==="halo" ? 2 : trace ? -2 : chip ? -1 : p.kind === "droplet" ? .66 :
+      const edge=p.kind==="halo" ? 2 : p.kind==="crownContactOuter" ? 2.5 : p.kind==="crownContactCore" ? 3.1 : p.kind==="crownContactWisp" ? 3.7 : trace ? -2 : chip ? -1 : p.kind === "droplet" ? .66 :
         p.kind === "spark" || p.kind === "ember" || p.kind === "splinter" ? .48 : 0;
-      this.edge.setXY(written,style.opacity*fade,ribbon??edge);
+      const reveal=p.kind==="crownFracture"?Math.min(1,(1-fade)*4.5):1;
+      this.edge.setXY(written,style.opacity*fade*reveal,ribbon??edge);
       written += 1;
     }
     this.mesh.count = written;

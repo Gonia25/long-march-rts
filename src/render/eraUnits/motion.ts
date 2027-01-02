@@ -117,7 +117,9 @@ export const MARCH_VERTEX = /* glsl */ `
     } else if (tag==96.) {
       angle=.55*pump+.28*swing-.05*breath;
     } else if (tag==98.) {
-      angle=-(variant==2.?1.12:.87)*action-.32*prep+.43*pump*sign(position.x)+.05*breath;
+      // Colossus has a chest-origin fictional effect, so it braces its
+      // gauntlets low instead of lunging like a melee character.
+      angle=variant==2. ? .36+.29*action+.09*prep+.18*pump*sign(position.x)+.035*breath : -.87*action-.32*prep+.43*pump*sign(position.x)+.05*breath;
     } else {
       angle=-.78*action+.12*prep-.134*pump+.06*breath;
       extension=.14*action;

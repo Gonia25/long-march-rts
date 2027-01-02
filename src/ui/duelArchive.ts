@@ -11,6 +11,7 @@ const RULES_KEY="completed-hearth-rules-v5";
 const HOME_ORDERS_KEY="completed-hearth-home-orders-v6";
 const CROWD_NAVIGATION_KEY="completed-hearth-crowd-navigation-v7";
 const STABLE_CROWD_KEY="completed-hearth-crowd-navigation-v8";
+const RECOVERY_CROWD_KEY="completed-hearth-crowd-navigation-v9";
 interface VersionedArchive { tape:DuelTape; legacyFinalState?:string; savedAt:number }
 type LegacyArchive=DuelTape&{archivedAt?:number};
 
@@ -28,7 +29,7 @@ function viewable(tape:unknown):tape is DuelTape{
 }
 
 function versionKey(version:number):string{
-  return version===8?STABLE_CROWD_KEY:version===7?CROWD_NAVIGATION_KEY:version===6?HOME_ORDERS_KEY:version===5?RULES_KEY:version===4?NAVAL_KEY:version===3?LAYOUT_KEY:KEY;
+  return version===9?RECOVERY_CROWD_KEY:version===8?STABLE_CROWD_KEY:version===7?CROWD_NAVIGATION_KEY:version===6?HOME_ORDERS_KEY:version===5?RULES_KEY:version===4?NAVAL_KEY:version===3?LAYOUT_KEY:KEY;
 }
 
 /** Pure selection used by the browser archive and compatibility fixtures. */
@@ -87,7 +88,7 @@ export async function lastDuel():Promise<DuelTape|null>{
     const get=(key:string)=>new Promise<unknown>((resolve,reject)=>{
       const req=store.get(key);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
     });
-    const [old,...versions]=await Promise.all([KEY,LAYOUT_KEY,NAVAL_KEY,RULES_KEY,HOME_ORDERS_KEY,CROWD_NAVIGATION_KEY,STABLE_CROWD_KEY].map(get));
+    const [old,...versions]=await Promise.all([KEY,LAYOUT_KEY,NAVAL_KEY,RULES_KEY,HOME_ORDERS_KEY,CROWD_NAVIGATION_KEY,STABLE_CROWD_KEY,RECOVERY_CROWD_KEY].map(get));
     return chooseDuelArchive(old,versions);
   }finally{db.close();}
 }
