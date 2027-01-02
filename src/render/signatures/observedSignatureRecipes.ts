@@ -1,4 +1,5 @@
 import {SUPPORT_ARRIVAL_IDS,sampleSupportArrivalPose} from "./supportArrival";
+import {sampleTransportArrivalPose} from "./transportArrival";
 import {marchRig} from "../marchRig";
 import {hasEraUnit} from "../eraUnits/wardrobe";
 import type {SnapshotEntity} from "../types";
@@ -10,7 +11,9 @@ import {sampleLocalPose,validLocalSignature,type LocalSignatureRecipe,type Signa
 export const OBSERVED_CAST_IDS=Object.freeze(["storm_caller","elder_prophet","weather_controller","singularity_harbinger"] as const);
 export const OBSERVED_FISHING_IDS=Object.freeze(["fishing_raft","fishing_boat","steam_trawler","auto_harvester_ship"] as const);
 export const OBSERVED_RECON_TRAVEL_IDS=Object.freeze(["scout_hound","obs_balloon","sensor_drone","recon_satellite"] as const);
+export const OBSERVED_TRANSPORT_ARRIVAL_IDS=Object.freeze(["hover_carrier"] as const);
 const expected = new Map<string,ObservedSignatureSignal>([
+  ...OBSERVED_TRANSPORT_ARRIVAL_IDS.map(id=>[id,"transportArrival"] as const),
   ...OBSERVED_CAST_IDS.map(id=>[id,"cast"] as const),
   ...OBSERVED_FISHING_IDS.map(id=>[id,"work"] as const),
   ...OBSERVED_RECON_TRAVEL_IDS.map(id=>[id,"travel"] as const),
@@ -63,6 +66,7 @@ export function sampleObservedSignaturePose(
   travelWeight:number,ordinal:number,out:Float32Array,
 ):void{
   if(recipe.signal==="supportArrival"){sampleSupportArrivalPose(recipe,observedAge,travelWeight,ordinal,out);return;}
+  if(recipe.signal==="transportArrival"){sampleTransportArrivalPose(recipe,observedAge,travelWeight,ordinal,out);return;}
   out.fill(0);
   if(expected.get(recipe.id)!==recipe.signal || (recipe.signal!=="cast"&&recipe.signal!=="work") ||
     !Number.isFinite(observedAge)||!Number.isFinite(recovery)||recovery<=0||observedAge< -1||observedAge>=recovery||

@@ -161,6 +161,24 @@ export const ORNAMENT_MOTION = /* glsl */ `
         transformed.xy+=sweep;
         posedNormal.xy=orbit*posedNormal.xy;
       }
+    } else if (airframe && variant==4. && (tag==-116. || tag==-117.)) {
+      // Observation balloon: the existing basket and lower suspension knots
+      // share a single quiet pendulum displacement, while the connected
+      // canvas ballast has its own restrained fabric ripple. The canopy and
+      // upper cable tips use FLIGHT and remain attached to the fixed canopy.
+      // Native bank and travel drive are the only movement inputs. This is
+      // independent of the existing one-shot departure pose and never emits
+      // a detection or receiver effect.
+      float bank=falling?0.:clamp(instanceMarch.x,-.4,.4);
+      float moving=falling?0.:clamp(drive,0.,1.);
+      float sway=falling?0.:sin(uMarchTime*1.12+cadence*.04);
+      transformed.x+=-.13*bank+.021*sway;
+      transformed.z-=.037*moving+.012*sway;
+      transformed.y+=.014*abs(bank);
+      if(tag==-116. && !falling) {
+        float cloth=(1.-smoothstep(1.91,2.06,position.y))*sin(uMarchTime*2.1+position.z*6.2);
+        transformed.x+=sign(position.x)*cloth*(.008+.017*moving);
+      }
     } else if (tag==-116.) {
       float flutter=sin(uMarchTime*3.1+cadence+position.z*4.3+position.x*2.7);
       transformed.y+=flutter*(.036+.021*drive);
@@ -175,7 +193,7 @@ export const ORNAMENT_MOTION = /* glsl */ `
     else if (airframe) {
       // The basket and ballast settle back under the envelope. The
       // upper cable tips use FLIGHT and stay pinned to the canopy.
-      if (variant==4.) transformed.x-=.271*instanceMarch.x;
+      if (variant==4. && tag!=-116. && tag!=-117.) transformed.x-=.271*instanceMarch.x;
       transformed.z-=.06*action;
     } else if (kind==4. && tag!=${NET_RIM}.) transformed.z-=(variant==3.?.126:.079)*action;
     else if (kind==6.) transformed.z-=.05*action;
@@ -226,6 +244,19 @@ export const ORNAMENT_LIGHT = /* glsl */ `
       float pulse=sin(uMarchTime*2.7+4.*position.z+position.x*2.9);
       float flash=max(0.,instanceMarch.z);
       vSky+=base*(.91+.28*pulse+.78*flash);
+      #ifdef MARCH_SIGNATURE
+      // Geometry-only carrier stop: the exact source marker's negative phase
+      // is disjoint from all other pose channels. Select the existing three
+      // bronze bands on the real center deck, never a new floating mesh.
+      if(marchMotion.z==-118. && instanceMarch.w>=0. && instanceSignature.z<=-3. && instanceSignature.z>-4.
+         && abs(position.x)<.22 && position.y>.70 && position.y<.85 && abs(position.z)<.34){
+        float phase=-instanceSignature.z-3.;
+        float band=clamp(floor((position.x+.213)/.142),0.,2.);
+        float local=clamp((phase-.13*band)/.52,0.,1.);
+        float shine=sin(3.14159265*local);
+        vSky+=mix(base,vec3(.62,.44,.20),.22)*(.62*shine*shine);
+      }
+      #endif
     } else if (marchMotion.z==${PETAL}.) {
       vSky+=base*(.23+.82*max(0.,instanceMarch.z));
     } else if (marchMotion.z==${SPRING}. && marchMotion.y<0.) {

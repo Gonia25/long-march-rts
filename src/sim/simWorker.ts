@@ -648,7 +648,7 @@ export function serializeSnapshot(runtime: DawnRuntime): SnapshotPacket {
     snapshot: encodeLmr1Snapshot(runtime.world, 0),
     friendlySupportMasks: friendlySupportMasks(runtime.world),
     buildingActivity: visibleBuildingActivity(runtime.world,0,fogPlane(runtime.world.match,0),
-      runtime.registry.buildings.findIndex(b=>b.id==="power_plant"),getModernSim(runtime.world)?.powerGenerated[0]??0),
+      runtime.registry.buildings.findIndex(b=>b.id==="power_plant"),getModernSim(runtime.world)?.powerGenerated[0]??0,runtime.session.grid.gates),
     contacts: visibleContacts(runtime.world,0,fogPlane(runtime.world.match,0)),
     statusPairs: visibleStatusContacts(runtime.world,0,fogPlane(runtime.world.match,0)),
     treatmentPairs: visibleTreatments(runtime.world,0,fogPlane(runtime.world.match,0)),

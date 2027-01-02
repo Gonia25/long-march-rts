@@ -191,7 +191,33 @@ export const UNIT_DEATH_POLISH_ART={
   autocannon_squad:["Compact Metal Rest","A compact uneven equipment rattle and short cloth brush resolve into one padded settling sound, not an artillery-scale impact or report.","rattle","cloth","split",.70,.29,false],
   drone_sub:["Submerged Signal Dim","A low muted underwater-feeling synthetic hum cuts into a brief damped ripple and quiet shell settlement, never an explosion.","hum","ripple","cut",.70,.47,false],
 } as const satisfies Record<string,DeathArt>;
-export const UNIT_DEATH_ART={...UNIT_DEATH_ART_V2,...UNIT_DEATH_POLISH_ART} as const satisfies Record<string,DeathArt>;
+/** Second measured set of ten original defeat Foley refinements. Distinct
+ * material and settle envelopes, same one native loss, no extra action. */
+export const UNIT_DEATH_POLISH2_ART={
+ heavy_mg:["Broad Equipment Rest","Dry equipment micro-rattle dissolves into muffled canvas settlement and restrained ground contact, no report.","clack","hush","rattle",.71,.33,false],
+ hero_a7:["Sultan’s Cloth Fold","Ornate soft fabric folds into faint carried-metal resonance and one dignified low landing.","silk","ring","fold",.65,.30,false],
+ hero_a6:["Lion Crest at Rest","Weighted leather and armor slack separate before one muted low resting weight, never a separate mount outcome.","strap","ring","split",.82,.48,false],
+ log_ferry:["Rope and Log Rest","A mellow floating-log creak gives way to soft water settlement and a gently receding tail, no passenger loss implication.","wood","surf","glide",.79,.63,false],
+ supersonic_jet:["Sharp Airframe Silence","A clean short dry airy cutoff with restrained metallic texture at the end, not a second action.","hush","ring","cut",.76,.49,false],
+ hero_a4:["Macedonian Shield Rest","Brief bronze-feeling resonance gives way to soft cloth and a grounded, dignified one-time settlement.","ring","silk","echo",.77,.32,false],
+ nano_medic:["Petal Drone Silence","A small pearly extinguishing tone and soft low body tick disappear without restorative or attack implication.","chime","hush","cut",.59,.43,false],
+ hero_a9:["Industrial Command Silence","Personal command equipment slack, grain and one dry grounded weight, without a vehicle-like steam effect.","strap","grain","collapse",.86,.36,false],
+ trench_rifleman:["Trench Cloth Fold","Worn cloth folds and an earth-damped quiet settle closes the sound, no extra injury cue.","cloth","hush","quiet",.53,.31,false],
+ battering_ram:["Oak Monument Falls","Concentrated dry oak body creak opens into a single late wooden weight and a short hollow tail.","wood","hollow","collapse",.94,.66,false],
+} as const satisfies Record<string,DeathArt>;
+export const UNIT_DEATH_POLISH3_ART={
+ landship_tank:["Ribbed Hull Rest","Uneven ribbed chassis chatter extinguishes into a late heavy hollow settlement.","rattle","hollow","rattle",0.91,0.54,false],
+ singularity_vanguard:["Crystal Sheath","Fine synthetic glass extinction resolves into dark restrained matte chassis rest.","glass","void","cut",0.75,0.46,false],
+ matchlock_gunner:["Powder Cloth Hush","A short dusty grain fold opens into a delayed wood-kit rest; no new action.","grain","wood","fold",0.56,0.52,false],
+ assault_marine:["Marine Harness Down","Slacking webbing folds into one padded fabric landing.","strap","cloth","single",0.63,0.35,false],
+ synth_construct:["Two-Tone Shutdown","Low non-melodic synthetic resonance resolves into bright crystal extinction over a single frame settlement.","hum","crystal","echo",0.73,0.54,false],
+ war_galleon:["Great Timber Hull Quiet","Loose rope tension fades into late soft wet timber hull body.","strap","wood","drift",1.01,0.67,false],
+ bastion_knight:["Bright Tack Rest","Dull compact armor and tack slack resolve into earthy weight.","clack","hide","weight",0.81,0.49,false],
+ obs_balloon:["Canvas Slack","Delicate canvas flutter narrows into soft stretched fabric and one barely weighted settle.","flutter","silk","flutter",0.68,0.54,false],
+ stellar_siege_titan:["Abyssal Titan Extinction","Vast dark low body, brief crystalline extinction and distinctly late structural weight.","crystal","void","collapse",1.16,0.74,false],
+ recon_gun_truck:["Loose Chassis Quiet","Uneven light chassis chatter descends into a late stone-like wheel settlement.","rattle","stone","descending",0.76,0.62,false],
+} as const satisfies Record<string,DeathArt>;
+export const UNIT_DEATH_ART={...UNIT_DEATH_ART_V2,...UNIT_DEATH_POLISH_ART,...UNIT_DEATH_POLISH2_ART,...UNIT_DEATH_POLISH3_ART} as const satisfies Record<string,DeathArt>;
 export function unitDeathArt(id:string|undefined,version?:"v2"):DeathArt|undefined {
   const table=version==="v2"?UNIT_DEATH_ART_V2:UNIT_DEATH_ART;
   return id&&Object.hasOwn(table,id)?table[id as keyof typeof table]:undefined;
