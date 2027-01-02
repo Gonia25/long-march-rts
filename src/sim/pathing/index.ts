@@ -21,7 +21,7 @@ import type { SimWorld } from "../worldState";
 import { applyLocalAvoidance, clampToSpeed, cornerDetour, indexUnits, tileOf } from "./avoidance";
 import { ContactPoints } from "./contact";
 import { isHistoricalRiverViewer } from "./historicalRiverReplay";
-import { clearRoute, routeStep } from "./route";
+import { besideTerrainCorner,clearRoute, routeStep } from "./route";
 import { buildingBox, nearestWall, perimeterPoint } from "./perimeter";
 import { EntityFlag, worldTileMap } from "../worldState";
 import { clampWorld, fxLen, speedPerTick } from "./fxUtil";
@@ -45,7 +45,7 @@ import {
   isStealthed,
   type CombatPathingSession,
 } from "./session";
-import {usesCorrectedGameplayRules,usesCrowdNavigationRules} from "../serialization/matchRules";
+import {usesCorrectedGameplayRules,usesCrowdNavigationRules,usesStableCrowdNavigationRules} from "../serialization/matchRules";
 import { friendlySupportMask } from "../world/friendlySupport";
 import { heroSpeedFactorFx } from "../systems/heroes";
 import { mercenarySpeedFactorFx } from "../systems/mercenaries";
@@ -281,6 +281,7 @@ export function stepPathing(world: SimWorld, terrainReady = false): void {
   const contacts = ContactPoints.begin(session);
   const corrected=usesCorrectedGameplayRules(world);
   const crowdNavigation=usesCrowdNavigationRules(world);
+  const stableNavigation=usesStableCrowdNavigationRules(world);
   const crowdStride=Math.max(3,Math.ceil(e.count/48));
   const historicalRiver=isHistoricalRiverViewer(world);
 
@@ -322,7 +323,10 @@ export function stepPathing(world: SimWorld, terrainReady = false): void {
     const px = e.posX[slot] ?? 0;
     const py = e.posY[slot] ?? 0;
     if ((e.orderType[slot] ?? 0) >= 10 && px === goal.x && py === goal.y) continue;
-    const waypoint = "direct" in goal && goal.direct ? goal : routeStep(session, owner, px, py, goal.x, goal.y);
+    const grid=session.grid;
+    const curX=tileOf(px),curY=tileOf(py);
+    const terrainCorner=stableNavigation&&besideTerrainCorner(grid,owner,curX,curY);
+    const waypoint = !stableNavigation && "direct" in goal && goal.direct ? goal : routeStep(session, owner, px, py, goal.x, goal.y, stableNavigation,terrainCorner);
     const dirX = fxSub(waypoint.x, px);
     const dirY = fxSub(waypoint.y, py);
 
@@ -344,20 +348,32 @@ export function stepPathing(world: SimWorld, terrainReady = false): void {
     }
 
     const heading = moved && session.targetKind[slot] ? rearOctant(e.facing[slot] ?? 0) : undefined;
-    const grid=session.grid;
-    const curX=tileOf(px),curY=tileOf(py);
     const nearObstacle=!historicalRiver && step>0 && len>0 && !!session.targetKind[slot] && (!grid.isWalkable(curX-1,curY,owner)||!grid.isWalkable(curX+1,curY,owner)||!grid.isWalkable(curX,curY-1,owner)||!grid.isWalkable(curX,curY+1,owner));
+    // A lateral avoidance step must not lose the already established path
+    // when a fractional step moves around terrain. This is general
+    // walking geometry, independent of the order's eventual purpose.
+    // Marked routeStep always returns an already traversable waypoint.
+    const routeSafe=terrainCorner?(sx:Fixed,sy:Fixed)=>{
+      const nx=px+sx,ny=py+sy;
+      if(!sx&&!sy)return true;
+      return clearRoute(grid,owner,px,py,nx,ny)&&clearRoute(grid,owner,nx,ny,waypoint.x,waypoint.y);
+    }:undefined;
     const allowStep=nearObstacle?(sx:Fixed,sy:Fixed)=>{
       if(!sx&&!sy)return true;
       if(sx*vx+sy*vy < (vx*vx+vy*vy)/8)return false;
       const nx=px+sx,ny=py+sy;
       return clearRoute(grid,owner,px,py,nx,ny) && clearRoute(grid,owner,nx,ny,waypoint.x,waypoint.y);
     }:undefined;
-    let avoided = applyLocalAvoidance(world, slot, vx, vy, nearby, stats.rangeFx, heading,undefined,collisionBody);
+    let avoided = applyLocalAvoidance(world, slot, vx, vy, nearby, stats.rangeFx, heading,undefined,collisionBody,stableNavigation);
+    const initialAvoided=avoided;
+    const initialRouteOK=!routeSafe||routeSafe(avoided.x,avoided.y);
+    if(!initialRouteOK)avoided=applyLocalAvoidance(world,slot,vx,vy,nearby,stats.rangeFx,heading,routeSafe,collisionBody,stableNavigation);
     if(allowStep && (!allowStep(avoided.x,avoided.y)||avoided.x*vx+avoided.y*vy < (vx*vx+vy*vy)/3)){
-      avoided=applyLocalAvoidance(world,slot,vx,vy,nearby,stats.rangeFx,undefined,allowStep,collisionBody);
+      avoided=applyLocalAvoidance(world,slot,vx,vy,nearby,stats.rangeFx,undefined,allowStep,collisionBody,stableNavigation);
       if(avoided.x*vx+avoided.y*vy < (vx*vx+vy*vy)/3){
-        avoided=cornerDetour(world,slot,step,goal.x,goal.y,(x,y,nx,ny)=>clearRoute(grid,owner,x,y,nx,ny),nearby,collisionBody)??avoided;
+        // Local recovery uses the same waypoint as ordinary walking.
+        const localGoal=stableNavigation?waypoint:goal;
+        avoided=cornerDetour(world,slot,step,localGoal.x,localGoal.y,(x,y,nx,ny)=>clearRoute(grid,owner,x,y,nx,ny),nearby,collisionBody,false,stableNavigation?(sx,sy)=>sx*vx+sy*vy>=0:undefined)??avoided;
       }
     }
     // A unit with a real, nonzero requested movement may be physically
@@ -371,6 +387,7 @@ export function stepPathing(world: SimWorld, terrainReady = false): void {
       const recovery=cornerDetour(world,slot,step,waypoint.x,waypoint.y,(x,y,nx,ny)=>clearRoute(grid,owner,x,y,nx,ny),nearby,collisionBody,true);
       if(recovery)avoided=recovery;
     }
+    if(routeSafe&&(!initialRouteOK||avoided!==initialAvoided)&&!routeSafe(avoided.x,avoided.y))avoided={x:0,y:0};
     const clamped = clampToSpeed(avoided.x, avoided.y, step);
     const nextX = clampWorld(fxAdd(px, clamped.x), session.grid.width);
     const nextY = clampWorld(fxAdd(py, clamped.y), session.grid.height);
@@ -396,7 +413,9 @@ export function stepPathing(world: SimWorld, terrainReady = false): void {
     if (order === ORDER_MOVE || order === ORDER_PERSIST_MOVE ||
         (isAttackMarch(order) && (e.orderTarget[slot] ?? -1) < 0)) {
       const distSq = fxDistSq(e.posX[slot] ?? 0, e.posY[slot] ?? 0, goal.x, goal.y);
-      if (distSq <= BigInt(step) * BigInt(step) || len === 0) {
+      // Fixed-point rounding must not strand an actor just outside arrival.
+      const arrivalStep=stableNavigation?step+8:step;
+      if (distSq <= BigInt(arrivalStep) * BigInt(arrivalStep) || len === 0) {
         if(order===ORDER_PATROL){
           const noProgress=len===0 && (px-session.corridorX[slot]!)**2+(py-session.corridorY[slot]!)**2<(fxFromInt(1)/2)**2;
           reversePatrol(world,slot,goal.x,goal.y,noProgress);

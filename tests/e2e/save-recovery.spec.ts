@@ -56,7 +56,7 @@ test("a real aborted background IndexedDB checkpoint retries and becomes durable
   const put=IDBObjectStore.prototype.put;
   IDBObjectStore.prototype.put=function(value:unknown,key?:IDBValidKey){
    const req=put.call(this,value,key);
-   if(this.name==="matches"&&(key==="recovery-layout-v2"||key==="recovery-rules-v2"||key==="recovery-home-orders-v1"||key==="recovery-crowd-navigation-v1")){
+   if(this.name==="matches"&&(key==="recovery-layout-v2"||key==="recovery-rules-v2"||key==="recovery-home-orders-v1"||key==="recovery-crowd-navigation-v1"||key==="recovery-crowd-navigation-v2")){
     state.key=key;
     state.attempts++;
     if(state.attempts===1){state.aborts++;this.transaction.abort();}
@@ -87,7 +87,7 @@ test("a real aborted background IndexedDB checkpoint retries and becomes durable
  // came from the retried worker save and must match its native tick.
  const observed=await proof.jsonValue();
  expect(observed.attempts).toBe(2);expect(observed.aborts).toBe(1);
- expect(observed.key).toBe("recovery-crowd-navigation-v1");
+ expect(observed.key).toBe("recovery-crowd-navigation-v2");
  const saved=await page.evaluate(async key=>{
   const db=await new Promise<IDBDatabase>((resolve,reject)=>{const req=indexedDB.open("long-march-games",1);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
   const v=await new Promise<{tick:number;binary:ArrayBuffer}>((resolve,reject)=>{

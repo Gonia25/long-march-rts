@@ -15,7 +15,8 @@ import { occupiedPlayerCount, type SkirmishLobbyConfig } from "./lobbySettings";
 import { getLobbyMatch } from "./matchRules";
 
 export const REPLAY_MAGIC = 0x4c4d5250; // 'LMRP'
-export const REPLAY_VERSION = 7;
+export const REPLAY_VERSION = 8;
+const CROWD_NAVIGATION_REPLAY_VERSION=7;
 const HOME_ORDERS_REPLAY_VERSION=6;
 const GAMEPLAY_RULES_REPLAY_VERSION=5;
 const NAVAL_BERTH_REPLAY_VERSION=4;
@@ -118,8 +119,8 @@ export function encodeReplay(replay: RecordedReplay): ArrayBuffer {
   if(homeOrders!==undefined&&(homeOrders!==1||rules!==2))throw new Error("Invalid home orders version");
   if(homeOrders!==1&&replay.commands.some(isHomeOrder))throw new Error("Home orders require marked replay v6");
   const crowd=replay.header.lobby?.crowdNavigationVersion;
-  if(crowd!==undefined&&(crowd!==1||rules!==2||homeOrders!==1))throw new Error("Invalid crowd navigation version");
-  const version = crowd===1 ? REPLAY_VERSION : homeOrders===1 ? HOME_ORDERS_REPLAY_VERSION : rules===2 ? GAMEPLAY_RULES_REPLAY_VERSION : usesNewBerth ? NAVAL_BERTH_REPLAY_VERSION : layout === 2 ? MAP_LAYOUT_REPLAY_VERSION
+  if(crowd!==undefined&&((crowd!==1&&crowd!==2)||rules!==2||homeOrders!==1))throw new Error("Invalid crowd navigation version");
+  const version = crowd===2 ? REPLAY_VERSION : crowd===1 ? CROWD_NAVIGATION_REPLAY_VERSION : homeOrders===1 ? HOME_ORDERS_REPLAY_VERSION : rules===2 ? GAMEPLAY_RULES_REPLAY_VERSION : usesNewBerth ? NAVAL_BERTH_REPLAY_VERSION : layout === 2 ? MAP_LAYOUT_REPLAY_VERSION
     : replay.header.lobby || replay.commands.some(c => "entityIds" in c && c.entityIds.length > 255) ? 2 : 1;
   writer.u32(REPLAY_MAGIC);
   writer.u16(version);
@@ -231,7 +232,7 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
   const magic = reader.u32();
   if (magic !== REPLAY_MAGIC) throw new Error("Invalid replay magic");
   const version = reader.u16();
-  if (version !== 1 && version !== 2 && version !== MAP_LAYOUT_REPLAY_VERSION && version !== NAVAL_BERTH_REPLAY_VERSION && version !== GAMEPLAY_RULES_REPLAY_VERSION && version !== HOME_ORDERS_REPLAY_VERSION && version !== REPLAY_VERSION) throw new Error(`Unsupported replay version ${version}`);
+  if (version !== 1 && version !== 2 && version !== MAP_LAYOUT_REPLAY_VERSION && version !== NAVAL_BERTH_REPLAY_VERSION && version !== GAMEPLAY_RULES_REPLAY_VERSION && version !== HOME_ORDERS_REPLAY_VERSION && version !== CROWD_NAVIGATION_REPLAY_VERSION && version !== REPLAY_VERSION) throw new Error(`Unsupported replay version ${version}`);
   const header: ReplayHeader = {
     seed: reader.u32(),
     playerCount: reader.u8(),
@@ -267,9 +268,9 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
       if(lobby.homeOrdersVersion!==undefined&&(lobby.homeOrdersVersion!==1||lobby.gameplayRulesVersion!==2))
         throw new Error("Invalid home orders version");
       if(lobby.homeOrdersVersion===1&&version<6)throw new Error("Conflicting home orders replay version");
-      if(lobby.crowdNavigationVersion!==undefined&&(lobby.crowdNavigationVersion!==1||lobby.gameplayRulesVersion!==2||lobby.homeOrdersVersion!==1))
+      if(lobby.crowdNavigationVersion!==undefined&&((lobby.crowdNavigationVersion!==1&&lobby.crowdNavigationVersion!==2)||lobby.gameplayRulesVersion!==2||lobby.homeOrdersVersion!==1))
         throw new Error("Invalid crowd navigation version");
-      if(lobby.crowdNavigationVersion===1&&version<7)throw new Error("Conflicting crowd navigation replay version");
+      if((lobby.crowdNavigationVersion===1&&version!==7)||(lobby.crowdNavigationVersion===2&&version!==8))throw new Error("Conflicting crowd navigation replay version");
       header.lobby = lobby;
     }
   }
@@ -277,7 +278,7 @@ export function decodeReplay(buffer: ArrayBuffer): RecordedReplay {
     throw new Error("Missing versioned naval berth rules");
   if(version>=5&&header.lobby?.gameplayRulesVersion!==2)throw new Error("Missing versioned gameplay rules");
   if(version>=6&&header.lobby?.homeOrdersVersion!==1)throw new Error("Missing versioned home orders rules");
-  if(version===7&&header.lobby?.crowdNavigationVersion!==1)throw new Error("Missing versioned crowd navigation rules");
+  if((version===7&&header.lobby?.crowdNavigationVersion!==1)||(version===8&&header.lobby?.crowdNavigationVersion!==2))throw new Error("Missing versioned crowd navigation rules");
   const count = reader.u32();
   const commands: PlayerCommand[] = [];
   for (let i = 0; i < count; i++) {

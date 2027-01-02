@@ -32,16 +32,28 @@ export function clearRoute(
   return true;
 }
 
+/** The eight surrounding cells can change corner line-of-sight. */
+export function besideTerrainCorner(grid:NavGrid, owner:number, tx:number, ty:number):boolean {
+  return !grid.isWalkable(tx-1,ty,owner)||!grid.isWalkable(tx+1,ty,owner)||
+    !grid.isWalkable(tx,ty-1,owner)||!grid.isWalkable(tx,ty+1,owner)||
+    !grid.isWalkable(tx-1,ty-1,owner)||!grid.isWalkable(tx+1,ty-1,owner)||
+    !grid.isWalkable(tx-1,ty+1,owner)||!grid.isWalkable(tx+1,ty+1,owner);
+}
+
 /** Skip the full flow-field calculation when there is a direct route.
  * For longer paths aim at the furthest reachable waypoint in the next few
  * cells. This removes most of the visible zig-zagging on diagonal marches. */
 export function routeStep(
-  session: Pick<CombatPathingSession, "grid">, owner: number, px: Fixed, py: Fixed, x: Fixed, y: Fixed,
+  session: Pick<CombatPathingSession, "grid">, owner: number, px: Fixed, py: Fixed, x: Fixed, y: Fixed, stable=false, terrainCorner?:boolean,
 ): { x: Fixed; y: Fixed } {
   const grid = session.grid;
   let gx = tileOf(x), gy = tileOf(y);
   const tx = tileOf(px), ty = tileOf(py);
-  if (clearRoute(grid, owner, px, py, x, y)) return { x, y };
+  // Within a narrow cell, choose its deterministic flow successor instead
+  // of a different line-of-sight waypoint every time the actor shifts a
+  // fraction of a tile. The same cell now requests the same route direction.
+  const narrow=stable&&(tx!==gx||ty!==gy)&&(terrainCorner??besideTerrainCorner(grid,owner,tx,ty))&&!clearRoute(grid,owner,tileCenter(tx),tileCenter(ty),x,y);
+  if (!narrow && clearRoute(grid, owner, px, py, x, y)) return { x, y };
   const region = regionAt(grid, owner, tx, ty);
   if (!region) return { x: px, y: py };
   const landing = landingCell(grid, region, gx, gy);
@@ -50,13 +62,13 @@ export function routeStep(
     gy = Math.floor(landing / grid.width);
     x = tileCenter(gx);
     y = tileCenter(gy);
-    if (clearRoute(grid, owner, px, py, x, y)) return { x, y };
+    if (!narrow && clearRoute(grid, owner, px, py, x, y)) return { x, y };
   }
   const goal = grid.index(gx, gy);
   let cell = grid.index(tx, ty);
   let wx = tx, wy = ty;
   let goalX = tileCenter(tx), goalY = tileCenter(ty);
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < (narrow?1:5); i++) {
     const next = marchStep(grid, owner, cell, goal);
     if (next === cell) break;
     cell = next;

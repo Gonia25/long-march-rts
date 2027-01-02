@@ -64,7 +64,13 @@ export function usesCorrectedGameplayRules(world: SimWorld): boolean {
 
 export function usesCrowdNavigationRules(world: SimWorld): boolean {
   const config=states.get(world)?.config;
-  return config?.gameplayRulesVersion===2 && config.homeOrdersVersion===1 && config.crowdNavigationVersion===1;
+  return config?.gameplayRulesVersion===2 && config.homeOrdersVersion===1 && (config.crowdNavigationVersion===1||config.crowdNavigationVersion===2);
+}
+
+/** Fresh versioned generic locomotion fixes; prior crowd-v1 remains exact. */
+export function usesStableCrowdNavigationRules(world: SimWorld): boolean {
+  const config=states.get(world)?.config;
+  return config?.gameplayRulesVersion===2 && config.homeOrdersVersion===1 && config.crowdNavigationVersion===2;
 }
 
 export function usesHomeOrdersRules(world: SimWorld): boolean {
@@ -715,7 +721,7 @@ export function lobbyConfigFromSetup(
     throw new Error("Unsupported gameplay rules version");
   if(setup.homeOrdersVersion!==undefined&&(setup.homeOrdersVersion!==1||setup.gameplayRulesVersion!==2))
     throw new Error("Unsupported home orders version");
-  if(setup.crowdNavigationVersion!==undefined&&(setup.crowdNavigationVersion!==1||setup.gameplayRulesVersion!==2||setup.homeOrdersVersion!==1))
+  if(setup.crowdNavigationVersion!==undefined&&((setup.crowdNavigationVersion!==1&&setup.crowdNavigationVersion!==2)||setup.gameplayRulesVersion!==2||setup.homeOrdersVersion!==1))
     throw new Error("Unsupported crowd navigation version");
   const config={...base,...setup,slots:setup.slots??base.slots};
   // A saved/recorded lobby absent this marker is always a legacy session,

@@ -22,6 +22,9 @@ export type CueGroup = "step" | "work" | "build" | "impact" | "hit" | "fall" | "
 export interface Point { x: number; y: number }
 export interface AudioCue {
   era?: EraProfile;
+  /** Visible native unit identity; never inferred from an unobserved event. */
+  unitId?: string;
+  sourceUnitId?: string | undefined;
   model?: Model | undefined;
   field?: ImpactEvent["kind"];
   workAge?: number;
@@ -122,9 +125,9 @@ export function cueFromSelection(typeIds: readonly string[], slots: readonly num
   }
   if (!size) return;
   const era = catalog?.eraProfiles?.get(best);
-  if (!era) return { voiceClass: voiceClassForUnit(best), voiceKind: "select", slot, sfx: "ui_click" };
+  if (!era) return { unitId: best, voiceClass: voiceClassForUnit(best), voiceKind: "select", slot, sfx: "ui_click" };
   const voiceClass = speaker(best, era, modelFor(best));
-  return { era, ...(voiceClass ? { voiceClass } : {}), voiceKind: "select", slot, sfx: "ui_click" };
+  return { unitId: best, era, ...(voiceClass ? { voiceClass } : {}), voiceKind: "select", slot, sfx: "ui_click" };
 }
 
 export function cuesFromCommands(
@@ -278,13 +281,15 @@ const weight: Record<ContactProfile,number> = {
   energy:2, aa:2, air:2, naval:2, burst:2, rocket:3, shell:3, ram:3, stone:3,
 };
 function indexContacts(pairs: Int32Array, units: readonly (SnapshotEntity | undefined)[],
-  buildings: ReadonlyMap<number,SnapshotBuilding>, catalog: ObserverCatalog) {
+  buildings: ReadonlyMap<number,SnapshotBuilding>, catalog: ObserverCatalog, current: ReadonlyMap<number,SnapshotEntity>) {
   const targets = new Map<number,ContactProfile>();
+  const sourceUnitIds = new Map<number,string>();
   let towers: Set<number> | undefined;
   for (let i=0; i+1<pairs.length; i+=2) {
     const source = pairs[i]!, target = pairs[i+1]!;
     if (source === target) continue;
     let profile: ContactProfile;
+    let sourceId: string | undefined;
     if (source < 0) {
       const b = buildings.get(~source);
       if (!b || b.buildProgress < SCALE) continue;
@@ -293,12 +298,18 @@ function indexContacts(pairs: Int32Array, units: readonly (SnapshotEntity | unde
     } else {
       const actor = units[source];
       if (!actor) continue;
+      const present = current.get(source);
+      sourceId = present && present.owner === actor.owner && present.typeIndex === actor.typeIndex
+        ? catalog.unitIdByTypeIndex[actor.typeIndex] : undefined;
       profile = confirmedProfile(catalog.unitIdByTypeIndex[actor.typeIndex] ?? "");
     }
     const previous = targets.get(target);
-    if (weight[profile] > (previous ? weight[previous] : 0)) targets.set(target,profile);
+    if (weight[profile] > (previous ? weight[previous] : 0)) {
+      targets.set(target,profile);
+      if(sourceId)sourceUnitIds.set(target,sourceId);else sourceUnitIds.delete(target);
+    }
   }
-  return {targets,towers};
+  return {targets,towers,sourceUnitIds};
 }
 
 // Primal structures have no training-age entry. A later owner can still
@@ -319,7 +330,7 @@ export function cuesFromSnapshots(
   for (const unit of prev.entities) before[unit.slot] = unit;
   const structures = indexBySlot(prev.buildings);
   const contacts = curr.contacts?.length && curr.tick===prev.tick+1 ?
-    indexContacts(curr.contacts, before, structures, catalog) : undefined;
+    indexContacts(curr.contacts, before, structures, catalog, indexBySlot(curr.entities)) : undefined;
   const equipment = gaitsFor(catalog);
   const reachSq = listener ? audibleRadius(listener) ** 2 : Infinity;
   for(const hit of curr.impacts??[]){
@@ -375,9 +386,9 @@ export function cuesFromSnapshots(
       const timber = era?.machine && era.age < 9 && surface !== "armor";
       const material = type === "spiked_ram_cart" || timber ? "timber" : type === "clubman" || type === "hero_a1" ? "hide" : "body";
       const contact = contacts?.targets.get(unit.slot);
-      if (era?.machine && !timber) cues.push({at:position(unit),slot:unit.slot,group:"hit",combat:local(unit),era,
+      if (era?.machine && !timber) cues.push({at:position(unit),slot:unit.slot,group:"hit",unitId:type,sourceUnitId:contacts?.sourceUnitIds.get(unit.slot),combat:local(unit),era,
         surface,contact,damageFraction:(old.hp-unit.hp)/Math.max(1,unit.hpMax)});
-      else cues.push({ at: position(unit), slot: unit.slot, group: "hit", material, surface, contact, combat: local(unit),
+      else cues.push({ at: position(unit), slot: unit.slot, group: "hit", unitId:type,sourceUnitId:contacts?.sourceUnitIds.get(unit.slot), material, surface, contact, combat: local(unit),
         sfx: material === "timber" ? "hammer_3" : "spear_impact", voiceClass: voiceClassForUnit(type) });
     } else if (unit.hp > old.hp && old.hpMax === unit.hpMax) {
       if (local(unit)) healed = unit;
@@ -394,14 +405,14 @@ export function cuesFromSnapshots(
       if (era.strike === "arc") {
         // The source is audible only if visible. The field event alone
         // owns the impact at the destination, which may be out of view.
-        if (bits & ANIM_BIT_CAST) cues.push({ at: position(unit), slot: unit.slot, group: "cast", era });
+        if (bits & ANIM_BIT_CAST) cues.push({ at: position(unit), slot: unit.slot, unitId:type, group: "cast", era });
       } else if (era.strike !== "none" && era.strike !== "heal") {
         if (curr.tick - prev.tick <= 4 && cooldown > prior && !(bits & ANIM_BIT_DELAY) && (unit.animBits === undefined || bits & ANIM_BIT_ATTACKING)) {
-          cues.push({ at: position(unit), slot: unit.slot, group: "impact", era, model: gait.model,
+          cues.push({ at: position(unit), slot: unit.slot, unitId:type, group: "impact", era, model: gait.model,
             owner: unit.owner, civ: curr.playerCivIndex[unit.owner] ?? 0, combat: local(unit) });
         } else if (era.strike === "blade" && (ordered || unit.orderType === ORDER_HOLD) && !moving && cooldown > 0 && cooldown <= 3 && prior > 3) {
           // A preparatory swish, never a speculative strike or hit.
-          cues.push({ at: position(unit), group: "windup", voiceClass: voiceClassForUnit(type) });
+          cues.push({ at: position(unit), unitId:type, group: "windup", voiceClass: voiceClassForUnit(type) });
         }
       }
       // Movement alone has no strategic or alert semantics. Reject it
@@ -410,26 +421,26 @@ export function cuesFromSnapshots(
           (unit.posY / SCALE - listener.y) ** 2 < reachSq)) {
         const model = gait.model;
         if (model === "cart" || model === "engine" || model === "carriage") {
-          cues.push({ at: position(unit), group: "cart", sfx: pick(["cart_1", "cart_2", "cart_3"]) });
+          cues.push({ at: position(unit), unitId:type, group: "cart", sfx: pick(["cart_1", "cart_2", "cart_3"]) });
         } else if ((era.travel === "foot" && !era.machine) || (model === "leader" && era.age < 13)) {
-          cues.push({ at: position(unit), group: "step", workAge: era.age });
-        } else cues.push({ at: position(unit), group: "step", era, model });
+          cues.push({ at: position(unit), unitId:type, group: "step", workAge: era.age });
+        } else cues.push({ at: position(unit), unitId:type, group: "step", era, model });
       }
       if (local(unit) && era.travel === "wake") {
         const load = unit.carryAmount ?? 0, before = old.carryAmount ?? 0;
         if (!moving && load > before && (unit.orderType === NavalOrder.Fishing ||
             old.orderType === NavalOrder.Fishing && unit.orderType === NavalOrder.FishDropoff)) {
-          cues.push({ at: position(unit), group: "work", resource: "fish", workAge: era.age });
+          cues.push({ at: position(unit), unitId:type, group: "work", resource: "fish", workAge: era.age });
         } else if (old.orderType === NavalOrder.FishDropoff && before > 0 && unit.carryAmount === 0 &&
             unit.orderType === NavalOrder.Fishing) {
-          cues.push({ at: position(unit), group: "deposit", resource: "fish", workAge: era.age });
+          cues.push({ at: position(unit), unitId:type, group: "deposit", resource: "fish", workAge: era.age });
         }
       }
       continue;
     }
     if (flight || (cooldown > prior && !((unit.animBits ?? 0) & ANIM_BIT_DELAY))) {
       const cue: AudioCue = {
-        at: position(unit), slot: unit.slot, group: "impact", sfx: attackEffect(type),
+        at: position(unit), slot: unit.slot, unitId:type, group: "impact", sfx: attackEffect(type),
         voiceClass: voiceClassForUnit(type), combat: local(unit), owner: unit.owner, civ: curr.playerCivIndex[unit.owner] ?? 0,
       };
       if (flight && flight.due > curr.tick) {
@@ -443,19 +454,19 @@ export function cuesFromSnapshots(
     } else if (ordered && cooldown > 0 && cooldown <= 3 && prior > 3 && old.posX === unit.posX && old.posY === unit.posY) {
       // Only a gesture as the attack animation winds up. A change of orders
       // or a fleeing target can still cancel the blow before contact.
-      cues.push({ at: position(unit), group: "windup", voiceClass: voiceClassForUnit(type) });
+      cues.push({ at: position(unit), unitId:type, group: "windup", voiceClass: voiceClassForUnit(type) });
     } else if (stride && unit.orderType === ORDER_ATTACK && !cooldown &&
         (type === "clubman" || type === "hero_a1" || type === "trail_scout" || type === "spiked_ram_cart")) {
-      cues.push({ at: position(unit), group: "charge", slot: unit.slot, voiceClass: voiceClassForUnit(type),
+      cues.push({ at: position(unit), unitId:type, group: "charge", slot: unit.slot, voiceClass: voiceClassForUnit(type),
         owner: unit.owner, civ: curr.playerCivIndex[unit.owner] ?? 0 });
     }
     if (stride) {
       if (type === "spiked_ram_cart") {
-        cues.push({ at: position(unit), group: "cart", sfx: pick(["cart_1", "cart_2", "cart_3"]) });
+        cues.push({ at: position(unit), unitId:type, group: "cart", sfx: pick(["cart_1", "cart_2", "cart_3"]) });
       } else {
         const sfx = pick<SfxId>(["step_1", "step_2", "step_3", "step_4", "step_5", "step_6"]);
         const resource = type === "civilian" && unit.carryAmount ? catalog.resourceIdByIndex[unit.carryResource ?? -1] : undefined;
-        cues.push({ at: position(unit), group: "step", sfx, scout: type === "trail_scout", workAge: type === "civilian" ? workAge : 1, ...(resource ? { resource } : {}) });
+        cues.push({ at: position(unit), unitId:type, group: "step", sfx, scout: type === "trail_scout", workAge: type === "civilian" ? workAge : 1, ...(resource ? { resource } : {}) });
       }
     }
     if (!local(unit) || type !== "civilian") continue;
@@ -467,17 +478,18 @@ export function cuesFromSnapshots(
       const resource = catalog.resourceIdByIndex[unit.carryResource ?? -1];
       const hunting = ((unit.animBits ?? 0) & ANIM_BIT_HUNT) !== 0;
       if (resource) cues.push({ sfx: hunting ? "spear_impact" : gatherSfxForResource(resource), at: position(unit),
-        group: "work", workAge, resource, hunting, huntOpening: hunting && !!first, ...(gained && workAge > 1 ? {slot: unit.slot} : {}) });
+        unitId:type, group: "work", workAge, resource, hunting, huntOpening: hunting && !!first, ...(gained && workAge > 1 ? {slot: unit.slot} : {}) });
     } else if (old.orderType === OrderKind.Dropoff && (old.carryAmount ?? 0) > 0 && unit.carryAmount === 0) {
       const resource = catalog.resourceIdByIndex[old.carryResource ?? -1];
-      cues.push({ sfx: "deposit", group: "deposit", workAge, at: position(unit), slot: unit.slot, ...(resource ? { resource } : {}) });
+      cues.push({ sfx: "deposit", unitId:type, group: "deposit", workAge, at: position(unit), slot: unit.slot, ...(resource ? { resource } : {}) });
     }
   }
   if (healed) {
     const target = healed;
-    const priest = curr.entities.find(u => local(u) && u !== target && typeName(u) === "hearth_shaman" &&
+    const priests = curr.entities.filter(u => local(u) && u !== target && typeName(u) === "hearth_shaman" &&
       Math.hypot(u.posX - target.posX, u.posY - target.posY) <= (catalog.healingRanges?.[curr.playerCivIndex[localPlayer]??-1]??6) * SCALE);
-    if (priest) cues.push({ group: "heal", at: position(priest), slot: priest.slot, voiceClass: "shaman", voiceKind: "command", action: "heal" });
+    const priest=priests.length===1?priests[0]:undefined;
+    if (priest) cues.push({ unitId:"hearth_shaman",group: "heal", at: position(priest), slot: priest.slot, voiceClass: "shaman", voiceKind: "command", action: "heal" });
     else if (catalog.eraProfiles) careCue(target, false);
   } else if (assisted) careCue(assisted, false);
   if (converted && catalog.eraProfiles) careCue(converted, true);
@@ -488,6 +500,8 @@ export function cuesFromSnapshots(
   function careCue(target: SnapshotEntity, conversion: boolean): void {
     const patient = catalog.eraProfiles?.get(typeName(target));
     const machine = patient?.machine || typeName(target) === "spiked_ram_cart";
+    let caregiver: {source:SnapshotEntity;id:string;era:EraProfile}|undefined;
+    let ambiguous=false;
     for (const source of curr.entities) {
       if (source === target || (!local(source) && !local(target))) continue;
       if (conversion ? !local(source) : !canGiveSupport(curr, source.owner, target.owner)) continue;
@@ -500,7 +514,12 @@ export function cuesFromSnapshots(
         if (machine && !["nano_medic", "bio_restorer", "psi_splicer", "singularity_harmonizer"].includes(id)) continue;
       }
       if ((source.posX - target.posX) ** 2 + (source.posY - target.posY) ** 2 > (era.range * SCALE) ** 2) continue;
-      cues.push({ at: position(source), slot: source.slot, group: "care", era });
+      if(caregiver){ambiguous=true;break;}
+      caregiver={source,id,era};
+    }
+    if(caregiver){
+      if(ambiguous)cues.push({at:position(target),group:"care",era:caregiver.era});
+      else cues.push({at:position(caregiver.source),slot:caregiver.source.slot,unitId:caregiver.id,group:"care",era:caregiver.era});
       return;
     }
     if (conversion) return;
@@ -523,8 +542,8 @@ export function cuesFromSnapshots(
     if (local(old)) alarm = true;
     const era=catalog.eraProfiles?.get(typeName(old));
     const surface=unitArt(typeName(old)).surface;
-    if (era?.machine && (era.age >= 9 || surface==="armor")) cues.push({era,surface,at:position(old),slot:old.slot,group:"fall",combat:local(old)});
-    else cues.push({ surface, sfx: era?.machine || typeName(old) === "spiked_ram_cart" ? "timber_break" : pick(["death_1", "death_2"]), group: "fall", at: position(old), slot: old.slot, voiceClass: voiceClassForUnit(typeName(old)), combat: local(old) });
+    if (era?.machine && (era.age >= 9 || surface==="armor")) cues.push({era,surface,at:position(old),slot:old.slot,group:"fall",unitId:typeName(old),sourceUnitId:contacts?.sourceUnitIds.get(old.slot),combat:local(old)});
+    else cues.push({ surface, sfx: era?.machine || typeName(old) === "spiked_ram_cart" ? "timber_break" : pick(["death_1", "death_2"]), group: "fall",unitId:typeName(old),sourceUnitId:contacts?.sourceUnitIds.get(old.slot), at: position(old), slot: old.slot, voiceClass: voiceClassForUnit(typeName(old)), combat: local(old) });
   }
 
   function structureSound(b: SnapshotBuilding, group: "hit" | "fall", damageFraction: number): void {
@@ -532,7 +551,7 @@ export function cuesFromSnapshots(
     const surface = buildingSurface(id, b.ownerAge);
     const era = catalog.eraProfiles?.get(id);
     const cue: AudioCue = { at: center(b), group, surface, damageFraction, slot: b.slot, structure: true,
-      combat: b.owner===localPlayer, contact: contacts?.targets.get(~b.slot) };
+      combat: b.owner===localPlayer, sourceUnitId:contacts?.sourceUnitIds.get(~b.slot),contact: contacts?.targets.get(~b.slot) };
     if (catalog.eraProfiles && surface!=="wood" && surface!=="earth") cue.era = era ?? legacySite;
     else {
       cue.material = "timber";

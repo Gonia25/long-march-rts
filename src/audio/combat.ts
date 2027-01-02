@@ -82,7 +82,7 @@ export class CombatFoley {
   }
 
   play(mix: HearthMix, cues: readonly AudioCue[], camera: Listener | undefined, tick: number,
-    sfx: boolean, voice: boolean): string | undefined {
+    sfx: boolean, voice: boolean, owned:(cue:AudioCue)=>boolean=()=>false): string | undefined {
     if (!cues.length && !this.incoming.size) return;
     const now = mix.ctx.currentTime;
     const front = new Map<Lane, Source>();
@@ -122,7 +122,7 @@ export class CombatFoley {
       // fogged target never produces an impact from the flight record alone.
       const key = cue.slot === undefined ? undefined : keyOf(cue.slot, cue.structure);
       const stone = key !== undefined && [tick, tick - 1, tick - 2].some(t => this.incoming.get(t)?.has(key));
-      if (sfx && lane !== "charge" && lane !== "effort") {
+      if (sfx && !owned(cue) && lane !== "charge" && lane !== "effort") {
         const id = this.strike(mix, src, camera, stone || cue.contact === "stone");
         if (id) heard = id;
       }
@@ -152,7 +152,7 @@ export class CombatFoley {
     }
     // A single, slightly late second player gives the group depth without an
     // unbounded chorus or a stack of identical transients on the same frame.
-    if (sfx && flank?.cue.sfx && flank.gain > .12) {
+    if (sfx && flank?.cue.sfx && !owned(flank.cue) && flank.gain > .12) {
       const sample = this.take(flank.lane, flank.cue.sfx);
       mix.start("effects", "sfx", { slice: EFFECTS[sample], gain: .39 * flank.gain,
         pan: flank.pan, proximity: flank.gain, rate: .82 + Math.random() * .15, delay: .033 + Math.random() * .049 });

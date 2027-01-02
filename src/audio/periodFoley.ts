@@ -1,3 +1,4 @@
+import type { SonicWindowBudget } from "./unitSonicAudio";
 import type { EraProfile } from "../sim/data/presentation";
 import { CONTACT } from "./contact";
 import { EFFECTS } from "./recordings";
@@ -304,7 +305,7 @@ export class PeriodFoley {
     return 1;
   }
 
-  play(mix: HearthMix, cues: readonly AudioCue[], camera: Listener | undefined): string | undefined {
+  play(mix: HearthMix, cues: readonly AudioCue[], camera: Listener | undefined, owned:(cue:AudioCue)=>boolean=()=>false, budget?:SonicWindowBudget): string | undefined {
     const now = mix.ctx.currentTime;
     // The sim sends a tick every 50 ms. The old 52 ms global cooldown
     // could swallow an attack one tick after a step. Keep one slot free
@@ -316,7 +317,7 @@ export class PeriodFoley {
     if (this.used >= 3) return;
     let best: Map<Sound, { cue: AudioCue; distanceSq: number; gain: number; pan: number; rank: number; priority: number }> | undefined;
     for (const cue of cues) {
-      if (!cue.era || !cue.at || (cue.group === "step" && this.used >= 2)) continue;
+      if (owned(cue)||!cue.era || !cue.at || (cue.group === "step" && this.used >= 2)) continue;
       const key = sound(cue, cue.era);
       if (!key || now < (this.ready.get(key) ?? 0)) continue;
       // Distance alone ranks sources within a family. Only contenders
@@ -333,7 +334,7 @@ export class PeriodFoley {
     const ordered = [...best].sort((a,b) => b[1].priority - a[1].priority || b[1].rank - a[1].rank);
     const cap = ordered[0]![1].priority === 2 ? 3 : 2;
     for (const [key, {cue, gain, pan}] of ordered) {
-      if (this.used >= cap) break;
+      if (this.used >= cap || (budget && !budget.take(now))) break;
       const rate = .935 + ((this.serial++ * 43) % 17) * .008;
       const spatial = { pan, proximity: gain };
       if (key === "restore" && (cue.workAge ?? cue.era!.age) < 13) {
